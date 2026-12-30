@@ -1,7 +1,8 @@
-"""Migrations ``core.0032_volunteer_groups`` and ``core.0033_volunteer_profile`` on a database that
-already has the two-sided approval: what becomes of its groups, applications, beds, mail texts and
-profiles."""
+"""Migrations ``core.0032_volunteer_groups``, ``core.0033_volunteer_profile`` and
+``core.0034_registration_and_accommodation`` on a database that already has the two-sided approval:
+what becomes of its groups, applications, beds, mail texts and profiles."""
 
+import datetime
 import hashlib
 import importlib
 
@@ -43,7 +44,7 @@ def back():
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
 def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monkeypatch):
-    """Slow: it takes the schema back by one migration and forward again."""
+    """Slow: it takes the schema back by several migrations and forward again."""
     exec_, organizer, elsewhere, loc_member, gone, late = (UserFactory().pk for _ in range(6))
     inactive = UserFactory(is_active=False).pk
     places = [TournamentFactory(approval_mode="international").pk, TournamentFactory().pk]
@@ -122,6 +123,7 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     edited = {**old, "subject": "Our own words"}
     Text.objects.create(tournament=home, purpose="accepted", name="Edited", **edited)
     Text.objects.create(tournament=abroad, purpose="approval_waiting", name="Gone", **edited)
+    Text.objects.create(tournament=abroad, purpose="bed_declined", name="No bed", **edited)
 
     forward()
 
@@ -140,6 +142,14 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     bed = AccommodationRequest.objects.get(person_id=changed.pk)
     assert bed.confirmed_nights == ["2027-04-08", "2027-04-09"]
     assert (bed.state, bed.decided_by_id) == ("confirmed", loc_member)
+    # 0034: who asked for a bed has said that they need it, for the nights they asked for.
+    stay = (datetime.date(2027, 4, 8), datetime.date(2027, 4, 9))
+    assert (bed.answer, bed.arrives_on, bed.leaves_on) == ("needed", *stay)
+    entry = LogEntry.objects.get(
+        object_id=abroad.pk,
+        additional_data__migration="core.0034_registration_and_accommodation",
+    )
+    assert entry.changes["bed requests answered as needed"] == ["0", "2"]
     bed = AccommodationRequest.objects.get(person_id=half.pk)
     assert (bed.state, bed.confirmed_nights, bed.decided_by_id) == ("asked", [], None)
     groups = [Person.objects.get(pk=p.pk).group_league_id for p in (by_role, by_wish, unclear)]
@@ -155,4 +165,4 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     assert set(support.values_list("pk", flat=True)) == {changed.pk, half.pk}
     # The standard text goes, so the new one is used; what somebody wrote stays.
     texts = MailTemplate.objects.filter(tournament__in=places).values_list("name", "purpose")
-    assert set(texts) == {("Edited", "accepted"), ("Gone", "")}
+    assert set(texts) == {("Edited", "accepted"), ("Gone", ""), ("No bed", "")}

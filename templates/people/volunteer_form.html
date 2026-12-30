@@ -208,7 +208,7 @@
   {% endif %}
 
   {% if not rate_limited %}
-    {% if bed_section and tournament.is_archived %}{% if bed_section.bed %}{% include "people/_accommodation_archived.html" with bed=bed_section.bed pill=bed_section.pill confirmed=bed_section.confirmed asked=bed_section.asked files=bed_section.files %}{% endif %}{% elif bed_section %}{% with form=bed_section.form bed=bed_section.bed pill=bed_section.pill confirmed=bed_section.confirmed asked=bed_section.asked days=bed_section.days files=bed_section.files proof=bed_section.proof %}{% include "people/_accommodation_section.html" %}{% endwith %}{% endif %}
+    {% if bed_section %}{% include "people/_accommodation_section.html" with bed=bed_section.bed pill=bed_section.pill due_on=bed_section.due_on asked=bed_section.asked confirmed=bed_section.confirmed %}{% endif %}
     {% if questions is not None %}{% include "people/_questions.html" %}{% endif %}
     {% include "people/_withdraw.html" %}
     {% if folds %}{% include "people/_retract.html" %}{% endif %}

@@ -10,8 +10,6 @@ from django.utils import timezone
 from core.enquiries.models import EnquiryMessage
 from core.enquiries.questions import earlier_questions
 from core.models import Enquiry, JoinLink, PendingToast
-from core.people.accommodation import offered_nights, request_of
-from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
 from core.people.approval import EXEC, A, decide, plan
 from core.people.models import Person
 from core.people.service import referee_role
@@ -149,13 +147,9 @@ def test_someone_never_asked_about_the_journey_gets_no_answer_from_a_save(
     tour.save()
     new = client.get(volunteer_url(tour)).context["form"]
     assert new["arrival_unknown"].value() is True
-    person = make_applicant(tournament=tour, user=volunteer, status="applied")
+    make_applicant(tournament=tour, user=volunteer, status="applied")
     waiting = client.get(volunteer_url(tour)).context["form"]
-    person.status = Person.Status.APPROVED
-    person.save()
-    accepted = client.get(volunteer_url(tour)).context["bed_section"]["form"]
-    for form in (waiting, accepted):
-        assert not form["arrival_unknown"].value() and not form["departure_unknown"].value()
+    assert not waiting["arrival_unknown"].value() and not waiting["departure_unknown"].value()
 
 
 def test_a_page_from_before_a_withdrawal_on_your_data_does_not_undo_it(
@@ -175,33 +169,9 @@ def test_a_page_from_before_a_withdrawal_on_your_data_does_not_undo_it(
 
 def test_the_old_addresses_lead_to_their_sections(client, volunteer, tour):
     make_applicant(tournament=tour, user=volunteer, status="approved")
-    for section in ("checklist", "accommodation", "retract"):
+    for section in ("checklist", "retract"):
         response = client.get(_url(tour, f"volunteer_{section}"))
         assert response.url == f"{volunteer_url(tour)}#{section}"
-
-
-def test_a_stay_can_be_read_but_not_changed_after_the_archive(client, volunteer, tour):
-    tour.accommodation_enabled = True
-    tour.save()
-    person = make_applicant(tournament=tour, user=volunteer, status="approved", referee=False)
-    night = offered_nights(tour)[0]
-    AccommodationRequest.objects.create(
-        person=person, nights=[night.key], confirmed_nights=[night.key], state="confirmed"
-    )
-    tour.is_archived = True
-    tour.save()
-
-    url = _url(tour, "volunteer_accommodation")
-    page = client.get(url, follow=True)
-    html = page.content.decode()
-    assert page.status_code == 200
-    assert 'id="accommodation"' in html and night.label in html
-    assert 'name="need_bed"' not in html and 'name="application_note"' not in html
-
-    assert client.post(url, {}).status_code == 423
-    client.post(volunteer_url(tour), {"application_note": "Changed"})
-    person = Person.objects.get()
-    assert (request_of(person).nights, person.application_note) == ([night.key], "")
 
 
 def test_a_section_with_something_to_do_or_an_error_starts_open(client, volunteer, tour, runner):
@@ -233,32 +203,6 @@ def test_your_questions_say_whether_they_were_answered(client, volunteer, tour):
     assert [row["status"] for row in earlier_questions(volunteer, tour)] == ["Answered"]
 
 
-def test_the_accommodation_section_records_its_changes_and_refuses_a_stale_page(
-    client, volunteer, tour
-):
-    tour.accommodation_enabled = True
-    tour.save()
-    AccommodationBlock.objects.create(tournament=tour, name="Everyone", beds=5, is_default=True)
-    person = make_applicant(tournament=tour, user=volunteer, status="approved")
-    url = _url(tour, "volunteer_accommodation")
-    token = client.get(volunteer_url(tour)).context["bed_section"]["form"]["bed_token"].value()
-    first, second = (offered_nights(tour)[i].key for i in (0, 1))
-    data = {"need_bed": "on", "bed_token": token, "arrival_at": f"{first}T10:00"}
-
-    assert client.post(url, data | {"nights": [first]}).status_code == 302
-    person.refresh_from_db()
-    assert person.application_changed_parts == ["bed", "travel"]
-
-    stale = client.post(url, data | {"nights": [second], "arrival_at": f"{first}T12:00"})
-    assert stale.status_code == 409
-    assert "data-stale-reload" in stale.content.decode()
-    form = stale.context["bed_section"]["form"]
-    assert (form["nights"].value(), form["bed_token"].value()) == ([second], token)
-    arrival = person.arrival_at
-    person = Person.objects.get(pk=person.pk)
-    assert (person.arrival_at, request_of(person).nights) == (arrival, [first])
-
-
 @pytest.mark.parametrize("how", ["closed", "slot manager", "private"])
 def test_an_accepted_volunteer_keeps_their_page_when_applications_stop(
     client, volunteer, tour, how
@@ -271,19 +215,26 @@ def test_an_accepted_volunteer_keeps_their_page_when_applications_stop(
     else:
         tour.is_public = False
     tour.save()
-    AccommodationBlock.objects.create(tournament=tour, name="Everyone", beds=5, is_default=True)
-    person = make_applicant(tournament=tour, user=volunteer, status="approved")
+    make_applicant(tournament=tour, user=volunteer, status="approved")
 
     page = client.get(volunteer_url(tour))
     assert page.status_code == 200
     html = page.content.decode()
-    for section in ("checklist", "accommodation", "questions", "retract"):
+    for section in ("checklist", "questions", "retract"):
         assert f'id="{section}"' in html, section
 
-    accommodation = _url(tour, "volunteer_accommodation")
-    refused = client.post(accommodation, {"need_bed": "on", "arrival_unknown": "on"})
-    assert "nights" in refused.context["bed_section"]["form"].errors
-    assert "accommodation" in refused.context["open_sections"]
-    night = offered_nights(tour)[0].key
-    assert client.post(accommodation, {"need_bed": "on", "nights": [night]}).status_code == 302
-    assert request_of(Person.objects.get(pk=person.pk)).nights == [night]
+
+def test_an_archived_tournament_shows_no_application_and_the_sidebar_no_link(
+    client, volunteer, tour
+):
+    person = make_applicant(tournament=tour, user=volunteer, status="approved", referee=False)
+    links = {}
+    for archived in (False, True):
+        tour.is_archived = archived
+        tour.save()
+        page = client.get(volunteer_url(tour))
+        links[page.status_code] = page.context["nav_my_application_url"]
+    assert links == {200: volunteer_url(tour), 404: None}
+    assert client.post(volunteer_url(tour), {"application_note": "New"}).status_code == 404
+    person.refresh_from_db()
+    assert person.application_note != "New"

@@ -8,8 +8,9 @@ symposium and visa letter answers, when they arrive and leave, the team they tra
 preferences, application note, why they volunteer, what they wrote about themselves and retraction
 reason, the wishes and referee answers (and the copies a decider last saw), the past tournaments
 they have been to, when they can help, their custom qualifications, the warnings and notes recorded
-with their decisions, whether they asked for accommodation support, and the note of their request
-for a bed. What stays: the name, the sign-in account, the status and roles
+with their decisions, whether they asked for accommodation support, what did not match in Cvent,
+and the note, room and way of travelling of their request for a bed. What stays: the name, the
+sign-in account, the status and roles
 they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
 collected, their Cvent registration (asked for, sent, registered), the visa letter the organizers
@@ -50,6 +51,7 @@ from core.people.approval_models import (
 )
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import PersonQualification
+from core.people.registration_models import RegistrationCase
 
 #: The blanked fields and their blank values (callables: a fresh empty list or dict each time).
 BLANK = {
@@ -107,6 +109,7 @@ def people_to_blank(tournament):
         | Q(qualification_values__isnull=False)
         | Q(application_decisions__in=_decisions_with_details())
         | UNRETAINED_DETAILS
+        | Q(registration__problem__gt="")
     )
     for name, blank in BLANK.items():
         if blank is None:
@@ -148,6 +151,9 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         PersonAvailability.objects.filter(person__in=people).delete()
         PersonQualification.objects.filter(person__in=people).delete()
         blank_details(people)
+        for case in RegistrationCase.objects.filter(person__in=people).exclude(problem=""):
+            case.problem = ""
+            case.save(update_fields=["problem", "updated_at"])
         # The warnings quote the age, the English level and the qualification values.
         for decision in _decisions_with_details().filter(person__in=people):
             decision.warnings, decision.note = [], ""

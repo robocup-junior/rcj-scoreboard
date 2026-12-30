@@ -26,7 +26,7 @@ NOTICE = "the organizers of this tournament keep your name, email, the date and 
 
 @pytest.fixture
 def _freeze_ratelimit_window(monkeypatch):
-    """Keep every request in one rate-limit window (as in test_volunteer_form)."""
+    """Keep every request in one rate-limit window."""
     frozen = time.time()
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 

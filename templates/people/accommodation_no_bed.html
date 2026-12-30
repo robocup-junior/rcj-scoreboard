@@ -1,0 +1,36 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui role_marks %}
+{# No bed for one volunteer, with the email about it to change first (core.views.accommodation.AccommodationNoBedView). Needs bed, state (the State the request goes to), waits (that is the waiting list), token, to, language, subject, body; error when the text is not complete, stale when a save was refused because the request changed. #}
+
+{% block title %}{% if waits %}Waiting list{% else %}No bed{% endif %}: {{ bed.person.full_name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<p class="small mb-1"><a href="{% url 'tournament:accommodation' slug=tournament.slug %}">Accommodation</a></p>
+<h2 class="h4 mb-2">{% if waits %}Waiting list{% else %}No bed{% endif %}: {{ bed.person.full_name }}{% role_mark bed.person %}</h2>
+<p>{% if waits %}{{ bed.person.full_name }} goes on the waiting list for a bed.{% else %}No bed is kept for {{ bed.person.full_name }}.{% endif %} They stay a volunteer.</p>
+{% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
+{% if error %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endif %}
+{% card title="Email to the volunteer" id="accommodation-no-bed" %}
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="as" value="{{ state }}">
+    <div class="mb-2">
+      <label class="form-label" for="no-bed-to">To</label>
+      <input class="form-control" id="no-bed-to" value="{{ to }}" readonly>
+    </div>
+    <div class="mb-2">
+      <label class="form-label" for="no-bed-subject">Subject</label>
+      <input class="form-control" id="no-bed-subject" name="subject" lang="{{ language }}" value="{{ subject }}" maxlength="255" required>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="no-bed-body">Text</label>
+      <textarea class="form-control font-monospace" id="no-bed-body" name="body" lang="{{ language }}" rows="12" required aria-describedby="no-bed-help">{{ body }}</textarea>
+      <div class="form-text" id="no-bed-help">The saved text “No bed”. A change here is only for this email. The names in ${ } are filled in when it is sent.</div>
+    </div>
+    <button class="btn btn-primary" type="submit" name="action" value="send">Save and send the email</button>
+    <button class="btn btn-outline-secondary" type="submit" name="action" value="silent" formnovalidate>Continue without an email</button>
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:accommodation' slug=tournament.slug %}">Cancel</a>
+  </form>
+{% endcard %}
+{% endblock %}

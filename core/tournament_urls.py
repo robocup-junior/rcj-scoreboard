@@ -62,6 +62,7 @@ from core.views import (
     tournament,
     venue_screen,
     visa_letters,
+    volunteer_accommodation,
     volunteer_data,
     volunteer_form,
     volunteer_groups,
@@ -251,9 +252,9 @@ people_patterns = [
         name="accommodation_confirm",
     ),
     path(
-        "<int:pk>/accommodation/decline/",
-        accommodation.AccommodationDeclineView.as_view(),
-        name="accommodation_decline",
+        "<int:pk>/accommodation/no-bed/",
+        accommodation.AccommodationNoBedView.as_view(),
+        name="accommodation_no_bed",
     ),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
@@ -840,7 +841,7 @@ urlpatterns = [
     ),
     path(
         "volunteer/accommodation/",
-        volunteer_sections.VolunteerAccommodationView.as_view(),
+        volunteer_accommodation.VolunteerAccommodationView.as_view(),
         name="volunteer_accommodation",
     ),
     path(

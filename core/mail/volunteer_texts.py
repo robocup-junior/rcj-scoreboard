@@ -53,12 +53,15 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.WAITLISTED,
     Purpose.INFO_NEEDED,
     Purpose.WITHDRAWN,
+    Purpose.CVENT_INVITED,
+    Purpose.REGISTRATION_REMINDER,
+    Purpose.ACCOMMODATION_FORM,
+    Purpose.ACCOMMODATION_REMINDER,
     Purpose.DRAFT_REMINDER,
     Purpose.NOTICE_CHANGED,
     Purpose.CVENT_REGISTERED,
     Purpose.ACCOMMODATION_CONFIRMED,
     Purpose.BED_WAITLISTED,
-    Purpose.BED_DECLINED,
     Purpose.VISA_LETTER,
 )
 #: ``${my_page_url}`` of a mail about an application, and of one about a role or the approval
@@ -77,8 +80,17 @@ FILLS = (
     "reason",
     "next_step",
     "chat_note",
+    "letter_note",
+    "registered_note",
+    "registration_note",
+    "news",
     "due_date",
+    "dates",
     "nights",
+    "place",
+    "check_in",
+    "check_out",
+    "bed_details",
     "waiting",
     "count",
 )
@@ -175,6 +187,17 @@ def compose(
     )
 
 
+def _about_the_letter(subject: str, html: str) -> tuple[str, str]:
+    """The text "Registered, and visa letter" for the mail about a letter. An organizer's own text
+    may lack the places that name the letter, so they are put in: it is why the mail goes out."""
+    if "${news}" not in subject:
+        subject = "${news} ${tournament_name}"
+    if "${letter_note}" not in html:
+        greeting, end, rest = html.partition("</p>")
+        html = f"{greeting}{end}<p>${{letter_note}}</p>{rest}"
+    return subject, html
+
+
 def volunteer_mail(
     tournament,
     purpose,
@@ -183,6 +206,7 @@ def volunteer_mail(
     applicant=None,
     page: str = VOLUNTEER_PAGE,
     dedupe_key: str | None = None,
+    tags: tuple = (),
     **fill,
 ):
     """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``,
@@ -190,6 +214,8 @@ def volunteer_mail(
     ``${my_page_url}`` links ``page`` (``fill``: the other values :func:`compose` fills in)."""
     text = ensure_volunteer_texts(tournament)[purpose]
     language, subject, html = text_for(text, tournament, reader_language(tournament, reader))
+    if Purpose.VISA_LETTER in tags:
+        subject, html = _about_the_letter(subject, html)
     return compose(
         tournament,
         purpose,
@@ -200,6 +226,7 @@ def volunteer_mail(
         applicant=applicant,
         page=page,
         dedupe_key=dedupe_key,
+        tags=tags,
         **fill,
     )
 

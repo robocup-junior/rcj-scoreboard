@@ -197,9 +197,13 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
 STAYS = {
     *("id", "tournament", "user", "first_name", "last_name", "status", "created_at"),
     *("league_type", "disciplines", "group_league", "general_volunteer", "accommodation_block"),
-    "registration_support",
     *("applied_at", "applied_late", "join_link", "decided_by", "decided_at", "answered_at"),
-    *("handed_back_at", "info_asked_at", "chosen_at", "retraction_requested_at"),
+    *(
+        "handed_back_at",
+        "info_asked_at",
+        "chosen_at",
+        "retraction_requested_at",
+    ),
     *("note_changed_at", "referee_answers_changed_at", "wishes_changed_at"),
     *("privacy_notice", "privacy_notice_language", "privacy_notice_at"),
     *("retain_data_at", "other_events_at"),
@@ -273,9 +277,7 @@ def test_pre_registration_archive_forgets_the_symposium_answer_only_without_cons
     tournament, host_client, monkeypatch
 ):
     monkeypatch.delitem(retention.BLANK, "symposium_attending")
-    plain = PersonFactory(
-        tournament=tournament, symposium_attending=True, registration_support=True
-    )
+    plain = PersonFactory(tournament=tournament, symposium_attending=True)
     kept = PersonFactory(
         tournament=tournament, symposium_attending=True, retain_data_at=timezone.now()
     )
@@ -287,7 +289,7 @@ def test_pre_registration_archive_forgets_the_symposium_answer_only_without_cons
     kept.refresh_from_db()
     other.refresh_from_db()
     assert not plain.symposium_attending
-    assert plain.registration_support and kept.symposium_attending and other.symposium_attending
+    assert kept.symposium_attending and other.symposium_attending
 
     # The blanking query follows the blanked fields and the warnings.
     person = _blanked_person(tournament, wishes_changed_at=timezone.now())

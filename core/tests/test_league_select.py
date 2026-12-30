@@ -17,6 +17,7 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
 )
+from core.views import league as league_views
 from rescue.models import RescueLeagueConfig
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.stages.plan import StageSpec, create_stage_plan, knockout_spec
@@ -117,18 +118,16 @@ def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
     assert _messages(response) == ["Kept SO: in use since the page loaded."]
 
     # Same when the team arrives after the counts were read.
-    from core.views import league_select as league_select_views
-
     other = _catalog_league(tournament, "SEIR")
     page = host_client.get(_url(tournament))
-    real_picker_rows = league_select_views._picker_rows
+    real_picker_rows = league_views._picker_rows
 
     def picker_rows_then_a_team_arrives(*args, **kwargs):
         result = real_picker_rows(*args, **kwargs)
         TeamFactory(league=other)
         return result
 
-    monkeypatch.setattr(league_select_views, "_picker_rows", picker_rows_then_a_team_arrives)
+    monkeypatch.setattr("core.views.league_select._picker_rows", picker_rows_then_a_team_arrives)
     response = _save(host_client, tournament, ["SIR"], page=page)
     assert "SEIR" in _abbrevs(tournament)
     assert "Kept SEIR: in use since the page loaded." in _messages(response)

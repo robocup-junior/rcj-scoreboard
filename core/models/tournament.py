@@ -175,6 +175,24 @@ class Tournament(models.Model):
         db_default=False,
         help_text="On: the volunteer form asks who will attend it.",
     )
+    cvent_due_on = models.DateField(
+        "Register by",
+        null=True,
+        blank=True,
+        help_text="The last day to register. Nobody is withdrawn automatically after it.",
+    )
+    registration_reminder_days = models.PositiveSmallIntegerField(
+        "Registration reminder: days before the deadline",
+        null=True,
+        blank=True,
+        help_text="Empty: only when someone sends it.",
+    )
+    accommodation_reminder_days = models.PositiveSmallIntegerField(
+        "Accommodation reminder: days before the deadline",
+        null=True,
+        blank=True,
+        help_text="Empty: only when someone sends it.",
+    )
     volunteer_chat_url = models.URLField(
         "Discord invitation",
         blank=True,

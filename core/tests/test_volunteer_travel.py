@@ -98,12 +98,3 @@ def test_the_form_asks_only_for_the_support_the_tournament_offers(
     assert question not in VolunteerForm(tournament=public_tournament).fields
     setattr(public_tournament, switch, True)
     assert question in VolunteerForm(tournament=public_tournament).fields
-
-
-def test_an_accepted_volunteer_gives_the_travel_times_with_the_bed(public_tournament):
-    """Where beds are offered; elsewhere the application keeps asking for them."""
-    person = make_applicant(tournament=public_tournament, status="approved")
-    for beds in (False, True):
-        public_tournament.accommodation_enabled = beds
-        fields = VolunteerForm(tournament=public_tournament, person=person).fields
-        assert ("arrival_at" in fields) is not beds

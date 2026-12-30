@@ -93,6 +93,7 @@ TEMPLATES = (
     "join/requested.html",
     "join/slot_manager.html",
     "people/profile.html",
+    "people/accommodation_form.html",
     "people/volunteer_form.html",
     "people/volunteer_list.html",
     "calendar/_readonly_list.html",
@@ -196,6 +197,7 @@ PYTHON = (
     "core/people/checklist.py",
     "core/people/drafts.py::_closes",
     "core/people/groups.py::general_volunteers",
+    "core/people/next_steps.py",
     "core/people/withdraw.py",
     "core/people/consent.py::BUILT_IN_NOTICE,RETAIN_LABEL,OTHER_EVENTS_LABEL,BOXES_HELP",
     "core/people/models.py::EnglishLevel,Person.Gender,Person.Diet",
@@ -217,6 +219,7 @@ PYTHON = (
     "core/views/team.py::INSPECTION_LABELS,TeamListView,TournamentTeamListView",
     "core/views/tournament.py::TournamentDashboardView.get_context_data,"
     "TournamentDashboardView._public_context,TournamentDashboardView._my_tasks",
+    "core/views/volunteer_accommodation.py",
     "core/views/venue_screen.py::screen_context",
     "core/views/volunteer_data.py",
     "core/views/volunteer_form.py",

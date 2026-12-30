@@ -211,9 +211,11 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CALF-6, MV-1",
         "CK-CHOOSERS-01",
         "W3-B5",
-        "Everyone and Volunteer applications: name/email box instead of the People pick list",
+        "Everyone, Volunteer applications, Registration and Accommodation: name/email box instead "
+        "of the People pick list",
         _P + "people/_filter_controls.html:q",
         _P + "people/_application_filters.html:q",
+        _P + "people/_list_filters.html:q",
         "route:tournament:people.q",
         "route:soccer:people.q",
         "route:rescue:people.q",

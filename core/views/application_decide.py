@@ -48,6 +48,7 @@ from core.people.approvers import (
 from core.people.group_sport import GENERAL
 from core.people.groups import first_league, group_label, set_group, suggested_group
 from core.people.models import Person
+from core.people.next_steps import after_acceptance
 from core.people.referee_answers import may_see_answers
 from core.people.withdraw import withdraw
 from core.scopes import staff_snapshot
@@ -169,6 +170,7 @@ def _mails(person, action, outcome, note, message) -> list:
             person,
             outcome.newly,
             group=group_label(person),
+            next_step=partial(after_acceptance, person),
             message=message,
         )
     fill = partial(volunteer_mail, person.tournament, reader=person, applicant=person)

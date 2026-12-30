@@ -1,174 +1,269 @@
-"""Cvent system registration (Shape 7, ``core.people.registration``): who is in the Cvent file and
-in which columns, the button that records the file was sent, marking someone registered with
-the saved text, the checklist step, the form's two questions and the way back from a revert."""
+"""Registration at an international event: the Cvent file and the list that comes back, for the
+organizers (``core.people.registration``)."""
 
 import csv
+import datetime
 import io
-import re
 
 import pytest
-from django.contrib.messages import get_messages
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from django.utils import timezone
 
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import ensure_volunteer_texts, volunteer_mail_log
+from core.mail.volunteer_texts import address, ensure_volunteer_texts
+from core.models import RegistrationCase
+from core.people.accommodation import awaits_registration
 from core.people.approval_models import ApprovalMode
 from core.people.checklist import checklist
 from core.people.cvent_export import HEADERS, cvent_league, person_league
 from core.people.models import Person
-from core.people.registration import mark_registered
-from core.people.registration_models import RegistrationCase
+from core.people.registration import (
+    case_rows,
+    confirm_sent,
+    mark_registered,
+    remind_due,
+    set_state,
+    state_of,
+    symposium_people,
+)
+from core.people.registration_models import RegistrationCase as Case
 from core.people.service import give_role
-from core.people.visa_models import VisaLettersBy
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
     RoleFactory,
+    UserFactory,
     loc_member,
-    make_applicant,
 )
 from core.tests.join_link_discipline_boundary_helpers import setup_link
-from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import TICK
-from core.tests.volunteer_form_helpers import clear_cache as clear_cache
-from core.tests.volunteer_form_helpers import volunteer as volunteer
-from tests.helpers import make_caller
+from core.views.registration import page_leagues
 
 pytestmark = pytest.mark.django_db
-
-State = RegistrationCase.State
+State = Case.State
+Purpose = MailTemplate.Purpose
 
 
 @pytest.fixture
-def tour(public_tournament):
+def event(public_tournament):
     public_tournament.approval_mode = ApprovalMode.INTERNATIONAL
     public_tournament.visa_letters_offered = True
-    public_tournament.save(update_fields=["approval_mode", "visa_letters_offered"])
+    public_tournament.cvent_due_on = timezone.localdate() + datetime.timedelta(days=5)
+    public_tournament.save()
     return public_tournament
 
 
-@pytest.fixture
-def organizer(tour):
-    return make_caller("host", tour)
+def accepted(event, **fields):
+    return PersonFactory(
+        tournament=event, status="approved", **{"region": "japan", "country": "", **fields}
+    )
 
 
-@pytest.fixture
-def exec_(organizer):
-    return signed_in(organizer)
+def url(event, name="registration"):
+    return reverse(f"tournament:{name}", kwargs={"slug": event.slug})
 
 
-def _accepted(tour, **fields):
-    return PersonFactory(tournament=tour, status=Person.Status.APPROVED, **fields)
+def state(person):
+    return state_of(type(person).objects.get(pk=person.pk))
 
 
-def _url(tour, name="tournament:registration"):
-    return reverse(name, kwargs={"slug": tour.slug})
+def mailed(person, purpose):
+    rows = OutboundEmail.objects.filter(to_email=address(person))
+    return sum(purpose.value in row.types for row in rows)
 
 
-def _file(client, tour):
-    return _download(client, _url(tour, "tournament:registration_export"))
+def file_rows(client, event):
+    page = client.get(url(event))
+    download = client.get(
+        url(event, "registration_export"), {"download_id": page.context["download_id"]}
+    )
+    content = b"".join(download) if download.streaming else download.content
+    rows = csv.DictReader(io.StringIO(content.decode("utf-8-sig")))
+    return page.context["download_id"], list(rows)
 
 
-def _download(client, url):
-    response = client.get(url)
-    assert response["Content-Disposition"].endswith('_volunteer_registration.csv"')
-    return response.content
-
-
-def _download_from_page(client, page):
-    """Follow the rendered download link and keep the confirmation field from the same tab."""
-    html = page.content.decode()
-    url = re.search(r'href="([^"]+[?]download_id=[^"]+)"', html)[1]
-    _download(client, url)
-    return re.search(r'name="download_id" value="([^"]+)"', html)[1]
-
-
-def test_a_file_is_out_of_date_once_someone_in_it_asks_for_a_letter(exec_, tour):
-    tour.visa_letters_by = VisaLettersBy.CVENT
-    tour.save()
-    person = _accepted(tour, registration_support=True)
-    _download_from_page(exec_, exec_.get(_url(tour)))
-    assert exec_.get(_url(tour)).context["downloads"][0]["file_changed"] is False
-    person.visa_letter = True
-    person.save()
-    assert exec_.get(_url(tour)).context["downloads"][0]["file_changed"] is True
-
-
-def test_a_file_from_before_the_letters_column_leaves_what_cvent_knows(exec_, tour):
-    person = _accepted(tour, registration_support=True, visa_letter=True)
-    old = _download_from_page(exec_, exec_.get(_url(tour)))
-    session = exec_.session
-    del session[f"cvent_downloads:{tour.pk}"][old]["letters"]
-    session.save()
-    new = _download_from_page(exec_, exec_.get(_url(tour)))
-
-    for download_id in (new, old):
-        exec_.post(_url(tour), {"action": "sent", "download_id": download_id})
-        assert RegistrationCase.objects.get(person=person).letter_passed_on
-
-
-def _rows(content):
-    return list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
-
-
-def test_the_file_lists_accepted_volunteers_in_the_slot_managers_columns(exec_, tour):
-    asked = _accepted(tour, last_name="Asked", registration_support=True)
-    added = _accepted(tour, last_name="Added")
-    RegistrationCase.objects.create(person=added, added_by=None)
-    sent = _accepted(tour, last_name="Sent", registration_support=True)
-    RegistrationCase.objects.create(person=sent, state=State.SENT)
-    done = _accepted(tour, last_name="Done", registration_support=True)
+def test_the_file_lists_who_registers_in_cvent(event, host_client):
+    loc_member(event, "australia")
+    abroad = accepted(event, visa_letter=True)
+    accepted(event, region="australia")  # local: the LOC registers them
+    accepted(event, travelling_with_team=True)  # registers with the team
+    done = accepted(event)
     RegistrationCase.objects.create(person=done, state=State.REGISTERED)
-    _accepted(tour, last_name="Silent")
-    PersonFactory(tournament=tour, status="applied", last_name="Waiting", registration_support=True)
+    PersonFactory(tournament=event, status="applied", region="japan")
+    listed = [row.person for row in case_rows(event, open_only=True)]
+    assert abroad in listed
+    assert done not in listed
+    assert not [p for p in listed if p.region == "australia" or p.travelling_with_team]
 
-    # Accepted volunteers who need it and are not registered.
-    rows = _rows(_file(exec_, tour))
-    assert [row[0] for row in rows[1:]] == ["Added", "Asked", "Sent"]
-    assert [row[HEADERS.index("CVENT_Status")] for row in rows[1:]] == [
-        "Pending",
-        "Pending",
-        "Processing",
-    ]
-    # Downloading records nothing: no case was made for the one who only asked.
-    assert not RegistrationCase.objects.filter(person=asked).exists()
 
-    # The columns, the league of the one role, and a volunteer with roles in two sports having none.
-    rescue = LeagueFactory(tournament=tour, name="Rescue Line", league_type="rescue")
-    person = _accepted(
-        tour,
-        first_name="Ann",
-        last_name="=HYPERLINK(1)",
-        email="ann@example.test",
-        country="US",
-        registration_support=True,
-    )
-    give_role(person, RoleFactory(tournament=tour, league=rescue))
-    _accepted(tour, last_name="Nowhere", country="", registration_support=True)
+def test_after_the_upload_they_are_in_cvent_and_told_to_register(event, host_client):
+    person = accepted(event)
+    download_id, rows = file_rows(host_client, event)
+    assert address(person) in [row["Email Address"] for row in rows]
+    assert rows[0]["Work Country"] == "Japan"  # from their region: nobody asks for the country
+    host_client.post(url(event), {"action": "sent", "download_id": download_id})
+    assert state(person) == State.SENT
+    assert mailed(person, Purpose.CVENT_INVITED) == 1
+    event.registration_reminder_days = 7
+    assert remind_due(event, timezone.now()) == 0  # that email named the day
 
-    content = _file(exec_, tour)
-    assert content.startswith("\ufeff".encode())
-    assert b'"Last Name","First Name"' in content and content.count(b"\r\n") == 6
-    header, *people = _rows(content)
-    assert header == list(HEADERS)
-    by_name = {row[0]: dict(zip(HEADERS, row, strict=True)) for row in people}
-    row = by_name["'=HYPERLINK(1)"]
-    assert (row["First Name"], row["Email Address"]) == ("Ann", "ann@example.test")
-    assert row["RoboCup League"] == "RoboCupJunior - Rescue League - Line"
-    assert row["Work Country"] == "USA"
-    assert (row["Registration Type"], row["RoboCup Organization Type"]) == (
-        "RoboCup Organization",
-        "Junior Volunteer",
+
+def test_who_is_registered_again_gets_no_second_email(event, django_capture_on_commit_callbacks):
+    person = accepted(event)
+    for _again in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            assert mark_registered(person, None, lambda went: None)
+        set_state(person, State.REQUESTED, None)
+    assert mailed(person, Purpose.CVENT_REGISTERED) == 1
+
+
+def test_a_problem_stays_out_of_cvent_until_an_organizer_settles_it(event, host_client):
+    person = accepted(event, user=UserFactory())
+    RegistrationCase.objects.create(person=person, state=State.PROBLEM, problem="Another name")
+    assert case_rows(event, open_only=True) == []
+    # Neither does a file from before the problem was found.
+    assert confirm_sent(event, [person.pk], [], None) == 0
+    assert state(person) == State.PROBLEM
+    [step] = [row for row in checklist(event, person.user) if row["step"].key == "cvent"]
+    assert "are checking your registration" in str(step["detail"])
+    host_client.post(url(event), {"action": "reset", "person": person.pk})
+    assert [row.person for row in case_rows(event, open_only=True)] == [person]
+
+
+@pytest.mark.parametrize("worked", [False, True], ids=["no case yet", "in Cvent"])
+@pytest.mark.parametrize("action", ["reset", "not_needed", "more_time"])
+def test_an_action_on_a_row_that_changed_since_is_refused(event, host_client, action, worked):
+    person = accepted(event)
+    if worked:
+        RegistrationCase.objects.create(person=person, state=State.SENT)
+    [row] = host_client.get(url(event)).context["rows"]
+    mark_registered(person, None, lambda went: None)
+    data = {"action": action, "person": person.pk, "due_on": event.cvent_due_on}
+    assert host_client.post(url(event), {**data, "token": row.token}).status_code == 409
+    case = RegistrationCase.objects.get()
+    assert case.state == State.REGISTERED and case.registered_at and not case.due_on
+
+
+def upload_list(client, event, content):
+    upload = SimpleUploadedFile("list.csv", content, content_type="text/csv")
+    page = client.post(url(event), {"action": "import", "list": upload}, follow=True)
+    return page.content.decode()
+
+
+def test_the_list_from_cvent_registers_who_matches_and_names_the_rest(event, host_client):
+    waits = accepted(event)
+    right = accepted(event, first_name="Ada", last_name="Lovelace")
+    wrong = accepted(event, first_name="Grace", last_name="Hopper")
+    content = (
+        "First Name,Last Name,Email Address,Registration Status\n"
+        f"Ada,Lovelace,{address(right)},Accepted\nAda,L.,{address(right)},Accepted\n"
+        f"Someone,Else,{address(wrong)},\n{waits.first_name},x,{address(waits)},Waitlisted\n"
+        "No,Body,nobody@example.test,Accepted\n"
     )
-    assert row["File"].endswith("_volunteer_registration.csv")
-    # No role: just RoboCupJunior; no country: empty.
-    assert (by_name["Nowhere"]["RoboCup League"], by_name["Nowhere"]["Work Country"]) == (
-        "RoboCupJunior",
-        "",
+    page = upload_list(host_client, event, content.encode())
+    # The second row of one person does not undo the first.
+    assert (state(right), state(wrong)) == (State.REGISTERED, State.PROBLEM)
+    assert state(waits) == State.REQUESTED  # not a status of someone registered
+    assert "nobody@example.test" in page and "Waitlisted (1)" in page
+    first = host_client.get(url(event)).context["rows"][0]
+    assert first.person == wrong
+    assert first.mismatch == {"what": "Name", "ours": "Grace Hopper", "cvent": "Someone Else"}
+
+
+def test_the_lists_are_filtered_and_name_the_leagues_short(event, league, host_client):
+    asks = accepted(event, first_name="Ada", visa_letter=True, group_league=league)
+    done = accepted(event, region="germany")
+    RegistrationCase.objects.create(person=done, state=State.REGISTERED)
+    for query, found in (
+        ({"q": "ada"}, asks),
+        ({"league": league.pk}, asks),
+        ({"region": "germany"}, done),
+        ({"letter": "asked"}, asks),
+        ({"state": "registered"}, done),
+    ):
+        rows = host_client.get(url(event), query).context["rows"]
+        assert [row.person for row in rows] == [found], query
+    assert page_leagues(asks) == {str(league.pk): league.name}
+
+
+def test_several_in_cvent_are_reminded_at_once(event, host_client):
+    people = [accepted(event) for _ in range(3)]
+    for person in people:
+        RegistrationCase.objects.create(person=person, state=State.SENT)
+    data = {"action": "remind_many", "cvent_people": [person.pk for person in people[:2]]}
+    host_client.post(url(event), data)
+    assert [mailed(person, Purpose.REGISTRATION_REMINDER) for person in people] == [1, 1, 0]
+
+
+def test_the_symposium_lists_only_the_accepted(event):
+    here = accepted(event, symposium_attending=True)
+    PersonFactory(tournament=event, status="applied", symposium_attending=True)
+    assert list(symposium_people(event)) == [here]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"Email Address\nada@example.test\x00\n",
+        b"Email Address\n" + b"a" * 200_000,
+        b"Email Address,Status of invitee\nada@example.test,Declined\n",
+        b"\xff\xfe",
+        b"",
+    ],
+)
+def test_a_list_that_cannot_be_read_says_so_and_registers_nobody(event, host_client, content):
+    person = accepted(event, email="ada@example.test")
+    assert "alert-danger" in upload_list(host_client, event, content)
+    assert state(person) == State.REQUESTED
+
+
+def test_local_volunteers_have_no_registration_here(event, client, host_client):
+    client.force_login(loc_member(event, "australia"))
+    local, abroad = accepted(event, region="australia"), accepted(event)
+    event.approval_groups.create(name="Everyone", region="global")  # from before
+    unlisted = accepted(event, region="global")  # "My country is not listed"
+    assert client.get(url(event)).status_code == 403
+    host_client.post(url(event), {"action": "registered", "person": local.pk})
+    states = [State.NOT_NEEDED, State.REQUESTED, State.REQUESTED]
+    assert [state(p) for p in (local, abroad, unlisted)] == states
+    listed = [row.person for row in case_rows(event)]
+    assert abroad in listed and local not in listed
+    # So their bed waits for nothing.
+    assert not awaits_registration(local) and awaits_registration(abroad)
+
+
+def test_a_reminder_goes_out_once_per_deadline_and_nobody_is_withdrawn_after_it(event):
+    event.registration_reminder_days = 7
+    event.save()
+    person = accepted(event)
+    RegistrationCase.objects.create(person=person, state=State.SENT)
+    for _again in range(2):
+        remind_due(event, timezone.now())
+    assert mailed(person, Purpose.REGISTRATION_REMINDER) == 1
+    event.cvent_due_on += datetime.timedelta(days=20)
+    event.save()
+    for days in (0, 20):
+        remind_due(event, timezone.now() + datetime.timedelta(days=days))
+    assert mailed(person, Purpose.REGISTRATION_REMINDER) == 2
+    event.cvent_due_on = timezone.localdate() - datetime.timedelta(days=3)
+    event.save()
+    remind_due(event, timezone.now())
+    person.refresh_from_db()
+    assert person.status == "approved"
+    assert [row.person for row in case_rows(event) if row.overdue] == [person]
+
+
+def test_more_time_is_for_one_volunteer(event, host_client):
+    event.cvent_due_on = timezone.localdate() - datetime.timedelta(days=3)
+    event.save()
+    one, other = accepted(event), accepted(event)
+    later = timezone.localdate() + datetime.timedelta(days=9)
+    host_client.post(
+        url(event), {"action": "more_time", "person": one.pk, "due_on": later.isoformat()}
     )
-    give_role(person, RoleFactory(tournament=tour, sport="soccer"))
-    assert person_league(person) == "RoboCupJunior"
+    assert [row.person for row in case_rows(event) if row.overdue] == [other]
 
 
 @pytest.mark.parametrize(
@@ -187,194 +282,101 @@ def test_league_names_take_cvents_form(name, expected):
     assert cvent_league(name) == expected
 
 
-def test_the_download_records_sent_and_removes_the_people_the_file_listed(exec_, organizer, tour):
-    # Recording before any download sends nobody.
-    early = _accepted(tour, registration_support=True)
-    response = exec_.post(_url(tour), {"action": "sent"})
-    assert [str(m) for m in get_messages(response.wsgi_request)] == [
-        "Download the Cvent file first."
-    ]
-    assert not RegistrationCase.objects.filter(person=early).exists()
-    early.delete()
+@pytest.mark.parametrize("auto", [True, False])
+def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
+    # An accepted volunteer who follows another sport's link sends the boxes as the page shows
+    # them: an untouched box must keep its answer, or Cvent no longer hears of it.
+    tournament, _, _, link, user = setup_link(client, "rescue", auto)
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.visa_letters_offered = tournament.symposium_enabled = True
+    tournament.save()
+    person = PersonFactory(
+        tournament=tournament,
+        status="approved",
+        user=user,
+        email=user.email,
+        first_name="Ava",
+        last_name="Helper",
+        region="australia",
+        visa_letter=True,
+        symposium_attending=True,
+    )
+    page = reverse("core:join_code", args=[link.code])
 
-    # Confirming sends only the people in the downloaded file.
-    listed = _accepted(tour, registration_support=True)
-    done = _accepted(tour, registration_support=True)
-    RegistrationCase.objects.create(person=done, state=State.REGISTERED)
-    waiting = PersonFactory(tournament=tour, status="applied", registration_support=True)
-    silent = _accepted(tour)
+    form = client.get(page).context["form"]
+    asked = ("visa_letter", "symposium_attending")
+    shown = {name: "on" for name in asked if form[name].value()}
+    sent = client.post(
+        page, {"first_name": "Ava", "last_name": "Helper", "region": "australia", **TICK, **shown}
+    )
 
-    first = _download_from_page(exec_, exec_.get(_url(tour)))
-    # Accepted and added after the first download, then exported in another tab.
-    waiting.status = Person.Status.APPROVED
-    waiting.save(update_fields=["status"])
-    exec_.post(_url(tour), {"action": "add", "person": silent.pk})
-    second_tab = exec_.get(_url(tour))
-    assert second_tab.context["downloads"][0]["file_changed"] is True
-    second = _download_from_page(exec_, second_tab)
-    # A duplicate tab with the first link must not replace its original snapshot.
-    exec_.get(_url(tour, "tournament:registration_export"), {"download_id": first})
-    exec_.post(_url(tour), {"action": "sent", "download_id": first})
+    assert sent.status_code == 302
+    person.refresh_from_db()
+    assert person.visa_letter and person.symposium_attending
 
-    listed.refresh_from_db()
-    assert (listed.registration.state, listed.registration.sent_by) == (State.SENT, organizer)
-    assert RegistrationCase.objects.get(person=done).state == State.REGISTERED
-    assert not RegistrationCase.objects.filter(person=waiting).exists()
-    assert RegistrationCase.objects.get(person=silent).state == State.REQUESTED
-    # The record used up the download: a second click records nothing.
-    exec_.post(_url(tour), {"action": "sent", "download_id": first})
-    assert RegistrationCase.objects.filter(state=State.SENT).count() == 1
-    exec_.post(_url(tour), {"action": "sent", "download_id": second})
-    assert RegistrationCase.objects.get(person=waiting).state == State.SENT
-    assert RegistrationCase.objects.get(person=silent).state == State.SENT
 
-    # An added volunteer comes off again until the file was sent; asking is on the list already.
-    added, asked = _accepted(tour), _accepted(tour, registration_support=True)
-    for person in (added, asked):
-        exec_.post(_url(tour), {"action": "add", "person": person.pk})
-    assert RegistrationCase.objects.get(person=added).added_by == organizer
-    assert not RegistrationCase.objects.filter(person=asked).exists()
-    exec_.post(_url(tour), {"action": "remove", "person": added.pk})
-    assert not RegistrationCase.objects.filter(person=added).exists()
-    exec_.post(_url(tour), {"action": "add", "person": added.pk})
-    download_id = _download_from_page(exec_, exec_.get(_url(tour)))
-    exec_.post(_url(tour), {"action": "sent", "download_id": download_id})
-    exec_.post(_url(tour), {"action": "remove", "person": added.pk})
-    assert RegistrationCase.objects.get(person=added).state == State.SENT
+def test_the_file_has_cvents_columns_and_no_cell_that_runs_a_formula(event, host_client):
+    line = LeagueFactory(tournament=event, name="Rescue Line", league_type="rescue")
+    person = accepted(
+        event, first_name="Ann", last_name="=HYPERLINK(1)", country="US", group_league=None
+    )
+    give_role(person, RoleFactory(tournament=event, league=line))
+    accepted(event, last_name="Nowhere", region="")
 
-    # Every symposium answer is counted.
-    only = _accepted(tour, last_name="Only", symposium_attending=True)
-    both = _accepted(tour, last_name="Both", symposium_attending=True, registration_support=True)
-    assert exec_.get(_url(tour)).context["symposium"] == [both, only]
+    _download_id, rows = file_rows(host_client, event)
+
+    assert [list(row) for row in rows] == [list(HEADERS)] * 2
+    by_name = {row["Last Name"]: row for row in rows}
+    row = by_name["'=HYPERLINK(1)"]
+    assert (row["First Name"], row["Work Country"]) == ("Ann", "USA")
+    assert row["RoboCup League"] == "RoboCupJunior - Rescue League - Line"
+    assert row["Registration Type"] == "RoboCup Organization"
+    # No role: just RoboCupJunior; no country and no region: empty.
+    nowhere = by_name["Nowhere"]
+    assert (nowhere["RoboCup League"], nowhere["Work Country"]) == ("RoboCupJunior", "")
+    give_role(person, RoleFactory(tournament=event, sport="soccer"))
+    assert person_league(person) == "RoboCupJunior"  # roles in two sports
 
 
 def test_marking_registered_sends_the_saved_text_once(
-    exec_, organizer, tour, monkeypatch, django_capture_on_commit_callbacks
+    event, host_client, monkeypatch, django_capture_on_commit_callbacks
 ):
-    text = ensure_volunteer_texts(tour)[MailTemplate.Purpose.CVENT_REGISTERED]
+    text = ensure_volunteer_texts(event)[Purpose.CVENT_REGISTERED]
     text.subject = "In Cvent now"
     text.save()
-    person = _accepted(tour, email="reg@example.test", registration_support=True)
-    # Only someone on the list can be marked registered.
-    silent = _accepted(tour)
-    exec_.post(_url(tour), {"action": "registered", "person": silent.pk})
-    assert not RegistrationCase.objects.exists()
-    assert not mail.outbox
-
+    twice = accepted(event)
+    # Two clicks at once: both read the case before either saved.
+    first, second = (Person.objects.get(pk=twice.pk) for _ in "ab")
     with django_capture_on_commit_callbacks(execute=True):
-        exec_.post(_url(tour), {"action": "registered", "person": person.pk})
-    again = exec_.post(_url(tour), {"action": "registered", "person": person.pk})
-    assert [str(m) for m in get_messages(again.wsgi_request)][-1] == (
-        f"{person.full_name} is registered already."
-    )
-    case = RegistrationCase.objects.get(person=person)
-    assert (case.state, case.registered_by) == (State.REGISTERED, organizer)
-    assert [(m.to, m.subject) for m in mail.outbox] == [(["reg@example.test"], "In Cvent now")]
-
-    # Two clicks at once register and send once: both requests read the case as sent before
-    # either saved; the second, once it holds the person's lock, reads the case again.
-    mail.outbox.clear()
-    twice = _accepted(tour, email="twice@example.test", registration_support=True)
-    RegistrationCase.objects.create(person=twice, state=State.SENT)
-    first, second = (Person.objects.select_related("registration").get(pk=twice.pk) for _ in "ab")
-    outcomes = []
-    with django_capture_on_commit_callbacks(execute=True):
-        changed = [mark_registered(copy, organizer, outcomes.append) for copy in (first, second)]
+        changed = [mark_registered(copy, None, lambda went: None) for copy in (first, second)]
     assert changed == [True, False]
-    assert outcomes == [True]
-    assert [m.to for m in mail.outbox] == [["twice@example.test"]]
+    assert [(m.to, m.subject) for m in mail.outbox] == [([address(twice)], "In Cvent now")]
 
-    # A failed registered mail can be sent again once.
+    # One that could not be sent goes out again, once.
     mail.outbox.clear()
-    retry = _accepted(tour, email="again@example.test", registration_support=True)
+    retry = accepted(event)
 
     def down(backend, messages):
         raise OSError("mail server down")
 
     with monkeypatch.context() as broken, django_capture_on_commit_callbacks(execute=True):
         broken.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", down)
-        exec_.post(_url(tour), {"action": "registered", "person": retry.pk})
-    assert 'value="resend"' in exec_.get(_url(tour)).content.decode()
-    # The second click finds the first one's mail on its way and sends nothing.
+        host_client.post(url(event), {"action": "registered", "person": retry.pk})
+    assert state(retry) == State.REGISTERED
+    assert 'value="resend"' in host_client.get(url(event)).content.decode()
     with django_capture_on_commit_callbacks(execute=True):
-        exec_.post(_url(tour), {"action": "resend", "person": retry.pk})
-        exec_.post(_url(tour), {"action": "resend", "person": retry.pk})
-    assert [m.to for m in mail.outbox] == [["again@example.test"]]
-    # Both tries are in the e-mail send log, newest first.
-    assert [m.status for m in volunteer_mail_log(tour)][:2] == [
-        OutboundEmail.Status.SENT,
-        OutboundEmail.Status.ERROR,
-    ]
-    assert 'value="resend"' not in exec_.get(_url(tour)).content.decode()
-
-    # A regular tournament records nothing.
-    tour.approval_mode = ApprovalMode.REGULAR
-    tour.save(update_fields=["approval_mode"])
-    regular = _accepted(tour, registration_support=True)
-    count = RegistrationCase.objects.count()
-    assert exec_.post(_url(tour), {"action": "registered", "person": regular.pk}).status_code == 403
-    assert RegistrationCase.objects.count() == count
+        for _click in range(2):
+            host_client.post(url(event), {"action": "resend", "person": retry.pk})
+    assert [m.to for m in mail.outbox] == [[address(retry)]]
+    assert 'value="resend"' not in host_client.get(url(event)).content.decode()
 
 
-def test_the_sidebar_links_the_page_for_the_organizers_only(exec_, tour):
-    def labels(client, name):
-        return [item["label"] for item in client.get(_url(tour, name)).context["nav_people"]]
+def test_the_sidebar_links_the_page_for_the_organizers_only(event, host_client, client):
+    def labels(caller):
+        page = caller.get(url(event, "dashboard"))
+        return [item["label"] for item in page.context["nav_people"]]
 
-    assert "Cvent registration" in labels(exec_, "tournament:registration")
-    loc = labels(signed_in(loc_member(tour)), "tournament:dashboard")
-    assert "Volunteer applications" in loc and "Cvent registration" not in loc
-
-
-def _steps(tour, user):
-    return {row["step"].key: row["state"] for row in checklist(tour, user)}
-
-
-def test_the_checklist_step_shows_for_who_asked_or_was_added(tour, exec_):
-    asked = make_applicant(
-        tournament=tour, status="approved", registration_support=True, referee=False
-    )
-    silent = make_applicant(tournament=tour, status="approved", referee=False)
-    assert _steps(tour, asked.user)["cvent"] == "waiting"
-    assert "cvent" not in _steps(tour, silent.user)
-
-    exec_.post(_url(tour), {"action": "add", "person": silent.pk})
-    assert _steps(tour, silent.user)["cvent"] == "waiting"
-    exec_.post(_url(tour), {"action": "registered", "person": asked.pk})
-    assert _steps(tour, asked.user)["cvent"] == "done"
-
-    tour.approval_mode = ApprovalMode.REGULAR
-    tour.save(update_fields=["approval_mode"])
-    assert "cvent" not in _steps(tour, asked.user)
-
-
-@pytest.mark.parametrize("auto", [True, False])
-def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
-    # An accepted volunteer who follows another sport's link sends the boxes as the page shows
-    # them: an untouched box must keep its answer, or they drop off the Cvent list.
-    tournament, _, _, link, user = setup_link(client, "rescue", auto)
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.visa_letters_offered = tournament.symposium_enabled = True
-    tournament.save()
-    person = _accepted(
-        tournament,
-        user=user,
-        email=user.email,
-        first_name="Ava",
-        last_name="Helper",
-        region="australia",
-        registration_support=True,  # from when the form asked for it
-        visa_letter=True,
-        symposium_attending=True,
-    )
-    url = reverse("core:join_code", args=[link.code])
-
-    form = client.get(url).context["form"]
-    asked = ("visa_letter", "symposium_attending")
-    shown = {name: "on" for name in asked if form[name].value()}
-    sent = client.post(
-        url, {"first_name": "Ava", "last_name": "Helper", "region": "australia", **TICK, **shown}
-    )
-
-    assert sent.status_code == 302
-    person.refresh_from_db()
-    assert person.registration_support and person.visa_letter and person.symposium_attending
+    assert "Registration" in labels(host_client)
+    client.force_login(loc_member(event))
+    loc = labels(client)
+    assert "Volunteer applications" in loc and "Registration" not in loc

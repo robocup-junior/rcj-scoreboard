@@ -96,7 +96,8 @@ def host_regions(tournament) -> frozenset[str]:
     """The LOC's regions: a volunteer from one is local to an international event."""
     if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
         return frozenset()
-    return frozenset(tournament.approval_groups.exclude(region="").values_list("region", flat=True))
+    regions = tournament.approval_groups.values_list("region", flat=True)
+    return frozenset(regions) - {"", GLOBAL}
 
 
 def deciding_regions(tournament) -> frozenset[str]:

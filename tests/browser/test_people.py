@@ -76,7 +76,7 @@ def test_ck_vol_52_apply_ranked_then_accept_and_send_to_a_league(page, context, 
     page.get_by_role("button", name="Send application", exact=True).click()
     expect(page.locator("[data-waiting]")).to_be_visible()
 
-    LeagueFactory(tournament=tournament, name="Second League", league_type="rescue")
+    LeagueFactory(tournament=tournament, name="Second League")
     _sign_in(context, live_server, smoke.host)
     page.goto(_url("applications", tournament))
     expect(

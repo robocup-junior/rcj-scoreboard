@@ -684,6 +684,8 @@ def _copy_accommodation(source, target, roles, report) -> None:
             name=block.name,
             translations=deepcopy(block.translations),
             beds=block.beds,
+            address=block.address,
+            details=block.details,
             is_default=block.is_default,
         )
     if not blocks:

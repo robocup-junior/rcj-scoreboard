@@ -7,11 +7,9 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.people.accommodation_models import AccommodationBlock
+from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
 from core.people.models import Person
-from core.tests.factories import PersonFactory, UserFactory
-from core.tests.test_accommodation import _bed
-from tests.browser.test_people import _sign_in
+from core.tests.factories import PersonFactory
 
 THU, FRI, SAT = "2027-04-08", "2027-04-09", "2027-04-10"
 
@@ -37,21 +35,23 @@ def tour(smoke):
     return tournament
 
 
-def _url(name, tournament):
-    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+def _url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
 
 
 def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_picker_says_stays(
-    host_page, context, live_server, tour
+    host_page, tour
 ):
     page = host_page
-    # Stage 1 (host): the Blocks tab says the beds of the total no block holds, night by night.
+    # Stage 1: the Blocks tab says the beds of the total no block holds, night by night.
     AccommodationBlock.objects.create(
         tournament=tour, name="Everyone else", beds=1, is_default=True
     )
     AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=2)
-    person = PersonFactory(tournament=tour, status=Person.Status.APPROVED, user=UserFactory())
-    bed = _bed(person, nights=[THU])
+    person = PersonFactory(tournament=tour, status=Person.Status.APPROVED)
+    AccommodationRequest.objects.create(
+        person=person, nights=[THU], state="asked", travel_mode="car", room="any"
+    )
     page.goto(_url("accommodation_blocks", tour))
     said = page.locator("#accommodation-unblocked")
 
@@ -76,32 +76,26 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
 
     expect(said).to_be_hidden()
 
-    # Stage 2 (a volunteer): the nights picker says the ticked nights as stays.
-    _sign_in(context, live_server, person.user)
-    page.goto(_url("volunteer_form", tour) + "#accommodation")
+    # Stage 2: the nights picker of the decision says the ticked nights as stays.
+    page.goto(_url("accommodation_confirm", tour, pk=person.pk))
     picker = page.locator("[data-nights-picker]")
 
     def bar(night):
         return picker.locator(".nights-bar", has=page.locator(f"input[value='{night}']"))
 
-    expect(picker.locator(".nights-said")).to_have_text("1 night: Thu 8 \u2013 Fri 9.")
+    expect(picker.locator(".nights-said")).to_contain_text(
+        "Confirming 1 night: Thu 8 \u2013 Fri 9."
+    )
 
     bar(SAT).click()
 
-    expect(picker.locator(".nights-said")).to_have_text(
-        "2 nights: Thu 8 \u2013 Fri 9 and Sat 10 \u2013 Sun 11."
+    expect(picker.locator(".nights-said")).to_contain_text(
+        "Confirming 2 nights: Thu 8 \u2013 Fri 9 and Sat 10 \u2013 Sun 11."
     )
     expect(bar(FRI).locator(".nights-mark")).to_have_text("no bed")
 
     bar(FRI).click()
 
-    expect(picker.locator(".nights-said")).to_have_text("3 nights: Thu 8 \u2013 Sun 11.")
-
-    # A night saved before the days changed stands apart: it ends the next morning.
-    bed.nights = ["2027-04-05", THU]
-    bed.save()
-    page.reload()
-
-    expect(picker.locator(".nights-said")).to_have_text(
-        "2 nights: Mon 5 \u2013 Tue 6 and Thu 8 \u2013 Fri 9."
+    expect(picker.locator(".nights-said")).to_contain_text(
+        "Confirming 3 nights: Thu 8 \u2013 Sun 11."
     )

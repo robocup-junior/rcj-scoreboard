@@ -1,5 +1,6 @@
-"""Volunteer application settings: the kind of event, draft reminders, visa letters, the
-Symposium, the chat link and the On site switches (check-in, food vouchers).
+"""Volunteer application settings: the kind of event, draft reminders, registration and
+accommodation reminders, visa letters, the Symposium, the chat link and the On site switches
+(check-in, food vouchers). What the form asks and offers: ``core.forms.volunteer_form_settings``.
 
 Whether visa letters are offered at all is the admins' to say; who sends them is the organizers'.
 A draft reminder waits at least a day. Turning check-in on gives a tournament without check-in
@@ -19,6 +20,9 @@ from core.people.onsite import copy_site_points
 from core.people.response_times import KINDS
 from core.web.widgets import PickList
 
+#: Settings only an international event has.
+INTERNATIONAL_ONLY = ("cvent_due_on", "registration_reminder_days", "visa_letters_by")
+
 
 class ApplicationRulesForm(ModelForm):
     # Empty still turns the reminder off.
@@ -29,6 +33,9 @@ class ApplicationRulesForm(ModelForm):
         fields = (
             "approval_mode",
             "draft_reminder_days",
+            "cvent_due_on",
+            "registration_reminder_days",
+            "accommodation_reminder_days",
             "visa_letters_offered",
             "visa_letters_by",
             "symposium_enabled",
@@ -39,6 +46,7 @@ class ApplicationRulesForm(ModelForm):
         widgets = {
             "approval_mode": PickList(single=True, label="Kind of tournament"),
             "visa_letters_by": PickList(single=True, label="Who sends visa letters?"),
+            "cvent_due_on": forms.DateInput(attrs={"type": "date"}),
         }
 
     def __init__(self, *args, admin: bool, **kwargs):
@@ -46,7 +54,8 @@ class ApplicationRulesForm(ModelForm):
         if not admin:
             del self.fields["visa_letters_offered"]
         if self.instance.approval_mode != ApprovalMode.INTERNATIONAL:
-            del self.fields["visa_letters_by"]  # only there can Cvent send them
+            for name in INTERNATIONAL_ONLY:
+                del self.fields[name]
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs["class"] = "form-check-input d-block"

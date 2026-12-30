@@ -5,7 +5,7 @@ from django.urls import URLResolver, get_resolver
 from core import mixins
 from core.mixins import SiteAdminRequiredMixin
 from core.views.application_decide import _ApplicationDeciderMixin
-from core.views.registration import CventCasesGate
+from core.views.registration import RegistrationGate
 from core.views.role_setup import RolesPageGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
@@ -37,7 +37,7 @@ GATES = (
     _ScoreMixin,
     _ApplicationDeciderMixin,
     RolesPageGate,
-    CventCasesGate,
+    RegistrationGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -387,12 +387,12 @@ EXPECTED_GATES = {
         "tournament:role_permissions",
     },
     "RoleRequiredMixin(has_required_role=VisaLettersView)": {"tournament:visa_letters"},
-    "RoleRequiredMixin(has_required_role=BedConfirmersGate)": {
+    "RoleRequiredMixin(has_required_role=ConfirmerGate)": {
         "tournament:accommodation",
         "tournament:accommodation_confirm",
-        "tournament:accommodation_decline",
+        "tournament:accommodation_no_bed",
     },
-    "CventCasesGate": {"tournament:registration", "tournament:registration_export"},
+    "RegistrationGate": {"tournament:registration", "tournament:registration_export"},
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
         "tournament:qualification_create",
         "tournament:qualification_delete",

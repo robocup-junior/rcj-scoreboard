@@ -879,6 +879,32 @@ unarchiving restores cleared answers.
   about motivation, and the history with robotics and the dietary and special requirements saved
   in profiles are lost.
 
+## Notes for the registration and accommodation release (migration core 0034_registration_and_accommodation)
+
+- **Before merging** (a merge deploys): download the Cvent file of each running international
+  tournament. The file then holds every accepted volunteer who still has to register, not only those
+  who asked for help. The old answer about help with the registration, and who added a volunteer to
+  the list, are deleted, so the old list cannot be made again.
+- **After deploying:** on Volunteer applications → Settings, set the day to register by and the days
+  before a deadline when a reminder goes out. While they are empty, reminders go out only when an
+  organizer sends them. The accommodation form is open only for those who already asked for a bed.
+  Open it for everyone else on the Accommodation page. Those who already asked have not said how
+  they travel, so their beds are confirmed one by one, not several at once.
+- **What else changes in the data:** everyone who asked for a bed has answered that they need one,
+  from the first to the last night they asked for. Saved email texts that nobody edited give way to
+  the new standard ones. An edited text about a declined bed or a visa letter becomes an ordinary
+  template that no email uses any more: "No bed" and "Registered, and visa letter" take over. Copy
+  the wording you want to keep into those. An edited text of the old waiting list for a bed is now
+  "No bed", which is also sent to who gets no bed at all, so check that it fits both. A bed confirmed
+  before stays confirmed, also when its volunteer is not registered. Each tournament where `0034`
+  changed data gets one audit log entry.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds
+  a core migration, written by `makemigrations core` on the restored models. Before it changes the
+  states of beds and registrations, it has to give those the old code does not know (form open, not
+  needed, problem) an old one. The deadlines, the way of travelling, the room preference, the
+  address and room details of the blocks, what did not match in Cvent and the old answer about help
+  with the registration do not come back. Nights, tickets and special requests stay. Emails already sent stay sent.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the

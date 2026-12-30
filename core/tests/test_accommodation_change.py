@@ -1,33 +1,31 @@
-"""Beds after the first yes (Shape 4, sheets 19 and 20): a change to a confirmed bed is final at
-once, and one of only the block opens a message to the volunteer; nights with beds of their own;
-the beds asked for beside the allocated ones; and a confirmed bed whose roles move to another
-block."""
+"""Beds after the first yes: a change to a confirmed bed is final at once; nights with beds of
+their own; the beds asked for beside the allocated ones; a confirmed bed whose roles move to another
+block; and what the LOC writes to volunteers."""
 
 import datetime
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from core.audience import to_values
 from core.mail.models import Mailing, OutboundEmail
-from core.people.accommodation import Ledger, NeedsConfirm, confirm
-from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
+from core.people.accommodation import Ledger, NeedsConfirm, confirm, set_block
+from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
 from core.people.approval_models import ApprovalMode
+from core.people.registration_models import RegistrationCase
 from core.people.service import give_role, take_role
 from core.scopes import staff_snapshot
 from core.setup.todo import tournament_todo
 from core.tests.factories import RoleFactory, UserFactory, loc_member
+from core.tests.person_page_helpers import post_person_page
 from core.tests.retract_helpers import signed_in
-from core.tests.test_accommodation import (
-    _accepted,
-    _bed,
-    _blocks_post,
-    _member,
-    _row,
-    _url,
-)
+from core.tests.test_accommodation import _blocks_post, _row
+from core.tests.test_accommodation import accepted as _accepted
+from core.tests.test_accommodation import member as _member
+from core.tests.test_accommodation import url as _url
 
 
 def _block_items(tour, user):
@@ -60,6 +58,14 @@ def tour(public_tournament):
     return tour
 
 
+def _bed(person, nights=(THU,)):
+    """What ``person`` answered: a bed on ``nights``; their registration is complete."""
+    RegistrationCase.objects.create(person=person, state=RegistrationCase.State.REGISTERED)
+    return AccommodationRequest.objects.create(
+        person=person, answer="needed", travel_mode="bus", nights=list(nights)
+    )
+
+
 def _confirmed(tour, nights):
     """A bed confirmed on ``nights``, its email sent."""
     bed = _bed(_accepted(tour), nights=nights)
@@ -80,7 +86,7 @@ def test_a_change_of_the_nights_is_final_at_once_and_mailed(tour):
     assert (bed.state, bed.confirmed_nights) == (State.CONFIRMED, [FRI, SAT])
     [sent] = mail.outbox
     assert sent.to == [bed.person.user.email]
-    assert "is confirmed for 2 nights: Fri 9 \u2013 Sun 11 Apr." in sent.body
+    assert "2 nights: Fri 9 \u2013 Sun 11 Apr" in sent.body
 
 
 def test_a_night_with_beds_of_its_own_holds_that_many_and_the_others_keep_the_usual(
@@ -149,7 +155,7 @@ def test_the_overview_shows_the_beds_asked_for_beside_the_allocated_ones(tour, h
         (0, 0, 2),
         (0, 0, 2),
     ]
-    assert "+2 pending confirmation, 1 over" in page
+    assert "+2 pending, 1 over" in page
 
 
 def _to_volunteers(*people) -> dict:
@@ -163,31 +169,6 @@ def _to_volunteers(*people) -> dict:
         "action": "send_now",
         "confirm_recipients": str(len(people)),
     }
-
-
-def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_the_loc_can_send(tour):
-    everyone = AccommodationBlock.objects.get(tournament=tour)
-    judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
-    bed = _confirmed(tour, [THU])
-    loc = signed_in(loc_member(tour))
-    post = {"decision": "change", "block": str(judges.pk), "nights": [THU]}
-
-    response = loc.post(_url(tour, "accommodation_confirm", pk=bed.person.pk), post)
-
-    bed.refresh_from_db()
-    assert (bed.block_id, bed.confirmed_nights) == (judges.pk, [THU])
-    assert mail.outbox == []
-    assert response.url == f"{_url(tour, 'mail_compose')}?bed_moved={bed.pk}&was={everyone.pk}"
-    page = loc.get(response.url)
-    initial = page.context["form"].initial
-    assert initial["audience"]["sections"] == [
-        {"kind": "volunteers", "discipline": None, "all": False, "people": [bed.person.pk]}
-    ]
-    assert "was in Everyone else and is now in Judges" in initial["html_body"]
-    assert "Save as draft" not in page.content.decode()
-    sent = loc.post(_url(tour, "mail_compose"), _to_volunteers(bed.person.pk))
-    assert sent.url == _url(tour, "mail_compose")
-    assert [m.to for m in mail.outbox] == [[bed.person.email]]
 
 
 def test_the_loc_without_mail_rights_writes_to_volunteers_but_saves_no_draft(tour, host_client):
@@ -244,7 +225,8 @@ def test_the_audit_log_keeps_neither_the_note_of_a_decision_nor_a_ticket_s_name(
 ):
     settings.MEDIA_ROOT = tmp_path
     ticket = SimpleUploadedFile("Jane-Doe-LH123.pdf", b"%PDF-1.4", "application/pdf")
-    bed = _bed(_accepted(tour), nights=[THU, FRI], uploads=[ticket])
+    bed = _bed(_accepted(tour), nights=[THU, FRI])
+    ProofFile.objects.create(request=bed, file=ticket, original_name=ticket.name, size=ticket.size)
     bed.files.get().delete()
 
     confirm(bed, by=UserFactory(), nights=[FRI, SAT], note="Room 12 with Anna")
@@ -300,3 +282,27 @@ def test_a_block_whose_roles_changed_since_the_page_opened_is_not_saved(tour, ho
     assert response.status_code == 409
     everyone.refresh_from_db()
     assert everyone.name != "Hall A"
+
+
+def test_a_role_change_warns_that_the_picked_block_is_astray(tour, host_client):
+    soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=3)
+    role = RoleFactory(tournament=tour, name="Soccer", accommodation_block=soccer)
+    said = []
+    for page in ("people list", "person page"):
+        person = _member(tour, role)
+        set_block(person, soccer.pk)
+        _bed(person)
+        if page == "people list":
+            response = host_client.post(
+                _url(tour, "people_inline_assign"),
+                {"row": [person.pk], f"row_type_{person.pk}": person.league_type},
+                headers={"X-Requested-With": "fetch"},
+            )
+            said = [response.json()["message"]]
+        else:
+            response = post_person_page(host_client, tour, person, assigned_roles=[])
+            said = [str(message) for message in get_messages(response.wsgi_request)]
+
+        assert any(
+            "a block picked by hand, but their roles now name Everyone else" in s for s in said
+        ), page

@@ -1,5 +1,7 @@
 """The timed work of the volunteer application flow, for every live tournament:
 
+- queue the reminder to register in Cvent and to answer the accommodation form, before each
+  deadline (``core.people.registration``, ``core.people.accommodation``);
 - queue the pending digest to those who decide applications, once per day of the tournament;
 - queue the reminder for each draft that is due;
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
@@ -27,6 +29,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.enquiries.overdue import release_overdue_assignments
 from core.models import NotifierStatus, Tournament
 from core.models.hours import tournament_tz
+from core.people import accommodation, registration
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts
 from core.people.unconfirmed import delete_expired
@@ -46,6 +49,8 @@ def _queue_digest(tournament, now) -> None:
 STEPS = (
     ("approval digest", _queue_digest),
     ("draft reminders", remind_due_drafts),
+    ("registration reminders", registration.remind_due),
+    ("accommodation reminders", accommodation.remind_due),
     ("overdue enquiries", release_overdue_assignments),
 )
 
@@ -69,10 +74,7 @@ def run_timed_work(tournament_id, now) -> bool:
 
 
 class Command(BaseCommand):
-    help = (
-        "Queue the timed volunteer mail and unassign overdue enquiries; delete the applications "
-        "nobody confirmed (idempotent)."
-    )
+    help = "Queue the timed volunteer mail and unassign overdue enquiries; delete the applications nobody confirmed (idempotent)."
 
     def add_arguments(self, parser):
         # "Run now" on the Sending messages page: not the scheduler's own run.

@@ -1,63 +1,12 @@
-{# The accommodation section of an accepted volunteer's page: the bed with its nights and a note, arrival and departure, and the proof of travel, saved on their own (core.views.volunteer_sections.VolunteerAccommodationView). Needs form (core.forms.accommodation.VolunteerAccommodationForm), bed, pill, confirmed (the confirmed nights when not those asked), asked, days, files, proof (core.views.volunteer_page.bed_context) and open_sections. #}
-{% load i18n static ui form_extras %}
-<form method="post" action="{% url 'tournament:volunteer_accommodation' slug=tournament.slug %}" enctype="multipart/form-data">
-  {% csrf_token %}{{ form.bed_token }}
-  {% card title=_("Accommodation") id="accommodation" collapsible=True collapsed=open_sections|folded:"accommodation" %}
-    {% if pill %}{% card_pills %}<span class="pill {{ pill.0 }}">{{ pill.1 }}</span>{% endcard_pills %}{% endif %}
-    {% include "_error_summary.html" %}
-    <h3 class="h6 mb-1" id="accommodation-bed">{% translate "Your bed" %}</h3>
-    {% if bed.decision_note %}<p class="small mb-2">{% blocktranslate with note=bed.decision_note %}Note from the organizers: {{ note }}{% endblocktranslate %}</p>{% endif %}
-    {% if confirmed %}<p class="small mb-2">{% blocktranslate %}Confirmed: {{ confirmed }}. You asked for {{ asked }}.{% endblocktranslate %}</p>{% endif %}
-    {% if bed.state == "rework" %}<p class="small mb-2">{% translate "The organizers sent your request back. Change it and save to ask again." %}</p>{% endif %}
-    {% if bed.state == "waitlist" %}<p class="small mb-2" id="accommodation-waiting-list">{% translate "We cannot confirm a bed for you at the moment, so your bed request is on the waiting list. Your place as a volunteer does not depend on it. If you have booked a room yourself, please keep it until we write to you. You can still change your request: it keeps its place on the list." %}</p>{% endif %}
-    {% if bed.state != "confirmed" %}{% include "people/_bed_note.html" %}{% endif %}
-    {% with field=form.need_bed %}
-    <div class="form-check mb-2">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
-    {% endwith %}
-    <fieldset class="mb-2">
-      <legend class="form-label fs-6">{{ form.nights.label }}</legend>
-      <div class="form-text mt-0 mb-1">{% blocktranslate trimmed %}
-        Each tick between two days is the night from the evening of the first to the morning of the second. The nights between the days you said you can help are ticked. You can tick the other nights too, but we may not be able to offer them. Changing the nights of a confirmed bed asks for it again.
-      {% endblocktranslate %}</div>
-      {% include "people/_nights_picker.html" with field=form.nights days=days only %}
-    </fieldset>
-    <div class="mb-0">
-      <label class="form-label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
-      {{ form.note }}
-      {% include "people/_field_errors.html" with field=form.note %}
-    </div>
-
-    <h3 class="h6 mt-3 mb-1" id="travel-times">{% translate "Arrival and departure" %}</h3>
-    {% include "people/_travel_times.html" %}
-
-    <h3 class="h6 mt-3 mb-1" id="accommodation-proof">{% translate "Proof of travel" %}</h3>
-    <p class="card-intro">{% blocktranslate trimmed context "consent" %}
-      Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no longer need a bed, and when the tournament is archived.
-    {% endblocktranslate %}</p>
-    {% if bed and not proof %}<div class="alert alert-warning small" role="status">{% translate "Your proof of travel is missing. You can still save. The organizers see this note when they confirm your bed." %}</div>{% endif %}
-    {% if files %}
-    <ul class="list-unstyled small mb-2">
-      {% for file in files %}
-      <li><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a> <span class="text-muted">({{ file.size|filesizeformat }})</span>
-        <span class="form-check form-check-inline ms-2"><input class="form-check-input" type="checkbox" name="remove" value="{{ file.pk }}" id="remove-{{ file.pk }}"><label class="form-check-label" for="remove-{{ file.pk }}">{% translate "Delete" context "button" %}</label></span></li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-    {% include "people/_field_errors.html" with field=form.remove %}
-    {% for field in form %}{% if field.name == "files" or field.name == "proof_link" or field.name == "proof_note" %}
-    <div class="mb-2">
-      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-      {{ field }}
-      {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
-      {% include "people/_field_errors.html" %}
-    </div>
-    {% endif %}{% endfor %}
-
-    <button class="btn btn-sm btn-primary" type="submit">{% translate "Save" context "button" %}</button>
-    <p class="small text-muted mt-2 mb-0">{% blocktranslate trimmed context "consent" %}
-    Untick "I need a bed" and save to withdraw your request: its proof of travel is deleted with it.
-  {% endblocktranslate %}</p>
-  {% endcard %}
-</form>
-<script src="{% static 'js/nights_picker.js' %}" defer></script>
-<script src="{% static 'js/travel_times.js' %}" defer></script>
+{# The accommodation of an accepted volunteer, on their page: where their form stands, with the link to it (core.views.volunteer_accommodation). Needs bed, pill, due_on (while they have not answered), asked, confirmed (core.views.volunteer_page.bed_context). #}
+{% load i18n ui %}
+{% card title=_("Accommodation") id="accommodation" %}
+  {% if not bed %}
+    <p class="mb-0">{% if tournament.accommodation_enabled and sent_request.accommodation_support %}{% translate "You asked for accommodation support. We will write to you when the accommodation form is open. Please don't book anything you can't cancel yet." %}{% else %}{% translate "You didn't ask for accommodation support. If that changed, write to the organizers." %}{% endif %}</p>
+  {% else %}
+    <p class="mb-2"><span class="pill {{ pill.0 }}">{{ pill.1 }}</span>
+      {% if bed.state == "confirmed" %}{{ confirmed }}{% if bed.block %}, {{ bed.block.name }}{% endif %}{% elif asked %}{{ asked }}{% endif %}
+      {% if due_on %}{% blocktranslate trimmed with day=due_on|date:"DATE_FORMAT" %}Please answer by {{ day }}.{% endblocktranslate %}{% endif %}</p>
+    <a class="btn btn-sm btn-{% if bed.state == 'form' or bed.state == 'rework' %}primary{% else %}outline-primary{% endif %}" href="{% url 'tournament:volunteer_accommodation' slug=tournament.slug %}">{% if bed.state == "form" or bed.state == "rework" %}{% translate "Fill in the accommodation form" %}{% else %}{% translate "Open the accommodation form" %}{% endif %}</a>
+  {% endif %}
+{% endcard %}

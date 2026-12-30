@@ -1,14 +1,15 @@
-{% load tz role_marks %}
-{# The requests of people/accommodation.html, those on the waiting list too. Needs rows (core.views.accommodation.AccommodationView) and tournament. #}
+{% load role_marks tz %}
+{# The requests of people/accommodation.html. Needs rows (core.views.accommodation.AccommodationView._row) and tournament; ticks: a column to select the requests that can be confirmed together, for the form #accommodation-bulk. #}
 {% timezone tournament.timezone %}
 <div class="table-wrap">
   <table class="table table-sm align-middle stack volunteer-table mb-0">
     <thead>
       <tr>
+        <th scope="col" class="row-tick">{% if ticks %}<input type="checkbox" data-select-rows="bed" aria-label="Select every request that can be confirmed">{% else %}<span class="visually-hidden">Selection</span>{% endif %}</th>
         <th scope="col" class="col-name">Name</th>
         <th scope="col" class="col-league">League</th>
         <th scope="col">Bed</th>
-        <th scope="col">Travel and proof</th>
+        <th scope="col">Travel and room</th>
         <th scope="col" class="col-status">Status</th>
         <th scope="col" class="col-decision text-end">Actions</th>
       </tr>
@@ -17,60 +18,84 @@
       {% for row in rows %}{% with bed=row.request %}
       {% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk as confirm_url %}
       <tr id="accommodation-{{ bed.person.pk }}">
+        <td class="row-tick">{% if ticks and row.can_tick %}<input type="checkbox" name="bed" value="{{ bed.pk }}" form="accommodation-bulk" aria-label="Select {{ bed.person.full_name }}"{% if bed.pk in ticked %} checked{% endif %}><input type="hidden" name="token_{{ bed.pk }}" value="{{ row.token }}" form="accommodation-bulk">{% endif %}</td>
         <td class="stack-title">{{ bed.person.full_name }}{% role_mark bed.person %}{% if bed.person.region %}<div class="text-truncate" title="{{ bed.person.get_region_display }}"><small class="text-muted">{{ bed.person.get_region_display }}</small></div>{% endif %}</td>
         <td data-label="League"><div class="stack-cell">{{ row.league|default:"—" }}{% if row.roles %}<div class="text-truncate" title="{{ row.roles }}"><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</div></td>
         <td data-label="Bed"><div class="stack-cell">{{ row.block|default:"—" }}
-          {% if row.full %}<div><span class="pill warn" title="full on {{ row.full }}">full on {{ row.full }}</span></div>
-          {% elif row.nights %}<div class="text-truncate" title="{{ row.nights }}"><small class="text-muted">{{ row.nights }}</small></div>{% endif %}
+          {% if row.full %}<div><span class="pill warn">full on {{ row.full }}</span></div>
+          {% elif row.nights %}<div><small class="text-muted">{{ row.nights }}</small></div>
+          {% elif row.can_move_deadline and bed.due_on %}<div><small class="{% if row.late %}text-danger{% else %}text-muted{% endif %}">Answer by {{ bed.due_on|date:"j M" }}</small></div>{% endif %}
         </div></td>
-        <td data-label="Travel and proof"><div class="stack-cell">
-          <button type="button" class="btn-link-name" data-open-dialog="travel-{{ bed.pk }}" aria-label="Nights, travel and proof of {{ bed.person.full_name }}">See the request</button>
-          {% if not row.proof %}<div><span class="pill danger">proof missing</span></div>{% endif %}
+        <td data-label="Travel and room"><div class="stack-cell">
+          {% if bed.nights or bed.travel_mode or row.proof %}{% firstof bed.get_travel_mode_display "Not said" as travel %}
+          <button type="button" class="btn-link-name" data-open-dialog="travel-{{ bed.pk }}" aria-label="{{ travel }}: travel and room of {{ bed.person.full_name }}">{{ travel }}</button>
+          <div>{% if row.needs_proof %}<span class="pill danger">proof missing</span>{% elif bed.room %}<small class="text-muted">{{ bed.get_room_display }}</small>{% endif %}</div>
           <dialog class="wizard-dialog text-start" id="travel-{{ bed.pk }}" aria-labelledby="travel-{{ bed.pk }}-title">
-            <h2 class="h6" id="travel-{{ bed.pk }}-title">Bed request of {{ bed.person.full_name }}</h2>
+            <h2 class="h6" id="travel-{{ bed.pk }}-title">Travel and room: {{ bed.person.full_name }}</h2>
             <dl class="application-facts">
-              <dt>Nights</dt><dd>{{ row.nights|default:"—" }}{% if row.asked %} (asked {{ row.asked }}){% endif %}</dd>
+              <dt>Travel</dt><dd>{{ travel }}</dd>
+              <dt>Room</dt><dd>{{ bed.get_room_display|default:"—" }}</dd>
+              <dt>Nights</dt><dd>{{ row.nights|default:"—" }}{% if row.asked %} (asked for {{ row.asked }}){% endif %}</dd>
               {% if row.full %}<dt>Full on</dt><dd>{{ row.full }}</dd>{% endif %}
-              {% if bed.person.arrival_at or bed.person.arrival_unknown or bed.person.departure_at or bed.person.departure_unknown %}<dt>Travel plans</dt><dd>{% include "people/_travel_answer.html" with person=bed.person %}</dd>{% endif %}
-              <dt>Proof of travel</dt><dd>
-                {% if not row.proof %}<span class="pill danger">proof missing</span>{% endif %}
+              {% if row.needs_proof or row.files or bed.proof_link or bed.proof_note %}<dt>Proof of travel</dt><dd>
+                {% if row.needs_proof %}<span class="pill danger">proof missing</span>{% endif %}
                 {% for file in row.files %}<div><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a></div>{% endfor %}
                 {% if bed.proof_link %}<div><a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">Link</a></div>{% endif %}
-                {% if bed.proof_note %}<div>{{ bed.proof_note }}</div>{% endif %}</dd>
+                {% if bed.proof_note %}<div>{{ bed.proof_note }}</div>{% endif %}</dd>{% endif %}
               {% if bed.note %}<dt>Note</dt><dd>{{ bed.note }}</dd>{% endif %}
             </dl>
             <div class="wizard-dialog-actions mt-3"><button type="button" class="btn" data-close-dialog>Close</button></div>
           </dialog>
+          {% else %}—{% endif %}
         </div></td>
         <td data-label="Status"><div class="stack-cell">
           <span class="pill {{ row.tone }}" title="{{ row.label }}">{{ row.short }}</span>
-          {% if bed.state == "waitlist" %}<div><small class="text-muted"{% if row.by %} title="{% firstof row.by.get_full_name row.by.email %}"{% endif %}>since {{ row.at|date:"j M Y" }}</small></div>
-          {% elif row.by and row.at %}{% firstof row.by.get_full_name row.by.email as decider %}<div class="text-truncate" title="{{ decider }}, {{ row.at|date:"j M" }}"><small class="text-muted">{{ row.at|date:"j M" }}, {{ decider }}</small></div>{% endif %}
+          {% if row.not_yet %}<div><span class="pill danger" title="Not registered yet">Not registered</span></div>
+          {% elif row.with_team %}<div><small class="text-muted" title="They said they come with a team. Nobody checked that the team registered them.">Registers with their team</small></div>
+          {% elif bed.decided_by and bed.decided_at and bed.state != "asked" and bed.state != "form" %}{% firstof bed.decided_by.get_full_name bed.decided_by.email as decider %}<div class="text-truncate" title="{{ decider }}, {{ bed.decided_at|date:"j M" }}"><small class="text-muted">{{ bed.decided_at|date:"j M" }}, {{ decider }}</small></div>{% endif %}
         </div></td>
         <td class="text-end stack-actions" data-label=""><span class="row-actions">
-          {% if row.can_confirm %}<a class="btn btn-sm btn-primary" href="{{ confirm_url }}">Confirm</a>{% endif %}
+          {% if row.can_confirm and row.not_yet %}<button class="btn btn-sm btn-primary" type="button" disabled title="Possible once their registration is complete" aria-describedby="not-yet-{{ bed.pk }}">Check and confirm</button><span class="visually-hidden" id="not-yet-{{ bed.pk }}">Possible once their registration is complete</span>{% elif row.can_confirm %}<a class="btn btn-sm btn-primary" href="{{ confirm_url }}">Check and confirm</a>{% endif %}
           {% if row.can_change %}<a class="btn btn-sm btn-outline-primary" href="{{ confirm_url }}">Change</a>{% endif %}
-          {% if row.can_waitlist %}
-          <form method="post" data-confirm-label="Put on the list" data-confirm="Put {{ bed.person.full_name }}'s request on the waiting list for a bed? They get the email &ldquo;Your bed request is on the waiting list&rdquo;. It does not change their application. You can still confirm or decline the bed later.">
-            {% csrf_token %}
-            <input type="hidden" name="request" value="{{ bed.pk }}">
-            <input type="hidden" name="token" value="{{ row.token }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <input type="hidden" name="action" value="waitlist">
-            <button class="btn btn-sm btn-outline-secondary" type="submit">Waiting list</button>
-          </form>
+          {% if row.can_move_deadline %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="deadline-{{ bed.pk }}">Change the deadline</button>{% endif %}
+          {% if row.can_reopen and row.past_day %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="reopen-{{ bed.pk }}">Open again</button>{% elif row.can_reopen %}{% include "people/_accommodation_button.html" with action="reopen" label="Open again" tone="secondary" confirm="They can change their form. A confirmed bed is free until you confirm it again. They get no email about this." %}{% endif %}
+          {% if row.can_release %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:accommodation_no_bed' slug=tournament.slug pk=bed.person.pk %}?as=declined">No bed</a>{% endif %}
+          {% if row.can_waitlist or row.can_confirm and row.not_yet %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="bed-more-{{ bed.pk }}">More</button>{% endif %}
+          </span>
+          {% if row.can_waitlist or row.can_confirm and row.not_yet %}
+          <dialog class="wizard-dialog text-start" id="bed-more-{{ bed.pk }}" aria-labelledby="bed-more-{{ bed.pk }}-title">
+            <h2 class="h6" id="bed-more-{{ bed.pk }}-title">More for {{ bed.person.full_name }}</h2>
+            <div class="dialog-menu">
+              {% if row.not_yet %}<a class="btn btn-outline-secondary" href="{{ confirm_url }}">See the answers</a>{% endif %}
+              {% if row.can_waitlist %}<a class="btn btn-outline-secondary" href="{% url 'tournament:accommodation_no_bed' slug=tournament.slug pk=bed.person.pk %}?as=waitlist">Waiting list</a>{% endif %}
+            </div>
+            <div class="wizard-dialog-actions mt-3"><button type="button" class="btn" data-close-dialog>Cancel</button></div>
+          </dialog>
           {% endif %}
-          {% if row.can_decline %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:accommodation_decline' slug=tournament.slug pk=bed.person.pk %}">Decline</a>{% endif %}
-          {% if row.can_undo %}
-          <form method="post">
-            {% csrf_token %}
-            <input type="hidden" name="request" value="{{ bed.pk }}">
-            <input type="hidden" name="token" value="{{ row.token }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>
-          </form>
+          {% if row.can_reopen and row.past_day %}
+          <dialog class="wizard-dialog text-start" id="reopen-{{ bed.pk }}" aria-labelledby="reopen-{{ bed.pk }}-title">
+            <form method="post">{% csrf_token %}
+              <input type="hidden" name="request" value="{{ bed.pk }}"><input type="hidden" name="token" value="{{ row.token }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <h2 class="h6" id="reopen-{{ bed.pk }}-title">Open again: {{ bed.person.full_name }}</h2>
+              <p>They can change their form. A confirmed bed is free until you confirm it again. They get no email about this.</p>
+              <label class="form-label" for="reopen-{{ bed.pk }}-day">New day to answer by</label>
+              <input class="form-control" type="date" id="reopen-{{ bed.pk }}-day" name="due_on" required>
+              <div class="wizard-dialog-actions"><button type="button" class="btn" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit" name="action" value="reopen">Open again</button></div>
+            </form>
+          </dialog>
           {% endif %}
-        </span></td>
+          {% if row.can_move_deadline %}
+          <dialog class="wizard-dialog text-start" id="deadline-{{ bed.pk }}" aria-labelledby="deadline-{{ bed.pk }}-title">
+            <form method="post">{% csrf_token %}
+              <input type="hidden" name="request" value="{{ bed.pk }}"><input type="hidden" name="token" value="{{ row.token }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <h2 class="h6" id="deadline-{{ bed.pk }}-title">Change the deadline: {{ bed.person.full_name }}</h2>
+              <label class="form-label" for="deadline-{{ bed.pk }}-day">Answer by</label>
+              <input class="form-control" type="date" id="deadline-{{ bed.pk }}-day" name="due_on" required{% if bed.due_on %} value="{{ bed.due_on|date:"Y-m-d" }}"{% endif %}>
+              <div class="wizard-dialog-actions"><button type="button" class="btn" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit" name="action" value="move_deadline">Save</button></div>
+            </form>
+          </dialog>
+          {% endif %}
+        </td>
       </tr>
       {% endwith %}{% endfor %}
     </tbody>

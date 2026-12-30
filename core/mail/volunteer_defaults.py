@@ -9,7 +9,9 @@ empty is not sent, so a text can hold a sentence that only some readers get:
 - ``leagues``: what they chose; ``league_name``: their league or General Volunteers;
   ``role_names`` and ``role_details``: their role and what it involves;
 - ``question``: what a decider needs to know; ``reason``: why it was withdrawn;
-- ``next_step``: what follows an acceptance; ``nights``: those of a confirmed bed;
+- ``next_step``: what follows an acceptance; ``letter_note`` and ``registered_note``: about the
+  visa letter and the registration; ``registration_note``: a bed needs a complete registration;
+- ``due_date``, ``dates``, ``nights``, ``place``, ``check_in``, ``check_out``, ``bed_details``;
 - ``chat_note``: the tournament's Discord; ``waiting`` and ``count``: the digest.
 """
 
@@ -140,57 +142,100 @@ VOLUNTEER_DEFAULTS = {
             "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
         ),
     ),
+    Purpose.CVENT_INVITED: (
+        "Register in Cvent",  # not translated
+        _("${tournament_name}: complete your registration"),
+        _(
+            "<p>Dear ${first_name},</p>"
+            "<p>We have now processed your application for the RoboCup registration system.</p>"
+            "<p>You will shortly receive an email from Cvent with a direct link to register. "
+            "Please check your spam folder if you can't find it.</p>"
+            "<p>${due_date}</p>"
+            "<p>${letter_note}</p>"
+            "<p>If you are travelling with a team, you must register with your team instead.</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
+        ),
+    ),
+    Purpose.REGISTRATION_REMINDER: (
+        "Registration reminder",  # not translated
+        _("Reminder: register for ${tournament_name} by ${due_date}"),
+        _(
+            "<p>Dear ${first_name},</p>"
+            "<p>Registration for ${tournament_name} closes on ${due_date}, and we can't yet see "
+            "yours.</p>"
+            "<p>Please complete it using the email from Cvent. Visa letters and beds are only "
+            "confirmed once you have registered.</p>"
+            "<p>If you can no longer attend, please reply to this email or withdraw your "
+            "application on your volunteer page: ${my_page_url}</p>"
+            "<p>If you have any questions, please don't hesitate to reach out.</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
+        ),
+    ),
+    Purpose.ACCOMMODATION_FORM: (
+        "Confirm accommodation",  # not translated
+        _("Please confirm your accommodation for ${tournament_name} by ${due_date}"),
+        _(
+            "<p>Dear ${first_name},</p>"
+            "<p>We have arranged shared volunteer accommodation for ${tournament_name}, "
+            "${dates}.</p>"
+            "<p>${registration_note}</p>"
+            "<p>Please confirm by ${due_date} whether you still need a bed, and give us your "
+            "travel details: ${my_page_url}</p>"
+            "<p>Accommodation outside these dates is not available.</p>"
+            "<p>If you can no longer attend, please reply to this email or withdraw your "
+            "application on your volunteer page.</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
+        ),
+    ),
+    Purpose.ACCOMMODATION_REMINDER: (
+        "Accommodation reminder",  # not translated
+        _("Reminder: confirm your accommodation for ${tournament_name}"),
+        _(
+            "<p>Dear ${first_name},</p>"
+            "<p>${reason}</p>"
+            "<p>Please tell us by ${due_date} which of these applies to you: ${my_page_url}</p>"
+            "<ol><li>I am coming and need accommodation.</li>"
+            "<li>I am coming and don't need accommodation.</li>"
+            "<li>I can no longer come.</li></ol>"
+            "<p>If we don't hear from you, we may have to release your bed.</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
+        ),
+    ),
     Purpose.ACCOMMODATION_CONFIRMED: (
         "Accommodation confirmed",  # not translated
-        _("Your bed is confirmed - ${tournament_name}"),
+        _("Your accommodation at ${tournament_name} is confirmed"),
         _(
-            "<p>Hi ${first_name},</p>"
-            "<p>Your bed at <strong>${tournament_name}</strong> is confirmed for ${nights}.</p>"
-            "<p>Any note from the organizers is on your accommodation page: ${my_page_url}</p>"
+            "<p>Dear ${first_name},</p>"
+            "<p>We are pleased to confirm your volunteer accommodation for "
+            "${tournament_name}.</p>"
+            "<p>Where: ${place}<br>Check-in: ${check_in}<br>Check-out: ${check_out}<br>"
+            "${nights}</p>"
+            "<p>${bed_details}</p>"
+            "<p>You can see this on your volunteer page: ${my_page_url}</p>"
+            "<p>Thank you again for volunteering. We are looking forward to welcoming you!</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
         ),
     ),
     Purpose.BED_WAITLISTED: (
-        "Waiting list for a bed",  # not translated
-        _("Your bed request is on the waiting list - ${tournament_name}"),
+        "No bed",  # not translated
+        _("Your accommodation request for ${tournament_name}"),
         _(
-            "<p>Hi ${first_name},</p>"
-            "<p>You are still a volunteer at <strong>${tournament_name}</strong>. We cannot "
-            "confirm a bed for you at the moment, so your bed request is on the waiting list.</p>"
-            "<p>Please book a room with free cancellation, or keep the one you have. If a bed "
-            "becomes free, we write to you, and you can cancel the room.</p>"
-            "<p>See or change your bed request: ${my_page_url}</p>"
+            "<p>Dear ${first_name},</p>"
+            "<p>${reason}</p>"
+            "<p>You are still a volunteer at ${tournament_name}.</p>"
+            "<p>If you can no longer attend, please reply to this email.</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
         ),
     ),
     Purpose.CVENT_REGISTERED: (
-        "Registered in Cvent",  # not translated
-        _("You are registered for RoboCup - ${tournament_name}"),
+        "Registered, and visa letter",  # not translated
+        _("${news} ${tournament_name}"),
         _(
-            "<p>Hi ${first_name},</p>"
-            "<p>You are registered in Cvent, the RoboCup registration system, as a volunteer of "
-            "<strong>${tournament_name}</strong>.</p>"
+            "<p>Dear ${first_name},</p>"
+            "<p>${registered_note}</p>"
+            "<p>${letter_note}</p>"
             "<p>Your volunteer page: ${my_page_url}</p>"
-        ),
-    ),
-    Purpose.BED_DECLINED: (
-        "Bed declined",  # not translated
-        _("Your bed request - ${tournament_name}"),
-        _(
-            "<p>Hi ${first_name},</p>"
-            "<p>You are still a volunteer at <strong>${tournament_name}</strong>, but we cannot "
-            "give you a bed in the volunteer accommodation.</p>"
-            "<p>Please book a room yourself, or keep the one you have.</p>"
-            "<p>Your bed request: ${my_page_url}</p>"
-        ),
-    ),
-    Purpose.VISA_LETTER: (
-        "Visa letter",  # not translated
-        _("Your visa letter - ${tournament_name}"),
-        _(
-            "<p>Hi ${first_name},</p>"
-            "<p>Your visa invitation letter for <strong>${tournament_name}</strong> is ready. "
-            "Download it from your volunteer page: ${my_page_url}</p>"
-            "<p>If something in it is wrong, such as the spelling of your name, please tell us "
-            "before you use it.</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
         ),
     ),
     Purpose.PENDING_APPROVALS: (

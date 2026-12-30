@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static ui tz role_marks %}
-{# One request for a bed and the decision on it (core.views.accommodation.AccommodationConfirmView). Needs bed, roles, nights, confirmed (the confirmed nights when not those asked), change_rule (what saving a change of a confirmed bed does), days and final_nights (for people/_nights_picker.html), block_name (not "block": inside a block tag that name is Django's own), full (the beds over if it is confirmed as it stands), ask (the beds over, to confirm anyway: nothing was saved), beds_map (for js/accommodation_confirm.js), files, proof, pill, frozen, astray (where the bed is and the blocks the roles name, when the bed's block matches none of them: core.people.accommodation.beds_astray) and form (core.forms.accommodation.ConfirmForm). #}
+{# One answered accommodation form and the decision on it (core.views.accommodation.AccommodationConfirmView). Needs bed, roles, nights, confirmed (the confirmed nights when not those asked), days and final_nights (for people/_nights_picker.html), block_name (not "block": inside a block tag that name is Django's own), full (the beds over if it is confirmed as it stands), not_yet (why no bed can be confirmed), with_team (they register with their team), ask (the beds over to confirm anyway: nothing was saved), beds_map (for js/accommodation_confirm.js), files, proof, pill, astray (core.people.accommodation.beds_astray) token and form (core.forms.accommodation.ConfirmForm), stale when a save was refused because the request changed. #}
 
 {% block title %}Confirm accommodation: {{ bed.person.full_name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -8,11 +8,13 @@
 <p class="small mb-1"><a href="{% url 'tournament:accommodation' slug=tournament.slug %}">Accommodation</a></p>
 <h2 class="h4 mb-2">Confirm accommodation: {{ bed.person.full_name }}{% role_mark bed.person %}</h2>
 <p class="mb-1">{% if roles %}{{ roles }}. {% endif %}Asked for {{ nights|default:"no night" }}.{% if confirmed %} Confirmed: {{ confirmed }}.{% endif %}{% if block_name %} Block: {{ block_name }}.{% endif %} <span class="pill {{ pill.0 }}">{{ pill.1 }}</span></p>
+{% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
+{% if not_yet %}<div class="alert alert-danger" role="alert" id="accommodation-not-registered"><strong>Not registered yet: this bed cannot be confirmed.</strong> {{ not_yet }} You can still send the form back with a note.</div>{% endif %}
+{% if with_team %}<div class="alert alert-info small" role="status" id="accommodation-with-team">They register with their team{% if bed.person.team_name %} ({{ bed.person.team_name }}){% endif %}, as they said themselves. Nobody checked that the team registered them.</div>{% endif %}
 {% if full and not ask %}<div class="alert alert-warning small" role="alert">Confirmed as it stands, this bed goes over the beds: {{ full|join:"; " }}. You are asked before it is saved.</div>{% endif %}
 {% if astray %}<div class="alert alert-warning small" role="alert" id="accommodation-astray">{{ bed.person.full_name }}'s bed is in {{ astray.0 }}, but their roles now name {{ astray.1|join:" and " }}. Keep it, or move the bed with "Confirm with changes".</div>{% endif %}
-{% if frozen %}<p class="small text-muted">The block is kept with the confirmation; a role change does not move this bed.</p>{% endif %}
-<p class="small mb-1">{% include "people/_travel_answer.html" with person=bed.person %}</p>
-{% if bed.note %}<p class="small mb-2">Note from the volunteer: {{ bed.note }}</p>{% endif %}
+<p class="small mb-1">{% if bed.travel_mode %}Travels by {{ bed.get_travel_mode_display|lower }}, arrives{% else %}They asked before the form had a question about travel, so ask how they travel if you need to know. Arrives{% endif %} {{ bed.arrives_on|date:"D j M" }}, leaves {{ bed.leaves_on|date:"D j M" }}. Room: {{ bed.get_room_display|default:"not said"|lower }}.</p>
+{% if bed.note %}<p class="small mb-2">Special requests: {{ bed.note }}</p>{% endif %}
 
 {% card title="Proof of travel" id="accommodation-proof" %}
   {% if files %}
@@ -22,13 +24,14 @@
   </ul>
   {% endif %}
   {% if bed.proof_link %}<p class="small mb-1">Link: <a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">{{ bed.proof_link }}</a></p>{% endif %}
-  {% if bed.proof_note %}<p class="small mb-1">Note: {{ bed.proof_note }}</p>{% endif %}
-  {% if not proof %}<p class="small mb-0"><span class="pill danger">missing</span> A missing proof of travel only warns. You can confirm anyway.</p>{% endif %}
+  {% if bed.proof_note %}<p class="small mb-1">{% if bed.travel_mode == "car" %}Travel times by car{% else %}Note{% endif %}: {{ bed.proof_note }}</p>{% endif %}
+  {% if not proof %}<p class="small mb-0"><span class="pill mute">none</span> {% if bed.travel_mode == "flight" or bed.travel_mode == "train" %}Send the form back to ask for it.{% elif not bed.travel_mode %}They have not said how they travel. Send the form back to ask.{% else %}Not needed for this way of travelling.{% endif %}</p>{% endif %}
 {% endcard %}
 
 {% card title="Decision" id="accommodation-decision" %}
   <form method="post" id="accommodation-decision-form">
     {% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
     {{ form.override }}
     {% if ask %}<div class="alert alert-warning small" role="alert" id="accommodation-ask">
       <p class="fw-semibold mb-1">Over the beds</p>
@@ -36,12 +39,13 @@
       <ul class="mb-0">{% for line in ask %}<li>{{ line }}</li>{% endfor %}</ul>
     </div>{% endif %}
     {% for error in form.non_field_errors %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endfor %}
-    {% if change_rule %}<p class="small mb-2" id="accommodation-change-rule">{{ change_rule }}</p>{% endif %}
+    {% if bed.state == "confirmed" %}<p class="small mb-2">This bed is confirmed. Saving sends “Accommodation confirmed” again.</p>{% endif %}
     <fieldset class="mb-2">
       <legend class="form-label fs-6">{{ form.decision.label }}</legend>
-      {% for choice in form.decision %}<div class="form-check">{{ choice.tag }}<label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>{% endfor %}
+      {% for choice in form.decision %}{% if not not_yet or choice.data.value == "rework" %}<div class="form-check">{{ choice.tag }}<label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>{% endif %}{% endfor %}
       {% include "people/_field_errors.html" with field=form.decision %}
     </fieldset>
+    {% if not not_yet %}
     <fieldset class="mb-2">
       <legend class="form-label fs-6">{{ form.nights.label }} <small class="text-muted">(for "Confirm with changes")</small></legend>
       {% include "people/_nights_picker.html" with field=form.nights days=days lead="Confirming" asked=bed.nights final=final_nights only %}
@@ -51,11 +55,17 @@
       <div>{{ form.block }}</div>
       {% include "people/_field_errors.html" with field=form.block %}
     </div>{% endif %}
+    {% endif %}
     <div class="mb-2">
       <label class="form-label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
       {{ form.note }}
       {% include "people/_field_errors.html" with field=form.note %}
     </div>
+    {% if form.due_on %}<div class="mb-2">
+      <label class="form-label" for="{{ form.due_on.id_for_label }}">{{ form.due_on.label }} <small class="text-muted">(for "Send the form back": the day they had is over)</small></label>
+      {{ form.due_on }}
+      {% include "people/_field_errors.html" with field=form.due_on %}
+    </div>{% endif %}
     <button class="btn btn-sm btn-primary" type="submit" data-accommodation-save>{% if ask %}Confirm anyway{% else %}Save{% endif %}</button>
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:accommodation' slug=tournament.slug %}">Cancel</a>
   </form>

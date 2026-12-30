@@ -39,6 +39,7 @@ from core.people.comments import add_comment
 from core.people.drafts import unsent_drafts
 from core.people.groups import GroupRights, group_label
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
+from core.people.next_steps import after_acceptance
 from core.people.referee_answers import answer_names, describe, may_see_answers
 from core.people.rejection_notice import (
     NoticeNotSent,
@@ -393,7 +394,12 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
             bulk = "choose" if is_international(self.tournament) else "approve"
         if self.tab != "emails":
             return {"bulk": bulk, "bulk_leagues": ticked.league_picks}
-        [mail, *_own] = acceptance_mails(ticked, (), group=group_label(ticked))
+        [mail, *_own] = acceptance_mails(
+            ticked,
+            (),
+            group=group_label(ticked),
+            next_step=partial(after_acceptance, ticked),
+        )
         return {"bulk": bulk, "sample": ticked, "sample_mail": mail}
 
 

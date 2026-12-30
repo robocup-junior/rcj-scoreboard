@@ -1,0 +1,59 @@
+{% load role_marks %}
+{# The volunteers of people/registration.html. Needs rows (core.people.registration.CaseRow; core.views.registration adds league_words, region_words, pill and state_notes), unsent, tournament; ticks: the name of the boxes that select rows, for the form #<ticks>-bulk. #}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack volunteer-table mb-0">
+    <thead>
+      <tr>
+        <th scope="col" class="row-tick"><input type="checkbox" data-select-rows="{{ ticks }}" aria-label="Select every volunteer shown who is not registered"></th>
+        <th scope="col" class="col-name">Name</th>
+        <th scope="col" class="col-league">League</th>
+        <th scope="col">Email</th>
+        {% if tournament.visa_letters_offered %}<th scope="col" class="col-short">Visa letter</th>{% endif %}
+        <th scope="col" class="col-status">Status</th>
+        <th scope="col" class="col-decision text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}{% firstof row.person.email row.person.user.email as email %}
+      <tr id="registration-{{ row.person.pk }}">
+        <td class="row-tick">{% if not row.settled %}<input type="checkbox" name="{{ ticks }}" value="{{ row.person.pk }}" form="{{ ticks }}-bulk" aria-label="Select {{ row.person.full_name }}">{% endif %}</td>
+        <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}{% if row.person.region_words %}<div class="text-truncate" title="{{ row.person.region_words }}"><small class="text-muted">{{ row.person.region_words }}</small></div>{% endif %}</td>
+        <td data-label="League">{{ row.person.league_words }}</td>
+        <td data-label="Email"><div class="text-truncate" title="{{ email }}">{{ email|default:"—" }}</div></td>
+        {% if tournament.visa_letters_offered %}<td data-label="Visa letter"><div class="stack-cell">{% if row.person.visa_letter %}Asked{% if row.asks_team_for_letter %}<div><small class="text-muted" title="They register with their team, so they are not in the Cvent file: they ask for the letter through the team's registration">Through their team</small></div>{% elif row.state == "problem" and row.letter_waits %}<div><small class="text-muted">Once the problem is settled</small></div>{% elif row.letter_waits and row.state != "requested" %}<div><small class="text-muted" title="No recorded Cvent file says yet that they asked for a letter">Not in Cvent yet</small></div>{% endif %}{% else %}No{% endif %}</div></td>{% endif %}
+        <td data-label="Status"><div class="stack-cell">
+          <span class="pill {{ row.person.pill }}">{{ row.label }}</span>
+          {% with notes=row.person.state_notes problem=row.case.problem %}
+          {% if row.state == "problem" and problem or notes|length > 1 %}
+          <div><button type="button" class="btn-link-name small" data-open-dialog="registration-notes-{{ row.person.pk }}" aria-label="{% if row.state == "problem" and problem %}See the problem{% else %}{{ notes.0 }}, and more{% endif %}: {{ row.person.full_name }}">{% if row.state == "problem" and problem %}See the problem{% else %}{{ notes.0 }}…{% endif %}</button></div>
+          <dialog class="wizard-dialog text-start" id="registration-notes-{{ row.person.pk }}" aria-labelledby="registration-notes-{{ row.person.pk }}-title">
+            <h2 class="h6" id="registration-notes-{{ row.person.pk }}-title">Registration of {{ row.person.full_name }}: {{ row.label|lower }}</h2>
+            {% if row.mismatch %}<dl class="application-facts"><dt>{{ row.mismatch.what }} here</dt><dd>{{ row.mismatch.ours }}</dd><dt>{{ row.mismatch.what }} in Cvent</dt><dd>{{ row.mismatch.cvent }}</dd></dl>{% elif row.state == "problem" and problem %}<p>{{ problem }}</p>{% endif %}
+            {% if notes %}<ul class="small mb-0">{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+            <div class="wizard-dialog-actions mt-3"><button type="button" class="btn" data-close-dialog>Close</button></div>
+          </dialog>
+          {% elif notes %}<div><small class="{% if row.overdue %}text-danger{% else %}text-muted{% endif %}">{{ notes.0 }}</small></div>{% endif %}
+          {% endwith %}
+        </div></td>
+        <td class="text-end stack-actions" data-label="">
+          <form method="post" class="row-actions">
+            {% csrf_token %}
+            <input type="hidden" name="person" value="{{ row.person.pk }}">
+            <input type="hidden" name="token" value="{{ row.token }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if row.state == "registered" or row.state == "not_needed" %}
+              {% if row.person.pk in unsent %}<button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="resend">Send again</button>{% endif %}
+              {% if not row.person.travelling_with_team or row.state == "registered" %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="reset">Undo</button>{% endif %}
+            {% else %}
+              <button class="btn btn-sm btn-primary" type="submit" name="action" value="registered">Mark registered</button>
+              {% if row.state == "sent" and tournament.cvent_due_on %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remind">Remind</button>{% endif %}
+              {% if row.state == "problem" %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="reset" title="Back into the next Cvent file">Not started</button>{% endif %}
+              <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="not_needed">Not needed</button>
+            {% endif %}
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

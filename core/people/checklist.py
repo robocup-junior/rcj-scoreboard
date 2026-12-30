@@ -21,12 +21,19 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext, pgettext_lazy
 
 from core.models import tournament_tz
-from core.people.accommodation import has_proof, request_of
+from core.people.accommodation import awaits_registration, request_of
 from core.people.accommodation_models import AccommodationRequest
 from core.people.consent import confirmed_current, current_notice
 from core.people.drafts import draft_for
 from core.people.models import Person
-from core.people.registration import asked_or_added, letter_waits, offered, state_of
+from core.people.registration import (
+    asks_team_for_letter,
+    due_on,
+    letter_waits,
+    local_volunteer,
+    offered,
+    state_of,
+)
 from core.people.registration_models import RegistrationCase
 from core.people.visa_letters import organizers_send, own_letter
 
@@ -148,16 +155,29 @@ def _accepted(tournament, user, person) -> State:
 
 
 def _cvent(tournament, user, person) -> State:
-    if person.status in (Person.Status.DECLINED, Person.Status.WITHDRAWN):
+    if person is not None and person.status in (Person.Status.DECLINED, Person.Status.WITHDRAWN):
         return State(CLOSED, _("Your application was not accepted."))
-    if person.status != Person.Status.APPROVED:
-        return State(WAITING, _("Once you are accepted, the organizers register you in Cvent."))
-    if state_of(person) == RegistrationCase.State.REGISTERED:
+    if person is None or person.status != Person.Status.APPROVED:
+        return State(WAITING, _("You register once you are accepted."))
+    state = state_of(person)
+    if state == RegistrationCase.State.NOT_NEEDED:
+        if person.travelling_with_team:
+            return State(DONE, _("You register with your team."))
+        if local_volunteer(person):
+            return State(DONE, _("The local organizers register you."))
+        return State(DONE, _("You don't need to register."))
+    if state == RegistrationCase.State.REGISTERED:
         at = person.registration.registered_at
         if not at:
             return State(DONE, _("Registered."))
         return State(DONE, _("Registered on %(day)s.") % {"day": _day(tournament, at)})
-    return State(WAITING, _("The organizers register you in Cvent."))
+    if state == RegistrationCase.State.SENT:
+        due = due_on(person)
+        by = _(" Please register by %(day)s.") % {"day": date_format(due)} if due else ""
+        return State(TODO, _("Register with the link in the email from Cvent.") + by)
+    if state == RegistrationCase.State.PROBLEM:
+        return State(WAITING, _("The organizers are checking your registration."))
+    return State(WAITING, _("You will get an email from Cvent with a link to register."))
 
 
 def _visa_letter(tournament, user, person) -> State:
@@ -174,7 +194,12 @@ def _visa_letter(tournament, user, person) -> State:
         return State(WAITING, _("You asked for one. It is sent once you are accepted."))
     if organizers_send(tournament):
         return State(WAITING, _("The organizers send it. We write to you when it is ready."))
-    if state_of(person) == RegistrationCase.State.REGISTERED:
+    if asks_team_for_letter(person):
+        return State(TODO, _("Ask for it through your team's registration."))
+    state = state_of(person)
+    if state == RegistrationCase.State.NOT_NEEDED:
+        return State(WAITING, _("You don't register in Cvent, so ask the organizers about it."))
+    if state == RegistrationCase.State.REGISTERED:
         if letter_waits(person):
             return State(WAITING, _("The organizers still pass your request on to Cvent."))
         return State(WAITING, _("Requested. Cvent sends it by email."))
@@ -185,33 +210,47 @@ def _visa_letter(tournament, user, person) -> State:
 
 
 def _accommodation(tournament, user, person) -> State:
-    page = _page(tournament, "accommodation")
+    page = _page(tournament, route="tournament:volunteer_accommodation")
     if person is not None and person.status in (Person.Status.DECLINED, Person.Status.WITHDRAWN):
         return State(CLOSED, _("Your application was not accepted."))
     if person is None or person.status != Person.Status.APPROVED:
-        return State(WAITING, _("Once you are accepted, you choose the nights here."))
+        return State(WAITING, _("Once you are accepted, you get a separate form for it."))
     request = request_of(person)
     if request is None:
-        return State(TODO, _("Choose the nights you need a bed for."), (page, _("Ask for a bed")))
+        return State(WAITING, _("We write to you when the accommodation form is open."))
+    link = (page, _("Open the accommodation form"))
+    if request.state in (BedState.FORM, BedState.REWORK):
+        sent_back = request.state == BedState.REWORK and request.decision_note
+        by = (
+            _("Fill in the accommodation form by %(day)s.") % {"day": date_format(request.due_on)}
+            if request.due_on
+            else _("Fill in the accommodation form.")
+        )
+        if awaits_registration(person):
+            first = _("Your registration must be complete before we can confirm your bed.")
+            return State(TODO, f"{sent_back or by} {first}", link)
+        return State(TODO, sent_back or by, link)
+    if request.state == BedState.NOT_NEEDED:
+        return State(DONE, _("You need no bed from us."), link)
     if request.state == BedState.DECLINED:
-        return State(CLOSED, request.decision_note or _("Your request for a bed was declined."))
+        return State(CLOSED, request.decision_note or _("We can't offer you a volunteer bed."))
     if request.state == BedState.CONFIRMED:
-        return State(DONE, _("Your bed is confirmed."))
+        return State(DONE, _("Your bed is confirmed."), link)
     if request.state == BedState.WAITLISTED:
         since = _("On the waiting list for a bed since %(day)s.") % {
             "day": _moment(tournament, request.decided_at)
         }
+        return State(WAITING, f"{since} {_('We write to you if one becomes free.')}", link)
+    if awaits_registration(person):
         return State(
             WAITING,
-            f"{since} {_('We write to you if one becomes free.')}",
-            (page, _("Change your request")),
+            _(
+                "We have your answer, but your registration must be complete before we can confirm "
+                "your bed."
+            ),
+            link,
         )
-    if request.state == BedState.REWORK:
-        sent_back = request.decision_note or _("The organizers sent your request back.")
-        return State(TODO, sent_back, (page, _("Change your request")))
-    if not has_proof(request):
-        return State(TODO, _("Your proof of travel is missing."), (page, _("Add your proof")))
-    return State(WAITING, _("The organizers confirm your bed."))
+    return State(WAITING, _("The organizers confirm your bed."), link)
 
 
 def _tshirt(tournament, user, person) -> State:
@@ -247,11 +286,10 @@ STEPS: tuple[Step, ...] = (
     Step("accepted", _("Get accepted"), _("All further steps."), _accepted),
     Step(
         "cvent",
-        _("Cvent system registration"),
-        _("Your RoboCup registration, which may be free for accepted volunteers."),
+        _("Registration"),
+        _("Your RoboCup registration."),
         _cvent,
         applies=offered,
-        shown=lambda person: person is not None and asked_or_added(person),
     ),
     Step(
         "visa_letter",
