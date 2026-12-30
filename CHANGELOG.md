@@ -17,6 +17,9 @@
 - **Fixtures** After teams are swapped in the pairings preview, screen readers name the team now shown.
 - **Fixtures** Swapping two teams in a round-robin pairings preview now shows the swap in all their matches, and Generate saves the pairings as shown.
 
+### Fixed
+- **Setup wizard** Saving a league or the leagues inside the wizard now says what was saved and which step the wizard went on to.
+
 ## 2026-12-28
 
 ### Changed
