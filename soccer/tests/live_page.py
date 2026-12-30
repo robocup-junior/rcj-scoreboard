@@ -36,9 +36,10 @@ def live(match, *, silent=dt.timedelta(), **over):
 class Page:
     """A page on the WebSocket of ``rcj_scoreboard.asgi``."""
 
-    def __init__(self, application):
+    def __init__(self, application, *, client="192.0.2.7"):
         self.inbox, self.sent = asyncio.Queue(), asyncio.Queue()
         scope = {"type": "websocket", "path": live_socket.PATH}
+        scope |= {"client": (client, 50000), "headers": []}
         self.inbox.put_nowait({"type": "websocket.connect"})
         self.task = asyncio.create_task(application(scope, self.inbox.get, self.sent.put))
 

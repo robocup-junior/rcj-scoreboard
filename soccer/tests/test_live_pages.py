@@ -319,6 +319,17 @@ def test_the_websocket_passes_on_each_change_once(public_tournament, stage, monk
         await stranger.say("no pass")
         assert (await stranger.message()) == live_socket.PASS_EXPIRED
 
+        # One address gets only some of the places, and each comes back when its page leaves.
+        monkeypatch.setattr(live_socket, "MAX_PAGES_PER_ADDRESS", 1)
+        first = Page(application)
+        await first.say(good_pass)
+        refused = Page(application)
+        assert (await refused.message()) == {"type": "websocket.close"}
+        elsewhere = Page(application, client="192.0.2.8")
+        await elsewhere.say(good_pass)
+        for page in (first, elsewhere):
+            await page.leave()
+
         # A page that stays open has to show again that it may see the scores.
         monkeypatch.setattr(live_socket, "_lifetime", lambda: 0.2)
         stays = Page(application)
@@ -327,7 +338,7 @@ def test_the_websocket_passes_on_each_change_once(public_tournament, stage, monk
             pass
         assert last == live_socket.PASS_EXPIRED
         await stays.task
-        assert live_socket.hub.pages == {} and live_socket.hub.count == 0
+        assert live_socket.hub.pages == {} and live_socket.hub.places.count == 0
         live_socket.hub._task.cancel()
         await asyncio.gather(live_socket.hub._task, return_exceptions=True)
 

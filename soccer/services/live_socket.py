@@ -15,6 +15,7 @@ import time
 import psycopg
 from django.db import Error, connection
 
+from core.ratelimit import Places, socket_client_ip
 from soccer.services import live_push
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,11 @@ PATH = "/live/"
 #: Whether this process serves ``PATH``; set by ``rcj_scoreboard.asgi``. Under any other server
 #: (runserver, the tests) pages ask for the scores instead.
 served = False
+#: More pages than this per process ask for the scores instead.
 MAX_PAGES = 5000
+#: And more than this from one address, which could otherwise take every place. The visitors
+#: of a venue share one address.
+MAX_PAGES_PER_ADDRESS = 1000
 #: A page that far behind is disconnected; it reconnects and gets the current states.
 MAX_WAITING = 32
 #: Seconds between the messages that name the matches heard from since the last one.
@@ -79,7 +84,7 @@ class Hub:
         self.states: dict[int, dict[int, dict]] = {}
         self.pages: dict[int, set[asyncio.Queue]] = {}
         self.heard: dict[int, set[int]] = {}
-        self.count = 0
+        self.places = Places()
         self.listening = asyncio.Event()
         self._task = None
 
@@ -203,17 +208,19 @@ def _load_states():
 hub = Hub()
 
 
-async def serve(receive, send):
+async def serve(scope, receive, send):
     """One page: it sends the pass from its HTML, then only listens."""
     await receive()  # websocket.connect
-    if hub.count >= MAX_PAGES or connection.vendor != "postgresql":
+    places, address = hub.places, socket_client_ip(scope)
+    if connection.vendor != "postgresql" or not places.take(
+        address, total=MAX_PAGES, per_address=MAX_PAGES_PER_ADDRESS
+    ):
         await send({"type": "websocket.close"})
         return
-    hub.count += 1
     try:
         await _serve(receive, send)
     finally:
-        hub.count -= 1
+        places.give_back(address)
 
 
 async def _serve(receive, send):
