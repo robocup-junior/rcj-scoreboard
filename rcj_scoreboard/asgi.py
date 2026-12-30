@@ -83,7 +83,7 @@ async def application(scope, receive, send):
         lane = phones if scope["path"].startswith(PHONES) else pages
         await lane({**scope, "headers": _headers(scope)}, _in_time(receive), _sent_in_time(send))
     elif scope["path"] == live_socket.PATH:
-        await live_socket.serve(receive, send)
+        await live_socket.serve(scope, receive, send)
     elif scope["path"] == phone_socket.PATH:
         await phone_socket.serve(scope, receive, send, phones)
     else:

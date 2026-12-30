@@ -4,11 +4,13 @@ import datetime as dt
 import html
 import json
 import random
+import threading
 import uuid
 
 import pytest
 from auditlog.models import LogEntry
 from django.core.cache import cache
+from django.db import connection
 from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
@@ -106,6 +108,64 @@ def test_repeats_are_dropped_and_a_reused_id_is_refused(send, phone):
     assert _statuses(send(phone.batch(goal))) == [("duplicate", None)]
     other = phone.goal(id=json.loads(goal["payload"])["id"])
     assert _statuses(send(phone.batch(other))) == [("rejected", "id_reused")]
+    assert LiveEvent.objects.count() == 1
+
+
+def test_a_match_keeps_only_so_many_events(send, phone, monkeypatch):
+    monkeypatch.setattr(live_events, "MAX_PER_MATCH", 3)
+    start, goal = phone.start(), phone.goal()
+    assert _statuses(send(phone.batch(start, goal))) == [("accepted", None)] * 2
+    # What still fits is kept. A phone that repeats a kept event learns that it arrived.
+    more = phone.batch(start, phone.goal(), phone.goal())
+    full = ("rejected", "match_full")
+    assert _statuses(send(more)) == [("duplicate", None), ("accepted", None), full]
+    assert _statuses(send(more)) == [("duplicate", None), ("duplicate", None), full]
+    assert LiveEvent.objects.count() == 3
+
+
+@pytest.mark.sweep
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
+def test_two_batches_at_once_do_not_both_get_the_last_place(client, phone, minted, monkeypatch):
+    """Slow: the second request has to be seen waiting for the first one's lock."""
+    monkeypatch.setattr(live_events, "MAX_PER_MATCH", 1)
+    counted, release = threading.Event(), threading.Event()
+    follow = live_events._follow
+
+    def held_up(*args):
+        counted.set()
+        release.wait(timeout=30)
+        return follow(*args)
+
+    monkeypatch.setattr(live_events, "_follow", held_up)
+    acks = {}
+
+    def post(name):
+        def run():
+            try:
+                acks[name] = client.post(
+                    reverse("soccer_api:match_events"),
+                    data=json.dumps(phone.batch(phone.goal())),
+                    content_type="application/json",
+                    HTTP_AUTHORIZATION=f"Bearer {minted[1]}",
+                ).json()
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        return thread
+
+    first = post("first")
+    assert counted.wait(timeout=30)  # it has counted the events and still holds the lock
+    second = post("second")
+    second.join(timeout=1)
+    assert second.is_alive()
+    release.set()
+    for thread in (first, second):
+        thread.join(timeout=10)
+    assert _statuses(acks["first"]) == [("accepted", None)]
+    assert _statuses(acks["second"]) == [("rejected", "match_full")]
     assert LiveEvent.objects.count() == 1
 
 

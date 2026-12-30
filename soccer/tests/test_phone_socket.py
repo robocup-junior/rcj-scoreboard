@@ -22,7 +22,7 @@ from soccer.tests.simulated_phone import SimulatedPhone
 class PhoneSocket(Page):
     """A phone's end of the socket."""
 
-    def __init__(self, application, *headers, scheme="ws"):
+    def __init__(self, application, *headers, scheme="ws", client="192.0.2.7"):
         self.inbox, self.sent = asyncio.Queue(), asyncio.Queue()
         scope = {
             "type": "websocket",
@@ -30,7 +30,7 @@ class PhoneSocket(Page):
             "scheme": scheme,
             "path": phone_socket.PATH,
             "query_string": b"",
-            "client": ("192.0.2.7", 50000),
+            "client": (client, 50000),
             "server": ("testserver", 80),
             "headers": [(b"Host", b"testserver"), *headers],
         }
@@ -242,6 +242,10 @@ def answers(status, body, seen=None, headers=()):
         await send({"type": "http.response.start", "status": status, "headers": list(headers)})
         await send({"type": "http.response.body", "body": body})
 
+    return served_by(django)
+
+
+def served_by(django):
     async def application(scope, receive, send):
         await phone_socket.serve(scope, receive, send, django)
 
@@ -298,6 +302,29 @@ def test_silence_closes_and_frees_the_place(monkeypatch):
         await third.leave()
 
     asyncio.run(scenario())
+
+
+def test_one_address_gets_only_some_of_the_places(monkeypatch):
+    monkeypatch.setattr(phone_socket, "MAX_PHONES_PER_ADDRESS", 1)
+
+    async def breaks(scope, receive, send):
+        raise OSError("the connection to the database is gone")
+
+    async def scenario():
+        django = answers(200, b"{}")
+        broken = await PhoneSocket(served_by(breaks), bearer("a.b")).accepted()
+        await PhoneSocket(django, bearer("a.b")).closed()  # no place, not accepted
+        elsewhere = await PhoneSocket(django, bearer("a.b"), client="192.0.2.8").accepted()
+        await elsewhere.leave()
+        # A phone whose connection ends in an error gives its place back too.
+        await broken.inbox.put({"type": "websocket.receive", "text": "{}"})
+        with pytest.raises(OSError):
+            await broken.task
+        again = await PhoneSocket(django, bearer("a.b")).accepted()
+        await again.leave()
+
+    asyncio.run(scenario())
+    assert phone_socket._places.count == 0
 
 
 def test_django_sees_no_header_that_looks_like_one_of_the_proxys(monkeypatch):
