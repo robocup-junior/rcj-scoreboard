@@ -28,36 +28,34 @@
 {% if rows %}
 {% timezone tournament.timezone %}
 <div class="table-wrap">
-  <table class="table table-sm align-middle stack">
+  <table class="table table-sm align-middle stack volunteer-table">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">League</th>
-        <th scope="col">Country</th>
-        <th scope="col">Asked</th>
-        <th scope="col">Visa letter</th>
-        <th scope="col">Symposium</th>
-        <th scope="col">State</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col" class="col-name">Name</th>
+        <th scope="col" class="col-league">League</th>
+        <th scope="col">Email</th>
+        <th scope="col" class="col-short">Asked</th>
+        <th scope="col" class="col-short">Visa letter</th>
+        <th scope="col" class="col-status">Status</th>
+        <th scope="col" class="col-decision text-end">Actions</th>
       </tr>
     </thead>
     <tbody>
       {% for row, league in rows %}
       <tr id="registration-{{ row.person.pk }}">
-        <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+        <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}{% if row.person.country %}<div class="text-truncate" title="{{ row.person.country.name }}"><small class="text-muted">{{ row.person.country.name }}</small></div>{% endif %}</td>
         <td data-label="League">{{ league }}</td>
-        <td data-label="Country">{{ row.person.country.name|default:"—" }}</td>
-        <td data-label="Asked">{% if row.person.registration_support %}Yes{% elif row.asked %}Visa letter only{% else %}Added{% if row.added_by %} by {{ row.added_by.email }}{% endif %}{% endif %}</td>
-        <td data-label="Visa letter">{% if row.person.visa_letter %}Asked{% if row.letter_waits and row.state != "requested" %}<div><small class="text-muted">Not in a sent file yet</small></div>{% endif %}{% else %}No{% endif %}</td>
-        <td data-label="Symposium">{% if row.person.symposium_attending %}Yes{% else %}No{% endif %}</td>
-        <td data-label="State" class="text-nowrap">
+        <td data-label="Email"><div class="text-truncate" title="{{ row.person.email }}">{{ row.person.email|default:"—" }}</div></td>
+        <td data-label="Asked">{% if row.person.registration_support %}Yes{% elif row.asked %}Visa letter only{% else %}Added{% if row.added_by %}<div class="text-truncate" title="by {{ row.added_by.email }}"><small class="text-muted">by {{ row.added_by.email }}</small></div>{% endif %}{% endif %}</td>
+        <td data-label="Visa letter">{% if row.person.visa_letter %}Asked{% if row.letter_waits and row.state != "requested" %}<div><small class="text-muted" title="No file recorded as sent says yet that they asked for a letter">Not in Cvent yet</small></div>{% endif %}{% else %}No{% endif %}</td>
+        <td data-label="Status">
           {% if row.state == "registered" %}<span class="pill ok">Registered {{ row.case.registered_at|date:"j M" }}</span>{% if row.person.pk in unsent %}<div><small class="text-muted">Email not sent</small></div>{% endif %}
           {% elif row.state == "sent" %}<span class="pill accent">Sent {{ row.case.sent_at|date:"j M" }}</span>
           {% else %}<span class="pill warn">Requested</span>{% endif %}
         </td>
         <td class="text-end stack-actions" data-label="">
           {% if row.state != "registered" %}
-          <form method="post" class="d-inline">
+          <form method="post" class="row-actions">
             {% csrf_token %}
             <input type="hidden" name="person" value="{{ row.person.pk }}">
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -65,7 +63,7 @@
             {% if row.removable %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove">Take off</button>{% endif %}
           </form>
           {% elif row.person.pk in unsent %}
-          <form method="post" class="d-inline">
+          <form method="post" class="row-actions">
             {% csrf_token %}
             <input type="hidden" name="person" value="{{ row.person.pk }}">
             <input type="hidden" name="next" value="{{ request.get_full_path }}">

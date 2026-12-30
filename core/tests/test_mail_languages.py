@@ -55,9 +55,9 @@ def _german(template, **texts):
 
 def test_a_language_the_tournament_does_not_offer_and_no_account_get_the_main_one(written, greta):
     nobody = make_applicant(tournament=written, user=None)
-    assert "was approved" in _accepted(written, nobody).html_body
+    assert "excited to have you" in _accepted(written, nobody).html_body
     written.other_languages = []
-    assert "was approved" in _accepted(written, greta).html_body
+    assert "excited to have you" in _accepted(written, greta).html_body
 
 
 def test_a_changed_text_reads_in_the_main_language_until_all_of_it_is_translated(written, greta):
@@ -65,7 +65,7 @@ def test_a_changed_text_reads_in_the_main_language_until_all_of_it_is_translated
     _edit(text, subject="Welcome aboard")
     assert _accepted(written, greta).subject == "Welcome aboard"
     # A mail never mixes two languages.
-    assert "was approved" in _accepted(written, greta).html_body
+    assert "excited to have you" in _accepted(written, greta).html_body
 
     _edit(text, translations=_german(text, subject="Willkommen an Bord"))
     mail = _accepted(written, greta)

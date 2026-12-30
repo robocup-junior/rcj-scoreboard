@@ -39,6 +39,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
     tournament is not international any more), the page only says so, with the letters uploaded
     before, to remove; the sidebar links here while there are any."""
 
+    rechecks_rights = True
     required_role = "the organizers"
     template_name = "people/visa_letters.html"
 

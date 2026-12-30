@@ -1,17 +1,19 @@
-"""The rejection notice a veto leaves: open until an approver sends it or the veto is lifted.
+"""The "Not accepted" mail a decision leaves: open until an organizer sends it or reopens the
+application.
 
 The state is ``ApplicationDecision.notice_state``. ``core.mail.volunteer_texts`` builds and sends
 the mail; every change of the state after the veto is here.
 """
 
 import logging
+from functools import partial
 
 from django.db import transaction
 from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 
 from core.mail.language import reader_language
-from core.mail.volunteer_texts import Purpose, compose, send_now
+from core.mail.volunteer_texts import Purpose, chat_note, compose, send_now
 from core.people.approval_models import ApplicationDecision
 
 logger = logging.getLogger(__name__)
@@ -98,6 +100,7 @@ def send_rejection_notice(decision, subject: str, body: str, by) -> bool:
                 html=body,
                 language=reader_language(person.tournament, person),
                 applicant=person,
+                chat_note=partial(chat_note, person.tournament),
             )
         )
         if sent:

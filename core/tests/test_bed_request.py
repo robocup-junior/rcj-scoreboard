@@ -57,7 +57,9 @@ def test_a_bed_asked_with_the_application_waits_for_the_acceptance(
 
     # The organizers read it with the application, but cannot confirm it yet.
     host_client = signed_in(host)
-    assert "Asks for a bed:" in host_client.get(_page(tour, "applications")).content.decode()
+    assert (
+        "<dt>Asks for a bed</dt>" in host_client.get(_page(tour, "applications")).content.decode()
+    )
     assert not open_requests(tour).exists()
     confirm = _page(tour, "accommodation_confirm", pk=person.pk)
     assert host_client.get(confirm).status_code == 302

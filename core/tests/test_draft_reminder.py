@@ -18,7 +18,6 @@ from core.people.models import Person
 from core.tests.factories import RoleFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK, wishes
 from tests.audit_guard import unlogged_writes
-from tests.helpers import make_caller
 
 
 def _draft(tournament, now, *, idle_days):
@@ -164,7 +163,3 @@ def test_the_reminder_button(tournament, host, host_client):
     for bad in ("x", "²"):
         assert host_client.post(url, {"draft": bad}).status_code == 400
     assert len(_reminded(tournament)) == 3
-    # A volunteer manager of one league may press it.
-    committee = _client(make_caller("soccer.committee", tournament))
-    committee.post(url)
-    assert _reminded(tournament)[-1] == other.user.email and len(_reminded(tournament)) == 4

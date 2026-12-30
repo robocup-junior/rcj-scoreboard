@@ -6,8 +6,8 @@
          placeholder="Search name or email" value="{{ state.values.q|default:'' }}" autocomplete="off">
 </div>
 <div>
-  <label>Wished sport</label>
-  {% picklist "sport" sport_choices selected=state.values.sport popover="Sports" id="fbar-sport" %}
+  <label>Wished league</label>
+  {% picklist "sport" sport_choices selected=state.values.sport popover="Leagues" id="fbar-sport" %}
 </div>
 <div>
   <label>Wished role</label>

@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
-{# Messages sent to volunteers: the application and role e-mails. Needs tabs, emails (each with kind_label), total. #}
+{# Messages sent to volunteers: the application and role emails. Needs tabs, emails (each with kind_label), total. #}
 
 {% block page_title %}Messages sent to volunteers · {% endblock %}
 {% block tournament_content %}
@@ -11,25 +11,25 @@
 <div class="alert alert-info py-2">You see the application emails and the role emails sent to volunteers, including the "Role assigned" email to anyone given a role. Emails to approvers, teams and mentors are not shown here.</div>
 {% if emails %}
 <div class="table-wrap">
-  <table class="table table-sm align-middle stack">
+  <table class="table table-sm align-middle stack volunteer-table">
     <thead>
       <tr>
-        <th scope="col">Sent</th>
+        <th scope="col" class="col-name">Sent</th>
         <th scope="col">To</th>
-        <th scope="col">Kind</th>
+        <th scope="col" class="col-league">Kind</th>
         <th scope="col">Subject</th>
-        <th scope="col">State</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col" class="col-status">Status</th>
+        <th scope="col" class="col-action text-end">Actions</th>
       </tr>
     </thead>
     <tbody>
       {% for email in emails %}
         <tr>
           <td class="stack-title">{% firstof email.sent_at|date:"j M, H:i T" email.created_at|date:"j M, H:i T" %}</td>
-          <td data-label="To">{{ email.to_email }}</td>
+          <td data-label="To"><div class="text-truncate" title="{{ email.to_email }}">{{ email.to_email }}</div></td>
           <td data-label="Kind">{{ email.kind_label|default:"—" }}</td>
-          <td data-label="Subject">{{ email.subject }}</td>
-          <td data-label="State"><span class="pill {{ email.pill_class }}">{{ email.get_status_display|lower }}</span></td>
+          <td data-label="Subject"><div class="text-truncate" title="{{ email.subject }}">{{ email.subject }}</div></td>
+          <td data-label="Status"><span class="pill {{ email.pill_class }}">{{ email.get_status_display|lower }}</span></td>
           <td class="text-end stack-actions" data-label=""><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:applications_mail_detail' slug=tournament.slug pk=email.pk %}">Open</a></td>
         </tr>
       {% endfor %}

@@ -12,6 +12,7 @@ from core.standings_pdf import views as standings_pdf
 from core.views import (
     accommodation,
     activity,
+    application_decide,
     application_form,
     application_pages,
     application_retract,
@@ -63,8 +64,9 @@ from core.views import (
     visa_letters,
     volunteer_data,
     volunteer_form,
-    volunteer_peers,
+    volunteer_groups,
     volunteer_sections,
+    volunteer_steps,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -280,11 +282,7 @@ people_patterns = [
         people.PeopleInlineAssignView.as_view(),
         name="people_inline_assign",
     ),
-    path(
-        "peer-roles/",
-        volunteer_peers.VolunteerPeerRolesView.as_view(),
-        name="people_peer_roles",
-    ),
+    path("groups/", volunteer_groups.VolunteerGroupsView.as_view(), name="volunteer_groups"),
     path("roles/", role_setup.RolesView.as_view(), name="roles"),
     path("roles/permissions/", role_setup.RolePermissionsView.as_view(), name="role_permissions"),
     path("roles/new/", role_setup.RoleCreateView.as_view(), name="role_create"),
@@ -312,9 +310,19 @@ people_patterns = [
         name="applications",
     ),
     path(
-        "applications/held/",
-        applications.ApplicationListView.as_view(tab="held"),
-        name="applications_held",
+        "applications/with-committees/",
+        applications.ApplicationListView.as_view(tab="committee"),
+        name="applications_committee",
+    ),
+    path(
+        "applications/acceptance-emails/",
+        applications.ApplicationListView.as_view(tab="emails"),
+        name="applications_emails",
+    ),
+    path(
+        "applications/decide/",
+        application_decide.ApplicationsDecideView.as_view(),
+        name="applications_decide",
     ),
     path(
         "applications/waiting-list/",
@@ -330,6 +338,11 @@ people_patterns = [
         "applications/declined/",
         applications.ApplicationListView.as_view(tab="declined"),
         name="applications_declined",
+    ),
+    path(
+        "applications/withdrawn/",
+        applications.ApplicationListView.as_view(tab="withdrawn"),
+        name="applications_withdrawn",
     ),
     path(
         "applications/form/",
@@ -358,7 +371,7 @@ people_patterns = [
     ),
     path(
         "applications/<int:pk>/decide/",
-        applications.ApplicationDecideView.as_view(),
+        application_decide.ApplicationDecideView.as_view(),
         name="application_decide",
     ),
     path(
@@ -430,11 +443,6 @@ people_patterns = [
     ),
     path("visa-letters/", visa_letters.VisaLettersView.as_view(), name="visa_letters"),
     path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
-    path(
-        "join-links/warning-done/",
-        staff.JoinWarningDoneView.as_view(),
-        name="join_warning_done",
-    ),
 ]
 
 urlpatterns = [
@@ -816,6 +824,14 @@ urlpatterns = [
         "volunteer/retract/",
         application_retract.VolunteerRetractView.as_view(),
         name="volunteer_retract",
+    ),
+    path(
+        "volunteer/answer/", volunteer_steps.VolunteerAnswerView.as_view(), name="volunteer_answer"
+    ),
+    path(
+        "volunteer/withdraw/",
+        volunteer_steps.VolunteerWithdrawView.as_view(),
+        name="volunteer_withdraw",
     ),
     path(
         "volunteer/checklist/",

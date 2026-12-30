@@ -174,14 +174,14 @@ class PersonFactory(factory.django.DjangoModelFactory):
             sync_reviewer_rows(self, role)
 
 
-def group_member(tournament, side):
-    """An accepted volunteer of ``tournament`` in an approval group of ``side``."""
+def loc_member(tournament, region="australia"):
+    """An accepted volunteer of ``tournament`` on its LOC, which decides for ``region``."""
     from core.people.approval_models import ApprovalGroup, ApprovalGroupMember
 
     user = UserFactory()
     PersonFactory(tournament=tournament, user=user, email=user.email, status="approved")
     group, _ = ApprovalGroup.objects.get_or_create(
-        tournament=tournament, name=f"{side} approvers", defaults={"side": side}
+        tournament=tournament, name=f"LOC {region}", defaults={"region": region}
     )
     ApprovalGroupMember.objects.create(group=group, user=user)
     return user

@@ -7,20 +7,18 @@ import datetime
 
 import pytest
 from django.contrib.messages import get_messages
-from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import JoinLink, RoleAssignment
+from core.models import JoinLink
 from core.people.accommodation_models import AccommodationRequest
-from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import YES, PersonQualification, Qualification
-from core.tests.factories import LeagueFactory, RoleFactory, group_member, make_applicant
+from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
 from core.tests.person_page_helpers import person_url
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
-from tests.helpers import decide_data, submitted
+from tests.helpers import submitted
 
 CHANGED = "changed while your page was open, so nothing was done"
 
@@ -76,38 +74,6 @@ RESENT = {
     "review offers": _review_offers,
     "bed": _bed,
 }
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    "part",
-    [
-        pytest.param(part, marks=() if part in ("name", "days") else pytest.mark.sweep)
-        for part in RESENT
-    ],
-)
-def test_a_confirm_dialog_from_before_a_held_re_send_does_nothing(part, tournament, host_client):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
-    helper = RoleFactory(tournament=tournament, name="Helper")
-    member = Client()
-    member.force_login(group_member(tournament, Side.INTERNATIONAL.value))
-    person = make_applicant(tournament=tournament)
-    url = reverse(
-        "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": person.pk}
-    )
-    host_client.post(url, decide_data(person, "hold", roles_shown="1", roles=[helper.pk]))
-    page = member.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-    page = page.content.decode()
-    assert "Confirm now" in page
-    RESENT[part](tournament, person)
-
-    response = member.post(url, submitted(page, url, "confirm"))
-    said = " ".join(str(message) for message in get_messages(response.wsgi_request))
-    assert CHANGED in said
-    person.refresh_from_db()
-    assert person.status == Person.Status.HELD
-    assert not RoleAssignment.objects.filter(person=person).exists()
 
 
 def _decide_url(person):

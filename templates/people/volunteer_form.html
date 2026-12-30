@@ -23,6 +23,8 @@
     {% endwith %}
   {% endif %}
 
+  {% if not rate_limited and sent_request %}{% include "people/_volunteer_steps.html" with person=sent_request %}{% endif %}
+  {% if withdrawn_request and not closed %}<div class="alert alert-info" role="status">{% translate "Your application was withdrawn. You can send it again below." %}</div>{% endif %}
   {% if slot_manager %}
     {% include "people/_slot_manager_line.html" %}
     <p class="text-muted mt-2 mb-0">{% blocktranslate trimmed with tournament=tournament.name %}
@@ -48,7 +50,7 @@
       <div class="panel-body">
           <p class="mb-2">
             {% if volunteer_request.status == "waitlist" %}
-            {% translate "We cannot offer you a place at the moment, so you are on the waiting list. We keep your application and write to you if a place opens. You do not have to do anything." %}
+            {% translate "You applied after the closing date, so you are on the waiting list. We keep your application and write to you if a place opens. You do not have to do anything." %}
             {% else %}
             {% blocktranslate trimmed with date=volunteer_request.applied_at|date:"SHORT_DATETIME_FORMAT" email=request.user.email %}
             Sent {{ date }}. The organizers have not decided yet. You will get an email at
@@ -92,7 +94,7 @@
       {% timezone tournament.timezone %}
       <div class="alert alert-info" role="status" data-waiting>
         {% if waiting_request.status == "waitlist" %}
-        {% translate "We cannot offer you a place at the moment, so you are on the waiting list. We keep your application and write to you if a place opens. You do not have to do anything." %}
+        {% translate "You applied after the closing date, so you are on the waiting list. We keep your application and write to you if a place opens. You do not have to do anything." %}
         {% else %}
         {% blocktranslate trimmed with date=waiting_request.applied_at|date:"SHORT_DATETIME_FORMAT" email=request.user.email %}
         Sent {{ date }}. The organizers have not decided yet. You will get an email at
@@ -109,7 +111,7 @@
       <div class="alert alert-success" role="status">
         {% if approved_request.decided_at %}
           {% blocktranslate trimmed with date=approved_request.decided_at|date:"SHORT_DATE_FORMAT" %}
-          The organizers approved your request on {{ date }}.
+          Your application has been accepted ({{ date }}).
           {% endblocktranslate %}
         {% endif %}
         {% if as_referee %}
@@ -178,7 +180,7 @@
         <div class="alert alert-warning" role="status" data-late-banner>
           {% blocktranslate trimmed with date=tournament.volunteer_applications_close_on|date:"SHORT_DATE_FORMAT" %}
           Applications closed on {{ date }}.
-          You can still send your application, but it is late and the organizers may not consider it.
+          You can still send your application: it goes on the waiting list.
           {% endblocktranslate %}
         </div>
       {% endif %}
@@ -198,7 +200,7 @@
       <form method="post" action="{% url 'tournament:volunteer_form' slug=tournament.slug %}" id="registration-form" novalidate>
         {% csrf_token %}
         {% url 'tournament:dashboard' slug=tournament.slug as cancel_url %}
-        {% if folds %}{% translate "Send changes" as submit_label %}{% else %}{% translate "Send request" as submit_label %}{% endif %}
+        {% if folds %}{% translate "Send changes" as submit_label %}{% else %}{% translate "Send application" as submit_label %}{% endif %}
         {% include "people/_application_cards.html" with cancel_url=cancel_url draft_button=can_save_draft %}
       </form>
     {% endif %}
@@ -207,6 +209,7 @@
   {% if not rate_limited %}
     {% if bed_section and tournament.is_archived %}{% if bed_section.bed %}{% include "people/_accommodation_archived.html" with bed=bed_section.bed pill=bed_section.pill confirmed=bed_section.confirmed asked=bed_section.asked files=bed_section.files %}{% endif %}{% elif bed_section %}{% with form=bed_section.form bed=bed_section.bed pill=bed_section.pill confirmed=bed_section.confirmed asked=bed_section.asked days=bed_section.days files=bed_section.files proof=bed_section.proof %}{% include "people/_accommodation_section.html" %}{% endwith %}{% endif %}
     {% if questions is not None %}{% include "people/_questions.html" %}{% endif %}
+    {% include "people/_withdraw.html" %}
     {% if folds %}{% include "people/_retract.html" %}{% endif %}
   {% endif %}
   <script src="{% static 'js/open_section.js' %}" defer></script>

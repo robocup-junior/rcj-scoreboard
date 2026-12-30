@@ -168,12 +168,3 @@ def test_pages_with_tools_for_organizers_stay_in_english_as_a_whole(client, play
     # A committee has its tools on the pages of its own sport, the others it reads as a visitor.
     client.force_login(add_staff(tournament, "rescue.committee"))
     assert _in_english(client, pages) == {"dashboard", "teams"}
-
-
-def test_a_volunteer_who_may_give_roles_gets_only_the_dashboard_in_english(client, played):
-    """The dashboard shows them the panel "Approved volunteers", and its calendar follows it."""
-    client.force_login(add_staff(played.league.tournament, "rescue.reviewer"))
-    pages = _pages_for(played)
-    assert _in_english(client, pages) == {"dashboard"}
-    page = client.get(pages["dashboard"], **GERMAN_BROWSER)
-    assert page.context["public_calendar"]["data"]["urls"]["data"].endswith("?english=1")

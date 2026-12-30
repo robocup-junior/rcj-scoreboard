@@ -1,29 +1,25 @@
 """The volunteer to-dos of the tournament's list (Shape 9): one item for each application that
-waits for the viewer's decision, each enquiry that waits for a reply, each rejection notice
-nobody has sent, each request to retract an application, each accepted volunteer whose
-changed application nobody has looked at, each bed whose hand-picked or confirmed block no
-longer matches its volunteer's roles, and each accepted volunteer who does not meet what one of
-their roles asks for.
+waits for the viewer's decision, each enquiry that waits for a reply, each "Not accepted" e-mail
+nobody has checked and sent, each request to retract an application, each accepted volunteer whose
+changed application nobody has looked at, each bed whose block no longer matches its volunteer's
+roles, and each accepted volunteer who does not meet what one of their roles asks for.
 
 An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
 
-- applications: the Waiting ones they may approve, and the Held ones they may confirm
-  (``core.people.approvers.awaiting_approval``, as the approvers' daily digest counts them);
+- applications: those they decide now (``core.people.approvers.awaiting_approval``, as the daily
+  digest counts them);
 - enquiries: those they see on the Enquiries page (``core.enquiries.access``) that wait for an
   answer, marked with whom they are assigned to;
-- rejection notices: those of applicants they approve for (``approver_sides``), who handle them;
-- requests to retract: for those who may delete the application (the organizers);
-- changed applications: those of accepted volunteers they decide on, as approvers
+- "Not accepted" e-mails and requests to retract: the organizers;
+- bed blocks: the organizers and the LOC;
+- changed applications: those of accepted volunteers they decide on
   (``decidable_applications``), who settle the change on the Accepted tab;
-- bed blocks: for the LOC (``core.people.accommodation.confirm_side``), whose domain the beds
-  are, each bed it has yet to decide or has confirmed that a role change left in a block none
-  of the roles names (``core.people.accommodation.beds_astray``);
-- unmet requirements: for the organizers, and a sport's committee for its sport's roles; one
+- unmet requirements: for the organizers, and a league committee for its leagues' roles; one
   item per person (``core.people.role_shortfalls``, which also draws the "!" after the name).
 
 Each item is due by the tournament's response time for its kind (``core.people.response_times``);
-a held application is due when its hold ends, a bed block has no due time (nothing records
-when the role changed), and neither has an unmet requirement (accepting it is fine). A dismissal
+a bed block has no due time (nothing records when the role changed), and neither has an unmet
+requirement (accepting it is fine). A dismissal
 is stored per viewer
 (``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A committee
 dismisses only unmet requirements; the rest are the organizers' to dismiss. A dismissed
@@ -58,14 +54,14 @@ from core.enquiries import access
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.models import League
 from core.people import response_times
-from core.people.accommodation import astray_where, beds_astray, confirm_side
-from core.people.applications import decidable_applications
-from core.people.approval_models import Side
+from core.people.accommodation import astray_where, beds_astray, confirms_beds
+from core.people.applications import decidable_applications, waiting_tab
 from core.people.approvers import (
-    approver_sides,
     approves_any,
     awaiting_approval,
-    group_sides,
+    is_exec,
+    loc_regions,
+    seat_for,
     waiting_applications,
 )
 from core.people.models import Person, share_leagues
@@ -83,9 +79,8 @@ ALL = "volunteers"
 CATEGORIES = (
     (ALL, "All volunteer to-dos"),
     ("applications", "Applications"),
-    ("held", "Held applications"),
     ("enquiries", "Enquiries"),
-    ("notices", "Rejection notices"),
+    ("notices", "“Not accepted” emails"),
     ("retractions", "Requests to retract"),
     ("changes", "Changed applications"),
     ("blocks", "Bed blocks to check"),
@@ -130,14 +125,18 @@ class _Viewer:
     def __init__(self, ctx: TodoContext):
         self.user = ctx.user
         self.slug = ctx.tournament.slug
-        #: The Volunteer applications pages need ``staff.grant``; an approval group member
-        #: decides on the dashboard instead.
         self.lists = Cap.STAFF_GRANT in ctx.staff.caps()
-        self.groups = cache(partial(group_sides, ctx.user, ctx.tournament))
+        self.regions = cache(partial(loc_regions, ctx.user, ctx.tournament))
+        self.exec = is_exec(ctx.staff)
         # Most staff (scorers, referees) approve nothing: the approvers' sources load nothing
         # for them.
-        self.approver = approves_any(ctx.staff, self.groups)
+        self.approver = approves_any(ctx.staff, self.regions)
         self.tournament = ctx.tournament
+        self.staff = ctx.staff
+
+    @property
+    def confirms_beds(self) -> bool:
+        return confirms_beds(self.user, self.staff, self.tournament)
 
     def url(self, name: str, **kwargs) -> str:
         return reverse(f"tournament:{name}", kwargs={"slug": self.slug, **kwargs})
@@ -182,7 +181,7 @@ def _row_url(viewer: _Viewer, tab: str, person) -> str:
 def _item(
     ctx: TodoContext,
     category: str,
-    pk: int,
+    pk: int | str,
     *,
     title: str,
     hint: str,
@@ -237,33 +236,44 @@ def _name(user) -> str:
 def _applications(ctx: TodoContext, viewer: _Viewer):
     if not viewer.approver:
         return
-    waiting, holders = waiting_applications(ctx.tournament)
-    for person in awaiting_approval(
-        viewer.user, ctx.tournament, ctx.staff, waiting, holders, ctx.now
-    ):
-        held = person.status == Person.Status.HELD
-        tab = "applications_held" if held else "applications"
+    waiting = waiting_applications(ctx.tournament)
+    chosen = []
+    for person in awaiting_approval(viewer.user, ctx.tournament, ctx.staff, waiting):
+        if person.chosen_at:
+            chosen.append(person)
+            continue
         applied = f"Applied {_day(ctx, person.applied_at)}. " if person.applied_at else ""
+        back = "The committee or the LOC handed it back. " if person.handed_back_at else ""
         yield (
             person.applied_at,
             _item(
                 ctx,
-                "held" if held else "applications",
+                "applications",
                 person.pk,
-                title=(
-                    f"Held application from {person.full_name} waits for your confirmation"
-                    if held
-                    else f"Application from {person.full_name} waits for your decision"
-                ),
-                hint=applied + ("Confirm or veto it." if held else "Approve or veto it."),
+                title=f"Application from {person.full_name} waits for your decision",
+                hint=f"{applied}{back}Accept it, ask a question or pass it on.",
                 url=(
-                    _row_url(viewer, tab, person)
+                    _row_url(viewer, waiting_tab(ctx.staff, person), person)
                     if viewer.lists
                     else viewer.url("dashboard") + "#decide"
                 ),
-                # A held application is accepted when its hold ends: that is its due time.
-                due=person.hold_until if held else _due(ctx, "applications", person.applied_at),
+                due=_due(ctx, "applications", person.applied_at),
                 **viewer.wished(person),
+            ),
+        )
+    if chosen:  # one line for them all: the page sends them together
+        since = min(person.chosen_at for person in chosen)
+        many = len(chosen)
+        yield (
+            since,
+            _item(
+                ctx,
+                "applications",
+                f"emails-{max(person.pk for person in chosen)}",
+                title=f"{many} acceptance email{'' if many == 1 else 's'} to send",
+                hint="These volunteers were accepted, and nobody told them yet.",
+                url=viewer.url("applications_emails"),
+                due=_due(ctx, "applications", since),
             ),
         )
 
@@ -320,8 +330,8 @@ def _enquiries(ctx: TodoContext, viewer: _Viewer):
 
 
 def _notices(ctx: TodoContext, viewer: _Viewer):
-    if not viewer.approver:
-        return
+    if not viewer.exec:
+        return  # the organizers check it and send it
     notices = list(
         open_rejection_notices(ctx.tournament)
         .select_related("person__join_link", "skipped_by", "skip_asked")
@@ -329,17 +339,13 @@ def _notices(ctx: TodoContext, viewer: _Viewer):
     )
     share_leagues((notice.person for notice in notices), ctx.tournament)
     for notice in notices:
-        if not approver_sides(
-            viewer.user, ctx.tournament, ctx.staff, notice.person, groups=viewer.groups
-        ):
-            continue
         yield (
             notice.created_at,
             _item(
                 ctx,
                 "notices",
                 notice.pk,
-                title=f"Rejection notice to {notice.person.full_name} not sent",
+                title=f"“Not accepted” email to {notice.person.full_name} not sent",
                 hint=_notice_hint(ctx, viewer, notice),
                 url=viewer.url("application_rejection", pk=notice.person_id),
                 # A skipped notice keeps its due time: skipping is no answer to the applicant.
@@ -350,7 +356,7 @@ def _notices(ctx: TodoContext, viewer: _Viewer):
 
 
 def _notice_hint(ctx: TodoContext, viewer: _Viewer, notice) -> str:
-    vetoed = f"Vetoed {_day(ctx, notice.created_at)}."
+    vetoed = f"Not accepted on {_day(ctx, notice.created_at)}."
     if notice.notice_state != notice.NoticeState.SKIPPED:
         return vetoed
     who = f" by {_name(notice.skipped_by)}" if notice.skipped_by is not None else ""
@@ -409,9 +415,8 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
         .order_by("pk")
     )
     for person in decidable_applications(viewer.user, ctx.tournament, ctx.staff, changed):
-        # The approvers settle a change; a fellow volunteer (who never vetoes) is not asked to.
-        if not person.updated or not approver_sides(
-            viewer.user, ctx.tournament, ctx.staff, person, groups=viewer.groups
+        if not person.updated or not seat_for(
+            viewer.user, ctx.tournament, ctx.staff, person, regions=viewer.regions
         ):
             continue
         what = [
@@ -453,8 +458,8 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
 
 
 def _blocks(ctx: TodoContext, viewer: _Viewer):
-    if confirm_side(viewer.user, ctx.tournament, ctx.staff) != Side.LOCAL:
-        return  # the LOC allocates the beds
+    if not viewer.confirms_beds:
+        return
     for bed, block, names in beds_astray(ctx.tournament):
         theirs = " and ".join(names)
         yield (
@@ -466,7 +471,7 @@ def _blocks(ctx: TodoContext, viewer: _Viewer):
                 title=f"{bed.person.full_name}'s bed block no longer matches their roles",
                 hint=(
                     f"Their bed is in {astray_where(bed, block)}; their roles name {theirs}. "
-                    "Keep it, or move the bed with Approve with changes."
+                    'Keep it, or move the bed with "Confirm with changes".'
                 ),
                 url=viewer.url("accommodation_confirm", pk=bed.person_id),
                 due=None,

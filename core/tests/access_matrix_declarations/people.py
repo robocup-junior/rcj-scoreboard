@@ -3,7 +3,7 @@ join links, enquiries and the volunteer's own pages."""
 
 from __future__ import annotations
 
-from core.roles import ROLES, Cap
+from core.roles import Cap
 from core.tests.access_matrix_declarations.vocabulary import (
     G_JOIN_CODE,
     G_PUBLIC,
@@ -14,7 +14,7 @@ from core.tests.access_matrix_declarations.vocabulary import (
     Outcome,
     Rule,
     holds,
-    junior_exec,
+    loc_member,
 )
 
 CAPABILITIES = {
@@ -23,13 +23,7 @@ CAPABILITIES = {
     "tournament:join_link_new": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_link_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_link_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_links": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:applications": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:applications_held": CapabilityRule(Cap.STAFF_GRANT, None),
-    "tournament:applications_waitlist": CapabilityRule(Cap.STAFF_GRANT, None),
     # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
     # organizers is the POST.
     "tournament:people": CapabilityRule(
@@ -65,10 +59,10 @@ CAPABILITIES = {
     "tournament:applications_form_text": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_notice": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:applications_notice_mail": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:applications_remind_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:applications_drafts": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:applications_mail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
-    "tournament:applications_mail_detail": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
+    "tournament:applications_remind_drafts": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None),
+    "tournament:applications_drafts": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None),
+    "tournament:applications_mail": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None),
+    "tournament:applications_mail_detail": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None),
     # Enquiries: the list and one enquiry for whoever manages volunteers (which ones they see:
     # core/enquiries/tests/test_access.py); naming the mailbox is the organizers'.
     "tournament:mail_enquiries": CapabilityRule(Cap.VOLUNTEERS_MANAGE, None),
@@ -89,22 +83,23 @@ def _approves_soccer(c, w):
 
 
 _APPLICATION_DECIDER = Rule(
-    lambda c, w: (
-        (
-            w.tournament.volunteers_may_decide_requests
-            and any(ROLES[key].sport == SOCCER for key in c.roles)
-        )
-        or _approves_soccer(c, w)
-    ),
-    "organizers, the soccer committee (the world's request offers to referee, so it is a "
-    "soccer application) or a volunteer holding a soccer role (Ruling AW); other volunteers "
-    "are tested in test_applications.py",
-)
-_APPLICATION_APPROVER = Rule(
     _approves_soccer,
-    "the approvers of the world's soccer application: organizers and the soccer committee. A "
-    "volunteer who decides as a peer neither comments nor handles the rejection notice; "
-    "approval group members are tested in test_application_comments.py",
+    "organizers and the soccer committee (the world's request offers to referee, so it is with "
+    "the soccer committee); a peer never, and the LOC is tested in test_volunteer_approval.py",
+)
+_ORGANIZERS = Rule(
+    lambda c, w: Cap.TOURNAMENT_SETTINGS in c.caps(None),
+    "the organizers alone send the email to someone who is not accepted",
+)
+_VETTER = Rule(
+    lambda c, w: Cap.TOURNAMENT_VOLUNTEERS_MANAGE in c.caps(None) or loc_member(c, w),
+    "the organizers and the LOC of an international tournament: a league committee sees only who "
+    "waits for it and who is accepted",
+)
+_APPLICATION_READER = Rule(
+    lambda c, w: Cap.STAFF_GRANT in c.caps(None) or loc_member(c, w),
+    "whoever decides applications: organizers, the league committees and the LOC of an "
+    "international tournament, which the world's is not",
 )
 
 
@@ -112,16 +107,14 @@ def _manages_some_sport(c, w):
     return (
         c.everything
         or any(holds(c, Cap.VOLUNTEERS_MANAGE, sp) for sp in (SOCCER, RESCUE, ONSTAGE))
-        or junior_exec(c, w)
+        or loc_member(c, w)
     )
 
 
 def _manages_role_sport(c, w):
     sport = w.volunteer_role.sport
     return (
-        c.everything
-        or (bool(sport) and holds(c, Cap.VOLUNTEERS_MANAGE, sport))
-        or junior_exec(c, w)
+        c.everything or (bool(sport) and holds(c, Cap.VOLUNTEERS_MANAGE, sport)) or loc_member(c, w)
     )
 
 
@@ -129,8 +122,13 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:roles": Rule(
         _manages_some_sport,
         "volunteers.manage in some sport: an organizer, or a committee of a sport (the page lists "
-        "every role; committees edit only their sport's); and the junior execs in international "
+        "every role; committees edit only their sport's); and the LOC in international "
         "mode, which the world's tournament is not in (test_role_rules.py has that case)",
+    ),
+    "tournament:volunteer_groups": Rule(
+        _manages_some_sport,
+        "volunteers.manage in some sport, or on the LOC; each group and its "
+        "roles: test_volunteer_groups.py",
     ),
     "tournament:role_permissions": Rule(
         _manages_some_sport,
@@ -139,23 +137,24 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:role_edit": Rule(
         _manages_role_sport,
         "volunteers.manage in the role's sport: an organizer, or that sport's committee; the "
-        "world's role has no sport, so only organizers pass; and the junior execs in "
+        "world's role has no sport, so only organizers pass; and the LOC in "
         "international mode, which the world's tournament is not in",
     ),
     "tournament:application_decide": _APPLICATION_DECIDER,
-    "tournament:application_comment": _APPLICATION_APPROVER,
-    "tournament:application_rejection": _APPLICATION_APPROVER,
-    "tournament:people_peer_roles": Rule(
-        lambda c, w: (
-            (w.tournament.volunteers_may_decide_requests and any(ROLES[k].sport for k in c.roles))
-            or any(
-                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
-                for sport in (SOCCER, RESCUE, ONSTAGE)
-            )
-        ),
-        "organizers, a committee, or a volunteer holding a role of a sport (Ruling AW); other "
-        "volunteers and the take-back rule are tested in test_volunteer_peers.py",
-    ),
+    "tournament:application_comment": _APPLICATION_DECIDER,
+    "tournament:application_rejection": _ORGANIZERS,
+    **{
+        f"tournament:{name}": _APPLICATION_READER
+        for name in (
+            "applications",
+            "applications_approved",
+        )
+    },
+    "tournament:applications_decide": _APPLICATION_READER,
+    **{
+        f"tournament:applications_{name}": _VETTER
+        for name in ("committee", "emails", "waitlist", "declined", "withdrawn")
+    },
     "tournament:volunteer_form": Rule(
         lambda c, w: (
             c.referee_linked
@@ -185,6 +184,8 @@ EXCEPTIONS: dict[str, Rule] = {
         )
         for name in (
             "tournament:volunteer_retract",
+            "tournament:volunteer_answer",
+            "tournament:volunteer_withdraw",
             "tournament:volunteer_data",
             "tournament:volunteer_checklist",
             "tournament:volunteer_ask",

@@ -1,11 +1,11 @@
 {% comment %}
-  Everyone's first panel: who may change everything here. Organizers (hosts) are added and
-  removed by an organizer; region admins and site admins inherit it.
-  Context: memberships, inherited_admins, may_manage_organizers.
-{% endcomment %}{% load role_marks %}
+  Everyone's first panel: who may change everything here. At an international event the
+  organizers are its execs. Region admins and site admins appoint them (core.people.appointing).
+  Context: memberships, inherited_admins, may_manage_organizers, international, areas.
+{% endcomment %}{% load picklist_tags role_marks %}
 <div class="panel mb-3" aria-labelledby="organizers-title" data-organizers>
   <div class="panel-head">
-    <div class="panel-title" id="organizers-title">Organizers</div>
+    <div class="panel-title" id="organizers-title">{% if international %}Execs (organizers){% else %}Organizers{% endif %}</div>
   </div>
   <div class="table-wrap">
     <table class="table table-sm align-middle stack mb-0">
@@ -16,7 +16,14 @@
         {% for m in memberships %}
           <tr>
             <td class="stack-title">{{ m.user.get_full_name|default:m.user.email }}{% role_mark m.user %}{% if m.user.get_full_name %} <span class="text-muted">{{ m.user.email }}</span>{% endif %}</td>
-            <td data-label="Permissions">Organizer: everything</td>
+            <td data-label="Permissions">{% if international and is_host %}
+              <form method="post" action="{% url 'tournament:people' slug=tournament.slug %}" class="d-flex gap-2 align-items-center">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="set_area">
+                <input type="hidden" name="pk" value="{{ m.pk }}">
+                {% with who=m.user.get_full_name|default:m.user.email pk=m.pk|stringformat:"s" %}{% picklist "area" areas selected=m.area single=True submit=False label="What "|add:who|add:" looks after" empty="Exec, all areas" id="organizer-area-"|add:pk %}{% endwith %}
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Save</button>
+              </form>{% elif international %}{{ m.get_area_display|default:"Exec" }}{% else %}Organizer: everything{% endif %}</td>
             <td data-label="Source">Direct</td>
             <td class="text-end stack-actions" data-label="">
               {% if may_manage_organizers and m.user_id != request.user.pk %}
@@ -51,14 +58,20 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="add_organizer">
         <div>
-          <label class="form-label small mb-1" for="organizer-email">Add organizer by email</label>
+          <label class="form-label small mb-1" for="organizer-email">Add {% if international %}an exec{% else %}an organizer{% endif %} by email</label>
           <input class="form-control form-control-sm" type="email" id="organizer-email" name="email"
                  placeholder="name@example.org" autocomplete="off" list="known-accounts" required>
           {% include "people/_known_accounts.html" %}
         </div>
-        <button class="btn btn-sm btn-primary" type="submit">Add organizer</button>
+        {% if international %}<div>
+          <span class="form-label small mb-1 d-block">Looks after</span>
+          {% picklist "area" areas single=True submit=False label="Looks after" empty="Exec, all areas" id="organizer-area" %}
+        </div>{% endif %}
+        <button class="btn btn-sm btn-primary" type="submit">Add</button>
       </form>
-      <p class="form-text mb-0">An organizer may change everything in this tournament. They get an email saying so.</p>
+      <p class="form-text mb-0">{% if international %}An exec may change everything in this tournament, whatever they look after. A League Exec gets no daily email about volunteer applications.{% else %}An organizer may change everything in this tournament.{% endif %} They get an email saying so.</p>
     </div>
+  {% else %}
+    <div class="panel-body"><p class="form-text mb-0">{% if international %}The admins of the Global region appoint the execs.{% else %}The region admins appoint the organizers.{% endif %}</p></div>
   {% endif %}
 </div>

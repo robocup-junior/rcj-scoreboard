@@ -1,0 +1,6 @@
+{% load form_extras %}<form method="post" action="{{ decide_action }}" class="d-inline" data-confirm-label="{{ label }}" data-confirm="{{ person.full_name }}: {{ confirm }}">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
+  <button type="submit" name="decision" value="{{ value }}" class="btn btn-sm btn-{{ tone }}" data-submit-once{% if short and short_label %} title="{{ label }}" aria-label="{{ label }}">{{ short_label }}{% else %}>{{ label }}{% endif %}</button>
+</form>

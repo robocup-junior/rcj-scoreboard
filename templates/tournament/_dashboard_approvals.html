@@ -1,45 +1,13 @@
-{% load static ui %}{% comment %}
-  Requests waiting for the viewer's decision, those on the waiting list, the vetoes an
-  approval group member may lift, then the approved volunteers they may give roles to
-  (collapsed: it is a management table, not a summary). Context: decidable_requests,
-  listed_requests, liftable_vetoes (all core.people.applications), peer_rows, peer_columns. Shown to committees and to volunteers who may decide requests; a host only gets the
-  count (the staff dashboard's applications notice) and decides on the Volunteer applications page.
-  The steps (people/_approval_actions.html) come back here when taken. An approval opens the role
-  dialog: one that accepts (req.step) gives the ticked roles, one that starts a hold keeps them
-  for when it runs out.
-  core.views.application_panels.mark_rows sets can_approve, can_veto, hold and the comments: an
-  approval group member opens no other page that shows them.
+{% load ui %}{% comment %}
+  Applications waiting for the viewer's decision (core.people.applications.decidable_requests).
+  Shown to league committees and the LOC; an organizer only gets the count (the staff
+  dashboard's applications notice) and decides on the Volunteer applications page. The steps
+  (people/_approval_actions.html) come back here when taken.
 {% endcomment %}
 {% if decidable_requests %}
-  {% card title="Waiting for approval" count=decidable_requests|length id="decide" heading=2 flush=True %}
+  {% card title="Waiting for your decision" count=decidable_requests|length id="decide" heading=2 flush=True %}
     {% for req in decidable_requests %}
       {% include "tournament/_dashboard_request.html" %}
     {% endfor %}
-  {% endcard %}
-{% endif %}
-{% if listed_requests %}
-  {% card title="Waiting list" count=listed_requests|length id="waitlist" heading=2 flush=True %}
-    {% for req in listed_requests %}
-      {% include "tournament/_dashboard_request.html" %}
-    {% endfor %}
-  {% endcard %}
-{% endif %}
-
-{% if liftable_vetoes %}
-  {% card title="Vetoes you can lift" count=liftable_vetoes|length id="vetoed" heading=2 flush=True %}
-    {% for req in liftable_vetoes %}
-      <div class="dash-request" data-liftable-veto>
-        <div class="dash-request-who">
-          <strong>{{ req.full_name }}</strong>
-          <span class="muted">Lifting the veto puts the application back {% if req.held_side %}to Held, with a fresh hold{% elif req.back_on_list %}on the waiting list, in its old place{% else %}to Waiting{% endif %}.</span>
-        </div>
-        {% include "people/_approval_actions.html" with person=req %}
-      </div>
-    {% endfor %}
-  {% endcard %}
-{% endif %}
-{% if peer_rows and peer_columns %}
-  {% card title="Approved volunteers" count=peer_rows|length id="approved" heading=2 collapsible=True collapsed=True remember=True %}
-    {% include "tournament/_volunteer_panel.html" %}
   {% endcard %}
 {% endif %}

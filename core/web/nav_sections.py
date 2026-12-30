@@ -71,6 +71,8 @@ _EXACT: dict[str, Section] = {
     "tournament:volunteer_checklist": _VOLUNTEER_FORM,
     "tournament:volunteer_accommodation": _VOLUNTEER_FORM,
     "tournament:volunteer_retract": _VOLUNTEER_FORM,
+    "tournament:volunteer_answer": _VOLUNTEER_FORM,
+    "tournament:volunteer_withdraw": _VOLUNTEER_FORM,
     "tournament:activity": _ACTIVITY,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,
@@ -78,8 +80,8 @@ _EXACT: dict[str, Section] = {
     "soccer:schedule": _SOCCER,
     "soccer:people": _SOCCER,
     "tournament:join_links": _PEOPLE,
+    "tournament:volunteer_groups": _PEOPLE,
     "tournament:join_link_settings": _PEOPLE,
-    "tournament:join_warning_done": _PEOPLE,
     "soccer:match_schedule": _SOCCER,  # the Schedule tool's page of one match
 }
 

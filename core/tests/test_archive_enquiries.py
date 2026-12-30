@@ -314,7 +314,7 @@ def test_mail_sent_before_a_change_of_address_is_deleted_too(tournament):
     # The approvers' mail about her names nobody.
     waiting = volunteer_mail(
         tournament,
-        Purpose.APPROVAL_WAITING,
+        Purpose.PENDING_APPROVALS,
         reader=UserFactory(email="boss@example.test"),
         applicant=ada,
     )
@@ -333,7 +333,7 @@ def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
     by_key.save(update_fields=["dedupe_key"])
     by_address = _volunteer_mail(tournament, "ADA@home.test")
     shared = _volunteer_mail(tournament, "shared@example.test")
-    approvers = _volunteer_mail(tournament, "ada@home.test", Purpose.APPROVAL_WAITING)
+    approvers = _volunteer_mail(tournament, "ada@home.test", Purpose.PENDING_APPROVALS)
     # Kim moved; the old address now belongs to Bob, but the change's key names Kim.
     kim = PersonFactory(tournament=tournament, email="kim@new.test")
     PersonFactory(tournament=tournament, email="kim@old.test")

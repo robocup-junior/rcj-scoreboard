@@ -63,23 +63,11 @@
       <input type="hidden" name="fields" value="show_join_link_to_members">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members</label></div>
-      <p class="form-text mt-0 ms-4">Organizers see every join link as a QR code in an "Invite people" card on the tournament page. Staff and referees see the links of their own sport (and links with no sport), and so do volunteers, but only when they may accept applications (set under Volunteer applications, Settings). Nobody else sees the card; organizers always find the links here.</p>
-      <p class="form-text mb-2">Who may decide applications besides organizers and committees is set on <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}">Volunteer applications, Settings</a>.</p>
+      <p class="form-text mt-0 ms-4">Organizers see every join link as a QR code in an "Invite people" card on the tournament page. Staff and referees see the links of their own league (and links with no league). Nobody else sees the card; organizers always find the links here.</p>
       <button class="btn btn-sm" type="submit">Save</button>
     </form>
     <div class="mt-3" data-join-box>
       <h4 class="h6">What this means right now</h4>
-      <div data-join-warning class="alert alert-danger mb-2" role="alert"{% if not join_panel.summary.warning or join_panel.summary_dismissed %} hidden{% endif %}>
-        <span data-join-warning-text>{{ join_panel.summary.warning }}</span>
-        {% if join_panel.summary.warning %}
-          <form method="post" action="{% url 'tournament:join_warning_done' slug=tournament.slug %}" class="d-inline ms-2" data-join-done>
-            {% csrf_token %}
-            <input type="hidden" name="key" value="{{ join_panel.summary.dismissed_key }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn btn-sm btn-outline-danger" type="submit">Mark as done</button>
-          </form>
-        {% endif %}
-      </div>
       <p data-join-note class="text-muted small mb-2"{% if not join_panel.summary.note %} hidden{% endif %}>{{ join_panel.summary.note }}</p>
       <ol class="small mb-0" data-join-lines>{% for line in join_panel.summary.lines %}<li>{{ line }}</li>{% endfor %}</ol>
       {{ join_panel.join_model|json_script:"join-model" }}

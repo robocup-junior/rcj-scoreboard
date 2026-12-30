@@ -24,11 +24,10 @@ from core.models import (
     TournamentMembership,
 )
 from core.people.applications import OPEN, UNDECIDED, decidable_count
-from core.people.approval_models import ApprovalGroup, ApprovalMode
-from core.people.approvers import group_sides
+from core.people.approval_models import ApprovalMode
+from core.people.approvers import loc_regions
 from core.people.models import Person
 from core.people.names import shown_role_name
-from core.people.registration import international_seats
 from core.people.role_edit import opens_roles_page
 from core.people.role_tokens import role_names
 from core.people.seats import JUDGE
@@ -205,18 +204,20 @@ def people_links(
     *,
     slot_manager=False,
     applications_open=False,
-    junior_exec=False,
     on_site=False,
     on_site_view=False,
-    registration=False,
+    international=False,
+    loc=False,
+    loc_places=False,
     accommodation=False,
     visa_letters: int | None = None,
 ) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
     (scoped to its sport, ``core.views.people``); Join links (the same gate as its page) is
-    organizers'; Roles is organizers', any sport committee's (``opens_roles_page``) and a
-    ``junior_exec``'s (``core.people.role_edit.is_junior_exec``), the gate of the page.
+    organizers'; Roles is organizers' and any league committee's (``opens_roles_page``), the gate
+    of the page. Groups is for whoever fills a volunteer group: those who manage all volunteers,
+    the ``loc`` of a region (``loc_places``) and the league committees. The ``loc`` reads Volunteer applications too.
     Volunteers of a ``slot_manager`` tournament apply there: Volunteer
     applications stays while applications from before still wait or are on the waiting list
     (``applications_open``, Ruling AV), else it leads organizers to its Settings tab (past
@@ -225,34 +226,35 @@ def people_links(
     only a notice. On site is for those who manage all volunteers, ``on_site``: while the
     tournament checks volunteers in, hands out food vouchers or asks for dietary requirements.
     It opens Everyone's On site layout (``?view=onsite``), so it is the active item there
-    (``on_site_view``) and Everyone is not. Cvent registration is the international side's in an
-    international tournament (``registration``, ``core.people.registration.works_cases``), not
-    the LOC's. Accommodation is for those who manage all volunteers and, while the tournament
-    offers beds, an approver group's members (``accommodation``,
-    ``core.people.accommodation.confirm_side``). Visa letters is there while the organizers send
+    (``on_site_view``) and Everyone is not. Cvent registration is for the organizers of an
+    ``international`` event (``core.people.registration.works_cases``). Accommodation is for
+    those who manage all volunteers and, while the tournament offers beds (``accommodation``),
+    the ``loc`` (``core.people.accommodation.confirms_beds``). Visa letters is there while the organizers send
     them; ``visa_letters`` is how many are still to send, ``None`` without the page."""
     caps = snapshot.caps()
-    if not caps & _PEOPLE_CAPS and not junior_exec and not registration and not accommodation:
+    if not caps & _PEOPLE_CAPS and not loc:
         return []
     # (label, url name, other pages of the tournament namespace it is active on, query)
     items = []
     if Cap.VOLUNTEERS_MANAGE in caps:
         items.append(("Everyone", "people", ("person_", "people_import"), ""))
     applications = ("application",)
-    if Cap.STAFF_GRANT in caps and (not slot_manager or applications_open):
+    if (loc or Cap.STAFF_GRANT in caps) and (not slot_manager or applications_open):
         items.append(("Volunteer applications", "applications", applications, ""))
     elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("Volunteer applications", "applications_settings", applications, ""))
+    if loc_places or Cap.VOLUNTEERS_MANAGE in caps:
+        items.append(("Groups", "volunteer_groups", (), ""))
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
-        items.append(("Join links", "join_links", ("join_link_", "join_warning_done"), ""))
-    if opens_roles_page(snapshot) or junior_exec:
+        items.append(("Join links", "join_links", ("join_link_",), ""))
+    if opens_roles_page(snapshot):
         items.append(("Roles", "roles", ("role", "qualification"), ""))
-    if accommodation or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
+    if (loc and accommodation) or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("Accommodation", "accommodation", ("accommodation_",), ""))
     on_site_item = on_site and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps
     if on_site_item:
         items.append(("On site", "people", ("onsite",), "?view=onsite"))
-    if registration:
+    if international and Cap.TOURNAMENT_SETTINGS in caps:
         items.append(("Cvent registration", "registration", ("registration_",), ""))
     if visa_letters is not None:
         items.append(("Visa letters", "visa_letters", ("visa_letters_",), ""))
@@ -389,17 +391,14 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
     )
     slot_manager = people_source == Tournament.PeopleSource.SLOT_MANAGER
-    # Junior execs (who open Roles) and the case workers of Cvent registration
-    # (``core.people.registration.works_cases``) exist only in an international tournament: one
-    # query there answers both, none elsewhere.
-    seats = (
-        international_seats(user, tournament_id)
-        if approval_mode == ApprovalMode.INTERNATIONAL
-        else frozenset()
-    )
+    international = approval_mode == ApprovalMode.INTERNATIONAL
+    regions = loc_regions(user, tournament_id) if international else None
+    loc = regions is not None
+    if loc and not application_count:
+        application_count = decidable_count(user, slug, snapshot)
     letters_to_send = None
     if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps():
-        if approval_mode == ApprovalMode.INTERNATIONAL and letters_by == VisaLettersBy.ORGANIZERS:
+        if international and letters_by == VisaLettersBy.ORGANIZERS:
             letters_to_send = to_send_count(slug)
         elif letters_left:
             letters_to_send = 0  # letters from when the organizers sent them, to remove
@@ -433,13 +432,14 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             applications_open=slot_manager
             and Cap.STAFF_GRANT in snapshot.caps()
             and bool(application_count or decidable_count(user, slug, snapshot, OPEN)),
-            junior_exec=ApprovalGroup.Kind.JUNIOR_EXECS in seats,
             on_site=any(on_site),
             # Everyone shows Table for ?view=onsite on a sport's page (core.views.onsite).
             on_site_view=request.GET.get("view") == "onsite"
             and request.GET.get("sport") not in League.Type.values,
-            registration=bool(seats),
-            accommodation=bool(accommodation) and bool(seats or group_sides(user, tournament_id)),
+            international=international,
+            loc=loc,
+            loc_places=bool(regions),
+            accommodation=bool(accommodation),
             visa_letters=letters_to_send,
         ),
         "nav_application_count": application_count,

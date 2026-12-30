@@ -134,6 +134,11 @@ def _accepted(tournament, user, person) -> State:
         return State(DONE, _("Accepted on %(day)s.") % {"day": day})
     if person.status == Person.Status.DECLINED:
         return State(CLOSED, _("Your application was not accepted."))
+    if person.status == Person.Status.WITHDRAWN:
+        return State(CLOSED, _("The application was withdrawn."))
+    if person.info_asked_at:
+        page = (_page(tournament, "question"), _("Answer the question"))
+        return State(TODO, _("The organizers have a question."), page)
     if person.status == Person.Status.WAITLISTED:
         since = _("You have been on the waiting list since %(day)s.") % {
             "day": _moment(tournament, person.decided_at)
@@ -143,7 +148,7 @@ def _accepted(tournament, user, person) -> State:
 
 
 def _cvent(tournament, user, person) -> State:
-    if person.status == Person.Status.DECLINED:
+    if person.status in (Person.Status.DECLINED, Person.Status.WITHDRAWN):
         return State(CLOSED, _("Your application was not accepted."))
     if person.status != Person.Status.APPROVED:
         return State(WAITING, _("Once you are accepted, the organizers register you in Cvent."))
@@ -163,7 +168,7 @@ def _visa_letter(tournament, user, person) -> State:
             kwargs={"slug": tournament.slug, "file_pk": letter.pk},
         )
         return State(DONE, _("Your letter is ready."), (address, _("Download the letter")))
-    if person.status == Person.Status.DECLINED:
+    if person.status in (Person.Status.DECLINED, Person.Status.WITHDRAWN):
         return State(CLOSED, _("Your application was not accepted."))
     if person.status != Person.Status.APPROVED:
         return State(WAITING, _("You asked for one. It is sent once you are accepted."))
@@ -181,7 +186,7 @@ def _visa_letter(tournament, user, person) -> State:
 
 def _accommodation(tournament, user, person) -> State:
     page = _page(tournament, "accommodation")
-    if person is not None and person.status == Person.Status.DECLINED:
+    if person is not None and person.status in (Person.Status.DECLINED, Person.Status.WITHDRAWN):
         return State(CLOSED, _("Your application was not accepted."))
     if person is None or person.status != Person.Status.APPROVED:
         if person is not None and request_of(person):

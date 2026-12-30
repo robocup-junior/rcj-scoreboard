@@ -25,6 +25,7 @@ from tests.facets import run_facets
 from tests.helpers import (
     give_permission,
     held_keys,
+    make_caller,
     pick_rows,
     picked,
 )
@@ -129,7 +130,14 @@ def facet_the_league_filter_finds_holders_of_its_roles_and_its_referees(
 # -- organizers -------------------------------------------------------------------------
 
 
-def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tournament, mailoutbox):
+def facet_a_region_admin_appoints_the_organizers(host_client, host, tournament, mailoutbox):
+    new = {"action": "add_organizer", "email": "New.Host@Example.org"}
+    host_client.post(_url("people", tournament), new)
+    assert not TournamentMembership.objects.filter(user__email="new.host@example.org").exists()
+    host_client = Client()
+    admin = make_caller("region_admin", tournament)
+    TournamentMembership.objects.create(user=admin, tournament=tournament, role="host")
+    host_client.force_login(admin)
     response = host_client.post(
         _url("people", tournament), {"action": "add_organizer", "email": "New.Host@Example.org"}
     )
@@ -148,7 +156,7 @@ def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tourname
     )
     assert response.status_code == 302
     assert not TournamentMembership.objects.filter(pk=added.pk).exists()
-    own = TournamentMembership.objects.get(tournament=tournament, user=host)
+    own = TournamentMembership.objects.get(tournament=tournament, user=admin)
     host_client.post(_url("people", tournament), {"action": "remove_organizer", "pk": own.pk})
     assert TournamentMembership.objects.filter(pk=own.pk).exists(), "never your own"
 
@@ -156,6 +164,9 @@ def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tourname
 def facet_organizer_changes_refuse_committees_deactivated_accounts_and_bad_pks(
     client, host_client, host, tournament
 ):
+    admin = make_caller("region_admin", tournament)
+    host_client = Client()
+    host_client.force_login(admin)
     UserFactory(email="gone@example.org", is_active=False)
     response = host_client.post(
         _url("people", tournament), {"action": "add_organizer", "email": "Gone@Example.org"}
@@ -693,7 +704,7 @@ def test_the_people_pages_organizers_committees_and_sport_pages(
         facet_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles,
         facet_a_foreign_volunteer_pk_is_not_found,
         facet_everyone_lists_hosts_committee_volunteers_and_referees,
-        facet_an_organizer_adds_and_removes_an_organizer,
+        facet_a_region_admin_appoints_the_organizers,
         facet_organizer_changes_refuse_committees_deactivated_accounts_and_bad_pks,
         facet_a_committee_cannot_add_a_person_over_an_existing_record,
         facet_a_committee_cannot_change_an_email_on_the_person_page,

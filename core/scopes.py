@@ -89,7 +89,7 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
         (
             Person.objects.filter(
                 user=user,
-                status__in=(Person.Status.APPLIED, Person.Status.HELD, Person.Status.WAITLISTED),
+                status__in=(Person.Status.APPLIED, Person.Status.WAITLISTED),
             ).values(tid=F("tournament")),
             "Request pending",
         ),
@@ -242,14 +242,14 @@ def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
     return Tournament.objects.filter(Q(region__in=_admin_regions(user)) | Q(pk__in=member_of))
 
 
-def _is_admin_of(user: User, region: str) -> bool:
+def is_admin_of(user: User, region: str) -> bool:
     return user.is_superuser or RegionAdmin.objects.filter(user=user, region=region).exists()
 
 
 def can_create_tournament_in_region(user_or_token, region: str) -> bool:
     """``region`` is a slug from ``core.regions``."""
     user = _resolve_principal(user_or_token)
-    return user is not None and _is_admin_of(user, region)
+    return user is not None and is_admin_of(user, region)
 
 
 def can_create_tournaments(user_or_token) -> bool:
@@ -379,7 +379,7 @@ def staff_snapshot(
     if is_admin is None:
         if tournament is None:
             raise ValueError("staff_snapshot(slug=...) needs is_admin and membership_role")
-        is_admin = _is_admin_of(user, tournament.region)
+        is_admin = is_admin_of(user, tournament.region)
         membership_role = (
             TournamentMembership.objects.filter(user=user, **where)
             .values_list("role", flat=True)

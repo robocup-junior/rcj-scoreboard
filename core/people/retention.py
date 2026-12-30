@@ -7,7 +7,7 @@ region, English level, languages, T-shirt size, dietary requirements, other limi
 symposium and visa letter answers, when they arrive and leave, the team they travel with, the notes,
 preferences, application note and retraction reason, the wishes and referee answers (and the
 copies a decider last saw), the past tournaments they have been to, when they can help, their custom
-qualifications, the warnings recorded with their decisions (they quote those values), and the
+qualifications, the warnings and notes recorded with their decisions, and the
 note of their request for a bed. What stays: the name, the sign-in account, the status and roles
 they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
@@ -88,9 +88,10 @@ BLANK = {
 }
 
 
-def _decisions_with_warnings():
-    """The decisions that quote a value in their warnings ("this person has 15")."""
-    return ApplicationDecision.objects.exclude(warnings=[])
+def _decisions_with_details():
+    """The decisions that quote a value in their warnings ("this person has 15"), or hold a
+    question, the volunteer's answer or a reason."""
+    return ApplicationDecision.objects.exclude(warnings=[], note="")
 
 
 def people_to_blank(tournament):
@@ -99,7 +100,7 @@ def people_to_blank(tournament):
     has_details = (
         Q(availability__isnull=False)
         | Q(qualification_values__isnull=False)
-        | Q(application_decisions__in=_decisions_with_warnings())
+        | Q(application_decisions__in=_decisions_with_details())
         | UNRETAINED_DETAILS
     )
     for name, blank in BLANK.items():
@@ -143,9 +144,9 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         PersonQualification.objects.filter(person__in=people).delete()
         blank_details(people)
         # The warnings quote the age, the English level and the qualification values.
-        for decision in _decisions_with_warnings().filter(person__in=people):
-            decision.warnings = []
-            decision.save(update_fields=["warnings"])
+        for decision in _decisions_with_details().filter(person__in=people):
+            decision.warnings, decision.note = [], ""
+            decision.save(update_fields=["warnings", "note"])
         drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
         UnconfirmedApplication.objects.filter(tournament=tournament).delete()
         proofs = delete_proofs(tournament)

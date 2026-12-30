@@ -125,6 +125,9 @@ def test_organizers_see_and_edit_the_numbers_a_committee_only_its_sports(client,
         poster=2,
         soccer_tdp=4,
     )
+    sent = world["tournament"].people.latest("pk")  # an organizer sent them to the committee
+    sent.group_league = world["soccer_tdp"].league
+    sent.save(update_fields=["group_league"])
     login_host(client, world["tournament"])
     person = PersonFactory(
         tournament=world["tournament"], email="ada@example.org", staff_roles=["rescue.reviewer"]
@@ -162,8 +165,10 @@ def test_organizers_see_and_edit_the_numbers_a_committee_only_its_sports(client,
 
     html = client.get(url).content.decode()
 
-    assert "Can review: SO Soccer TDP: 4" in html and "RL TDP" not in html
+    assert "<dt>Can review</dt><dd>SO Soccer TDP: 4</dd>" in html and "RL TDP" not in html
     login_host(client, world["tournament"])
     html = client.get(url).content.decode()
-    assert "Can review: RL TDP: 3, RM Maze TDP: 4" in html
-    assert "Can review: RL TDP: 3, SO Soccer TDP: 4" in html, "the off document drops out"
+    url = reverse("tournament:applications_committee", kwargs={"slug": world["tournament"].slug})
+    html += client.get(url).content.decode()
+    assert "<dt>Can review</dt><dd>RL TDP: 3, RM Maze TDP: 4</dd>" in html
+    assert "<dt>Can review</dt><dd>RL TDP: 3, SO Soccer TDP: 4</dd>" in html, "the off one is gone"

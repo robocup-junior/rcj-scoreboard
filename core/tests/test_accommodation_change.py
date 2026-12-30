@@ -1,8 +1,7 @@
-"""Beds after the first yes (Shape 4, sheets 19 and 20): a change the LOC makes to a confirmed
-bed waits for the international side, which can only confirm it now, and is final on its own
-after the hold hours, but a change of only the block is final at once and opens a message to
-the volunteer; nights with beds of their own; the beds pending confirmation beside the
-allocated ones; and a bed the LOC confirmed whose roles move to another block."""
+"""Beds after the first yes (Shape 4, sheets 19 and 20): a change to a confirmed bed is final at
+once, and one of only the block opens a message to the volunteer; nights with beds of their own;
+the beds asked for beside the allocated ones; and a confirmed bed whose roles move to another
+block."""
 
 import datetime
 
@@ -10,18 +9,16 @@ import pytest
 from auditlog.models import LogEntry
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.utils import timezone
 
 from core.audience import to_values
 from core.mail.models import Mailing, OutboundEmail
-from core.people.accommodation import Ledger, NeedsConfirm, Refused, confirm
-from core.people.accommodation_change import confirm_change, settle_changes
+from core.people.accommodation import Ledger, NeedsConfirm, confirm
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
-from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
+from core.people.approval_models import ApprovalMode
 from core.people.service import give_role, take_role
 from core.scopes import staff_snapshot
 from core.setup.todo import tournament_todo
-from core.tests.factories import RoleFactory, UserFactory
+from core.tests.factories import RoleFactory, UserFactory, loc_member
 from core.tests.retract_helpers import signed_in
 from core.tests.test_accommodation import (
     _accepted,
@@ -31,15 +28,6 @@ from core.tests.test_accommodation import (
     _row,
     _url,
 )
-
-
-def _in_group(tour, side):
-    user = UserFactory()
-    group = ApprovalGroup.objects.create(
-        tournament=tour, name=f"Approvers {side}", kind=ApprovalGroup.Kind.APPROVERS, side=side
-    )
-    ApprovalGroupMember.objects.create(group=group, user=user)
-    return user
 
 
 def _block_items(tour, user):
@@ -60,7 +48,7 @@ THU, FRI, SAT = "2027-04-08", "2027-04-09", "2027-04-10"
 
 @pytest.fixture
 def tour(public_tournament):
-    """Beds on both sides from Thu 8 to Sun 11 Apr 2027, so three nights,
+    """Beds at an international tournament from Thu 8 to Sun 11 Apr 2027, so three nights,
     in one default block of two beds a night."""
     tour = public_tournament
     tour.start_date, tour.end_date = datetime.date(2027, 4, 8), datetime.date(2027, 4, 11)
@@ -73,94 +61,26 @@ def tour(public_tournament):
 
 
 def _confirmed(tour, nights):
-    """A bed both sides confirmed on ``nights``, its e-mail sent."""
+    """A bed confirmed on ``nights``, its email sent."""
     bed = _bed(_accepted(tour), nights=nights)
-    for side in (Side.INTERNATIONAL, Side.LOCAL):
-        confirm(bed, side=side, by=UserFactory())
+    confirm(bed, by=UserFactory())
     mail.outbox.clear()
     return bed
 
 
-def _change_mails(bed):
-    return list(
-        OutboundEmail.objects.filter(dedupe_key__startswith=f"accommodation-change:{bed.pk}:")
-    )
-
-
-def test_a_change_takes_its_beds_at_once_and_is_final_on_its_own_after_the_hold_hours(tour):
+def test_a_change_of_the_nights_is_final_at_once_and_mailed(tour):
     everyone = AccommodationBlock.objects.get(tournament=tour)
     bed = _confirmed(tour, [THU, FRI])
 
-    assert not confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT]).final
+    confirm(bed, by=UserFactory(), nights=[FRI, SAT])
 
     taken = Ledger(tour).taken
     assert [taken[everyone.pk, night] for night in (THU, FRI, SAT)] == [0, 1, 1]
     bed.refresh_from_db()
-    assert (bed.state, bed.confirmed_nights, bed.change_nights) == (
-        State.CONFIRMED,
-        [THU, FRI],
-        [FRI, SAT],
-    )
-    final = bed.changed_at + datetime.timedelta(hours=tour.approval_hold_hours)
-    assert settle_changes(tour, final - datetime.timedelta(minutes=1)) == 0
-    assert _change_mails(bed) == []
-
-    assert settle_changes(tour, final) == 1
-    assert settle_changes(tour, final) == 0
-
-    bed.refresh_from_db()
-    assert (bed.confirmed_nights, bed.changed_at) == ([FRI, SAT], None)
-    [sent] = _change_mails(bed)
-    assert sent.to_email == bed.person.user.email
-    assert "is confirmed for 2 nights: Fri 9 \u2013 Sun 11 Apr." in sent.html_body
-
-
-def test_the_international_side_cannot_stop_a_change_only_confirm_it_now(tour):
-    bed = _confirmed(tour, [THU, FRI])
-    by = UserFactory()
-    confirm(bed, side=Side.LOCAL, by=by, nights=[THU])
-
-    with pytest.raises(Refused, match="Only the LOC can change it now"):
-        confirm(bed, side=Side.INTERNATIONAL, by=by, nights=[THU, FRI])
-    with pytest.raises(Refused, match="Only the international side confirms"):
-        confirm_change(bed, side=Side.LOCAL, by=by)
-    signed_in(_in_group(tour, Side.INTERNATIONAL)).post(
-        _url(tour, "accommodation"), {"request": bed.pk, "action": "confirm_change"}
-    )
-
-    bed.refresh_from_db()
-    assert (bed.confirmed_nights, bed.changed_at) == ([THU], None)
+    assert (bed.state, bed.confirmed_nights) == (State.CONFIRMED, [FRI, SAT])
     [sent] = mail.outbox
-    assert "is confirmed for 1 night: Thu 8 \u2013 Fri 9 Apr." in sent.body
-    assert settle_changes(tour, timezone.now() + datetime.timedelta(days=30)) == 0
-
-
-def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_client):
-    for first in (Side.LOCAL, Side.INTERNATIONAL):
-        bed = _bed(_accepted(tour), nights=[THU, FRI, SAT])
-        volunteer = signed_in(bed.person.user)
-        own = _url(tour, "volunteer_form")
-        decision = _url(tour, "accommodation_confirm", pk=bed.person.pk)
-        confirm(bed, side=first, by=UserFactory(), nights=[THU, FRI])
-
-        assert "Thu 8 \u2013 Sat 10" not in volunteer.get(own).content.decode(), first
-        staff = host_client.get(decision).context
-        assert not staff["confirmed"], first
-        assert staff["proposed"] == "Thu 8 \u2013 Sat 10", first
-
-        other = Side.INTERNATIONAL if first == Side.LOCAL else Side.LOCAL
-        confirm(bed, side=other, by=UserFactory())
-        assert (
-            volunteer.get(own).context["bed_section"]["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
-        ), first
-
-        confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT])
-        assert (
-            volunteer.get(own).context["bed_section"]["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
-        ), first
-        staff = host_client.get(decision).context
-        assert staff["confirmed"] == "Thu 8 \u2013 Sat 10", first
-        assert staff["change"] == "Fri 9 \u2013 Sun 11", first
+    assert sent.to == [bed.person.user.email]
+    assert "is confirmed for 2 nights: Fri 9 \u2013 Sun 11 Apr." in sent.body
 
 
 def test_a_night_with_beds_of_its_own_holds_that_many_and_the_others_keep_the_usual(
@@ -177,11 +97,11 @@ def test_a_night_with_beds_of_its_own_holds_that_many_and_the_others_keep_the_us
     assert (everyone.night_beds, tour.accommodation_night_beds) == ({FRI: 3}, {SAT: 1})
     by = UserFactory()
     for _ in range(2):
-        confirm(_bed(_accepted(tour), nights=[THU, FRI]), side=Side.LOCAL, by=by)
+        confirm(_bed(_accepted(tour), nights=[THU, FRI]), by=by)
 
     def over(night):
         try:
-            confirm(_bed(_accepted(tour), nights=[night]), side=Side.LOCAL, by=by)
+            confirm(_bed(_accepted(tour), nights=[night]), by=by)
         except NeedsConfirm as asked:
             return asked.lines
         return []
@@ -216,25 +136,20 @@ def test_the_beds_of_a_night_no_longer_offered_survive_a_save(tour, host_client)
     assert everyone.night_beds == tour.accommodation_night_beds == {past_the_end: 1}
 
 
-def test_the_overview_shows_the_beds_pending_confirmation_beside_the_allocated_ones(
-    tour, host_client
-):
+def test_the_overview_shows_the_beds_asked_for_beside_the_allocated_ones(tour, host_client):
     _confirmed(tour, [THU])
-    confirm(_bed(_accepted(tour), nights=[THU]), side=Side.LOCAL, by=UserFactory())
-    _bed(_accepted(tour), nights=[THU])
-    confirm(_confirmed(tour, [FRI]), side=Side.LOCAL, by=UserFactory(), nights=[SAT])
+    for _ in range(2):
+        _bed(_accepted(tour), nights=[THU])
 
     block = Ledger(tour).rows()[0]
     page = host_client.get(_url(tour, "accommodation")).content.decode()
 
-    # Thu: one final bed, one confirmed by the LOC only and one asked; Sat: the waiting change.
     assert [(cell.allocated, cell.pending, cell.free_after) for cell in block["cells"]] == [
         (1, 2, -1),
         (0, 0, 2),
-        (0, 1, 1),
+        (0, 0, 2),
     ]
     assert "+2 pending confirmation, 1 over" in page
-    assert "+1 pending confirmation, 1 free after" in page
 
 
 def _to_volunteers(*people) -> dict:
@@ -254,14 +169,14 @@ def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_the_loc
     everyone = AccommodationBlock.objects.get(tournament=tour)
     judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
     bed = _confirmed(tour, [THU])
-    loc = signed_in(_in_group(tour, Side.LOCAL))
+    loc = signed_in(loc_member(tour))
     post = {"decision": "change", "block": str(judges.pk), "nights": [THU]}
 
     response = loc.post(_url(tour, "accommodation_confirm", pk=bed.person.pk), post)
 
     bed.refresh_from_db()
-    assert (bed.block_id, bed.confirmed_nights, bed.changed_at) == (judges.pk, [THU], None)
-    assert (mail.outbox, _change_mails(bed)) == ([], [])
+    assert (bed.block_id, bed.confirmed_nights) == (judges.pk, [THU])
+    assert mail.outbox == []
     assert response.url == f"{_url(tour, 'mail_compose')}?bed_moved={bed.pk}&was={everyone.pk}"
     page = loc.get(response.url)
     initial = page.context["form"].initial
@@ -276,7 +191,7 @@ def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_the_loc
 
 
 def test_the_loc_without_mail_rights_writes_to_volunteers_but_saves_no_draft(tour, host_client):
-    user = _in_group(tour, Side.LOCAL)
+    user = loc_member(tour)
     loc = signed_in(user)
     first, second = _accepted(tour), _accepted(tour)
     people = [first.pk, second.pk]
@@ -324,53 +239,47 @@ def test_the_loc_without_mail_rights_writes_to_volunteers_but_saves_no_draft(tou
     assert [m.to for m in mail.outbox] == [[second.email]]
 
 
-def test_the_audit_log_keeps_neither_a_waiting_change_s_note_nor_a_ticket_s_name(
+def test_the_audit_log_keeps_neither_the_note_of_a_decision_nor_a_ticket_s_name(
     tour, settings, tmp_path
 ):
     settings.MEDIA_ROOT = tmp_path
     ticket = SimpleUploadedFile("Jane-Doe-LH123.pdf", b"%PDF-1.4", "application/pdf")
     bed = _bed(_accepted(tour), nights=[THU, FRI], uploads=[ticket])
     bed.files.get().delete()
-    for side in (Side.INTERNATIONAL, Side.LOCAL):
-        confirm(bed, side=side, by=UserFactory())
 
-    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT], note="Room 12 with Anna")
+    confirm(bed, by=UserFactory(), nights=[FRI, SAT], note="Room 12 with Anna")
 
     bed.refresh_from_db()
-    assert bed.change_note == "Room 12 with Anna"
+    assert bed.decision_note == "Room 12 with Anna"
     logged = [f"{entry.object_repr} {entry.changes}" for entry in LogEntry.objects.all()]
     assert not [text for text in logged if "LH123" in text or "Room 12" in text]
 
 
-def test_a_bed_the_loc_confirmed_stays_in_its_block_when_the_roles_move_and_is_a_to_do(tour, host):
+def test_a_confirmed_bed_stays_in_its_block_when_the_roles_move_and_is_a_to_do(tour, host):
     soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=3)
     rescue = AccommodationBlock.objects.create(tournament=tour, name="Rescue", beds=3)
     roles = {
         block.name: RoleFactory(tournament=tour, name=block.name, accommodation_block=block)
         for block in (soccer, rescue)
     }
-    for sides in ([Side.LOCAL], [Side.INTERNATIONAL, Side.LOCAL]):
-        person = _member(tour, roles["Soccer"])
-        bed = _bed(person)
-        for side in sides:
-            confirm(bed, side=side, by=host)
-        assert _block_items(tour, host) == {}, sides
+    person = _member(tour, roles["Soccer"])
+    bed = _bed(person)
+    confirm(bed, by=host)
+    assert _block_items(tour, host) == {}
 
-        take_role(person, roles["Soccer"])
-        give_role(person, roles["Rescue"])
+    take_role(person, roles["Soccer"])
+    give_role(person, roles["Rescue"])
 
-        bed.refresh_from_db()
-        assert bed.block == soccer
-        [item] = _block_items(tour, host).values()
-        assert "Their bed is in Soccer, where the LOC confirmed it; their roles name Rescue." in (
-            item.hint
-        )
+    bed.refresh_from_db()
+    assert bed.block == soccer
+    [item] = _block_items(tour, host).values()
+    assert "Their bed is in Soccer, where it was confirmed; their roles name Rescue." in item.hint
 
-        # The LOC saving the bed again, the roles known, keeps it in Soccer with nothing to check.
-        confirm(bed, side=Side.LOCAL, by=host)
-        bed.refresh_from_db()
-        assert bed.block == soccer
-        assert _block_items(tour, host) == {}, sides
+    # Saving the bed again, the roles known, keeps it in Soccer with nothing to check.
+    confirm(bed, by=host)
+    bed.refresh_from_db()
+    assert bed.block == soccer
+    assert _block_items(tour, host) == {}
 
 
 def test_a_block_whose_roles_changed_since_the_page_opened_is_not_saved(tour, host_client):

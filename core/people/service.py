@@ -79,21 +79,20 @@ def _sync_interview_assignments_of(person, old_user_id=None) -> None:
     drop_lost_interview_assignments(person)
 
 
-def set_status(
-    person, status: str, *, by, held_side="", vetoed_side="", hold_until=None, decided_at=None
-) -> None:
+def set_status(person, status: str, *, by, decided_at=None) -> None:
     """Move ``person`` to ``status``, recording who decided and when (now, unless ``decided_at``
-    is given); their reviewer rows follow.
-    The hold and the veto of their application go with it: none unless given, so an approval by
-    any path leaves neither. Leaving Declined cancels the rejection notice still owed. Setting
-    the status they have changes nothing."""
+    is given); their reviewer rows follow. What the application waited for (a question, an offered
+    place, having been handed back) goes with it. Leaving Declined cancels the rejection notice
+    still owed. Setting the status they have changes nothing."""
     if person.status == status:
         return
     was_declined = person.status == Person.Status.DECLINED
     person.status, person.decided_by = status, by
     person.decided_at = decided_at or timezone.now()
-    person.held_side, person.vetoed_side, person.hold_until = held_side, vetoed_side, hold_until
-    fields = ["status", "decided_by", "decided_at", "held_side", "vetoed_side", "hold_until"]
+    marks = ["handed_back_at", "info_asked_at", "chosen_at"]
+    for name in marks:
+        setattr(person, name, None)
+    fields = ["status", "decided_by", "decided_at", *marks]
     person.save(update_fields=[*fields, *clear_retraction_on_decline(person)])
     if was_declined:
         # Circular: the mail code imports this module through core.scopes.
@@ -304,6 +303,12 @@ def link_account(person):
 
 
 # -- the built-in roles -------------------------------------------------------------
+
+
+def is_competition_role(role) -> bool:
+    """Whether ``role`` lets its holder do something in the competition, signed in (judge, referee,
+    inspect, interview, review); any other role is a job that only names what they do."""
+    return bool(role.permission) or role.is_referee
 
 
 def permission_role(tournament, key: str) -> Role:

@@ -191,6 +191,7 @@ def test_auto_approve_makes_a_referee_only_when_the_referee_role_is_ticked(clien
     assert Referee.objects.filter(person=person, active=True).exists()
     assert person.assignments.filter(role__is_referee=True).exists()
     assert person.wishes_changed_at is None
+    assert person.group_league == league  # the only league of their role
     # Without it they are approved and the offer waits.
     link = JoinLink.create_for(
         tournament, auto_approve=True, roles=roles(tournament, "soccer.inspector")
@@ -288,7 +289,7 @@ def test_the_slot_manager_setting_hides_applications_but_waiting_ones_stay_decid
     aside = host_client.get(dashboard).content.decode()
     assert f'href="{applications}"' not in aside
     assert f'href="{settings_url}"' in aside
-    for name in ("applications", "applications_held", "applications_approved"):
+    for name in ("applications", "applications_approved"):
         response = host_client.get(_url(name, tournament))
         assert response.status_code == 200
         assert b"Volunteers apply in the" in response.content

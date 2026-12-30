@@ -14,12 +14,14 @@ This module sits below the people code and imports none of it but the names of t
 """
 
 import logging
+import re
 from collections.abc import Callable
 from functools import partial
 
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone, translation
+from django.utils.html import escape
 from django.utils.text import get_text_list
 from django.utils.translation import gettext as _
 
@@ -49,6 +51,8 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.ROLE_ASSIGNED,
     Purpose.REJECTED,
     Purpose.WAITLISTED,
+    Purpose.INFO_NEEDED,
+    Purpose.WITHDRAWN,
     Purpose.DRAFT_REMINDER,
     Purpose.NOTICE_CHANGED,
     Purpose.CVENT_REGISTERED,
@@ -61,6 +65,24 @@ VOLUNTEER_LOG_PURPOSES = (
 #: digest.
 VOLUNTEER_PAGE = "tournament:volunteer_form"
 DASHBOARD_PAGE = "tournament:dashboard"
+#: What a sender may fill in beside the names and the addresses (:func:`compose`): a text, or a
+#: callable that writes it in the language of the mail. One nobody filled in is empty, and a
+#: paragraph left without a word is not sent.
+FILLS = (
+    "league_name",
+    "role_names",
+    "role_details",
+    "leagues",
+    "question",
+    "reason",
+    "next_step",
+    "chat_note",
+    "due_date",
+    "nights",
+    "waiting",
+    "count",
+)
+_EMPTY_PARAGRAPH = re.compile(r"<p>\s*</p>")
 
 
 def ensure_volunteer_texts(tournament) -> dict[str, MailTemplate]:
@@ -78,7 +100,7 @@ def ensure_volunteer_texts(tournament) -> dict[str, MailTemplate]:
         if tournament.is_archived:
             existing[purpose] = MailTemplate(tournament=tournament, purpose=purpose, **defaults)
         else:
-            existing[purpose], _ = MailTemplate.objects.get_or_create(
+            existing[purpose], _made = MailTemplate.objects.get_or_create(
                 tournament=tournament, purpose=purpose, defaults=defaults
             )
     return {purpose: existing[purpose] for purpose in PURPOSES}
@@ -112,30 +134,30 @@ def compose(
     html: str,
     language: str,
     applicant=None,
-    league_name: str = "",
-    role_names: Words = str,
     page: str = VOLUNTEER_PAGE,
-    waiting: Words = str,
-    nights: Words = str,
     dedupe_key: str | None = None,
+    tags: tuple = (),
+    **fill,
 ) -> OutboundEmail:
     """An unsaved mail to ``reader`` (a volunteer or an account) with its text filled in;
     ``language`` is the one ``subject`` and ``html`` are written in. ``${first_name}`` and ``${last_name}``
-    are ``applicant``'s, empty for no applicant; ``${role_names}`` names the roles the mail is
-    about, ``${my_page_url}`` is the address of ``page``, the reader's own page in the
-    tournament, ``${waiting}`` is what the approval digest says waits and ``${nights}`` the
-    nights of a confirmed bed. ``html`` is cleaned here, so a caller may pass what a staff
+    are ``applicant``'s, empty for no applicant; ``${my_page_url}`` is the address of ``page``,
+    the reader's own page in the tournament; ``fill`` holds values for :data:`FILLS`. ``tags``
+    are added to the row's types, to find it again. ``html`` is cleaned here, so a caller may pass what a staff
     member typed."""
     with translation.override(language):
-        words = {"role_names": role_names(), "waiting": waiting(), "nights": nights()}
+        words = {name: value() if callable(value) else str(value) for name, value in fill.items()}
     variables = {
         "first_name": getattr(applicant, "first_name", ""),
         "last_name": getattr(applicant, "last_name", ""),
         "tournament_name": tournament.name,
-        "league_name": league_name,
         "my_page_url": page_url(tournament, page),
+        **dict.fromkeys(FILLS, ""),
         **words,
     }
+    if unknown := set(fill) - set(FILLS):
+        raise TypeError(f"No such value in a volunteer message: {', '.join(sorted(unknown))}")
+    body = render_template(sanitize_host_html(html), variables, html=True)
     to_volunteer = purpose in VOLUNTEER_LOG_PURPOSES and (
         getattr(getattr(applicant, "_meta", None), "label", "") == "core.Person"
     )
@@ -144,11 +166,11 @@ def compose(
         to_email=address(reader),
         # The log's mail goes to the volunteer it is about; the approvers' mail does not.
         person=applicant if to_volunteer else None,
-        types=[OutboundEmail.Kind.VOLUNTEER, purpose],
+        types=[OutboundEmail.Kind.VOLUNTEER, purpose, *tags],
         dedupe_key=dedupe_key,
         send_after=timezone.now(),
         subject=" ".join(render_template(subject, variables).split())[:255],
-        html_body=render_template(sanitize_host_html(html), variables, html=True),
+        html_body=_EMPTY_PARAGRAPH.sub("", body),
         status=OutboundEmail.Status.QUEUED,
     )
 
@@ -262,6 +284,7 @@ def grant_mails(recipient, tournament, roles) -> list[OutboundEmail]:
                 applicant=recipient,
                 league_name=_league_name(group),
                 role_names=partial(_role_names, tournament, group),
+                role_details="\n".join(role.description for role in group if role.description),
                 page=DASHBOARD_PAGE,
             )
         )
@@ -280,15 +303,87 @@ def notify_grant(recipient, tournament, roles) -> None:
         send_now(row)
 
 
-def acceptance_mails(person, roles) -> list[OutboundEmail]:
-    """A plain referee role the applicant offered to take needs only the acceptance text.
-    An explicit briefing or any other grant takes precedence."""
-    if roles and (
-        any(role.acceptance_template_id or not role.is_referee for role in roles)
-        or not person.offers_to_referee
-    ):
-        return grant_mails(person, person.tournament, roles)
-    return [volunteer_mail(person.tournament, Purpose.ACCEPTED, reader=person, applicant=person)]
+def chat_note(tournament) -> str:
+    """The line about the tournament's Discord, empty without one."""
+    if not tournament.volunteer_chat_url:
+        return ""
+    return _("Join us on Discord: %(url)s") % {"url": tournament.volunteer_chat_url}
+
+
+def _waiting_list_chat(tournament) -> str:
+    if not tournament.volunteer_chat_url:
+        return ""
+    return _(
+        "We also invite you to join our Discord here: %(url)s\n"
+        "Once you join, please give yourself the @Volunteer role to receive updates about future "
+        "opportunities to volunteer at regional, SuperRegional and international RoboCup tournaments."
+    ) % {"url": tournament.volunteer_chat_url}
+
+
+def received_mail(person) -> OutboundEmail:
+    """The unsaved mail about a new application: "Application received", which names the leagues
+    ``person`` chose, or "Waiting list" for one that came after the closing date."""
+    from core.people.models import Person
+    from core.people.wish_groups import preferred_leagues  # imports the models of this module
+
+    if person.status == Person.Status.WAITLISTED:
+        return volunteer_mail(
+            person.tournament,
+            Purpose.WAITLISTED,
+            reader=person,
+            applicant=person,
+            chat_note=partial(_waiting_list_chat, person.tournament),
+        )
+
+    def leagues() -> str:
+        names = [str(name) for name in preferred_leagues(person)]
+        if not names:
+            return ""
+        return _("You asked to help with: %(leagues)s.") % {
+            "leagues": get_text_list(names, _("and"))
+        }
+
+    return volunteer_mail(
+        person.tournament,
+        Purpose.APPLICATION_RECEIVED,
+        reader=person,
+        applicant=person,
+        leagues=leagues,
+    )
+
+
+def acceptance_mails(
+    person, roles, *, group: str, next_step: Words = str, message: str = ""
+) -> list[OutboundEmail]:
+    """The "Accepted" mail, which names ``person``'s ``group`` and any ``roles`` given with it
+    and says what comes next, then one mail for each role with a text of its own. ``message``: an
+    organizer's own words, before what comes next (at the end of a text without that place)."""
+    tournament = person.tournament
+    message = "\n".join(message.splitlines())  # a textarea posts CRLF
+
+    def what_next() -> str:
+        return "\n\n".join(part for part in (message, next_step()) if part)
+
+    accepted = volunteer_mail(
+        tournament,
+        Purpose.ACCEPTED,
+        reader=person,
+        applicant=person,
+        league_name=group,
+        role_names=partial(_role_names, tournament, roles)
+        if roles
+        else lambda: _("we will write to you once it is decided"),
+        next_step=what_next,
+        chat_note=partial(chat_note, tournament),
+    )
+    if message:
+        words, body = escape(message), accepted.html_body
+        if words not in body:
+            body += f"<p>{words}</p>"
+        lines = f"{words}\n\n" if f"{words}\n\n" in body else words
+        accepted.html_body = body.replace(lines, lines.replace("\n", "<br>"), 1)
+    own = [role for role in roles if role.acceptance_template_id]
+    return [accepted, *(grant_mails(person, tournament, own) if own else ())]
 
 
 def editable_text(person, purpose) -> tuple[str, str, str]:

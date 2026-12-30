@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person, in_discipline
+from core.people.service import referee_role
 from core.tests.join_link_discipline_boundary_helpers import setup_link
 from core.tests.volunteer_form_helpers import TICK
 from soccer.models import Referee
@@ -22,12 +23,23 @@ def clear_join_rate_cache():
 
 
 def _approve(client, tournament, host, request):
+    """The host accepts, giving the link's roles and, to who offered, the referee role."""
+    roles = [role.pk for role in request.join_link.roles.all()]
+    if request.offers_to_referee:
+        roles.append(referee_role(tournament).pk)
     client.force_login(host)
     response = client.post(
         reverse(
             "tournament:application_decide", kwargs={"slug": tournament.slug, "pk": request.pk}
         ),
-        decide_data(request, "approve"),
+        decide_data(
+            request,
+            "approve",
+            roles_shown="1",
+            roles=roles,
+            group_shown="1",
+            group=tournament.leagues.get().pk,
+        ),
     )
     assert response.status_code == 302
 

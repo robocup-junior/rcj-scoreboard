@@ -13,6 +13,17 @@
   (function () {
     function key(url) { return "rcj-scroll:" + new URL(url || location.href, location.href).pathname; }
     function save(url) { try { sessionStorage.setItem(key(url), JSON.stringify([scrollX, scrollY])); } catch (e) {} }
+    // What the server said is at the top of the page: it moves to a toast when that is out of view.
+    function sayAgain() {
+      doc.querySelectorAll(".messages-wrap > .alert").forEach(function (alert) {
+        var box = alert.getBoundingClientRect();
+        var seen = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        if (seen && alert.contains(seen)) return;
+        var level = (alert.className.match(/alert-(success|warning)/) || [])[1] || "info";
+        window.rcj.toast(alert.textContent.trim(), { level: level });
+        alert.remove(); // said once
+      });
+    }
     window.RCJScrollKeep = { save: save };
     doc.addEventListener("submit", function (e) { if (!e.defaultPrevented) save(); });
     window.addEventListener("pageshow", function () {
@@ -20,9 +31,12 @@
         var value = sessionStorage.getItem(key());
         if (!value) return;
         sessionStorage.removeItem(key());
-        if (doc.querySelector("[data-error-summary]")) return;
+        if (doc.querySelector("[data-error-summary], .messages-wrap > .alert-danger")) return;
         var xy = JSON.parse(value);
-        requestAnimationFrame(function () { scrollTo(xy[0], xy[1]); });
+        requestAnimationFrame(function () {
+          scrollTo({ left: xy[0], top: xy[1], behavior: "instant" });
+          sayAgain();
+        });
       } catch (e) {}
     });
   })();
@@ -69,6 +83,8 @@
 
   // ---- Disable [data-submit-once] button on next tick after submit ------------------------
   doc.addEventListener("submit", function (e) {
+    // Not sent yet: a confirmation is open. A disabled button would leave its value out later.
+    if (e.defaultPrevented) return;
     var button = e.submitter;
     if (!button || !button.hasAttribute("data-submit-once")) return;
     window.setTimeout(function () { button.disabled = true; }, 0);
@@ -90,6 +106,8 @@
     if (open) {
       e.preventDefault();
       var dialog = doc.getElementById(open.dataset.openDialog);
+      // A step inside a dialog (Next, an entry of More) takes its place instead of covering it.
+      if (open.hasAttribute("data-replaces-dialog")) open.closest("dialog").close();
       if (dialog && dialog.showModal) dialog.showModal();
       return;
     }

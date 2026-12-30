@@ -10,7 +10,13 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic.edit import UpdateView
 
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
-from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
+from core.people.applications import (
+    person_in_scope,
+    scope_sports,
+    shown_wishes,
+    waiting_tab,
+    wishes_changed,
+)
 from core.people.consent import consent_record
 from core.people.models import Person, Role
 from core.people.referee_answers import keep_decided, may_see_answers
@@ -25,6 +31,7 @@ from core.people.updates import (
     settle_application,
     shown_state,
 )
+from core.people.wish_groups import preferred_leagues
 from core.roles import Cap
 from core.views.application_panels import person_panels
 from core.views.people import SPORT_LIST_URLS, _notify, _PersonFormMixin
@@ -181,6 +188,7 @@ class PersonUpdateView(
                 }
                 for wish in wishes
             ],
+            preferred_leagues=preferred_leagues(person),
             requested_roles=(
                 [role.label for role in person.join_link.roles.all()] if person.join_link_id else []
             ),
@@ -199,6 +207,7 @@ class PersonUpdateView(
         # The organizers' own: the retraction reason, deleting an application and the markers
         # of earlier ones.
         ctx["is_organizer"] = self.is_organizer
+        ctx["waiting_url"] = self.url(f"tournament:{waiting_tab(self.staff, stored_person)}")
         if self.is_organizer:
             email = application_email(person)
             ctx["application_markers"] = markers_by_email(self.tournament, [email]).get(email, [])

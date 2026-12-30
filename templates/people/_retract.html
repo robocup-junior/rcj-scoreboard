@@ -1,6 +1,6 @@
 {# Retract application (core.people.retract), the last section of the volunteer page: the request to the organizers with an optional reason, the pending request with its Cancel, or why there is none. Needs tournament, can_retract, retract_person, retract_form and open_sections. #}
 {% load i18n tz ui form_extras %}
-{% if retract_offered %}{% card title=_("Retract your application") id="retract" collapsible=True collapsed=open_sections|folded:"retract" %}
+{% if retract_offered %}{% card title=_("Delete your application") id="retract" collapsible=True collapsed=open_sections|folded:"retract" %}
   {% if retract_person.retraction_requested_at %}
     {% timezone tournament.timezone %}
     <div class="alert alert-info mb-0" role="status">

@@ -47,12 +47,9 @@ from core.people.applications import (
     WAITING,
     decidable_count,
     decidable_requests,
-    liftable_vetoes,
-    listed_requests,
 )
 from core.people.join_links import shown_join_links
 from core.people.models import Person
-from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
     published_assignments,
@@ -83,7 +80,7 @@ from core.teams.contact_retention import (
     purge_kept_data,
 )
 from core.teams.contacts import linked_teams
-from core.views.application_panels import mark_rows
+from core.views.application_panels import mark_application, mark_rows
 from core.views.join import join_link_context
 from core.views.venue_screen import share_links
 from core.views.volunteer_form import volunteer_link
@@ -295,7 +292,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             # The volunteer to-dos the box's applications line already counts.
             said_above = ()
             if ctx.get("applications_waiting") or ctx.get("decidable_requests"):
-                said_above = ("applications", "held")
+                said_above = ("applications",)
             ctx.update(
                 timeline_context(
                     self.tournament,
@@ -310,22 +307,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return ctx
 
     def _to_decide(self) -> dict:
-        """Committees and other volunteers who may decide requests see them here, with the steps
-        open to them and the comments: an approval group member has no other page. ``decides``:
-        there is anything of it to show."""
-        user, tournament = self.request.user, self.tournament
-        requests = decidable_requests(user, tournament, self.staff)
-        listed = listed_requests(user, tournament, self.staff)
-        mark_rows(self, requests + listed, "waiting")
-        found = {
-            "decidable_requests": requests,
-            "listed_requests": listed,
-            "liftable_vetoes": liftable_vetoes(user, tournament, self.staff),
-        }
-        if may_manage_peers(user, tournament, self.staff):
-            found["peer_rows"] = peer_rows(user, tournament)
-            found["peer_columns"] = viewer_columns(user, tournament)
-        return {**found, "decides": any(found.values())}
+        """The league committees and the LOC see the applications they decide here, with the steps
+        open to them and the notes. ``decides``: there is anything of it to show."""
+        requests = decidable_requests(self.request.user, self.tournament, self.staff)
+        mark_rows(self, requests, "waiting")
+        mark_application(requests, self.tournament)
+        return {"decidable_requests": requests, "decides": bool(requests)}
 
     def _public_context(self):
         """The hero's status and sport chips, and the league cards with their public page."""
@@ -394,13 +381,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         person = self.tournament.people.filter(user=self.request.user).first()
         if person is None or person.status == Person.Status.DECLINED:
             return None
-        waiting = person.status != Person.Status.APPROVED
-        if not waiting and is_over(self.tournament):
+        if person.status == Person.Status.APPROVED and is_over(self.tournament):
             return None
         return {
             "url": volunteer_page_url(self.tournament),
             "state": application_state(person),
-            "waiting": waiting,
+            "accepted": person.status == Person.Status.APPROVED,
         }
 
     def _todo_panel(self):

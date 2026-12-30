@@ -1,7 +1,5 @@
 """The Volunteer applications page: its tabs, the decision with its role picker."""
 
-import re
-
 import pytest
 from django.core import mail
 from django.core.cache import cache
@@ -9,7 +7,6 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import RoleAssignment
-from core.people import applications
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import (
@@ -55,13 +52,11 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
 
     page = host_client.get(_url("applications", tournament))
     [row] = page.context["people"]
-    picks = {tick.key: tick for tick in row.role_picks}
-    assert picks[str(helper.pk)].checked  # pre-filled with the first wish
+    assert row.pk == person.pk
     html = page.content.decode()
-    assert 'name="roles"' in html and 'name="decision"' in html
-    # The roles are ticks in the accept dialog, which Approve opens.
+    # An approver's dialog picks the group; the roles come later, or with a posted picker.
+    assert 'name="group"' in html and 'name="roles"' not in html
     assert f'data-open-dialog="accept-{person.pk}"' in html and f'id="accept-{person.pk}"' in html
-    assert re.search(rf'name="roles"[^>]* value="{helper.pk}"[^>]*checked', html)
 
     response = _decide(
         host_client, person, decision="approve", roles=[helper.pk, referee.pk], roles_shown="1"
@@ -75,12 +70,11 @@ def test_approve_assigns_picked_roles_in_one_step(host_client, host, tournament)
         referee.pk,
     }
     to_them = [m for m in mail.outbox if m.to == ["grace@example.test"]]
-    # Roles picked with the approval send the role text instead of the plain acceptance (#686).
+    # One mail: it welcomes them and names the roles picked with the approval.
     [grant] = to_them
-    assert grant.subject == f"You have a role at {tournament.name}"
     assert "Helper" in grant.body and referee.name in grant.body
     accepted = host_client.get(_url("applications_approved", tournament))
-    assert f"Accepted by {host.email}" in accepted.content.decode()
+    assert f"Accepted by {host.email}," in accepted.content.decode()
 
 
 # -- moved from test_volunteer_nonref_approval.py: approving a volunteer who unticked refereeing
@@ -111,7 +105,9 @@ def approve(public_tournament):
             "tournament:application_decide",
             kwargs={"slug": public_tournament.slug, "pk": request.pk},
         )
-        assert host.post(decision, decide_data(request, "approve")).status_code == 302
+        role = referee_role(public_tournament) if referee else runner
+        body = decide_data(request, "approve", roles_shown="1", roles=[role.pk])
+        assert host.post(decision, body).status_code == 302
         request.refresh_from_db()
         assert request.status == "approved"
         assert public_tournament.people.filter(user=user).exists()
@@ -126,18 +122,17 @@ def approval_mail(request):
     (message,) = [
         row
         for row in mail.outbox
-        if row.to == [request.user.email] and "You were given a role" in row.body
+        if row.to == [request.user.email] and row.subject.startswith("Welcome to")
     ]
     return message
-
-
-COMMITTEES = [key for key, preset in applications.ROLES.items() if preset.committee]
 
 
 # -- ranked role picker, language list, Settings tab ------------------------------------
 
 
-def test_ranked_wishes_and_languages_show_on_the_applications_page(host_client, public_tournament):
+def test_the_list_shows_the_preferred_leagues_and_the_application_the_ranked_roles(
+    host_client, public_tournament
+):
     runner = RoleFactory(tournament=public_tournament, name="Runner")
     judge = RoleFactory(tournament=public_tournament, name="Judge")
     applicant = UserFactory()
@@ -159,6 +154,10 @@ def test_ranked_wishes_and_languages_show_on_the_applications_page(host_client, 
     assert [wish["role_name"] for wish in person.preferred_roles] == ["Judge", "Referee", "Runner"]
     assert person.languages == "de, en"  # codes, in one fixed order
     row = host_client.get(_url("applications", public_tournament)).content.decode()
-    row = row.split('data-label="Wishes"', 1)[1]
-    assert row.index("Judge") < row.index("Referee") < row.index("Runner")
-    assert "German, English" in row
+    row = row.split('data-label="Preferred league"', 1)[1].split("data-full-application")[0]
+    # The list names the leagues, best first: Judge and Runner are general roles here.
+    assert row.index("General Volunteers") < row.index("Soccer")
+    assert "Judge" not in row
+    page = host_client.get(_url("person_edit", public_tournament, pk=person.pk)).content.decode()
+    wishes = page.split("person-wishes", 1)[1]
+    assert wishes.index("Judge") < wishes.index("Referee") < wishes.index("Runner")

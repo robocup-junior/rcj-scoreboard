@@ -218,7 +218,7 @@ class Caller:
     assigned_referee: bool = False
     site_admin: bool = False
     any_region_admin: bool = False
-    junior_exec: bool = False  # in the tournament's junior execs group, and nothing else
+    loc_member: bool = False  # on the tournament's LOC, and nothing else
 
     @property
     def linked(self) -> bool:
@@ -275,7 +275,7 @@ CALLERS = {
         Caller("reviewer_row", reviewer_rows=True),
         Caller("referee", referee_linked=True),
         Caller("assigned_referee", referee_linked=True, assigned_referee=True),
-        Caller("junior_exec", junior_exec=True),
+        Caller("loc_member", loc_member=True),
         Caller("host", everything=True),
         Caller("region_admin", everything=True, any_region_admin=True),
         Caller("superuser", everything=True, site_admin=True, any_region_admin=True),
@@ -489,7 +489,8 @@ def build_world(public: bool) -> World:
         volunteer_role=RoleFactory(tournament=tournament),
         past_tournament=PastTournamentFactory(),
         qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
-        volunteer_request=make_applicant(tournament=tournament),
+        # Sent to the soccer committee, which decides it.
+        volunteer_request=make_applicant(tournament=tournament, group_league=so),
         # A general enquiry from the public form: everyone who manages volunteers reads it.
         enquiry=Enquiry.objects.create(
             tournament=tournament, source=Enquiry.Source.FORM, from_email="asker@example.org"

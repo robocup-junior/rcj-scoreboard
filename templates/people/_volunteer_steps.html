@@ -1,0 +1,13 @@
+{# What the organizers wait for from the volunteer: the answer to a question (core.views.volunteer_steps). Needs tournament and question. #}
+{% load i18n ui %}
+{% if question %}
+{% card title=_("The organizers have a question") id="question" %}
+  <p class="border-start border-3 ps-3">{{ question|linebreaksbr }}</p>
+  <form method="post" action="{% url 'tournament:volunteer_answer' slug=tournament.slug %}">
+    {% csrf_token %}
+    <label class="form-label" for="question-answer">{% translate "Your answer" %}</label>
+    <textarea class="form-control mb-2" id="question-answer" name="answer" rows="4" maxlength="2000" required></textarea>
+    <button class="btn btn-primary btn-sm" type="submit">{% translate "Send your answer" %}</button>
+  </form>
+{% endcard %}
+{% endif %}

@@ -292,11 +292,6 @@ class BaseBlockFormSet(BaseModelFormSet):
             for request in AccommodationRequest.objects.filter(block=block):
                 request.block_id = target if target is not None else getattr(default, "pk", None)
                 request.save(update_fields=["block", "updated_at"])
-            for request in AccommodationRequest.objects.filter(change_block=block):
-                request.change_block_id = (
-                    target if target is not None else getattr(default, "pk", None)
-                )
-                request.save(update_fields=["change_block", "updated_at"])
             for person in block.people.all():
                 person.accommodation_block_id = target
                 person.save(update_fields=["accommodation_block"])
@@ -514,9 +509,9 @@ class ConfirmForm(forms.Form):
     decision = forms.ChoiceField(
         label="Decision",
         choices=[
-            (APPROVE, "Approve: confirm the current nights and block"),
-            (CHANGE, "Approve with changes: edit the nights or the block, then confirm"),
-            (REWORK, "Rework: send the request back to the volunteer with a note"),
+            (APPROVE, "Confirm as asked: the current nights and block"),
+            (CHANGE, "Confirm with changes: edit the nights or the block"),
+            (REWORK, "Send the request back to the volunteer with a note"),
         ],
         initial=APPROVE,
         widget=forms.RadioSelect(attrs={"class": "form-check-input"}),

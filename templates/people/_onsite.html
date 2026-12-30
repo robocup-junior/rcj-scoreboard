@@ -25,22 +25,22 @@
 {% timezone tournament.timezone %}
 <p class="small text-muted">All times in {{ tournament.timezone }}.</p>
 <div class="table-wrap">
-  <table class="table table-sm align-middle stack onsite-list">
+  <table class="table table-sm align-middle stack volunteer-table onsite-list" style="--points: {% if no_show_offered %}{{ points|length|add:3 }}{% else %}{{ points|length|add:1 }}{% endif %}">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">{{ day|date:"D j M" }}</th>
+        <th scope="col" class="col-name">Name</th>
+        <th scope="col" class="col-league">{{ day|date:"D j M" }}</th>
         {% for point in points %}
         <th scope="col">{{ point.name }}{% if point.daily or point.day %} <span class="text-muted fw-normal">{{ day|date:"D" }}</span>{% endif %}</th>
         {% endfor %}
         {% if tournament.vouchers_enabled %}<th scope="col">Food voucher <span class="text-muted fw-normal">{{ day|date:"D" }}</span></th>{% endif %}
-        {% if no_show_offered %}<th scope="col" class="text-end"><span class="visually-hidden">Actions</span></th>{% endif %}
+        {% if no_show_offered %}<th scope="col" class="col-decision text-end"><span class="visually-hidden">Actions</span></th>{% endif %}
       </tr>
     </thead>
     <tbody>
       {% for row in rows %}
       <tr id="onsite-{{ row.person.pk }}"{% if row.arrived %} class="onsite-here"{% endif %}>
-        <td class="stack-title">{% include "people/_person_link.html" with person=row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+        <td class="stack-title">{% include "people/_person_link.html" with person=row.person %}<div class="text-truncate" title="{{ row.person.email }}"><small class="text-muted">{{ row.person.email }}</small></div></td>
         <td data-label="{{ day|date:'D j M' }}">
           {% if row.expected is None %}<span class="text-muted">No days stated</span>
           {% elif not row.expected %}<span class="pill warn">Not this day</span>

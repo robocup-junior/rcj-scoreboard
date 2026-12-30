@@ -9,7 +9,7 @@ e-mail, kind (retracted, did not show up), reason and date for this tournament's
 
 Three rules decide whether an application may go, for the request and the deletion alike:
 
-* :func:`retractable` lets only someone who applied, waiting or approved: a person the
+* :func:`retractable` lets only someone who applied, waiting, accepted or withdrawn: a person the
   organizers added or declined stays.
 * :func:`helped` names the work already recorded under their name (a played match, a calendar
   item that has started, a check-in on site or a collected food voucher, a judged Rescue run
@@ -80,9 +80,9 @@ LOCKED_LINE = gettext_noop(
 #: declined person keeps their record (the decline and the organizers' notes).
 _RETRACTABLE = (
     Person.Status.APPLIED,
-    Person.Status.HELD,
     Person.Status.WAITLISTED,
     Person.Status.APPROVED,
+    Person.Status.WITHDRAWN,
 )
 
 
@@ -185,8 +185,8 @@ def deletable_application_ids(people) -> set[int]:
 
 
 def retractable(person) -> bool:
-    """Whose application may be retracted and deleted: someone who applied and is waiting or
-    approved. A person the organizers added (never applied) holds roles they gave, and a
+    """Whose application may be retracted and deleted: someone who applied and is waiting,
+    accepted or withdrawn. A person the organizers added (never applied) holds roles they gave, and a
     declined one the decline: both stay."""
     return person.status in _RETRACTABLE and person.applied_at is not None
 
@@ -197,13 +197,16 @@ def can_retract(person) -> bool:
 
 def retraction_recipients(person):
     """Who is told: the active hosts and the committees of the sports the person helped with
-    (their disciplines, wishes and roles; a referee: soccer)."""
+    (their disciplines, wishes and roles; a referee: soccer). Before they are accepted that is only
+    the committee their application was sent to."""
     from core.models import TournamentMembership, User
     from core.people.applications import person_sports
+    from core.people.group_sport import shown_sport
     from core.people.service import held_permissions
     from core.roles import ROLES
 
-    sports = person_sports(person)
+    sent = shown_sport(person)
+    sports = person_sports(person) if sent is None else {sent}
     keys = [k for k, role in ROLES.items() if role.committee and role.sport in sports]
     tournament = person.tournament
     host_ids = TournamentMembership.objects.filter(
@@ -217,7 +220,7 @@ def retraction_recipients(person):
     )
 
 
-def _release_future_seats(person) -> None:
+def release_future_seats(person) -> None:
     """The seats ``person`` holds that are still to come: referee seats on matches not played
     (one on a cancelled match is deleted directly, the match being closed to changes),
     Rescue judge seats on runs that have not started, open document reviews, interview
@@ -343,6 +346,7 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
     :func:`retractable`, they have helped or the deletion would reach a model outside
     :data:`DELETED_WITH_APPLICATION`; the message is the organizer's. The caller holds the
     tournament lock."""
+    from core.people.approvers import leave_loc
     from soccer.models import Referee
     from soccer.referees.assignments import AssignmentError
 
@@ -350,7 +354,7 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
     if refusal := deletion_refusal(person):
         raise RetractRefused(refusal)
     try:
-        _release_future_seats(person)
+        release_future_seats(person)
     except AssignmentError as exc:  # a match that refuses the change: say so, never a 500
         raise RetractRefused(str(exc)) from exc
     detach_letter(person)
@@ -373,6 +377,7 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
         reason=reason.strip(),
         recorded_by=by,
     )
+    leave_loc(person)
     # The collector deletes in an order that satisfies the constraints; the Person's own delete
     # signals (reviewer rows follow their role) fire with it.
     collector.delete()
@@ -384,7 +389,7 @@ def deletion_refusal(person) -> str | None:
     if not retractable(person):
         return (
             f"{person.full_name} did not apply or was declined: only an application that is "
-            "waiting or approved can be deleted here."
+            "waiting, accepted or withdrawn can be deleted here."
         )
     if work := helped(person):
         return helped_line(person.full_name, work)

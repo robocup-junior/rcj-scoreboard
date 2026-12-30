@@ -1,7 +1,7 @@
 """What the volunteer page shows besides the application form (``core.views.volunteer_form``): the
 bed request of an accepted volunteer, and which sections start open."""
 
-from django.utils.translation import ngettext, pgettext
+from django.utils.translation import ngettext
 
 from core.forms.accommodation import VolunteerAccommodationForm, night_days
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD
@@ -16,9 +16,11 @@ from core.people.accommodation import (
     prefilled_nights,
     request_of,
 )
+from core.people.approval_models import ApplicationDecision
 from core.people.availability import day_picks
 from core.people.checklist import TODO
-from core.views.accommodation import PROVISIONAL_STATES, STATE_PILLS
+from core.people.models import Person
+from core.views.accommodation import OWN_PILLS
 from documents.review_offers import offer_counts
 
 #: The section of the page where a checklist step is done.
@@ -72,9 +74,7 @@ def bed_context(tournament, person, form=None) -> dict | None:
                 proof_note=bed.proof_note,
             )
         form = VolunteerAccommodationForm(tournament=tournament, request=bed, initial=initial)
-    pill = STATE_PILLS[bed.state] if bed else None
-    if bed and bed.state in PROVISIONAL_STATES:
-        pill = ("warn", pgettext("bed request", "pending confirmation"))
+    pill = OWN_PILLS[bed.state] if bed else None
     return {
         "bed": bed,
         "form": form,
@@ -82,12 +82,19 @@ def bed_context(tournament, person, form=None) -> dict | None:
         "files": list(bed.files.all()) if bed else [],
         "proof": bool(bed) and has_proof(bed),
         "pill": pill,
-        # While a change waits, confirmed_nights still holds the last final stay.
         "confirmed": night_words(bed.confirmed_nights, long=True)
         if bed and bed.state == State.CONFIRMED and bed.confirmed_nights != bed.nights
         else "",
         "asked": night_words(bed.nights, long=True) if bed else "",
     }
+
+
+def open_question(person) -> str:
+    """What a decider asked ``person`` and still waits for; empty when nothing is open."""
+    if person.status != Person.Status.APPLIED or not person.info_asked_at:
+        return ""
+    asked = person.application_decisions.filter(action=ApplicationDecision.Action.ASK)
+    return asked.order_by("-pk").values_list("note", flat=True).first() or ""
 
 
 def section_facts(person, wishes) -> dict[str, str]:

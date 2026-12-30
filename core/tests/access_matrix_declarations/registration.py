@@ -1,9 +1,6 @@
-"""The access matrix part for Cvent system registration (Shape 7): the cases page and the Cvent
-file, both for the international side of an international tournament
-(``core.people.registration.works_cases``): the junior execs and the international approvers.
-The world has no international approvers; they, and the LOC refused in an international
-tournament, are in test_registration.py. The visa letters are the organizers'; the readers of one
-letter are in test_visa_letters.py."""
+"""The access matrix part for registration: the page for the organizers of an international
+tournament, and the Cvent file (``core.people.registration.works_cases``). The visa letters are the
+organizers'; the readers of one letter are in test_visa_letters.py."""
 
 from __future__ import annotations
 
@@ -13,17 +10,22 @@ from core.tests.access_matrix_declarations.vocabulary import (
     Outcome,
     Rule,
     holds,
-    junior_exec,
 )
 
-_WHY = (
-    "the junior execs and the international approvers of an international tournament "
-    "(test_registration.py has the international approvers and the refused LOC)"
-)
+
+def _organizes_international(c, w):
+    return w.tournament.approval_mode == ApprovalMode.INTERNATIONAL and holds(
+        c, Cap.TOURNAMENT_SETTINGS, None
+    )
+
 
 EXCEPTIONS = {
-    "tournament:registration": Rule(junior_exec, _WHY),
-    "tournament:registration_export": Rule(junior_exec, _WHY),
+    "tournament:registration": Rule(
+        _organizes_international, "the organizers of an international tournament"
+    ),
+    "tournament:registration_export": Rule(
+        _organizes_international, "the organizers of an international tournament"
+    ),
     "tournament:visa_letters": Rule(
         lambda c, w: (
             w.tournament.approval_mode == ApprovalMode.INTERNATIONAL

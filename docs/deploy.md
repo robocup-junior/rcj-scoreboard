@@ -849,6 +849,23 @@ unarchiving restores cleared answers.
   DROP TABLE soccer_livestate, soccer_liveevent;
   ```
 
+## Notes for the volunteer vetting release (migration core 0032_volunteer_groups)
+
+- **Before deploying:** look through the junior execs of each international tournament. `0032`
+  makes them organizers there (Volunteer Exec). It leaves out closed accounts, people who are
+  not accepted there any more, and archived tournaments.
+- **After deploying:** the local approver groups are now the LOC, without a host region. Set the
+  region of each one on Volunteer applications → Settings. Until then that LOC decides no
+  applications and gives no roles.
+- **What else changes in the data:** held applications wait again, and a bed only one side
+  confirmed waits to be confirmed. Each tournament where `0032` changed data gets one audit log
+  entry, which counts the held applications and league placements without naming anyone.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+  adds a core migration, written by `makemigrations core` on the restored models, that adds the
+  dropped columns again and drops the new ones. The holds, vetoed sides, second confirmations
+  of beds and deleted approver groups do not come back: organizers add the groups again, and
+  take the organizer role from the former junior execs. Emails already sent stay sent.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
@@ -914,15 +931,15 @@ In addition to Django request counts and latencies, use these PromQL queries.
   by `python manage.py send_due_notifications`. One call is one idempotent pass (plan what
   is due, send what is queued, record a heartbeat), and it is safe to run from several
   places at once. The stack's `scheduler` service (`scripts/run-scheduler.sh`, a plain loop,
-  no cron) runs it every minute. Volunteer application timers (a hold that ran out, the daily
+  no cron) runs it every minute. The timed mail of volunteer applications (the daily
   list of pending applications, draft reminders) are queued by
   `python manage.py generate_regular_notifications`, which sends nothing itself; a second
   loop of the same service runs it every five minutes, side by side with the first, so that
   a failing or slow run of one never stops or delays the other. Each mail is queued once, so
-  repeated runs are safe. Each step of a tournament (hold expiries, bed changes, the digest,
+  repeated runs are safe. Each step of a tournament (the digest,
   draft reminders, overdue enquiries) is saved on its own: one that fails is logged with the
   tournament's id and tried again on the next run, and the others still go through. If the scheduler stops,
-  messages stay queued, held applications stay held past their hold, the Notifications
+  messages stay queued, the Notifications
   settings page shows "Not sending" and the Sending messages page (site admins,
   `/mail-sending/`) warns once the last run is more than `NOTIFIER_STALE_SECONDS` old (3
   minutes by default); its "Run now"

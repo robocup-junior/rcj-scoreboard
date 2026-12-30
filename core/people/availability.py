@@ -303,11 +303,25 @@ def availability_blocks(person, picks, days) -> tuple[set[datetime.date], list[s
 
 
 def availability_lines(picks) -> list[str]:
-    """``["Sat 14 Mar: whole day", "Sun 15 Mar: 10:00-14:00"]`` for :func:`day_picks`."""
+    """``["Sat 14 Mar to Mon 16 Mar: whole days", "Tue 17 Mar: 10:00-14:00"]`` for
+    :func:`day_picks`: whole days in a row are one line."""
     from core.calendar.hours import day_label
 
-    return [
-        f"{day_label(day)}: "
-        + ("whole day" if times is None else f"{times[0]:%H:%M}-{times[1]:%H:%M}")
-        for day, times in picks.items()
-    ]
+    lines, run = [], []
+
+    def close_run():
+        if len(run) == 1:
+            lines.append(f"{day_label(run[0])}: whole day")
+        elif run:
+            lines.append(f"{day_label(run[0])} to {day_label(run[-1])}: whole days")
+        run.clear()
+
+    for day, times in sorted(picks.items()):
+        if run and (times is not None or (day - run[-1]).days != 1):
+            close_run()
+        if times is None:
+            run.append(day)
+        else:
+            lines.append(f"{day_label(day)}: {times[0]:%H:%M}-{times[1]:%H:%M}")
+    close_run()
+    return lines

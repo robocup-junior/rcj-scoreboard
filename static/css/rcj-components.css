@@ -344,6 +344,8 @@ main .table:has(.pl-pop-panel:not([hidden]):not([popover])) { overflow: visible;
 .bulk-hint { border-top: 1px solid var(--line); }
 .bulk-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 20px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -3px 10px rgb(44 26 16 / 5%); }
 .bulk-bar[hidden] { display: none; }
+.bulk-bar-page { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 12px; }  /* under several tables, outside a card */
+.row-tick { width: 1%; }
 .bulk-sel, .bulk-pair { display: flex; align-items: flex-start; gap: 8px; }
 .bulk-sel { align-items: center; min-height: 36px; }
 .bulk-count { min-width: 6.5em; white-space: nowrap; font-weight: 600; color: var(--ink); }

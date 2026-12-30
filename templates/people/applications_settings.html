@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui picklist_tags %}
-{# Volunteer applications, Settings tab (organizers): the rules, who may approve, and the draft reminder. #}
+{% load picklist_tags ui %}
+{# Volunteer applications, Settings tab (organizers): the rules, the response times, the LOC and the draft reminder. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
@@ -8,23 +8,12 @@
 {% page_tabs tabs label="Volunteer applications" %}
 {% if is_organizer %}<p class="small">What the form asks and offers, its texts and the privacy notice are under <a href="{% url 'tournament:applications_form' slug=tournament.slug %}">Form</a>.</p>{% endif %}
 
-{% card title="Peer approval" id="applications-deciders" %}
-  <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
-    {% csrf_token %}
-    {{ decision_switch.token }}
-    <input type="hidden" name="fields" value="volunteers_may_decide_requests">
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <p class="form-text mt-0">Organizers and the committees of the wished leagues' sports always may.</p>
-    <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests" aria-describedby="decide-peers-help"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">Other volunteers may accept or decline volunteer requests</label></div>
-    <p class="form-text mt-0 ms-4 mb-2" id="decide-peers-help">Only for applications of their own sport: a volunteer holding a role of a sport (a referee: soccer) decides the applications for that sport and gives only roles of it they hold themselves.</p>
-    <button class="btn btn-sm" type="submit">Save</button>
-  </form>
-{% endcard %}
 {% if is_organizer %}
-{% card title="Applications and who decides" id="applications-rules" %}
+{% card title="Volunteer rules" id="applications-rules" %}
   <form method="post" action="{% url 'tournament:applications_rules' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <p class="form-text mt-0">{% if international %}The execs decide every application, a league committee those of its own leagues, and the LOC those from its region. One approval is enough, and nothing is decided by a timer.{% else %}The organizers check every application first, and accept it or send it to a league committee, which decides those it was sent. One approval is enough, and nothing is decided by a timer.{% endif %}</p>
     {% for field in rules_form.hidden_fields %}{{ field }}{% endfor %}
     {% for field in rules_form.visible_fields %}
       <div class="mb-2">
@@ -39,7 +28,7 @@
 {% endcard %}
 
 {% card title="Response times for volunteer to-dos" id="applications-response-times" %}
-  <p class="card-intro">How soon each volunteer to-do on the dashboard is due: a number of days after what started it, a date, or both (the sooner one counts). Leave both empty and that to-do has no due date. A date means the start of that day. Something that starts on a day of the tournament is due at once. A held application is due when its hold ends.</p>
+  <p class="card-intro">How soon each volunteer to-do on the dashboard is due: a number of days after what started it, a date, or both (the sooner one counts). Leave both empty and that to-do has no due date. A date means the start of that day. Something that starts on a day of the tournament is due at once.</p>
   <form method="post" action="{% url 'tournament:applications_response_times' slug=tournament.slug %}">
     {% csrf_token %}{{ times_form.token }}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -70,12 +59,21 @@
   </form>
 {% endcard %}
 
-{% card title="Approvers and junior execs" id="applications-groups" %}
-  <p class="card-intro">Approver groups: people who approve applications for one side. Junior execs: people who approve applications for the international side and edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group.</p>
+{% if international %}
+{% card title="Local organizing committee (LOC)" id="applications-groups" %}
+  <p class="card-intro">The LOC decides the applications from its region, reads all others and may write notes on them, confirms beds, reads the proofs of travel, writes to volunteers, and places people in groups and gives roles. A group without a host region decides nobody, places nobody and gives no roles; it does the rest. Only someone already in the tournament can join.</p>
   {% for group in approval_groups %}
     <div class="mb-3" data-approval-group>
-      <div class="d-flex justify-content-between align-items-center mb-1">
-        <strong>{{ group.name }} <span class="text-muted small fw-normal">· {% if group.kind == "junior_execs" %}Junior execs{% if tournament.approval_mode != "international" %}, no effect in Regular mode{% endif %}{% else %}{{ group.get_side_display }}{% endif %}</span></strong>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+        <strong>{{ group.name }}</strong>
+        <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex gap-2 me-auto ms-3">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="region">
+          <input type="hidden" name="group" value="{{ group.pk }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          {% with pk=group.pk|stringformat:"s" %}{% picklist "region" regions selected=group.region single=True submit=False label="Host region of "|add:group.name empty=no_region id="group-region-"|add:pk %}{% endwith %}
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Save</button>
+        </form>
         <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
           {% csrf_token %}
           <input type="hidden" name="action" value="delete">
@@ -121,12 +119,13 @@
       <input class="form-control form-control-sm" id="new-group-name" name="name" maxlength="60" required>
     </div>
     <div>
-      <div class="form-label small mb-1">For</div>
-      {% picklist "purpose" group_purposes selected=group_purposes.0.0 single=True label="What the group is for" id="new-group-purpose" %}
+      <span class="form-label small mb-1 d-block">Host region</span>
+      {% picklist "region" regions single=True submit=False label="Host region" empty=no_region id="new-group-region" %}
     </div>
     <button class="btn btn-sm btn-primary" type="submit">Create group</button>
   </form>
 {% endcard %}
+{% endif %}
 {% endif %}
 
 {% card title="Draft reminders" id="applications-drafts" %}

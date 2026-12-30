@@ -19,10 +19,10 @@ from core.people.accommodation import (
 )
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
 from core.people.accommodation_waiting_list import waitlist
-from core.people.approval_models import ApprovalMode, Side
+from core.people.approval_models import ApprovalMode
 from core.people.checklist import checklist
 from core.people.models import Person
-from core.tests.factories import PersonFactory, UserFactory, group_member
+from core.tests.factories import PersonFactory, UserFactory, loc_member
 from core.tests.retract_helpers import signed_in
 
 pytestmark = pytest.mark.django_db
@@ -89,27 +89,24 @@ def test_a_request_goes_on_the_list_with_one_mail_and_leaves_the_application_alo
     ]
 
 
-def test_an_old_page_does_not_undo_a_yes_given_meanwhile(international, host_client):
-    bed = _bed(international)
-    [row] = host_client.get(_overview(international)).context["rows"]
-    confirm(bed, side=Side.INTERNATIONAL, by=UserFactory())
+def test_an_old_page_does_not_undo_a_yes_given_meanwhile(tour, host_client):
+    bed = _bed(tour)
+    [row] = host_client.get(_overview(tour)).context["rows"]
+    confirm(bed, by=UserFactory())
+    sent = len(mail.outbox)
 
     response = _post(host_client, bed, "waitlist", token=row["token"])
 
     bed.refresh_from_db()
-    assert (response.status_code, bed.state) == (409, State.CONFIRMED_INTERNATIONAL)
-    assert mail.outbox == []
-    [row] = response.context["rows"]
-    _post(host_client, bed, "waitlist", token=row["token"])
-    bed.refresh_from_db()
-    assert bed.state == State.WAITLISTED
+    assert (response.status_code, bed.state) == (409, State.CONFIRMED)
+    assert len(mail.outbox) == sent
 
 
 def test_the_longest_wait_comes_first_and_holds_no_bed(tour, host_client):
     newer, older = _bed(tour, last_name="Aaron"), _bed(tour, last_name="Zoe")
     asked = _bed(tour, last_name="Miller")
     for bed in (older, newer):
-        waitlist(bed, side=Side.LOCAL, by=UserFactory())
+        waitlist(bed, by=UserFactory())
         bed.refresh_from_db()
     older.decided_at = newer.decided_at - datetime.timedelta(days=3)
     older.save(update_fields=["decided_at"])
@@ -123,30 +120,13 @@ def test_the_longest_wait_comes_first_and_holds_no_bed(tour, host_client):
     assert sum(ledger.pending.values()) == 1, "only the request nobody decided"
 
 
-@pytest.mark.parametrize("side", [Side.LOCAL, Side.INTERNATIONAL])
-def test_either_side_puts_a_request_on_the_list(international, side):
-    tour = international
-    bed = _bed(tour)
-    client = signed_in(group_member(tour, side))
-
-    _post(client, bed, "waitlist")
-
-    bed.refresh_from_db()
-    assert bed.state == State.WAITLISTED
-
-
-def test_the_list_takes_back_the_yes_of_the_other_side(international):
+def test_the_loc_puts_a_request_on_the_list(international):
     bed = _bed(international)
-    confirm(bed, side=Side.INTERNATIONAL, by=UserFactory())
 
-    waitlist(bed, side=Side.LOCAL, by=UserFactory())
+    _post(signed_in(loc_member(international)), bed, "waitlist")
 
     bed.refresh_from_db()
     assert bed.state == State.WAITLISTED
-    assert sum(Ledger(international).taken.values()) == 0
-    confirm(bed, side=Side.LOCAL, by=UserFactory())
-    bed.refresh_from_db()
-    assert bed.state == State.CONFIRMED_LOCAL, "the international side is asked again"
 
 
 def test_a_bed_already_decided_or_listed_does_not_go_on_the_list(tour):
@@ -158,13 +138,13 @@ def test_a_bed_already_decided_or_listed_does_not_go_on_the_list(tour):
         (waitlist, {}),
     ):
         bed = _bed(tour)
-        decide(bed, side=Side.LOCAL, by=by, **extra)
+        decide(bed, by=by, **extra)
         bed.refresh_from_db()
         kept = (bed.state, bed.decided_at)
         sent = len(mail.outbox)
 
         with pytest.raises(Refused):
-            waitlist(bed, side=Side.LOCAL, by=by)
+            waitlist(bed, by=by)
 
         bed.refresh_from_db()
         assert (bed.state, bed.decided_at) == kept
@@ -173,7 +153,7 @@ def test_a_bed_already_decided_or_listed_does_not_go_on_the_list(tour):
 
 def test_a_request_is_put_back_from_the_list(tour, host_client):
     bed = _bed(tour)
-    waitlist(bed, side=Side.LOCAL, by=UserFactory())
+    waitlist(bed, by=UserFactory())
 
     _post(host_client, bed, "undo")
 
@@ -221,7 +201,7 @@ def test_a_bed_is_not_declined_from_an_old_page_or_without_a_text(tour, host_cli
     bed.refresh_from_db()
     assert (empty.context["subject"], bed.state) == ("Sorry", State.ASKED)
 
-    confirm(bed, side=Side.LOCAL, by=UserFactory())
+    confirm(bed, by=UserFactory())
     sent = len(mail.outbox)
     old = host_client.post(_decline_url(bed), {**posted, "body": "<p>My own words</p>"})
     bed.refresh_from_db()
@@ -229,23 +209,9 @@ def test_a_bed_is_not_declined_from_an_old_page_or_without_a_text(tour, host_cli
     assert old.context["body"] == "<p>My own words</p>"
 
 
-def test_the_international_side_cannot_decline_a_bed_the_loc_confirmed(international):
-    bed = _bed(international)
-    confirm(bed, side=Side.INTERNATIONAL, by=UserFactory())
-    bed.refresh_from_db()
-    confirm(bed, side=Side.LOCAL, by=UserFactory())
-    sent = len(mail.outbox)
-    client = signed_in(group_member(international, Side.INTERNATIONAL))
-
-    assert client.get(_decline_url(bed)).status_code == 302
-
-    bed.refresh_from_db()
-    assert (bed.state, len(mail.outbox)) == (State.CONFIRMED, sent)
-
-
 def test_a_bed_is_confirmed_from_the_list(tour, host_client):
     bed = _bed(tour)
-    waitlist(bed, side=Side.LOCAL, by=UserFactory())
+    waitlist(bed, by=UserFactory())
     row = host_client.get(_overview(tour)).context["listed"][0]
     assert row["can_confirm"]
 
@@ -269,7 +235,7 @@ def test_a_bed_is_confirmed_from_the_list(tour, host_client):
 
 def test_new_nights_keep_the_place_on_the_list(tour):
     bed = _bed(tour)
-    waitlist(bed, side=Side.LOCAL, by=UserFactory())
+    waitlist(bed, by=UserFactory())
     bed.refresh_from_db()
     since = bed.decided_at
     person = Person.objects.get(pk=bed.person.pk)
@@ -286,7 +252,7 @@ def test_new_nights_keep_the_place_on_the_list(tour):
 
 def test_the_volunteer_sees_since_when_they_wait(tour):
     bed = _bed(tour)
-    waitlist(bed, side=Side.LOCAL, by=UserFactory())
+    waitlist(bed, by=UserFactory())
     bed.refresh_from_db()
     since = bed.decided_at.astimezone(tournament_tz(tour))
     user = bed.person.user

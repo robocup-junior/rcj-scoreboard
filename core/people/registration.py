@@ -11,8 +11,7 @@ not go out, :func:`resend_registered` sends it again). A case row (``Registratio
 the first time someone works it; until then the volunteer who asked is requested. Switching the
 answer off later leaves a case that was worked in place.
 
-The international side works the cases (:func:`works_cases`): the junior execs and the members
-of an international approvers group. The LOC, organizers included, does not.
+The organizers work the cases (:func:`works_cases`); the LOC does not.
 """
 
 from collections.abc import Callable
@@ -24,10 +23,11 @@ from django.utils import timezone
 
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import address, claim, send_claimed, volunteer_mail
-from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
+from core.people.approval_models import ApprovalMode
 from core.people.models import Person, RoleAssignment
 from core.people.registration_models import RegistrationCase
 from core.people.visa_models import VisaLettersBy
+from core.roles import Cap
 
 State = RegistrationCase.State
 #: What a "Registered in Cvent" e-mail that did not go out ends as.
@@ -39,35 +39,10 @@ def offered(tournament) -> bool:
     return tournament.approval_mode == ApprovalMode.INTERNATIONAL
 
 
-def _international_memberships(user, tournament):
-    return ApprovalGroupMember.objects.filter(user=user, group__tournament=tournament).filter(
-        Q(group__kind=ApprovalGroup.Kind.JUNIOR_EXECS)
-        | Q(group__kind=ApprovalGroup.Kind.APPROVERS, group__side=Side.INTERNATIONAL)
-    )
-
-
-def on_international_side(user, tournament) -> bool:
-    """Whether ``user`` sits in a junior execs group or an international approvers group of
-    ``tournament`` (the tournament or its pk)."""
-    return user.is_authenticated and _international_memberships(user, tournament).exists()
-
-
-def international_seats(user, tournament) -> frozenset[str]:
-    """The kinds (``ApprovalGroup.Kind``) of the groups through which ``user`` is on
-    ``tournament``'s international side (:func:`on_international_side`: empty when not), in one
-    query. The sidebar asks this once for both of its questions: whether ``user`` is a junior
-    exec (who opens Roles) and whether they work the cases."""
-    if not user.is_authenticated:
-        return frozenset()
-    return frozenset(
-        _international_memberships(user, tournament).values_list("group__kind", flat=True)
-    )
-
-
-def works_cases(user, tournament) -> bool:
-    """Whether ``user`` works ``tournament``'s cases (the page, the file and its buttons): the
-    international side (:func:`on_international_side`) of an international tournament."""
-    return offered(tournament) and on_international_side(user, tournament)
+def works_cases(staff, tournament) -> bool:
+    """Whether ``staff`` works ``tournament``'s cases (the page, the file and its buttons): the
+    organizers of an international tournament."""
+    return offered(tournament) and Cap.TOURNAMENT_SETTINGS in staff.caps()
 
 
 def case_of(person) -> RegistrationCase | None:

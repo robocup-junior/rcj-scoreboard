@@ -26,7 +26,7 @@ from core.forms.join import REGISTRATION_FIELDS, TRAVEL_FIELDS, JoinLinkForm, Vo
 from core.forms.qualification_fields import initial_values
 from core.forms.travel import TRAVEL_TIMES
 from core.i18n import content
-from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
+from core.mail.volunteer_texts import received_mail, send_now
 from core.mixins import CapabilityRequiredMixin
 from core.models import (
     JoinLink,
@@ -397,11 +397,7 @@ class JoinView(FormView):
                 % {"tournament": tournament.name},
             )
             return redirect("tournament:dashboard", slug=tournament.slug)
-        send_now(
-            volunteer_mail(
-                tournament, Purpose.APPLICATION_RECEIVED, reader=applicant, applicant=applicant
-            )
-        )
+        send_now(received_mail(applicant))
         messages.success(self.request, _("Request sent. You will get an email once it is decided."))
         return redirect("core:join_code", code=link.code)
 

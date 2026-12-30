@@ -10,7 +10,6 @@ from django.urls import reverse
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import (
     Purpose,
-    acceptance_mails,
     ensure_volunteer_texts,
     queue,
     volunteer_mail,
@@ -20,9 +19,7 @@ from core.roles import ROLES, Cap, Sport
 from core.roles import Role as RoleDef
 from core.tests.factories import (
     MailTemplateFactory,
-    RoleFactory,
     UserFactory,
-    make_applicant,
 )
 from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission
@@ -33,7 +30,6 @@ VOLUNTEER_PURPOSES = {
     Purpose.REJECTED,
     Purpose.WAITLISTED,
     Purpose.ROLE_ASSIGNED,
-    Purpose.APPROVAL_WAITING,
     Purpose.PENDING_APPROVALS,
     Purpose.DRAFT_REMINDER,
     Purpose.NEW_COMMENT,
@@ -43,6 +39,8 @@ VOLUNTEER_PURPOSES = {
     Purpose.BED_WAITLISTED,
     Purpose.BED_DECLINED,
     Purpose.VISA_LETTER,
+    Purpose.INFO_NEEDED,
+    Purpose.WITHDRAWN,
 }
 
 
@@ -91,16 +89,6 @@ class TestSavedTexts:
         assert edit(client, own) == "Changed"  # a template manager edits ordinary templates
         assert edit(client, text) != "Changed"
         assert edit(host_client, text) == "Changed"
-
-
-@pytest.mark.django_db
-class TestAcceptanceMail:
-    @pytest.mark.parametrize("offered", [True, False])
-    def test_a_plain_referee_grant_counts_as_acceptance_only_if_offered(self, tournament, offered):
-        role = RoleFactory(tournament=tournament, is_referee=True)
-        person = make_applicant(tournament=tournament, referee=offered)
-        (mail,) = acceptance_mails(person, [role])
-        assert (Purpose.ACCEPTED if offered else Purpose.ROLE_ASSIGNED) in mail.types
 
 
 @pytest.mark.django_db

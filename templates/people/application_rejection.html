@@ -1,13 +1,13 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags %}
-{# The rejection e-mail of one vetoed application: read it, change it for this one e-mail, then send or skip. Needs person, notice, to, subject, body, note, asked, handlers ((pk, name) of the others who may act on it), back. The form posts the notice it shows: the view refuses it once another notice waits. #}
+{# The rejection email of one application that was not accepted: read it, change it for this one email, then send or skip. Needs person, notice, to, subject, body, note, asked, handlers ((pk, name) of the others who may act on it), back. The form posts the notice it shows: the view refuses it once another notice waits. #}
 
 {% block page_title %}Rejection email · {% endblock %}
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Send the rejection email</h2>
 {% card title=person.full_name %}
-  <p class="card-intro">{{ person.full_name }} was vetoed{% if notice.created_at %} on {{ notice.created_at|date:"j M, H:i T" }}{% endif %} and has heard nothing yet.{% if notice.notice_state == "skipped" %} This email was skipped before.{% endif %}</p>
+  <p class="card-intro">{{ person.full_name }} was not accepted{% if notice.created_at %} on {{ notice.created_at|date:"j M, H:i T" }}{% endif %} and has heard nothing yet.{% if notice.notice_state == "skipped" %} This email was skipped before.{% endif %}</p>
   <form method="post" action="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}" id="rejection-form">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ back }}">
@@ -45,7 +45,7 @@
       <button class="btn btn-outline-secondary" type="submit" form="rejection-form" name="action" value="skip" formnovalidate>Skip for now</button>
       <a class="btn" href="{{ back }}">Cancel</a>
     {% endcard_actions %}
-    <p class="form-text mb-0">Skip for now keeps the email as a to-do on top of the Declined tab.</p>
+    <p class="form-text mb-0">Skip for now keeps the email as a to-do on top of the Not accepted tab.</p>
   </form>
 {% endcard %}
 {% endblock %}

@@ -220,10 +220,10 @@ def test_saving_the_persons_page_settles_the_updated_rows(
 ):
     """Each save of the person's page is the decision: "Use this" fills the record, a
     referee-only update is cleared, and a Rescue committee settles only its own wishes."""
-    public_tournament.volunteers_may_decide_requests = False
-    public_tournament.save()
     referee, _match = reapplied
     person = referee.person
+    person.group_league = setup["se"]  # so the soccer committee looks after them
+    person.save(update_fields=["group_league"])
 
     # What "Use this" fills in the browser: the application's leagues, posted with the card.
     response = post_person_page(

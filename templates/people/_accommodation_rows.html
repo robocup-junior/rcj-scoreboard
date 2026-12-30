@@ -1,0 +1,79 @@
+{% load tz role_marks %}
+{# The requests of people/accommodation.html, those on the waiting list too. Needs rows (core.views.accommodation.AccommodationView) and tournament. #}
+{% timezone tournament.timezone %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack volunteer-table mb-0">
+    <thead>
+      <tr>
+        <th scope="col" class="col-name">Name</th>
+        <th scope="col" class="col-league">League</th>
+        <th scope="col">Bed</th>
+        <th scope="col">Travel and proof</th>
+        <th scope="col" class="col-status">Status</th>
+        <th scope="col" class="col-decision text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}{% with bed=row.request %}
+      {% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk as confirm_url %}
+      <tr id="accommodation-{{ bed.person.pk }}">
+        <td class="stack-title">{{ bed.person.full_name }}{% role_mark bed.person %}{% if bed.person.region %}<div class="text-truncate" title="{{ bed.person.get_region_display }}"><small class="text-muted">{{ bed.person.get_region_display }}</small></div>{% endif %}</td>
+        <td data-label="League"><div class="stack-cell">{{ row.league|default:"—" }}{% if row.roles %}<div class="text-truncate" title="{{ row.roles }}"><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</div></td>
+        <td data-label="Bed"><div class="stack-cell">{{ row.block|default:"—" }}
+          {% if row.full %}<div><span class="pill warn" title="full on {{ row.full }}">full on {{ row.full }}</span></div>
+          {% elif row.nights %}<div class="text-truncate" title="{{ row.nights }}"><small class="text-muted">{{ row.nights }}</small></div>{% endif %}
+        </div></td>
+        <td data-label="Travel and proof"><div class="stack-cell">
+          <button type="button" class="btn-link-name" data-open-dialog="travel-{{ bed.pk }}" aria-label="Nights, travel and proof of {{ bed.person.full_name }}">See the request</button>
+          {% if not row.proof %}<div><span class="pill danger">proof missing</span></div>{% endif %}
+          <dialog class="wizard-dialog text-start" id="travel-{{ bed.pk }}" aria-labelledby="travel-{{ bed.pk }}-title">
+            <h2 class="h6" id="travel-{{ bed.pk }}-title">Bed request of {{ bed.person.full_name }}</h2>
+            <dl class="application-facts">
+              <dt>Nights</dt><dd>{{ row.nights|default:"—" }}{% if row.asked %} (asked {{ row.asked }}){% endif %}</dd>
+              {% if row.full %}<dt>Full on</dt><dd>{{ row.full }}</dd>{% endif %}
+              {% if bed.person.arrival_at or bed.person.arrival_unknown or bed.person.departure_at or bed.person.departure_unknown %}<dt>Travel plans</dt><dd>{% include "people/_travel_answer.html" with person=bed.person %}</dd>{% endif %}
+              <dt>Proof of travel</dt><dd>
+                {% if not row.proof %}<span class="pill danger">proof missing</span>{% endif %}
+                {% for file in row.files %}<div><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a></div>{% endfor %}
+                {% if bed.proof_link %}<div><a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">Link</a></div>{% endif %}
+                {% if bed.proof_note %}<div>{{ bed.proof_note }}</div>{% endif %}</dd>
+              {% if bed.note %}<dt>Note</dt><dd>{{ bed.note }}</dd>{% endif %}
+            </dl>
+            <div class="wizard-dialog-actions mt-3"><button type="button" class="btn" data-close-dialog>Close</button></div>
+          </dialog>
+        </div></td>
+        <td data-label="Status"><div class="stack-cell">
+          <span class="pill {{ row.tone }}" title="{{ row.label }}">{{ row.short }}</span>
+          {% if bed.state == "waitlist" %}<div><small class="text-muted"{% if row.by %} title="{% firstof row.by.get_full_name row.by.email %}"{% endif %}>since {{ row.at|date:"j M Y" }}</small></div>
+          {% elif row.by and row.at %}{% firstof row.by.get_full_name row.by.email as decider %}<div class="text-truncate" title="{{ decider }}, {{ row.at|date:"j M" }}"><small class="text-muted">{{ row.at|date:"j M" }}, {{ decider }}</small></div>{% endif %}
+        </div></td>
+        <td class="text-end stack-actions" data-label=""><span class="row-actions">
+          {% if row.can_confirm %}<a class="btn btn-sm btn-primary" href="{{ confirm_url }}">Confirm</a>{% endif %}
+          {% if row.can_change %}<a class="btn btn-sm btn-outline-primary" href="{{ confirm_url }}">Change</a>{% endif %}
+          {% if row.can_waitlist %}
+          <form method="post" data-confirm-label="Put on the list" data-confirm="Put {{ bed.person.full_name }}'s request on the waiting list for a bed? They get the email &ldquo;Your bed request is on the waiting list&rdquo;. It does not change their application. You can still confirm or decline the bed later.">
+            {% csrf_token %}
+            <input type="hidden" name="request" value="{{ bed.pk }}">
+            <input type="hidden" name="token" value="{{ row.token }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <input type="hidden" name="action" value="waitlist">
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Waiting list</button>
+          </form>
+          {% endif %}
+          {% if row.can_decline %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:accommodation_decline' slug=tournament.slug pk=bed.person.pk %}">Decline</a>{% endif %}
+          {% if row.can_undo %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="request" value="{{ bed.pk }}">
+            <input type="hidden" name="token" value="{{ row.token }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>
+          </form>
+          {% endif %}
+        </span></td>
+      </tr>
+      {% endwith %}{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endtimezone %}

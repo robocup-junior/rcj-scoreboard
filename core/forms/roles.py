@@ -10,7 +10,6 @@ from core.forms.translations import TranslationsMixin
 from core.i18n.content import other_languages
 from core.mail.models import MailTemplate
 from core.models import League, Role
-from core.people.approval_models import ApprovalMode
 from core.people.names import built_in_role_name
 from core.people.role_tokens import league_label, role_names
 from core.people.service import BUILTIN_BY_LABEL, builtin_role_names
@@ -29,12 +28,12 @@ class _TournamentPinnedForm(PinnedParentUniqueMixin, ModelForm):
 
 
 def _sport_choices():
-    return [("", "— no sport —"), *Role._meta.get_field("sport").choices]
+    return [("", "— no league committee —"), *Role._meta.get_field("sport").choices]
 
 
 SPORT_HELP = (
-    "For a general role: the sport whose committee may assign it, or none. A league role "
-    "takes its league's sport."
+    "For a general role: the league committee that may assign it, or none. A league role "
+    "belongs to its league's committee."
 )
 
 
@@ -135,10 +134,10 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position", "description", "beds_loc_only"]
+        fields = ["league", "sport", "name", "position", "description"]
         help_texts = {"sport": SPORT_HELP}
         widgets = {
-            "sport": PickList(single=True, label="Sport"),
+            "sport": PickList(single=True, label="League committee"),
             "description": forms.Textarea(attrs={"rows": 3}),
         }
 
@@ -146,8 +145,6 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
         super().__init__(*args, tournament=tournament, **kwargs)
         self._add_acceptance_text()
         self.add_translations(tournament)
-        if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
-            del self.fields["beds_loc_only"]  # the LOC confirms alone anyway
         if self.instance.is_referee or self.instance.permission:
             for name in ("league", "sport", "merge_into"):
                 del self.fields[name]
@@ -179,7 +176,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
 
 
 class RoleDescriptionForm(_RoleTranslationsMixin, _TournamentPinnedForm):
-    """What a junior exec changes on any role: its description (``core.people.role_edit``)."""
+    """A role's description, the part every form of a role has."""
 
     class Meta:
         model = Role
@@ -252,7 +249,7 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
         help_text=Role._meta.get_field("position").help_text,
     )
     sport = forms.ChoiceField(
-        required=False, help_text=SPORT_HELP, widget=PickList(single=True, label="Sport")
+        required=False, help_text=SPORT_HELP, widget=PickList(single=True, label="League committee")
     )
     description = forms.CharField(
         required=False,

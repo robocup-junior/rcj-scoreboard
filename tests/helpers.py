@@ -172,8 +172,8 @@ def make_caller(kind, tournament, *, match=None):
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
         _link_referee(user, tournament, match if kind == "assigned_referee" else None)
-    elif kind == "junior_exec":
-        _add_junior_exec(user, tournament)
+    elif kind == "loc_member":
+        _add_loc_member(user, tournament)
     _assign_reviewer_rows(user, tournament)
     return user
 
@@ -197,12 +197,12 @@ def _add_reviewer_rows(user, tournament):
         ReviewerFactory(user=user, league=league)
 
 
-def _add_junior_exec(user, tournament):
-    """A member of the tournament's junior execs group (``core.people.role_edit``)."""
+def _add_loc_member(user, tournament):
+    """A member of the tournament's LOC (``core.people.approvers.on_loc``)."""
     from core.people.approval_models import ApprovalGroup
 
     group, _ = ApprovalGroup.objects.get_or_create(
-        tournament=tournament, name="Junior execs", kind=ApprovalGroup.Kind.JUNIOR_EXECS
+        tournament=tournament, name="LOC", region="australia"
     )
     group.members.create(user=user)
 
@@ -230,7 +230,7 @@ CALLER_KINDS = (
     "reviewer_row",  # a Reviewer row mirroring a grant
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
-    "junior_exec",  # in the junior execs group (core.people.role_edit), no seat
+    "loc_member",  # on the LOC (core.people.approvers.on_loc), no seat
 )
 
 
@@ -387,7 +387,7 @@ class _Forms(HTMLParser):
             return
         elif tag == "input" and attrs.get("name"):
             kind = attrs.get("type")
-            if kind == "hidden" or (kind == "checkbox" and "checked" in attrs):
+            if kind == "hidden" or (kind in ("checkbox", "radio") and "checked" in attrs):
                 self.form["fields"].setdefault(attrs["name"], []).append(attrs.get("value", ""))
         elif tag == "button" and attrs.get("name") == "decision":
             self.form["decisions"].append(attrs.get("value"))

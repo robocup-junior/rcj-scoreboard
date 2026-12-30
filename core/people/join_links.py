@@ -9,7 +9,7 @@ deleted default link is not created again at all (:func:`forget_default`).
 from __future__ import annotations
 
 from core.models import JoinLink, League, TodoDismissal
-from core.people.applications import link_sports, peer_sports
+from core.people.applications import link_sports
 from core.people.models import Role
 from core.people.service import permission_role
 from core.roles import ROLES, Sport
@@ -36,9 +36,9 @@ def shown_join_links(user, tournament, staff) -> list[JoinLink]:
     Only while the host shows the links to members (``show_join_link_to_members``), the
     tournament is not archived and its people do not come from the slot manager (which serves no
     join links). Organizers and admins then see every live link. Staff with a role, linked
-    referees (soccer) and volunteers who may decide applications see the links whose roles all
+    referees (soccer) see the links whose roles all
     belong to sports they hold (their roles', their reviewer rows' leagues', soccer for a
-    referee, :func:`core.people.applications.peer_sports` for a volunteer), plus links whose roles
+    referee), plus links whose roles
     have no sport. A link mixing sports shows only to someone who holds all of them. Nobody
     else: not the public, not other volunteers.
     """
@@ -66,9 +66,7 @@ def _sports_held(user, tournament, staff) -> frozenset[str] | None:
     if is_linked_referee(user, tournament.slug):
         seats = True
         sports.add(Sport.SOCCER.value)
-    peers = peer_sports(user, tournament)
-    sports |= peers
-    return frozenset(sports) if seats or peers else None
+    return frozenset(sports) if seats else None
 
 
 def _forgotten_key(league_type: str) -> str:

@@ -49,6 +49,8 @@ def application_state(person) -> str:
     """The state of ``person``'s application in words, with their roles once accepted."""
     if person.status == Person.Status.WAITLISTED:
         return pgettext("volunteer application", "On the waiting list")
+    if person.status == Person.Status.WITHDRAWN:
+        return pgettext("volunteer application", "Withdrawn")
     if person.status != Person.Status.APPROVED:
         return pgettext("volunteer application", "Waiting for a decision")
     roles = ", ".join(

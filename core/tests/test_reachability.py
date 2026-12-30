@@ -214,7 +214,7 @@ _PUBLIC_LEAGUE_CALLERS = (
     "inactive_superuser-public",
     "foreign_admin-public",
     "viewer-public",
-    "junior_exec-public",
+    "loc_member-public",
     "referee-public",
     "referee-private",
     "assigned_referee-public",

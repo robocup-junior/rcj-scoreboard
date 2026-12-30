@@ -9,9 +9,12 @@ is the record of each one. None goes out once the applications have closed
 
 import logging
 from datetime import timedelta
+from functools import partial
 
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.translation import gettext
 
 from core.mail.volunteer_texts import Purpose, queue, volunteer_mail
 from core.models.hours import tournament_tz
@@ -19,6 +22,14 @@ from core.people.applications import applications_closed
 from core.people.approval_models import ApplicationDraft
 
 logger = logging.getLogger(__name__)
+
+
+def _closes(tournament) -> str:
+    """The last day to apply, while it has not passed."""
+    day = tournament.volunteer_applications_close_on
+    if day is None or applications_closed(tournament):
+        return ""
+    return gettext("Applications close on %(day)s.") % {"day": date_format(day, "DATE_FORMAT")}
 
 
 def draft_for(tournament, user) -> ApplicationDraft | None:
@@ -91,6 +102,7 @@ def _remind(tournament, drafts, now, *, by=None) -> int:
                 reader=draft.user,
                 applicant=draft.user,
                 dedupe_key=f"draft-reminder:{draft.pk}:{day}",
+                due_date=partial(_closes, tournament),
             )
         ):
             # Saved, so the change log has it. "Last saved" stays the volunteer's own: the next

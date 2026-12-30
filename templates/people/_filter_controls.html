@@ -1,4 +1,4 @@
-{# The Everyone filters, inside templates/_saved_filter_bar.html. Needs state, leagues, discipline_pick, role_pick and sport (a sport's page has no Sport filter). #}
+{# The Everyone filters, inside templates/_saved_filter_bar.html. Needs state, leagues, discipline_pick, role_pick and sport (a sport's page has no League committee filter). #}
 {% load picklist_tags %}
 <div>
   <label for="fbar-q">Name or email</label>
@@ -11,8 +11,8 @@
 </div>
 {% if not sport %}
 <div>
-  <label>Sport</label>
-  {% picklist "league_type" discipline_pick selected=state.values.league_type popover="Sports" id="fbar-sport" %}
+  <label>League committee</label>
+  {% picklist "league_type" discipline_pick selected=state.values.league_type popover="Committees" id="fbar-sport" %}
 </div>
 {% endif %}
 <div>

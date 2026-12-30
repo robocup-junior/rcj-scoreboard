@@ -99,20 +99,22 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   `application_changed_parts` (when a sent application was last changed, and the names of the
   changed sections, never the old or new answers). All of it is optional except the names and
   (without a join link) the first wish. The
-  Volunteer applications page is for organizers and committee members only (`staff.grant`): it
-  shows the applicant's e-mail, region, days and times, T-shirt size, languages and note (never gender).
-  Age, English level and qualification values show only in a role's warning (#683): under a
-  pre-ticked role, after approving, and after giving a role on the People list or by saving the
-  person, when the person falls short of what the role asks. For a role they hold, the same
+  Volunteer applications page is for organizers, league committees and, at an international
+  tournament, the LOC: it
+  shows the applicant's e-mail, region, age, days and times, languages and note (never gender),
+  and the messages between them and the organizers: only those of enquiries the reader also sees on the
+  Enquiries page.
+  English level and qualification values show only in a role's warning (#683): after giving a role
+  on the Groups page or on the People list, or by saving the person, when the person falls short of what the role asks. For a role they hold, the same
   warning stays on their page, on the dashboard's to-do list and behind the "!" next to their
   name (#696); only organizers see it, and the committee of the role's sport.
-  Organizers see every application; a committee member sees only the applications for their
-  sports (the wished leagues' and roles' sports and the join link's disciplines) plus those with
-  no wishes and no join-link discipline (one wishing only for roles of no sport is the
-  organizers' alone), and the peer-deciding switch never widens that page or its badge. Other
-  volunteers or referees who may decide (where the organizers allow it) decide only on the
-  tournament dashboard, which shows the name, the referee offer, the wished leagues and a note
-  excerpt of up to 80 characters, and no role warnings. In the audit log the e-mail, gender,
+  Organizers and the LOC see every application; the LOC decides only those of its own region
+  (a LOC group without a region decides none and does not open the Groups page). A
+  committee member sees only the applications sent to their leagues, and the accepted volunteers
+  of those leagues (and, while someone accepted has no league yet, those who wished for one of
+  theirs). The Groups page shows them, and the General Volunteers, with names, wishes,
+  days and roles, and no contact details. The tournament dashboard shows committees and the LOC
+  the applications that wait for their decision. In the audit log the e-mail, gender,
   age, region, English level, languages, the wishes, the T-shirt size, the days and times, the note, the
   qualification values and the referee card's answers (and the copies the deciders last decided
   on) are masked; `wishes_changed_at`, `application_changed_at` and `application_changed_parts`
@@ -389,15 +391,14 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   international tournament asks, on the volunteer form: "I need help with RoboCup registration",
   "Will you attend the RoboCup Symposium?" and "I need a visa invitation letter". All are off
   until ticked.
-  - *Who sees them:* the international side on the Cvent registration page: the junior execs
-    and the members of an international approvers group (`core.people.registration`). The LOC,
-    organizers included, does not open it. The visa letter answer also shows on the application,
+  - *Who sees them:* the organizers, on the Cvent registration page
+    (`core.people.registration.works_cases`). The LOC does not open it. The visa letter answer also shows on the application,
     to those who can see it (see "The days and the team").
   - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked or were
     added and are not registered yet, and of those registered whose request for a visa letter was
     in no file yet: last and first name, e-mail, the league or sport they work in, country, when
-    they applied, the case's state and when it last changed, and the visa letter answer. Someone on the international
-    side downloads it and uploads it to Cvent or sends it to the slot manager. The site
+    they applied, the case's state and when it last changed, and the visa letter answer. An organizer
+    downloads it and uploads it to Cvent or sends it to the slot manager. The site
     sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
   - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking
     someone registered sends them the text "Registered in Cvent" at once. The case is a record
@@ -407,8 +408,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application.
   - The built-in privacy notice names Cvent and what is passed on. The transfer happens only for
-    volunteers who ask, or whom the international side (the junior execs and the international
-    approvers) adds.
+    volunteers who ask, or whom an organizer adds.
 
 - **The days and the team** ([#841](https://github.com/robocup-junior/rcj-scoreboard/issues/841)).
   The volunteer form asks for an optional note about the days and whether the volunteer travels
@@ -443,11 +443,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   accepted, on their volunteer page, where they also give a proof of travel (files, a link, or
   both, with an optional note). Only those who ask give a proof; a missing one only warns.
   - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
-    and, while the tournament offers beds, the members of an approver group
-    (`core.people.accommodation.confirm_side`). Nobody else, organizers without those rights
-    included. The nights asked for also show on the application, to those who can see it. The files are served only by an access-checked view, never from a public media
+    and, while an international tournament offers beds, the LOC
+    (`core.people.accommodation.confirms_beds`). Nobody else. The nights asked for also show on the application, to those who can see it. The files are served only by an access-checked view, never from a public media
     URL.
-  - *Mail:* the local side's bed confirmers can write to the tournament's volunteers from Mail,
+  - *Mail:* the LOC can write to the tournament's volunteers from Mail,
     one, several or all, without "Email teams of the sport and read the outgoing messages": they
     send at once, with no drafts and no scheduling. Their mails take the normal send path and are
     listed in Outgoing messages, where only the organizers see them; the sender does not
