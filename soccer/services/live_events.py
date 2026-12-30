@@ -527,7 +527,8 @@ def continued_runs(**events) -> dict[tuple, int]:
 
 def replaced_runs(**events) -> dict[tuple, int]:
     """``continued_runs``, and before them the runs of other phones with a goal that came only
-    after the followed run had begun: the referee started again without it."""
+    after the followed run had begun: the referee started again without it. On the same phone,
+    the referee saw that goal and still started again."""
     known = continued_runs(**events)
     missed = (
         LiveEvent.objects.filter(
