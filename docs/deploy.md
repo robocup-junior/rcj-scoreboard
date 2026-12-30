@@ -831,6 +831,16 @@ the check-in, food voucher and dietary question switches, every volunteer's diet
 and notes, and all check-in points, check-ins and voucher records. Neither going back nor
 unarchiving restores cleared answers.
 
+## Notes for the live scores release (#909, migration soccer 0004)
+
+- **Going back:** roll forward, as AGENTS.md § Migrations says. The revert PR's migration drops
+  the two new tables, and the log of live events with them. While the tables are there, the old
+  code cannot delete a match that was scored live, because their rows point at it.
+
+  ```sql
+  DROP TABLE soccer_livestate, soccer_liveevent;
+  ```
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
