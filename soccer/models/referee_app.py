@@ -1,5 +1,6 @@
 """Referee-app capability tokens and their idempotent result submissions."""
 
+import datetime
 import hashlib
 import secrets
 
@@ -7,6 +8,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+
+from core.models.hours import tournament_tz
 
 
 class MatchCapabilityToken(models.Model):
@@ -67,6 +70,18 @@ class MatchCapabilityToken(models.Model):
 
     def is_live(self) -> bool:
         return self.revoked_at is None and self.expires_at > timezone.now()
+
+    @staticmethod
+    def takes_events(tournament) -> models.Q:
+        """The links that still take live events: until they expire or their day ends.
+
+        A phone that was offline sends its events later than the link's few hours, up to the end
+        of the tournament's local day the link was made on. Revoked links are left to the caller.
+        """
+        now = timezone.now()
+        tz = tournament_tz(tournament)
+        midnight = datetime.datetime.combine(now.astimezone(tz).date(), datetime.time.min, tz)
+        return models.Q(expires_at__gt=now) | models.Q(created_at__gte=midnight)
 
 
 class ResultSubmission(models.Model):

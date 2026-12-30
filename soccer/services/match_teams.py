@@ -24,6 +24,7 @@ from soccer.fixtures.swiss import _played_pairs
 from soccer.models import Match
 from soccer.referees.assignments import unassign_conflicted_referees
 from soccer.schedule.timing import effective_match_duration
+from soccer.services import live_push
 
 SIDES = ("home", "away")
 FEEDER_PREFIXES = (WINNER_PREFIX, RUNNERUP_PREFIX)
@@ -157,4 +158,5 @@ def change_teams(match, home, away, *, version, confirmed=False) -> list | None:
                 setattr(current, f"{side}_placeholder", "")
         removed = unassign_conflicted_referees(current, newcomers)
         current.save()
+        live_push.push(current.pk)
     return removed

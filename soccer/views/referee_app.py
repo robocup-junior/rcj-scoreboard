@@ -1,4 +1,6 @@
-"""Referee-app deep-link plumbing: fallback landing page and OS app-link manifests."""
+"""Referee-app deep-link plumbing: landing page and OS app-link manifests."""
+
+from urllib.parse import quote
 
 from django.conf import settings
 from django.http import JsonResponse
@@ -13,13 +15,31 @@ def no_store(response):
     return response
 
 
+def app_deeplink(request, token):
+    """The custom-scheme link that opens ``token`` in the app.
+
+    It names this server unless the app already uses it by default. Custom schemes are not
+    domain-verified (accepted trade-off): iOS suppresses the https link when it is tapped on a
+    page of its own domain, and the app takes that link only from the official server.
+    """
+    link = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(token, safe='')}"
+    server = f"{request.scheme}://{request.get_host()}"
+    if server != settings.REFEREE_APP_DEFAULT_SERVER:
+        link += f"?base_url={quote(server, safe='')}"
+    return link
+
+
 class RefereeAppLandingView(View):
-    """Fallback for ``/r/<token>/`` when the app is not installed; never echoes the token."""
+    """``/r/<token>/`` in a browser: the way into the app when the system did not open it itself.
+
+    Phone cameras open this address from the hand-off page's QR code. The token is not checked
+    here; the app reports a link that no longer works.
+    """
 
     def get(self, request, token):
         context = {
+            "app_deeplink": app_deeplink(request, token),
             "store_url": settings.REFEREE_APP_STORE_URL,
-            "app_scheme": settings.REFEREE_APP_DEEPLINK_SCHEME,
         }
         return no_store(render(request, "soccer/referee_app_landing.html", context))
 

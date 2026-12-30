@@ -20,8 +20,7 @@ House style matches `rcj-slot-manager`.
    Optional `EMAIL_TIMEOUT` (seconds, default 10) bounds each SMTP
    connect/send, and `MAIL_BATCH_SECONDS` (default 90) bounds a whole bulk
    mail request: teams not reached in time are listed for a resend instead
-   of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
-   `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
+   of the request holding one of the worker's threads for the whole batch.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
    values (dev SECRET_KEY, a `change-me` placeholder left in
    `DJANGO_SECRET_KEY`, the `DATABASE_URL` password or
@@ -74,6 +73,21 @@ House style matches `rcj-slot-manager`.
      `USE_X_FORWARDED_PROTO` on, settings refuse to boot when
      `TRUSTED_PROXY_HOPS` is 0, because every client would then share the
      proxy's one rate-limit bucket.
+   - Pass WebSockets through on `/live/`, for the live scores on public
+     pages. Traefik and Caddy do it by default; nginx needs the block
+     below. Without it the scores still arrive, but only about every
+     20 s, and each open page costs a request each time.
+   - Set `X-Forwarded-For` on both WebSockets too. Each web process keeps
+     at most 5,000 pages and 200 phones connected, and of these at most
+     1,000 pages and 50 phones from one address, so that one address
+     cannot take every place. Without the header every visitor counts as
+     the proxy's address. A page or phone that gets no place still works:
+     the page asks for the scores about every 20 s, and the app sends
+     its events over HTTPS.
+   - Pass WebSockets through on `/api/v1/soccer/match/live/` too, for the
+     live events from referees' phones. nginx needs the second block below,
+     with the forwarded headers: rate limits and the HTTPS check apply to
+     these messages as well. Without it the app sends the events over HTTPS.
    - Accounts created by login requests are capped site-wide:
      `LOGIN_EMAILS_PER_HOUR` (default 500). Past it, an address with no
      account gets no account and no mail, and the "link sent" page tells every
@@ -128,6 +142,22 @@ House style matches `rcj-slot-manager`.
          client_max_body_size 25m;       # robot and team photos: 20 MB limit in the app
          proxy_pass http://127.0.0.1:8000;
      }
+     location = /live/ {                  # live scores
+         proxy_pass http://127.0.0.1:8000;
+         proxy_http_version 1.1;
+         proxy_set_header Upgrade $http_upgrade;
+         proxy_set_header Connection "upgrade";
+         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+     }
+     location = /api/v1/soccer/match/live/ {   # referees' phones
+         proxy_pass http://127.0.0.1:8000;
+         proxy_http_version 1.1;
+         proxy_set_header Upgrade $http_upgrade;
+         proxy_set_header Connection "upgrade";
+         proxy_set_header Host $host;
+         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+         proxy_set_header X-Forwarded-Proto $scheme;
+     }
      location / {
          proxy_pass http://127.0.0.1:8000;
      }
@@ -153,7 +183,7 @@ House style matches `rcj-slot-manager`.
      Leave nginx request buffering on (the default,
      `proxy_request_buffering on`): the proxy receives the whole upload
      before forwarding it, so a slow 500 MB upload does not hold one of
-     the sync gunicorn workers (120 s timeout) for its full duration.
+     the web workers' threads for its full duration.
 5. **Create the first site admin.** No account is granted admin rights
    automatically. Once the stack is up, open a console on the `web`
    container (Portainer → *Containers* → `web` → *Console*) and run
@@ -809,6 +839,16 @@ the check-in, food voucher and dietary question switches, every volunteer's diet
 and notes, and all check-in points, check-ins and voucher records. Neither going back nor
 unarchiving restores cleared answers.
 
+## Notes for the live scores release (#909, migration soccer 0004)
+
+- **Going back:** roll forward, as AGENTS.md § Migrations says. The revert PR's migration drops
+  the two new tables, and the log of live events with them. While the tables are there, the old
+  code cannot delete a match that was scored live, because their rows point at it.
+
+  ```sql
+  DROP TABLE soccer_livestate, soccer_liveevent;
+  ```
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
@@ -838,7 +878,7 @@ empty to allow only staff sessions. To revoke a token, clear or replace the
 variable and redeploy.
 
 Gunicorn loads `gunicorn.conf.py` from the project root. It holds every Gunicorn option (port,
-workers, the 120 s timeout), for `scripts/start-web.sh` and the image's own command. Each master creates
+worker class, workers, timeouts), for `scripts/start-web.sh` and the image's own command. Each master creates
 a fresh temporary directory for its workers' metrics. A scrape combines all
 workers in that container. Scrape each replica separately. Restarting the
 master resets the counters.
@@ -862,7 +902,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   compiler. `REFEREE_SOLVER_ENABLED=0` hides the planner; it also hides itself, with
   the reason, if the library fails to import. A run plans one day or one stage (at most
   200 matches) and is capped by the plan setting's time limit, model build included, so it
-  ends well inside gunicorn's 120 s worker timeout. Under load the same input can return a
+  does not hold a web thread for long. Under load the same input can return a
   different, equally good plan, because the search stops on the clock. Whole-event planning
   waits for the background worker (#184).
 - **Uploaded files** (robot photos, Cabinet, document
@@ -1002,12 +1042,20 @@ In addition to Django request counts and latencies, use these PromQL queries.
   five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
   The encrypted rclone job copies dumps and uploads together to Google Drive or Nextcloud.
   Direct S3 uploads cover only dumps. Test a restore every quarter.
-- **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
-  single-tournament host; raise it on bigger machines.
-- **Deviation from issue #37**: the web service runs plain gunicorn
-  WSGI workers, not gunicorn+uvicorn — the app is WSGI
-  (`rcj_scoreboard.wsgi`), has no async views, and the sibling
-  projects deploy the same way. Revisit if/when something needs ASGI.
+- **Scaling**: `GUNICORN_WORKERS` (default 2) times `WEB_THREADS` (default 4)
+  pages can be built at the same time, plus 2 requests from referees' phones
+  per worker, which never wait for pages. The default held 500 pages open on
+  live scores in a load test, with 20 matches running and 5 page views a
+  second. Raise the workers on a machine with more cores. PostgreSQL needs up
+  to 8 connections per worker with the defaults.
+- **Web server**: gunicorn runs `rcj_scoreboard.asgi` with uvicorn workers.
+  Only the WebSockets at `/live/` and `/api/v1/soccer/match/live/` are async;
+  every other request, and each message from a phone, runs the same Django as
+  `rcj_scoreboard.wsgi`, in a thread. gunicorn's `timeout` therefore
+  does not end a request that takes too long. A request whose body stops
+  arriving for 60 seconds, or arrives slower than 10 kB a second, is given up.
+  Live scores reach the open pages through PostgreSQL's `LISTEN`/`NOTIFY`, so
+  `DATABASE_URL` must be a direct connection, not PgBouncer in transaction mode.
 - **Sentry** remains an opt-in item for Phase 2.
 
 - **iCal export** (issue #411). Team, referee, league and event calendars are served from

@@ -553,7 +553,7 @@ def test_revoked_after_auth_is_refused_and_replays_are_cut_off(
         assert submit().status_code == 200
     real_auth = api_views.authenticate_capability_token
 
-    def revoke_after_auth(request):
+    def revoke_after_auth(request, **kwargs):
         authed = real_auth(request)
         _revoke(authed)
         return authed

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {# Looks again now and then, so the TV picks up a configuration once one is added. #}
-  <meta http-equiv="refresh" content="{{ refresh_seconds }}">
+  <meta http-equiv="refresh" content="{{ refresh_seconds }};url={{ next_url }}">
   {% include "_favicon.html" %}
   <title>{{ screen.name }} · {{ tournament.name }}</title>
   <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">

@@ -583,6 +583,7 @@ _PK_KINDS = [
     ("/teams/<int:pk>/", "team"),
     ("/fields/locations/<int:pk>/", "field"),
     ("/fields/<int:pk>/", "field"),
+    ("/overlay/<int:pk>/", "field"),
     ("/referees/<int:pk>/", "referee"),
     ("/mail/enquiries/<int:pk>/", "enquiry"),
     ("/mail/sent/<int:pk>/", "email"),
