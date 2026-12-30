@@ -81,6 +81,25 @@ def test_only_what_the_public_may_see_is_sent(client, public_tournament, stage, 
     }
     shown.save()
     assert live_json(client, public_tournament) == {}
+    # And still does once the public sees the new teams.
+    shown.published_snapshot["home_team"] = shown.home_team_id
+    shown.save()
+    LiveState.objects.filter(match=shown).update(home_team=TeamFactory(league=stage.league))
+    assert live_json(client, public_tournament) == {}
+
+
+@pytest.mark.sweep
+def test_a_page_hears_only_of_a_clock_that_it_does_not_show_yet():
+    old = {"home": 1, "away": 0, "stage": "first_half", "running": True, "final": None}
+    old |= {"ms": 60_000, "left": 540_000, "as_of": 0}
+    later = {"as_of": 2000, "ms": 62_000, "left": 538_000}
+    same = live_socket._same_reading
+    assert same(old, old | later | {"ms": 62_049, "left": 537_951})
+    assert not same(old, old | later | {"ms": 62_051, "left": 537_949})
+    assert not same(old, old | later | {"home": 2})
+    # No page shows the clock of the break.
+    half_time = old | {"stage": "half_time"}
+    assert same(half_time, half_time | {"as_of": 2000, "left": 500_000})
 
 
 @pytest.mark.sweep

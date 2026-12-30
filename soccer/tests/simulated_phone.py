@@ -58,9 +58,9 @@ class SimulatedPhone:
     def event(self, type, data=None, **over):
         return self.sign(self.payload(type, data, **over))
 
-    def start(self):
+    def start(self, **over):
         self.state["running"] = True
-        return self.event("clock_start")
+        return self.event("clock_start", **over)
 
     def goal(self, side="home", **over):
         self.state[side] += 1
