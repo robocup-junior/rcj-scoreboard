@@ -51,14 +51,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
 
     token_field = "version"
 
-    forfeit_side = forms.ChoiceField(
-        choices=[
-            ("home", "Home forfeits (home 0 : away gets points_win)"),
-            ("away", "Away forfeits (home gets points_win : away 0)"),
-        ],
-        required=False,
-        widget=forms.RadioSelect,
-    )
+    forfeit_side = forms.ChoiceField(required=False, widget=forms.RadioSelect)
     # Only for a result awarded by hand; empty means "from the score" (#433).
     home_points = forms.IntegerField(
         required=False, min_value=0, widget=_NumericStepperWidget(), label="Home points"
@@ -102,6 +95,25 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         self.fields["comment_teams"].choices = [(t.pk, t.name) for t, _ in sides if t]
         self.fields["comment_teams"].initial = [t.pk for t, marked in sides if t and marked]
         self._seed_awarded_points(instance)
+        self._name_sides(instance)
+        #: A score came with status Scheduled and nobody has said yet what to do with it.
+        self.typed_score_unanswered = False
+
+    def _name_sides(self, instance):
+        """Say which team each goal box and forfeit choice is about."""
+        for side, label, name in (
+            ("home", "Home", instance.home_label),
+            ("away", "Away", instance.away_label),
+        ):
+            self.fields[f"{side}_goals"].widget.attrs["aria-label"] = f"{label} goals for {name}"
+        win = instance.stage.league.scoring().points_win
+        points = f"{win} point" if win == 1 else f"{win} points"
+        home = instance.home_team.name if instance.home_team else "Home"
+        away = instance.away_team.name if instance.away_team else "Away"
+        self.fields["forfeit_side"].choices = [
+            ("home", f"{home} forfeits: {away} gets {points}, {home} 0"),
+            ("away", f"{away} forfeits: {home} gets {points}, {away} 0"),
+        ]
 
     def _seed_awarded_points(self, instance):
         """Show points that were awarded by hand, so a later edit does not reset them (#433)."""
@@ -129,6 +141,25 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
         status = cleaned.get("status")
+        # The two buttons of the typed-score question say which status they save: that
+        # status counts, whatever the status field was changed to beside them.
+        answered = {"complete": Match.Status.COMPLETED, "discard": Match.Status.SCHEDULED}.get(
+            self.data.get("typed_score")
+        )
+        offered = dict(self.fields["status"].choices)
+        if answered in offered:
+            status = cleaned["status"] = answered
+            # A form shown again (the goal-cap question, an error) shows what will be
+            # saved, and its resend carries the answer in the status itself.
+            self.data = self.data.copy()
+            self.data[self.add_prefix("status")] = answered.value
+        elif (
+            status == Match.Status.SCHEDULED
+            and (cleaned.get("home_goals"), cleaned.get("away_goals")) != (None, None)
+            and Match.Status.COMPLETED in offered
+        ):
+            # A scheduled match keeps no score: never drop a typed one without asking.
+            self.typed_score_unanswered = True
         if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):
             for field in ("home_goals", "away_goals"):
                 if cleaned.get(field) is None:
