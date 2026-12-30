@@ -1,5 +1,5 @@
-"""The to-dos about live events: a result they disagree with, a goal that came late from a replaced
-phone, two goals within seconds.
+"""The to-dos about live events: a live score that dropped out, a result they disagree with, a goal
+that came late from a replaced phone, two goals within seconds.
 
 ``soccer.todo`` calls this where a league's stage items are built.
 """
@@ -11,7 +11,42 @@ from django.urls import reverse
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
 from soccer.models import Match
+from soccer.services import live_dropouts
 from soccer.services.live_timeline import clock, goal_text
+
+
+def dropout_items(league, ctx, states) -> list:
+    """ "No live score from match 12 any more": due at once, so it is among the most urgent."""
+    return [
+        ctx.item(
+            key=f"league:{league.pk}:{live_dropouts.key(state)}",
+            league=league,
+            stage=state.match.stage,
+            phase=PHASE_STAGES,
+            step="live_dropout",
+            title=f"No live score from match {state.match.code} any more",
+            hint=(
+                f"{f'{state.match.field.name}: ' if state.match.field else ''}"
+                "the referee's phone has sent nothing since "
+                f"{state.last_seen.astimezone(ctx.tz):%H:%M %Z}. The last score was "
+                f"{state.home}\N{EN DASH}{state.away} ({state.get_game_stage_display().lower()}). "
+                "Look at the phone, open the match on another one, or enter the result by hand. "
+                "This goes away when the phone sends again."
+            ),
+            url=reverse(
+                "soccer:match_edit",
+                kwargs={"slug": ctx.tournament.slug, "number": state.match.number},
+            ),
+            cap=Cap.RESULTS_CORRECT,
+            required=True,
+            during_event=True,
+            match_running=True,
+            due=live_dropouts.silent_since(state) + live_dropouts.SILENCE,
+            done=False,
+        )
+        for state in states
+        if state.match.stage.league_id == league.pk
+    ]
 
 
 def live_mismatch_items(league, ctx, matches) -> list:

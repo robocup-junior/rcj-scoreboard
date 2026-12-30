@@ -1,0 +1,58 @@
+"""An open dashboard shows by itself that a live score dropped out."""
+
+import datetime as dt
+
+import pytest
+from django.urls import reverse
+from playwright.sync_api import expect
+
+from soccer.tests.factories import MatchFactory
+from soccer.tests.live_page import live
+from tests.browser.conftest import assert_no_console_errors, sign_in
+
+pytestmark = [pytest.mark.browser, pytest.mark.django_db(transaction=True)]
+
+
+def test_a_drop_out_appears_and_goes_without_a_reload(
+    page, context, live_server, public_tournament, stage, host
+):
+    """Slow: it loads the dashboard, and again for each change."""
+    match = MatchFactory(stage=stage)
+    live(match)
+    sign_in(context, live_server, host)
+    page.clock.install()
+    page.goto(live_server.url + reverse("tournament:dashboard", args=[public_tournament.slug]))
+    item = page.locator("#needs", has_text=f"No live score from match {match.code}")
+    expect(item).to_have_count(0)
+
+    # Somebody stands in the card with the keyboard: it changes only when they have left it.
+    link = page.locator("#needs a").last
+    link.focus()
+    live(match, silent=dt.timedelta(seconds=90))
+    page.clock.run_for(31_000)
+    page.wait_for_timeout(500)
+    expect(item).to_have_count(0)
+    expect(link).to_be_focused()
+    link.blur()
+    page.clock.run_for(31_000)
+    expect(item).to_have_count(1)
+    folded = page.locator("#todo-all")
+    assert not folded.evaluate("(card) => card.open")
+
+    live(match)
+    page.clock.run_for(31_000)
+    expect(item).to_have_count(0)
+
+    # The filter replaces the dashboard with its script; still only one of them asks.
+    switch = page.get_by_label("Show tournament-wide to-dos")
+    before = switch.element_handle()
+    switch.click()
+    page.clock.run_for(2_000)
+    page.wait_for_function("(old) => !old.isConnected", arg=before)
+    page.wait_for_timeout(500)  # the script starts again, and an open question is answered
+    asked = []
+    page.on("request", lambda r: "live-dropouts" in r.url and asked.append(r.url))
+    page.clock.run_for(31_000)
+    page.wait_for_timeout(300)
+    assert len(asked) == 1
+    assert_no_console_errors(page)

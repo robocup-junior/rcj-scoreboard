@@ -79,6 +79,10 @@ UNLINKED: dict[str, str] = {
         "data feed: the live scores as JSON, fetched by static/js/live_scores.js when a page "
         "has no WebSocket"
     ),
+    "soccer:live_dropouts": (
+        "data feed: which live scores dropped out, fetched by static/js/todo_refresh.js on an "
+        "open dashboard"
+    ),
     "tournament:applications_form_preview": "shown in the frame on the Form tab, not a page of its own",
     "tournament:contact": "redirect to the contact page, for links in e-mails already sent",
     "tournament:volunteer_ask": "redirect to the contact page, for bookmarks",
