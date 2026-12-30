@@ -50,7 +50,7 @@ The list changes during a tournament: matches are added, moved or cancelled, and
 
 If the loaded match changes or leaves the list, show that to the operator, except after the controller has sent its final state: a match with a confirmed result always leaves the list. Before the start of the match, the operator can load it again. After the start, a controller never changes the match or its teams by itself.
 
-An organizer can change the teams of a match while it runs. The controller then shows the operator the old and the new team, with one button to take the change over. Until he presses it, the controller goes on with the old ids. Afterwards it sends the new ids. Score, clock, period and cards stay, and nothing starts again. If the program cannot exchange the team that is playing, it says so next to the button and what to do instead.
+An organizer can change the teams of a match while it runs. The controller then shows the operator the old and the new team, with one button "Show <new team>". Until he presses it, the controller goes on with the old ids. Afterwards it sends the new ids. Nothing else in the controller changes: score, clock, period and cards stay, and so do a team number and the robots that depend on it.
 
 ## 2. Say what the program calls a team
 
@@ -108,7 +108,7 @@ An organizer can remove a wrong `controller_team` on the Live feed page. It is `
 | `seq` | goes up with every update of the session |
 | `sent_at` | the controller's time at the moment it read the match clock, ISO 8601 with milliseconds, not before the year 2000. Set the computer's clock before the match: when a controller restarts or a second one goes on with a match, the scoreboard keeps the update with the later time. |
 | `subject.match_id` | the `id` of the loaded match |
-| `subject.home`, `subject.away` | the ids of the teams on the controller's home and away side. If they are the other way round than on the scoreboard, also because an organizer has swapped them since, the scoreboard turns the score round. |
+| `subject.home`, `subject.away` | the ids of the teams that play on the controller's home and away side, usually those of the loaded match. If they are the other way round than on the scoreboard, also because an organizer has swapped them since, the scoreboard turns the score round. |
 | `state` | `pre`, `running`, `paused`, `half_time` or `finished` |
 | `period` | free text. Words such as `second`, `extra`, `overtime`, `shootout` and `penalty` decide which period the pages show. |
 | `clock` | seconds, with fractions if the controller has them; either value may be missing. Round a whole `elapsed_s` down and a whole `remaining_s` up. With whole seconds, send an update when the clock starts: the scoreboard then counts from that moment and stays within 100 ms. |
@@ -120,7 +120,12 @@ No separate events are needed for goals or the clock. The scoreboard compares ea
 
 For the next match, load it and send its `match_id`.
 
-If the match got other teams after the controller loaded it, the `status` is `other_teams`. The scoreboard goes on showing the score, with the mark "teams changed, not confirmed yet", until the ids of the new teams arrive. A team that stayed keeps its goals. An organizer can still save a final result, but has to say which team gets which goals.
+The two ids say who plays. They may be any two teams of the match's league. The live score has the names of these teams on every page. The planned match, the schedule and the standings stay as they are.
+
+- If the operator changes a team in the controller, it asks "Show <team> for this match on the scoreboard?" With yes, it sends the new id; with no, it goes on with the old one. The match-up of section 2 does not change.
+- `status` is `other_teams` while other teams play than planned. That is no error. Ask the operator again only when the planned teams change again.
+- An organizer can also set the playing teams on the Live feed page. Then the answer has `"shown": {"home": 44, "away": 31}`, on the controller's sides. Show it to the operator. The next change of the ids that the controller sends counts again.
+- A final result for other teams than planned waits for an organizer, who says which planned team gets which goals.
 
 An organizer can enter or correct the result by hand at any time. From then on, updates no longer change what the scoreboard shows, and every answer has the result: `"result": {"home": 2, "away": 1}`, on the controller's sides; the goals are `null` for a forfeit without goals. Show it to the operator. If the organizer opens the match again, the next update counts again.
 
@@ -129,7 +134,7 @@ An organizer can enter or correct the result by hand at any time. From then on, 
 | HTTP | Body | What to do |
 |---|---|---|
 | 200 | `{"ok": true, ...}` | the list, or the stored `controller_team` |
-| 202 | `{"ok": true, "subject": "<match code>", "status": "applied"}`; a final also has `"final": "staged"`, and a match with a result `"result": {...}` | nothing. Other values of `status`: `duplicate`, `stale` (older than the last one) and `other_teams`. |
+| 202 | `{"ok": true, "subject": "<match code>", "status": "applied"}`; a final also has `"final": "staged"`, a match with a result `"result": {...}`, and a match whose playing teams an organizer has set `"shown": {...}` | show the last two to the operator. Other values of `status`: `duplicate`, `stale` (older than the last one) and `other_teams`. |
 | 304 | none | the list is unchanged |
 | 400 | `{"ok": false, "errors": {"<field>": ["..."]}}` | correct the request; do not repeat it |
 | 401 | `{"ok": false, "reason": "unauthorized"}` | the token is wrong, expired or revoked |

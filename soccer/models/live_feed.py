@@ -127,6 +127,14 @@ class ControllerTeam(models.Model):
         said = " / ".join(str(part) for part in (self.name, self.number) if part not in ("", None))
         return f"{said} in {self.controller}"
 
+    @property
+    def extra_text(self) -> str:
+        """``colors: blue, white; shortname: GDG`` for the host page."""
+        return "; ".join(
+            f"{key}: {', '.join(map(str, value)) if isinstance(value, list) else value}"
+            for key, value in self.extra.items()
+        )
+
 
 class ControllerUpdate(models.Model):
     """A session's newest body (``is_final`` false, one per token and session) or a final body,
@@ -134,7 +142,7 @@ class ControllerUpdate(models.Model):
 
     class Status(models.TextChoices):
         APPLIED = "applied", "Applied"
-        OTHER_TEAMS = "other_teams", "The match has other teams now"
+        OTHER_TEAMS = "other_teams", "Other teams play than planned"
         STALE = "stale", "Older than the last applied"
 
     class Final(models.TextChoices):
@@ -154,6 +162,13 @@ class ControllerUpdate(models.Model):
     payload = models.JSONField()
     match = models.ForeignKey(
         "soccer.Match", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    #: Who played on the controller's home and away side (``LiveState.home_team``).
+    home_team = models.ForeignKey(
+        "core.Team", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    away_team = models.ForeignKey(
+        "core.Team", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     status = models.CharField(max_length=20, choices=Status.choices)
     is_final = models.BooleanField(default=False)
@@ -228,8 +243,11 @@ class ControllerUpdate(models.Model):
         return match is not None and turned(self.teams, (match.home_team_id, match.away_team_id))
 
     @property
-    def teams(self) -> tuple[int, int]:
-        """The teams on the controller's home and away side."""
+    def teams(self) -> tuple[int | None, int | None]:
+        return self.home_team_id, self.away_team_id
+
+    @property
+    def sent_teams(self) -> tuple[int, int]:
         return self.payload["subject"]["home"], self.payload["subject"]["away"]
 
     @property

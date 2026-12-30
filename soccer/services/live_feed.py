@@ -43,7 +43,7 @@ from soccer.publish.snapshot import (
     published_view,
     turned,
 )
-from soccer.services import live_events, live_push
+from soccer.services import live_events, live_push, live_teams
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -64,7 +64,9 @@ MAX_SEQ = 2**63 - 1  # ControllerUpdate.seq, a bigint
 #: Sessions and finals of one token. A week of matches on every field needs a few hundred.
 MAX_ROWS = 3000
 MAX_GOALS = 32767  # LiveState.home/away, smallints
-OTHER_TEAMS = "The match has other teams now than when it was played."
+OTHER_TEAMS = (
+    "Other teams played than planned. Choose who gets which goals, or enter the result by hand."
+)
 MAX_SECONDS = 10**6  # in milliseconds, LiveState.game_ms and remaining_ms stay in an int32
 
 
@@ -264,15 +266,10 @@ def _teams(match: Match) -> tuple:
     return match.home_team_id, match.away_team_id
 
 
-def _has_other_teams(match: Match, body: Body) -> bool:
-    """Whether the match got other teams since the controller loaded it. The list has them only
-    when they are published, and until then the controller goes on with the old ones."""
-    if set(body.teams) in (set(public_teams(match)), set(_teams(match))):
-        return False
-    known = Team.objects.filter(league=match.stage.league_id, pk__in=body.teams).count()
-    if known < 2:
-        raise NoMatch
-    return True
+def _is_planned(match: Match, teams) -> bool:
+    """The list has a change of teams only when it is published, and until then the controller
+    goes on with the old ones."""
+    return set(teams) in (set(public_teams(match)), set(_teams(match)))
 
 
 def loadable_matches(token: LiveFeedToken) -> list[dict]:
@@ -329,6 +326,8 @@ class Outcome:
     final: str | None = None  # "staged", only for a final
     #: The match's result, if it has one, on the controller's sides.
     result: dict | None = None
+    #: The teams in the live score, on the controller's sides, if an organizer set other ones.
+    shown: dict | None = None
 
 
 def _code(match: Match | None) -> str | None:
@@ -407,9 +406,14 @@ def _last_seq(match: Match, key: str, run: uuid.UUID) -> int:
     return logged.aggregate(last=Max("seq"))["last"] or 0
 
 
-def _move_state(token: LiveFeedToken, match: Match, body: Body, now) -> None:
+def _marker(token: LiveFeedToken, body: Body) -> dict:
+    return {"source": "live_feed", "live_feed": {"token": token.pk, "session": body.session}}
+
+
+def _move_state(token: LiveFeedToken, match: Match, body: Body, heard, now) -> LiveState | None:
     """The update onto the match's live state, and what changed into the event log, unless a
-    phone reports the match.
+    phone reports the match: then None. ``heard``: the teams that the controllers of this match
+    sent before.
 
     Phones hold the tournament lock and controllers the match lock, so they do not exclude each
     other: PostgreSQL re-checks ``source`` after waiting on a phone's row, and the insert gives
@@ -425,28 +429,33 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, now) -> None:
     controller = LiveState.objects.filter(match=match, source=LiveState.Source.CONTROLLER)
     row = controller.select_for_update().first()
     before = copy.copy(row) if row else _BEFORE_KICKOFF
-    scored = (row.home_team_id, row.away_team_id) if row else _teams(match)
-    # The sides follow the teams; with two new teams, the sides that the old ones had.
-    side = scored if set(body.teams).isdisjoint(_teams(match)) else _teams(match)
-    teams, home, away = body.teams, body.home, body.away
-    if turned(teams, side):
-        teams, home, away = teams[::-1], away, home
-    if turned(scored, teams):  # an organizer has swapped home and away since
-        before.home, before.away = before.away, before.home
     if before.game_stage == LiveState.Stage.FULL_TIME and stage == LiveState.Stage.PRE:
-        return  # The controller was reset for its next match; the final may still wait.
+        return row  # The controller was reset for its next match; the final may still wait.
     key = f"{CONTROLLER_KEY}{token.pk}"
     run = uuid.uuid5(uuid.NAMESPACE_OID, f"{key}/{body.session}")
+    state = row or LiveState(
+        source=LiveState.Source.CONTROLLER,
+        running=False,
+        home_team_id=match.home_team_id,
+        away_team_id=match.away_team_id,
+    )
+    state.match = match
+    if (state.key, state.run) != (key, run):
+        state.key, state.run, state.lag = key, run, None  # another clock
+        state.began_at = body.arrived
+    if row is None or body.teams != heard:  # else an organizer's word may be newer
+        # A team that stays keeps its side and its goals.
+        if not set(body.teams).isdisjoint(state.teams):
+            state.turned = turned(body.teams, state.teams)
+        teams = body.teams[::-1] if state.turned else body.teams
+        with audit_context(additional_data=_marker(token, body)):
+            live_teams.set_teams(state, teams, actor=token.created_by)
+    home, away = (body.away, body.home) if state.turned else (body.home, body.away)
     # A controller reports the score only when it has one; keep the last known one otherwise.
     score = {
         "home": before.home if home is None else home,
         "away": before.away if away is None else away,
     }
-    state = row or LiveState(match=match, source=LiveState.Source.CONTROLLER, running=False)
-    if (state.key, state.run) != (key, run):
-        state.key, state.run, state.lag = key, run, None  # another clock
-        state.began_at = body.arrived
-    state.home_team_id, state.away_team_id = teams
     state.home, state.away, state.seq = score["home"], score["away"], _last_seq(match, key, run)
     live_events.set_clock(state, reading, at=body.clock_at, sent_at=body.clock_at, now=body.arrived)
     after = LiveState(**reading, **score)
@@ -475,12 +484,12 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, now) -> None:
         LiveState.objects.bulk_create([state], ignore_conflicts=True)
         # Controllers of a match are serialised by its lock: a controller row is this one.
         if not controller.exists():
-            return
+            return None
     if events:
-        marker = {"source": "live_feed", "live_feed": {"token": token.pk, "session": body.session}}
-        with audit_context(actor=token.created_by, additional_data=marker):
+        with audit_context(actor=token.created_by, additional_data=_marker(token, body)):
             live_events.log_events(events)
     live_push.push(match.pk)
+    return state
 
 
 def _is_repeat(row: ControllerUpdate | None, body: Body) -> bool:
@@ -535,13 +544,29 @@ def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
         row = session.select_for_update(of=("self",)).first()
         if row is not None and body.seq == row.seq:
             return Outcome("duplicate", _code(row.match))
-        if (row is not None and body.seq < row.seq) or _newer_elsewhere(token, match, body):
+        if not _is_planned(match, body.teams):
+            teams = Team.objects.filter(league=match.stage.league_id, pk__in=body.teams)
+            if teams.count() < 2:
+                raise NoMatch
+        stale = (row is not None and body.seq < row.seq) or _newer_elsewhere(token, match, body)
+        now, played, state = timezone.now(), body.teams, None
+        # With a result the pages show that. A controller that is reset for its next match must
+        # not count the goals back.
+        if not stale and match.status == Match.Status.SCHEDULED:
+            last = (
+                ControllerUpdate.objects.filter(match=match, is_final=False)
+                .exclude(status=ControllerUpdate.Status.STALE)
+                .first()
+            )
+            state = _move_state(token, match, body, last and last.sent_teams, now)
+        if state is not None:
+            played = state.teams[::-1] if state.turned else state.teams
+        if stale:
             status = ControllerUpdate.Status.STALE
-        elif _has_other_teams(match, body):
-            status = ControllerUpdate.Status.OTHER_TEAMS
-        else:
+        elif _is_planned(match, played):
             status = ControllerUpdate.Status.APPLIED
-        now = timezone.now()
+        else:
+            status = ControllerUpdate.Status.OTHER_TEAMS
         fields = {
             "tournament": token.tournament,
             "token": token,
@@ -552,25 +577,22 @@ def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
             "sent_at": body.sent_at,
             "payload": body.raw,
             "match": match,
+            "home_team_id": played[0],
+            "away_team_id": played[1],
             "status": status,
         }
         is_repeat = body.final and _is_repeat(row, body)
         if (row is None or (body.final and not is_repeat)) and updates.count() >= MAX_ROWS:
             raise TokenFull
-        if row is None or body.seq > row.seq:
+        if row is None:
+            ControllerUpdate.objects.create(**fields)
+        elif body.seq > row.seq:
             # Only a newer update replaces the row, so it stays the session's newest.
-            if row is None:
-                ControllerUpdate.objects.create(**fields)
-            else:
-                session.filter(pk=row.pk).update(received_at=now, **fields)
-            # With a result the pages show that. A controller that is reset for its next match
-            # must not count the goals back.
-            is_open = match.status == Match.Status.SCHEDULED
-            if status != ControllerUpdate.Status.STALE and is_open:
-                _move_state(token, match, body, now)
+            session.filter(pk=row.pk).update(received_at=now, **fields)
         result = _result(match, body)
+        shown = None if played == body.teams else {"home": played[0], "away": played[1]}
         if not body.final:
-            return Outcome(status, match.code, result=result)
+            return Outcome(status, match.code, result=result, shown=shown)
         if not is_repeat:
             ControllerUpdate.objects.create(
                 is_final=True,
@@ -580,7 +602,9 @@ def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
             )
     # A final is never saved on arrival: the referee's confirmed submission wins over a feed
     # final, and a result the feed saved first would block it. A host confirms it instead.
-    return Outcome(status, match.code, final=ControllerUpdate.Final.STAGED, result=result)
+    return Outcome(
+        status, match.code, final=ControllerUpdate.Final.STAGED, result=result, shown=shown
+    )
 
 
 def dismiss(event: ControllerUpdate, *, host) -> None:

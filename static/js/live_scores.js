@@ -95,6 +95,25 @@
     return interpolate(text, { time }, true);
   }
 
+  // Other teams may play than planned. A [data-live-row] shows them where it has the planned ones
+  // ([data-live-names]: "home", "away" or "both"); elsewhere they stand in the score itself.
+  const planned = new WeakMap(); // the element of the names -> what the page had in it
+  function drawNames(place, teams) {
+    const lines = place.closest("[data-live-row]")?.querySelectorAll("[data-live-names]") ?? [];
+    let changed = false;
+    for (const line of lines) {
+      const text = teams && { home: teams[0], away: teams[1], both: teams.join(" - ") }[line.dataset.liveNames];
+      if (line.dataset.shown === (text ?? undefined)) continue;
+      if (!planned.has(line)) planned.set(line, [...line.childNodes]);
+      if (text) line.dataset.shown = text;
+      else delete line.dataset.shown;
+      line.replaceChildren(...(text ? [text] : planned.get(line)));
+      changed = true;
+    }
+    if (changed) place.dispatchEvent(new CustomEvent("live:resized", { bubbles: true }));
+    return lines.length > 0;
+  }
+
   function draw(id) {
     const state = states.get(id);
     const now = performance.now() + offset;
@@ -104,16 +123,13 @@
       const final = Boolean(state && state.final);
       if (state) {
         const quiet = now - state.seen;
-        setText(score, final ? state.final : `${state.home}\u2013${state.away}`);
+        const goals = `${state.home}\u2013${state.away}`;
+        const named = drawNames(place, state.teams);
+        const [home, away] = state.teams || [];
+        const all = state.teams && !named ? `${home} ${goals} ${away}` : goals;
+        setText(score, final ? state.final : all);
         setText(clock, final ? "" : clockText(state, now));
-        setText(
-          tag,
-          final
-            ? gettext("final")
-            : state.teams_changed
-              ? gettext("live, teams changed, not confirmed yet")
-              : gettext("live, not final"),
-        );
+        setText(tag, final ? gettext("final") : gettext("live, not final"));
         setText(note, final || quiet < QUIET ? "" : ago(quiet));
         place.classList.toggle("is-final", final);
         place.classList.toggle("is-quiet", Boolean(note.textContent));

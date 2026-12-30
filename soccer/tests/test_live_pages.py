@@ -81,17 +81,12 @@ def test_only_what_the_public_may_see_is_sent(client, public_tournament, stage, 
     }
     shown.save()
     assert live_json(client, public_tournament) == {}
-    # And still does once the public sees the new teams.
-    shown.published_snapshot["home_team"] = shown.home_team_id
-    shown.save()
-    LiveState.objects.filter(match=shown).update(home_team=TeamFactory(league=stage.league))
-    assert live_json(client, public_tournament) == {}
 
 
 @pytest.mark.sweep
 def test_a_page_hears_only_of_a_clock_that_it_does_not_show_yet():
     old = {"home": 1, "away": 0, "stage": "first_half", "running": True, "final": None}
-    old["down"] = False
+    old |= {"down": False, "teams": None}
     old |= {"ms": 60_000, "left": 540_000, "as_of": 0}
     later = {"as_of": 2000, "ms": 62_000, "left": 538_000}
     same = live_socket._same_reading
@@ -236,6 +231,8 @@ def test_the_websocket_passes_on_each_change_once(public_tournament, stage, monk
         live(target, **over)
         live_push.push(target.pk)
 
+    names = [match.home_team.name, match.away_team.name]
+
     async def scenario():
         page = Page(application)
         await page.say(good_pass)
@@ -309,11 +306,13 @@ def test_the_websocket_passes_on_each_change_once(public_tournament, stage, monk
             for entered in (team, match.away_team):
                 StageEntryFactory(stage=stage, team=entered)
             change_teams(match, team, match.away_team, version=match.version, confirmed=True)
+            set_visibility(public_tournament, [match.pk], PUBLISH)
 
         await asyncio.to_thread(in_thread, show)
         assert (await page.news())["states"]
         await asyncio.to_thread(in_thread, swap)
-        assert (await page.news())["gone"] == [match.pk]
+        (state,) = (await page.news())["states"]
+        assert state["teams"] == names
         await page.leave()
 
         stranger = Page(application)
@@ -340,6 +339,7 @@ def test_the_websocket_passes_on_each_change_once(public_tournament, stage, monk
 def test_a_missing_time_left_is_compared_too(old, new, same):
     state = dict.fromkeys(("home", "away", "ms", "as_of"), 0) | {
         "down": False,
+        "teams": None,
         "stage": "first_half",
         "running": True,
         "final": False,
@@ -353,6 +353,7 @@ def test_a_clock_that_counts_down_needs_no_new_message(left, same):
     """The controller never sends the time played (SSL)."""
     old = dict.fromkeys(("home", "away", "ms", "as_of"), 0) | {
         "down": True,
+        "teams": None,
         "left": 300_000,
         "stage": "first_half",
         "running": True,

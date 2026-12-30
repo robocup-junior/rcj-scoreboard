@@ -383,6 +383,9 @@ def _follow(match, batch, fresh, now):
                 or state.source == LiveState.Source.CONTROLLER
                 or event.server_at >= state.began_at
             ):
+                # A new start loads the planned teams, a takeover goes on with those that play.
+                goes_on = state is not None and event.type == "takeover"
+                home, away = state.teams if goes_on else (match.home_team_id, match.away_team_id)
                 state = LiveState(
                     pk=state.pk if state else None,
                     match=match,
@@ -390,8 +393,9 @@ def _follow(match, batch, fresh, now):
                     run=event.run,
                     seq=0,
                     began_at=event.server_at,
-                    home_team_id=match.home_team_id,
-                    away_team_id=match.away_team_id,
+                    home_team_id=home,
+                    away_team_id=away,
+                    follows_plan=goes_on and state.follows_plan,
                 )
         if run != (state.key, state.run) or event.seq <= state.seq:
             continue
@@ -592,6 +596,10 @@ def of_runs(runs) -> Q:
 # --- The to-do --------------------------------------------------------------------------
 
 
+#: For ``live_timeline.goal_text``.
+_WHO_PLAYS = ("home_team", "away_team", "live_state__home_team", "live_state__away_team")
+
+
 def result_mismatches(tournament) -> list[Match]:
     """Completed matches whose last event came after the result and has another score.
 
@@ -634,7 +642,7 @@ def late_goals(tournament) -> list[Match]:
         Match.objects.filter(
             status__in=(Match.Status.SCHEDULED, Match.Status.COMPLETED), pk__in=late
         )
-        .select_related("stage", "home_team", "away_team", "live_state")
+        .select_related("stage", *_WHO_PLAYS)
         .order_by("number", "pk")
     )
     found = []
@@ -684,7 +692,7 @@ def possible_double_goals(tournament) -> list[tuple[LiveEvent, LiveEvent]]:
             type__in=("goal", "goal_removed", "goals_confirmed"),
             match__in=current.filter(Exists(close), type="goal").values("match"),
         )
-        .select_related("match__stage")
+        .select_related("match__stage", *(f"match__{name}" for name in _WHO_PLAYS))
         .defer("payload", "signature")
         .order_by("match__number", "match_id", "key", "run", "seq")
     )

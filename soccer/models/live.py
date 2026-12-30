@@ -100,13 +100,18 @@ class LiveState(LiveReading):
     )
     #: When the run began, on the server's clock.
     began_at = models.DateTimeField()
-    #: Whose goals ``home`` and ``away`` are, also if the match gets other teams.
+    #: Who plays: whose goals ``home`` and ``away`` are. Usually the planned teams, else what the
+    #: controller or an organizer said last (``soccer.services.live_teams``).
     home_team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, related_name="+"
     )
     away_team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, related_name="+"
     )
+    #: The controller's home side is ``away_team``.
+    turned = models.BooleanField(default=False)
+    #: An organizer changed the planned teams and said that they play, from the next Publish on.
+    follows_plan = models.BooleanField(default=False)
     #: The newest event the row includes.
     seq = models.PositiveIntegerField()
     #: The server time the reading belongs to; a running clock is advanced from here.
@@ -120,3 +125,7 @@ class LiveState(LiveReading):
 
     def __str__(self):
         return f"live state of match {self.match_id}"
+
+    @property
+    def teams(self) -> tuple[int | None, int | None]:
+        return self.home_team_id, self.away_team_id

@@ -82,7 +82,7 @@
             <td data-label="Controller">{{ item.controller }}</td>
             <td data-label="Name there">{{ item.name }}</td>
             <td data-label="Number there">{{ item.number|default_if_none:"" }}</td>
-            <td data-label="Also sent" class="text-break">{% for key, value in item.extra.items %}{{ key }}: {{ value }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+            <td data-label="Also sent" class="text-break">{{ item.extra_text }}</td>
             <td class="stack-actions" style="text-align:right">
               <form method="post" class="d-inline">{% csrf_token %}
                 <input type="hidden" name="action" value="forget_team">
@@ -93,6 +93,42 @@
           </tr>
         {% empty %}
           <tr><td colspan="7" class="text-muted">None yet. A controller sends a team's name when it loads a match of the team.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Live now</div></div>
+  <p class="text-muted px-3">If other teams play than planned, choose them here for the live score. The match, the schedule and the result do not change.</p>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Live now">
+      <thead><tr><th>Match</th><th>Live score</th><th>From</th><th style="text-align:right">Teams in the live score</th></tr></thead>
+      <tbody>
+        {% for row in live %}{% with state=row.state match=row.state.match %}
+          <tr>
+            <td class="stack-title">{{ match.code }}{% if match.field %} · {{ match.field.name }}{% endif %}<div class="small">{{ match.home_team.name|default:"?" }} vs {{ match.away_team.name|default:"?" }}</div></td>
+            <td data-label="Live score"><div class="stack-cell">
+              {{ row.home.name|default:"?" }} {{ row.score }} {{ row.away.name|default:"?" }}
+              {% if row.differs %}<div><span class="pill warn">other teams than planned</span></div>{% endif %}
+              {% if state.follows_plan %}<div class="small text-muted">Shows the planned teams once they are published.</div>{% endif %}
+            </div></td>
+            <td data-label="From">{% if state.source == "controller" %}Game controller{% else %}Referee app{% endif %}</td>
+            <td class="stack-actions" style="text-align:right">
+              <form method="post" class="d-flex flex-wrap gap-2 justify-content-end align-items-center">{% csrf_token %}
+                <input type="hidden" name="action" value="show_teams">
+                <input type="hidden" name="item" value="{{ state.pk }}">
+                <input type="hidden" name="token" value="{{ row.token }}">
+                {% picklist "home" row.teams selected=row.home.pk single=True submit=False label="First team" id=row.home_id %}
+                {% picklist "away" row.teams selected=row.away.pk single=True submit=False label="Second team" id=row.away_id %}
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Show these teams</button>
+                {% if row.differs %}<button type="submit" name="planned" value="1" class="btn btn-sm btn-primary">Show the planned teams</button>{% endif %}
+              </form>
+            </td>
+          </tr>
+        {% endwith %}{% empty %}
+          <tr><td colspan="4" class="text-muted">No match is being reported.</td></tr>
         {% endfor %}
       </tbody>
     </table>

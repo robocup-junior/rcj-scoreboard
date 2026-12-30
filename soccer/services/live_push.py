@@ -47,17 +47,21 @@ def _state(live) -> dict | None:
     has_result = match.status in Match.REPORTED_STATUSES
     if has_result and another_team_played(match):
         return None
-    scored, shown = (live.home_team_id, live.away_team_id), public_teams(match)
-    teams_changed = set(scored) != set(shown)
-    if teams_changed and set(shown) != {match.home_team_id, match.away_team_id}:
+    shown = public_teams(match)
+    others_play = set(live.teams) != set(shown)
+    if others_play and set(live.teams) == {match.home_team_id, match.away_team_id}:
         return None  # the change of teams waits for Publish
-    home, away = (live.away, live.home) if turned(scored, shown) else (live.home, live.away)
+    names = [team.name if team else "?" for team in (live.home_team, live.away_team)]
+    goals = [live.home, live.away]
+    if turned(live.teams, shown):
+        names.reverse()
+        goals.reverse()
     return {
         "id": match.pk,
-        "home": home,
-        "away": away,
-        # Whoever scores the match has not said yet that these teams play it.
-        "teams_changed": teams_changed and not has_result,
+        "home": goals[0],
+        "away": goals[1],
+        # Who plays, if they are not the teams that the page has in this match.
+        "teams": names if others_play and not has_result else None,
         "stage": live.game_stage,
         "ms": live.game_ms,
         "left": live.remaining_ms,
@@ -75,14 +79,15 @@ def _state(live) -> dict | None:
     }
 
 
-def _followed():
+def followed():
+    """The live scores that somebody has reported lately."""
     return LiveState.objects.filter(last_seen__gt=timezone.now() - FOLLOWED_FOR).select_related(
-        "match__stage__league"
+        "match__stage__league", "home_team", "away_team"
     )
 
 
 def states_of(tournament) -> list[dict]:
-    rows = _followed().filter(match__stage__league__tournament=tournament)
+    rows = followed().filter(match__stage__league__tournament=tournament)
     return [state for live in rows if (state := _state(live))]
 
 
@@ -105,7 +110,7 @@ def playing_now(tournament) -> dict[int, int | None]:
 def all_states() -> dict[int, dict[int, dict]]:
     """``{tournament pk: {match pk: state}}``."""
     found = {}
-    for live in _followed():
+    for live in followed():
         if state := _state(live):
             found.setdefault(live.match.stage.league.tournament_id, {})[state["id"]] = state
     return found

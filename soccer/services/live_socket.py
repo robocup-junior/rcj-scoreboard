@@ -58,7 +58,7 @@ def _dump(**message):
 
 def _same_reading(old, new) -> bool:
     """Whether a page that counts ``old`` forward already shows ``new``."""
-    for name in ("home", "away", "teams_changed", "stage", "running", "down", "final"):
+    for name in ("home", "away", "teams", "stage", "running", "down", "final"):
         if old[name] != new[name]:
             return False
     if old["stage"] == "half_time":

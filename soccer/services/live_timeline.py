@@ -11,6 +11,7 @@ from django.db.models import Q
 
 from soccer.models import LiveEvent, LiveState, Match
 from soccer.models.live import CONTROLLER_KEY
+from soccer.publish.snapshot import turned
 from soccer.services.live_events import of_runs, replaced_runs
 
 _SHOWN = ("goal", "goal_removed", "stage_change", "takeover", "match_end")
@@ -29,7 +30,9 @@ class Moment:
 
 
 def goal_text(event, match) -> str:
-    team = match.home_team if event.data["side"] == "home" else match.away_team
+    playing = getattr(match, "live_state", None)
+    side = f"{event.data['side']}_team"
+    team = getattr(playing, side, None) or getattr(match, side)
     if event.type == "goal_removed":
         return f"Goal for {team} removed"
     return f"Goal for {team}" + (" because of a no-show" if event.data["automatic"] else "")
@@ -62,9 +65,11 @@ def timeline(match) -> list[Moment]:
 
     A game controller goes on with its match through every restart, which is a run of its own.
     """
-    state = LiveState.objects.filter(match=match).first()
+    state = LiveState.objects.filter(match=match).select_related("home_team", "away_team").first()
     if state is None:
         return []
+    match.live_state = state
+    is_turned = turned(state.teams, (match.home_team_id, match.away_team_id))
     known, phones = {}, {}
     if state.source == LiveState.Source.CONTROLLER:
         followed, place = Q(match=match, key__startswith=CONTROLLER_KEY), attrgetter("pk")
@@ -92,12 +97,13 @@ def timeline(match) -> list[Moment]:
         is_goal = event.type in ("goal", "goal_removed")
         late = is_goal and event.seq > known.get((match.pk, event.key, event.run), event.seq)
         phone = phones.get(event.key)
+        goals = (event.away, event.home) if is_turned else (event.home, event.away)
         moments.append(
             Moment(
                 at=event.server_at,
                 text=_text(event, match, phone),
-                home=event.home,
-                away=event.away,
+                home=goals[0],
+                away=goals[1],
                 clock=(
                     f"{_minutes(event.remaining_ms or 0)} left" if counts_down else clock(event)
                 ),

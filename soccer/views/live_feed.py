@@ -17,10 +17,12 @@ from django.views.generic import TemplateView
 
 from core.concurrency import posted_token_matches
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
-from core.models import Field, League, Team
+from core.models import Field, League
 from core.roles import Cap
-from soccer.models import ControllerTeam, ControllerUpdate, LiveFeedToken
+from soccer.models import ControllerTeam, ControllerUpdate, LiveFeedToken, Match
+from soccer.publish.snapshot import turned
 from soccer.services import live_feed as feed
+from soccer.services import live_push, live_teams
 
 MAX_HOURS = 24 * 14
 DEFAULT_HOURS = 24 * 4
@@ -34,6 +36,10 @@ def _int(value):
         return None
 
 
+def _is_turned(state) -> bool:
+    return turned(state.teams, (state.match.home_team_id, state.match.away_team_id))
+
+
 class LiveFeedView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
     template_name = "soccer/live_feed.html"
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -43,7 +49,7 @@ class LiveFeedView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateV
         t = self.tournament
         staged = list(
             feed.staged_finals(tournament=t).select_related(
-                "match__home_team", "match__away_team", "token"
+                "match__home_team", "match__away_team", "home_team", "away_team", "token"
             )[:LIST_LIMIT]
         )
         ctx.update(
@@ -56,6 +62,7 @@ class LiveFeedView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateV
                     "league", "field", "created_by"
                 )
             ),
+            live=[self._live(state) for state in self._live_states()[:LIST_LIMIT]],
             controller_teams=list(
                 ControllerTeam.objects.filter(league__tournament=t).select_related("league", "team")
             ),
@@ -131,6 +138,66 @@ class LiveFeedView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateV
         messages.success(request, f"Revoked {token.label}. Its controller can no longer send.")
         return self._back()
 
+    # Who plays
+
+    def _live_states(self):
+        return (
+            live_push.followed()
+            .filter(match__stage__league__tournament=self.tournament)
+            .filter(match__status=Match.Status.SCHEDULED)
+            .select_related("match__home_team", "match__away_team", "match__field")
+            .order_by("match__scheduled_start", "match__number")
+        )
+
+    @staticmethod
+    def _live(state) -> dict:
+        """A match that is being reported, with the teams that the live score shows, in the
+        order of the match."""
+        sides = [(state.home_team, state.home), (state.away_team, state.away)]
+        if _is_turned(state):
+            sides.reverse()
+        (home, home_goals), (away, away_goals) = sides
+        return {
+            "state": state,
+            "home": home,
+            "away": away,
+            "score": f"{home_goals}\N{EN DASH}{away_goals}",
+            "differs": set(live_teams.planned(state)) != set(state.teams),
+            "teams": list(
+                state.match.stage.league.teams.order_by("name").values_list("pk", "name")
+            ),
+            "token": live_teams.token(state),
+            "home_id": f"live-home-{state.pk}",
+            "away_id": f"live-away-{state.pk}",
+        }
+
+    def _do_show_teams(self, request):
+        """The teams that the live score of a match shows: any two of its league, or the planned
+        ones again."""
+        state = self._live_states().filter(pk=_int(request.POST.get("item"))).first()
+        if state is None:
+            messages.error(request, "Nobody reports that match any more.")
+            return self._back()
+        if not posted_token_matches(live_teams.token(state), request.POST):
+            error = "Not changed: other teams were set for this live score since."
+            return self._conflict(request, error)
+        if "planned" in request.POST:
+            teams = live_teams.planned(state)
+        else:
+            teams = tuple(_int(request.POST.get(side)) for side in ("home", "away"))
+            known = state.match.stage.league.teams.filter(pk__in=[pk for pk in teams if pk])
+            if known.count() != 2:
+                messages.error(request, "Pick two different teams of the league.")
+                return self._back()
+            teams = teams[::-1] if _is_turned(state) else teams
+        live_teams.show(state, teams, host=request.user)
+        messages.success(request, f"The live score of {state.match.code} shows these teams now.")
+        return self._back()
+
+    def _conflict(self, request, error):
+        latest = {"error": error, "latest_url": self.url("tournament:live_feed"), "settings": {}}
+        return render(request, "crud/conflict.html", latest, status=409)
+
     # What the controllers call the teams
 
     def _do_forget_team(self, request):
@@ -146,15 +213,12 @@ class LiveFeedView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateV
 
     @staticmethod
     def _staged(event) -> dict:
-        """A waiting final as the page shows it: how its score can be saved, and who played if
-        the match has other teams now."""
-        match = event.match
-        row = {"item": event, "played": None, "choices": feed.final_choices(event)}
+        """A waiting final: how its score can be saved, and who played, if not the match's teams."""
+        match, played = event.match, None
         if match and set(event.teams) != {match.home_team_id, match.away_team_id}:
-            names = Team.objects.in_bulk(event.teams)
-            played = [names[pk].name if pk in names else "a deleted team" for pk in event.teams]
-            row["played"] = " vs ".join(reversed(played) if event.swapped else played)
-        return row
+            names = [team.name if team else "?" for team in (event.home_team, event.away_team)]
+            played = " vs ".join(reversed(names) if event.swapped else names)
+        return {"item": event, "played": played, "choices": feed.final_choices(event)}
 
     def _event(self, request):
         return (
@@ -172,12 +236,7 @@ class LiveFeedView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateV
             error = f"Not saved: {host.get_full_name() or host.email} has dealt with this update."
         else:
             error = "Not saved: the match has changed since."
-        return render(
-            request,
-            "crud/conflict.html",
-            {"error": error, "latest_url": self.url("tournament:live_feed"), "settings": {}},
-            status=409,
-        )
+        return self._conflict(request, error)
 
     def _do_confirm(self, request):
         event = self._event(request)

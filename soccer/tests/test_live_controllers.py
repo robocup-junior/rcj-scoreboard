@@ -16,6 +16,7 @@ from core.models import TournamentMembership
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
+    StageEntryFactory,
     TeamFactory,
 )
 from soccer.api.auth import LIVE_RATE, LIVE_TOKEN_RATE
@@ -231,23 +232,114 @@ def test_a_final_with_the_sides_swapped_saves_the_scoreboards_sides(client, feed
     assert (match.home_goals, match.away_goals) == (0, 3)
 
 
-def test_a_score_does_not_go_to_teams_that_the_match_got_later(
-    client, host_client, feed, match, host
+def _public(match):
+    (state,) = live_push.states_of(match.stage.league.tournament)
+    return state["teams"], state["home"], state["away"]
+
+
+@pytest.fixture
+def carol(match):
+    return TeamFactory(league=match.stage.league, name="Carol")
+
+
+def test_a_new_team_counts_once_the_controller_or_an_organizer_says_so(
+    client, host_client, tournament, feed, match, pushed, carol
 ):
+    """The planned team was wrong and is changed during the match."""
+    old, away = match.home_team, match.away_team
     score = {"score": {"home": 2, "away": 1}}
-    final = body(match, 1, final=True, state="finished", **score)
-    assert send(client, feed[1], final).json()["final"] == "staged"
-    loaded = body(match, 2, session="77aa", **score)  # the controller restarts and goes on
-    match.home_team = TeamFactory(league=match.stage.league)
+    loaded = [body(match, seq, **score) for seq in range(1, 6)]
+    send(client, feed[1], loaded[0])
+    match.home_team = carol
     match.save()
-    later = send(client, feed[1], loaded).json()
-    assert later == {"ok": True, "subject": match.code, "status": "other_teams"}
+    late = send(client, feed[1], loaded[1]).json()
+    assert late == {"ok": True, "subject": match.code, "status": "other_teams"}
+    # No goal of the old team stands next to the new one's name.
+    assert _public(match) == ([old.name, away.name], 2, 1)
+
+    # The operator takes the change over.
+    assert send(client, feed[1], body(match, 3, **score)).json()["status"] == "applied"
+    assert _public(match) == (None, 2, 1)
+    changes = [e.changes_dict for e in LogEntry.objects.get_for_object(match)]
+    assert {"teams in the live score": [f"{old} vs {away}", f"Carol vs {away}"]} in changes
+
+    # Another machine still sends the old ids, and nobody is there: an organizer says it.
+    other = [line | {"event_id": f"b-{line['seq']}"} for line in loaded[3:]]
+    assert send(client, feed[1], other[0]).json()["status"] == "other_teams"
+    (row,) = host_client.get(page(tournament)).context["live"]
+    assert row["differs"]
+    data = {"action": "show_teams", "item": row["state"].pk, "token": row["token"], "planned": "1"}
+    host_client.post(page(tournament), data)
+    assert _public(match) == (None, 2, 1)
+    # The next update does not take it back, and tells the operator.
+    answer = send(client, feed[1], other[1]).json()
+    assert (answer["status"], answer["shown"]) == ("applied", {"home": carol.pk, "away": away.pk})
+    assert _public(match) == (None, 2, 1)
+    assert host_client.post(page(tournament), data).status_code == 409  # from the old page
+
+
+def test_other_teams_than_planned_play_in_the_live_score_only(
+    client, host_client, feed, match, host, pushed, carol
+):
+    """The operator picked another team; the plan stays."""
+    home, away = match.home_team, match.away_team
+    score = {"score": {"home": 3, "away": 1}}
+    subject = {"subject": {"match_id": match.pk, "home": away.pk, "away": carol.pk}}
+    answer = send(client, feed[1], body(match, 1, **score) | subject).json()
+    assert answer["status"] == "other_teams"
+    assert _public(match) == (["Carol", away.name], 1, 3)
+    match.refresh_from_db()
+    assert (match.home_team, match.away_team) == (home, away)
+    # Only teams of the match's league.
+    stranger = {"subject": subject["subject"] | {"away": TeamFactory().pk}}
+    assert send(client, feed[1], body(match, 2, **score) | stranger).status_code == 404
+
+    final = body(match, 3, final=True, state="finished", **score) | subject
+    assert send(client, feed[1], final).json()["final"] == "staged"
+    (row,) = host_client.get(page(match.stage.league.tournament)).context["staged"]
+    assert row["played"] == f"Carol vs {away}"
+    assert row["choices"] == [(True, 1, 3)]
+    # Never by itself: the button says which teams get the goals.
+    assert not confirm_final(row["item"], host=host)
+    act(host_client, "confirm", row["item"], turned="1")
+    match.refresh_from_db()
+    assert (match.home_team, match.home_goals, match.away_goals) == (home, 1, 3)
+
+
+def test_an_organizer_chooses_the_way_round_for_two_new_teams(client, feed, match, host, carol):
+    final = body(match, final=True, state="finished", score={"home": 2, "away": 0})
+    send(client, feed[1], final)
+    match.home_team, match.away_team = carol, TeamFactory(league=match.stage.league)
+    match.save()
     event = ControllerUpdate.objects.get(is_final=True)
-    assert not confirm_final(event, host=host)
-    assert "other teams" in event.final_note
-    assert live_push.states_of(match.stage.league.tournament) == []
-    ((_, other_teams),) = host_client.get(page(match.stage.league.tournament)).context["staged"]
-    assert match.away_team.name in other_teams and match.home_team.name not in other_teams
+    assert live_feed.final_choices(event) == [(False, 2, 0), (True, 0, 2)]
+    assert confirm_final(event, host=host, turned=True)
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals) == (0, 2)
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_changing_the_teams_asks_whether_the_live_score_follows(
+    client, host_client, tournament, feed, match, pushed, carol, asked
+):
+    for team in (carol, match.home_team, match.away_team):
+        StageEntryFactory(stage=match.stage, team=team)
+    set_visibility(tournament, [match.pk], "publish")
+    match.refresh_from_db()
+    old, away = match.home_team, match.away_team
+    score = {"score": {"home": 2, "away": 1}}
+    loaded = [body(match, seq, **score) for seq in (1, 2)]
+    send(client, feed[1], loaded[0])
+    url = reverse("soccer:match_teams", args=[tournament.slug, match.number])
+    picks = {"home_team": carol.pk, "away_team": away.pk, "version": match.version}
+    assert host_client.post(url, picks).context["asks_live"]
+    picks |= {"confirm": "1"} | ({"show_live": "1"} if asked else {})
+    host_client.post(url, picks)
+    # The public still sees the old team in the match, and the controller goes on with it.
+    assert send(client, feed[1], loaded[1]).json()["status"] == "applied"
+    assert _public(match) == (None, 2, 1)
+    set_visibility(tournament, [match.pk], "publish")
+    assert _public(match) == (None if asked else [old.name, away.name], 2, 1)
 
 
 def test_the_score_follows_teams_that_an_organizer_swaps(client, feed, match, host, pushed):
@@ -258,12 +350,22 @@ def test_the_score_follows_teams_that_an_organizer_swaps(client, feed, match, ho
     match.home_team, match.away_team = match.away_team, match.home_team
     match.save()
     assert send(client, feed[1], loaded[1]).json()["status"] == "applied"
-    state = LiveState.objects.get(match=match)
-    assert (state.home, state.away) == (1, 2)
+    assert _public(match) == (None, 1, 2)
     assert not match.live_events.filter(type="goal_removed").exists()
     send(client, feed[1], loaded[2])
     match = staged_then_confirmed(match, host)
     assert (match.home_goals, match.away_goals) == (1, 2)
+
+
+def test_a_result_entered_by_hand_during_the_match_stays(client, feed, match, pushed):
+    send(client, feed[1], body(match, 1, score={"home": 2, "away": 0}))
+    report_match(match, 1, 0)
+    answer = send(client, feed[1], body(match, 2, swap=True, score={"home": 0, "away": 3})).json()
+    assert answer["result"] == {"home": 0, "away": 1}  # on the controller's sides
+    assert "result" in send(client, feed[1], body(match, 3, final=True, state="finished")).json()
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals) == (1, 0)
+    assert _public(match)[1:] == (2, 0)
 
 
 def test_the_referees_result_wins_over_a_feed_final(client, feed, match, host):
@@ -348,7 +450,7 @@ def test_an_update_moves_the_live_state_and_pushes_it(client, feed, match, pushe
     state = LiveState.objects.get(match=match)
     assert (state.source, state.key) == (LiveState.Source.CONTROLLER, f"gc:{feed[0].pk}")
     # The controller's home is the scoreboard's away team.
-    assert (state.home, state.away, state.running) == (1, 2, True)
+    assert (state.home, state.away, state.running, state.turned) == (1, 2, True, True)
     assert (state.game_stage, state.game_ms, state.remaining_ms) == (
         "second_half",
         312_500,

@@ -226,8 +226,9 @@ class LiveEventsAPIView(_ControllerView):
             message = "this token has stored its last update; an organizer has to create a new one"
             return _wrong(403, __all__=message)
         out = {"ok": True, "subject": outcome.subject, "status": outcome.status}
-        if outcome.result:
-            out["result"] = outcome.result
+        for key in ("result", "shown"):
+            if value := getattr(outcome, key):
+                out[key] = value
         if outcome.final:
             out["final"] = outcome.final
         return _json(202, **out)
