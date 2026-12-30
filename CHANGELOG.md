@@ -3,11 +3,11 @@
 ## 2026-12-30
 
 ### Added
-- **Matches** Live scores and game time from the referee app on the public schedule, field displays and venue screens.
+- **Matches** Live scores and the match clock from the referee app on the public schedule, field displays and venue screens.
 - **Matches** A second phone can go on with a match that another phone was scoring, and the page that opens the referee app has a QR code for it. A goal that the first phone sends late becomes a to-do, and the match page shows a timeline of the match.
-- **Activity** The clock, the periods and the robots of a live match are in the activity log. They show when you tick Game state.
+- **Activity** The clock, the periods and the robots of a live match are in the activity log. They show when you tick Match state.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
-- **Displays** A to-do when a TV at the venue goes silent during the opening hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the game time.
+- **Displays** A to-do when a TV at the venue goes silent during the tournament's hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the match clock.
 
 ## 2026-12-29
 
