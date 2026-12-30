@@ -10,6 +10,8 @@
 - **Leagues** The catalogue offers Soccer SuperTeam Vision and Soccer SuperTeam Infrared in place of one Soccer SuperTeam.
 - **Fixtures** In the pairings preview, you can drag one team onto another to swap them. Where each match is paired on its own (Swiss rounds, brackets), a ⇄ button swaps home and away of a match.
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
+- **People** Add person no longer suggests an External id; the box starts empty and says what the id is for.
+- **People** Adding a person whose name someone in the tournament already has asks for a confirmation first, with a link to that person.
 
 ### Fixed
 - **Fixtures** After teams are swapped in the pairings preview, screen readers name the team now shown.
