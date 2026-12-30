@@ -506,8 +506,10 @@ def test_the_referee_api_ignores_the_session(kind, settings, tmp_path):
     for route in GLOBAL_ROUTES:
         if _global_kind(route) != G_API_TOKEN:
             continue
-        url = url_for(route, {})
-        allowed = "get" if route.name.endswith(("match_detail", "matches")) else "post"
-        refused = "post" if allowed == "get" else "get"
+        is_team = route.name == "live_api:team"
+        url = url_for(route, {"pk": 1} if is_team else {})
+        reads = route.name.endswith(("match_detail", "matches"))
+        allowed = "put" if is_team else "get" if reads else "post"
+        refused = "post" if reads else "get"
         assert send(client, allowed, url).status_code == 401, (kind, route.label)
         assert send(client, refused, url).status_code == 405, (kind, route.label)
