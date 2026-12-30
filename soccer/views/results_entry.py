@@ -347,7 +347,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
 
 
 class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
-    """GET: one match as the results-entry row, for the Ctrl+K popup.
+    """GET: one match as the results-entry row, for the Enter results page's popup and row swap.
 
     The row is enterable, scored or waiting, as on the results page. An archived
     tournament renders it read-only. 404 for an unknown code or another tournament's match.

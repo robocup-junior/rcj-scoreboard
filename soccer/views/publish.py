@@ -72,7 +72,7 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
         if action == "selected":  # the split button: the verb dropdown picks what it does
             action = request.POST.get("verb", "")
         # ``match_ids``: a field called ``matches`` would shadow ``form.matches`` in the page's
-        # other scripts (kbar.js and the results desk call it as a function). ``matches`` is
+        # other scripts (the results desk calls it as a function). ``matches`` is
         # still read, for older callers.
         raw_ids = [*request.POST.getlist("match_ids"), *request.POST.getlist("matches")]
         ids = [int(raw) for raw in raw_ids if raw.isdigit()]

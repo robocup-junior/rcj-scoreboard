@@ -41,7 +41,7 @@
 .side-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
 .side-item .count + .dot { margin-left: 0; }
 
-/* Ctrl+K match popup (kbar.js): one results-entry row in a native dialog. */
+/* The Enter results page's match popup (match_popup.js): one results-entry row in a native dialog. */
 .match-popup {
   width: min(680px, calc(100vw - 24px));
   max-height: calc(100vh - 48px);
@@ -63,7 +63,7 @@
 }
 .match-popup-close:hover { background: var(--surface-2); color: var(--ink); }
 .match-popup-close:focus-visible { outline: 2px solid var(--accent); }
-/* A code that matched nothing, shown under the jump box that was used. */
+/* A code that matched nothing, shown under the Enter results page's field. */
 .jump-miss {
   z-index: 60; max-width: min(360px, calc(100vw - 16px));
   padding: 6px 10px; border-radius: 6px;

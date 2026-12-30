@@ -1,4 +1,4 @@
-"""Results entry: the jump-to-match resolver, the top-bar Jump box and the popup it opens."""
+"""Results entry: the jump-to-match resolver, the top-bar Jump box and the grid's own popup field."""
 
 import json
 import re
@@ -34,6 +34,10 @@ def _jump_url(tournament):
     return reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
 
 
+def _result_url(match):
+    return _edit_url(match) + "#result"
+
+
 def _jump(client, tournament, **params):
     return client.get(_jump_url(tournament), params)
 
@@ -46,7 +50,7 @@ def facet_jump_get_known_code_opens_match(scorer_client, tournament, match):
     response = _jump(scorer_client, tournament, code=f"  {match.code} ", next="/elsewhere/")
 
     assert response.status_code == 302
-    assert response["Location"] == _edit_url(match)
+    assert response["Location"] == _result_url(match)
 
 
 def facet_jump_get_miss_returns_to_next_with_message(scorer_client, tournament, code, message):
@@ -80,12 +84,12 @@ def facet_jump_number_opens_the_match_whatever_league_it_is_in(scorer_client, to
     other_match = MatchFactory(stage=StageFactory(league=other))
     assert ir_match.number != other_match.number
 
-    assert _jump(scorer_client, tournament, code=str(ir_match.number))["Location"] == _edit_url(
+    assert _jump(scorer_client, tournament, code=str(ir_match.number))["Location"] == _result_url(
         ir_match
     )
-    assert _jump(scorer_client, tournament, code=f"#{other_match.number}")["Location"] == _edit_url(
-        other_match
-    )
+    assert _jump(scorer_client, tournament, code=f"#{other_match.number}")[
+        "Location"
+    ] == _result_url(other_match)
 
 
 def facet_jump_number_with_no_match_says_so(scorer_client, tournament, stage):
@@ -146,18 +150,20 @@ def facet_topbar_jump_hidden_for_non_scorers(client_for, public_tournament, role
     assert _jump_url(public_tournament) not in topbar
 
 
-def facet_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
+def facet_grid_has_the_topbar_box_and_its_own_field_and_only_the_field_opens_the_popup(
     scorer_client, tournament
 ):
-    # The top-bar box is hidden on phones, so the page keeps its own field. Both open the popup.
+    # The top-bar box is hidden on phones, so the page keeps its own field, which opens the popup.
+    # The top-bar box submits to the jump URL, which goes to the match page.
     topbar = _topbar(scorer_client, _grid_url(tournament))
     content = scorer_client.get(_grid_url(tournament)).content.decode()
 
     assert "kbar" in topbar
     assert "data-kbar-input" in topbar
     template = _entry_row_url(tournament, "__CODE__")
-    assert f'data-popup-url="{template}"' in topbar
-    assert content.count(f'data-popup-url="{template}"') == 2  # top-bar box + in-page field
+    assert f'action="{_jump_url(tournament)}"' in topbar
+    assert "data-popup-url" not in topbar
+    assert content.count(f'data-popup-url="{template}"') == 1  # the in-page field
     assert 'id="mre-jump-code"' in content
 
 
@@ -284,8 +290,8 @@ def test_scenarios(request, tournament):
             )
     with facet(
         request, tournament
-    ) as get:  # grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup
-        facet_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
+    ) as get:  # grid_has_the_topbar_box_and_its_own_field_and_only_the_field_opens_the_popup
+        facet_grid_has_the_topbar_box_and_its_own_field_and_only_the_field_opens_the_popup(
             scorer_client=get("scorer_client"), tournament=tournament
         )
     with facet(

@@ -2,7 +2,7 @@
 
 Stages of ``test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_browser``
 (the host on one tournament): the dialog's search box (Enter does not accept), Clear on a pick list
-(a native change), the top-bar jump box (popup for soccer, navigation for rescue), the dashboard
+(a native change), the top-bar jump box (match page for soccer, judge page for rescue), the dashboard
 alert (earliest review first), the forfeit side's reveal, the withdraw pop-up,
 the zone on a fixture card.
 
@@ -87,12 +87,27 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
     dialog.locator('[data-rcj="cancel"]').click()
     expect(dialog).to_have_count(0)
 
-    # One top-bar box handles both sports: the score popup for soccer, a full judge page for rescue.
+    # One top-bar box handles both sports: the match page at its score for soccer, the judge page
+    # for rescue.
     box = page.locator("[data-kbar-input]")
-    box.fill(str(smoke.matches[0].number))
-    box.press("Enter")
+    number = smoke.matches[0].number
+    # The Enter results page's own field still opens the score popup.
+    page.goto(live_server.url + reverse("soccer:results_entry", kwargs={"slug": slug}))
+    page.locator("#mre-jump-code").fill(str(number))
+    page.locator("#mre-jump-code").press("Enter")
     expect(page.locator("#match-popup .mre-row")).to_be_visible()
     page.keyboard.press("Escape")
+    box.fill(str(number))
+    box.press("Enter")
+    edit = reverse("soccer:match_edit", kwargs={"slug": slug, "number": number})
+    expect(page).to_have_url(live_server.url + edit + "#result")
+    home = page.locator('input[name="home_goals"]')
+    expect(home).to_be_focused()
+    expect(home).to_be_in_viewport()
+    # Selected: a typed digit replaces the saved score (a number box hides its selection).
+    expect(home).not_to_have_value("")
+    page.keyboard.type("7")
+    expect(home).to_have_value("7")
     box.fill(run.code)
     box.press("Enter")
     page.wait_for_url("**" + _judge_url(rescue_stage, run), timeout=5000)
