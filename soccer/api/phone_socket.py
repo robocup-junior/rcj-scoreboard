@@ -9,10 +9,15 @@ from __future__ import annotations
 import asyncio
 import json
 
+from core.ratelimit import Places, socket_client_ip
+
 PATH = "/api/v1/soccer/match/live/"
 EVENTS_PATH = "/api/v1/soccer/match/events/"
 #: More phones than this per process use HTTPS.
 MAX_PHONES = 200
+#: And more than this from one address, which could otherwise take every place. The phones of a
+#: venue share one address.
+MAX_PHONES_PER_ADDRESS = 50
 #: Seconds without a message until the socket is closed; the app sends one every 2 s.
 SILENCE = 30
 
@@ -25,21 +30,20 @@ CLOSE = {"type": "websocket.close"}
 #: Django gave no answer of the format (an error page); the app goes on over HTTPS.
 FAILED = {"type": "websocket.close", "code": 1011}
 
-_phones = 0
+_places = Places()
 
 
 async def serve(scope, receive, send, django):
     """One phone. ``django`` is the ASGI application that answers its messages."""
-    global _phones
     await receive()  # websocket.connect
-    if _phones >= MAX_PHONES:
+    address = socket_client_ip(scope)
+    if not _places.take(address, total=MAX_PHONES, per_address=MAX_PHONES_PER_ADDRESS):
         await send(CLOSE)
         return
-    _phones += 1
     try:
         await _serve(scope, receive, send, django)
     finally:
-        _phones -= 1
+        _places.give_back(address)
 
 
 async def _serve(scope, receive, send, django):

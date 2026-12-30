@@ -77,6 +77,13 @@ House style matches `rcj-slot-manager`.
      pages. Traefik and Caddy do it by default; nginx needs the block
      below. Without it the scores still arrive, but only about every
      20 s, and each open page costs a request each time.
+   - Set `X-Forwarded-For` on both WebSockets too. Each web process keeps
+     at most 5,000 pages and 200 phones connected, and of these at most
+     1,000 pages and 50 phones from one address, so that one address
+     cannot take every place. Without the header every visitor counts as
+     the proxy's address. A page or phone that gets no place still works:
+     the page asks for the scores about every 20 s, and the app sends
+     its events over HTTPS.
    - Pass WebSockets through on `/api/v1/soccer/match/live/` too, for the
      live events from referees' phones. nginx needs the second block below,
      with the forwarded headers: rate limits and the HTTPS check apply to
@@ -140,6 +147,7 @@ House style matches `rcj-slot-manager`.
          proxy_http_version 1.1;
          proxy_set_header Upgrade $http_upgrade;
          proxy_set_header Connection "upgrade";
+         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
      }
      location = /api/v1/soccer/match/live/ {   # referees' phones
          proxy_pass http://127.0.0.1:8000;

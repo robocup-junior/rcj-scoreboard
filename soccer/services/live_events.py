@@ -31,6 +31,9 @@ from soccer.services.match_writes import parse_device_time
 
 VERSION = 1
 MAX_EVENTS = 100
+#: Events kept for one match, whatever link they come with. A match with a goal a minute, in
+#: which every robot leaves the field each minute, has about 250.
+MAX_PER_MATCH = 1000
 MAX_BODY_BYTES = 512 * 1024
 MAX_PAYLOAD_CHARS = 4096
 
@@ -315,12 +318,15 @@ def check_events(batch, match) -> list[_Checked]:
 def store_events(match, batch, checked, now) -> list[dict]:
     """Log the new events and move the live state; one result per event, in order.
 
-    The caller holds the tournament row lock, which also serialises the batches of a match.
+    The caller holds the tournament row lock, which also serialises the batches of a match:
+    two of them cannot both count the same free places. Past ``MAX_PER_MATCH`` a new event is
+    refused for good, and a repeat of a kept one is still answered as a duplicate.
     """
     ids = [item.event.event_id for item in checked if item.event]
     known = dict(
         LiveEvent.objects.filter(match=match, event_id__in=ids).values_list("event_id", "payload")
     )
+    room = MAX_PER_MATCH - LiveEvent.objects.filter(match=match).count()
     # Read under the lock: a result saved while this batch waited for it came first.
     received_at = timezone.now()
     fresh, results = [], []
@@ -328,6 +334,9 @@ def store_events(match, batch, checked, now) -> list[dict]:
         if item.event is None:
             results.append({"id": item.id, "status": "rejected", "reason": item.reason})
         elif item.event.event_id not in known:
+            if len(fresh) >= room:
+                results.append({"id": item.id, "status": "rejected", "reason": "match_full"})
+                continue
             known[item.event.event_id] = item.event.payload
             item.event.received_at, item.event.lag = received_at, now - batch.sent_at
             fresh.append(item.event)

@@ -1,9 +1,7 @@
 """A page with live scores, fed by a stand-in for the server's WebSocket."""
 
 import datetime as dt
-import json
 import re
-import time
 
 import pytest
 from django.urls import reverse
@@ -16,59 +14,7 @@ from soccer.services import live_socket
 from soccer.tests.factories import MatchFactory
 from soccer.tests.live_page import live
 from tests.browser.conftest import assert_no_console_errors
-
-
-@pytest.fixture
-def feed(page, monkeypatch):
-    """The server's end: ``feed.say(...)`` sends the page a message."""
-    monkeypatch.setattr(live_socket, "served", True)
-
-    class Feed:
-        def __init__(self):
-            self.sockets, self.ahead = [], 0
-
-        def now(self):
-            return int(time.time() * 1000) + self.ahead
-
-        def say(self, **message):
-            self.sockets[-1].send(json.dumps({"now": self.now(), **message}))
-
-        def pass_time(self, ms):
-            """Both ends' clocks jump; the page needs ``page.clock.install()``."""
-            self.ahead += ms
-            page.clock.fast_forward(ms)
-
-    feed = Feed()
-
-    def opened(ws):
-        ws.on_message(lambda text: feed.sockets.append(ws))  # the pass
-
-    page.route_web_socket(re.compile(r"/live/$"), opened)
-    return feed
-
-
-def _state(feed, match, **over):
-    now = feed.now()
-    return {
-        "id": match.pk,
-        "home": 2,
-        "away": 1,
-        "stage": "first_half",
-        "ms": 65_000,
-        "left": 535_000,
-        "running": True,
-        "as_of": now,
-        "seen": now,
-        "final": None,
-        **over,
-    }
-
-
-def _connected(page, feed, count=1):
-    deadline = time.monotonic() + 10
-    while len(feed.sockets) < count and time.monotonic() < deadline:
-        page.wait_for_timeout(20)
-    assert len(feed.sockets) == count
+from tests.browser.live_feed import connected, state
 
 
 def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
@@ -87,8 +33,8 @@ def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     expect(place).to_be_hidden()
     expect(row.locator(".status-pill")).to_be_visible()
 
-    _connected(page, feed)
-    feed.say(states=[_state(feed, match)], all=True)
+    connected(page, feed)
+    feed.say(states=[state(feed, match)], all=True)
     expect(place).to_contain_text("2\N{EN DASH}1")
     expect(place).to_contain_text("live, not final")
     expect(place.locator(".live-clock")).to_have_text(re.compile(r"^1:0[5-9]$"))
@@ -106,28 +52,28 @@ def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     expect(place.locator(".live-note")).to_be_empty()
 
     # Counting stops at the end of the half, however long the phone is silent.
-    feed.say(states=[_state(feed, match, ms=599_000, left=1_000)])
+    feed.say(states=[state(feed, match, ms=599_000, left=1_000)])
     feed.pass_time(3000)
     expect(place.locator(".live-clock")).to_have_text("10:00")
 
-    feed.say(states=[_state(feed, match, final="3\N{EN DASH}1")])
+    feed.say(states=[state(feed, match, final="3\N{EN DASH}1")])
     expect(place).to_have_text("3\N{EN DASH}1final")
     feed.say(gone=[match.pk])
     expect(place).to_be_hidden()
     expect(row.locator(".status-pill")).to_be_visible()
 
     # A dropped connection comes back by itself, with what is true by then.
-    feed.say(states=[_state(feed, match)])
+    feed.say(states=[state(feed, match)])
     expect(place).to_be_visible()
     feed.sockets[-1].close(code=1012)
-    _connected(page, feed, 2)
+    connected(page, feed, 2)
     feed.say(states=[], all=True)
     expect(place).to_be_hidden()
 
     # The server ends it now and then: the page asks for a new pass and comes back.
     feed.sockets[-1].close(code=live_socket.PASS_EXPIRED["code"])
-    _connected(page, feed, 3)
-    feed.say(states=[_state(feed, match)], all=True)
+    connected(page, feed, 3)
+    feed.say(states=[state(feed, match)], all=True)
     expect(place).to_be_visible()
     assert_no_console_errors(page)
 
@@ -160,9 +106,9 @@ def test_a_long_name_makes_room_for_the_score_on_a_venue_screen(
     )
     page.set_viewport_size({"width": 1920, "height": 1080})
     page.goto(reverse("tournament:venue_screen", args=[t.slug]) + "?leagues=IR&size=42")
-    _connected(page, feed)
+    connected(page, feed)
     height = page.locator(".venue li").first.bounding_box()["height"]
-    feed.say(states=[_state(feed, match, seen=feed.now() - 60_000)], all=True)
+    feed.say(states=[state(feed, match, seen=feed.now() - 60_000)], all=True)
     place = page.locator(f'[data-live="{match.pk}"]')
     expect(place.locator(".live-note")).to_have_text("last update 1 minute ago")
     row = page.locator(".venue li", has=place)

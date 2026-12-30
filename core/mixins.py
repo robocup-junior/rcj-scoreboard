@@ -234,6 +234,7 @@ PUBLIC_PAGES = frozenset(
         "soccer:schedule",
         "soccer:league_standings",
         "soccer:live_scores",
+        "soccer:field_overlay",
         "soccer:next_matches",
         "soccer:league_next_matches",
     }
