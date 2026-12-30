@@ -1,16 +1,17 @@
-"""The updates that real controllers sent to a stand-in for the live feed API, recorded there."""
+"""The updates of one whole match that each game controller really sent to this server, without the
+ones that repeat a state."""
 
 import pytest
 from django.core.cache import cache
 
-from core.tests.factories import TeamFactory
-from soccer.models import ControllerUpdate, LiveState
+from soccer.models import ControllerUpdate
 from soccer.services import live_push
 from soccer.services.live_timeline import timeline
 from soccer.tests.factories import MatchFactory
-from soccer.tests.live_controller import fixture, mint, send, staged_then_confirmed
+from soccer.tests.live_controller import body, fixture, mint, send, staged_then_confirmed
 
 pytestmark = pytest.mark.django_db
+HALVES = ["pre", "first_half", "half_time", "second_half", "full_time"]
 
 
 @pytest.fixture(autouse=True)
@@ -19,92 +20,68 @@ def _fresh_rate_limits():
 
 
 @pytest.fixture
-def feed(tournament, host):
-    return mint(tournament, host)
+def match(stage):
+    return MatchFactory(stage=stage)
 
 
-@pytest.mark.sweep
-def test_hsl_gamecontroller_updates(client, tournament, feed, stage, host):
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=stage.league, name="B-Human"),
-        away_team=TeamFactory(league=stage.league, name="Ruhrbot Devils"),
-    )
-    lines = fixture("hsl.jsonl", match)
-    statuses = []
-    for line in lines:
-        statuses.append(send(client, feed[1], line).json())
-    assert [s["status"] for s in statuses] == ["applied", "applied", "applied"]
-    assert statuses[-1]["final"] == "staged"
+def _shown(match):
+    (state,) = live_push.states_of(match.stage.league.tournament)
+    return state
+
+
+def _without_repeats(values):
+    return [v for i, v in enumerate(values) if i == 0 or v != values[i - 1]]
+
+
+@pytest.mark.parametrize(
+    ("name", "scores"),
+    [
+        ("hsl", [(0, 0), (1, 0), (2, 0)]),
+        pytest.param("ssl", [(0, 0), (1, 0), (1, 1)], marks=pytest.mark.sweep),
+        pytest.param("msl", [(0, 0), (1, 0)], marks=pytest.mark.sweep),
+        pytest.param("sim2d", [(0, 0), (1, 0)], marks=pytest.mark.sweep),
+        pytest.param("rclm3", [(0, 0), (1, 0)], marks=pytest.mark.sweep),
+    ],
+)
+def test_a_whole_match(client, tournament, match, host, name, scores):
+    """Pages follow it from before the start to the end, and its final waits for a host."""
+    _, secret = mint(tournament, host)
+    answers, shown = [], []
+    for line in fixture(f"{name}.jsonl", match):
+        answers.append(send(client, secret, line).json())
+        shown.append(_shown(match))
+        assert shown[-1]["running"] == (line["state"] == "running")
+    assert {answer["status"] for answer in answers} == {"applied"}
+    assert _without_repeats([(s["home"], s["away"]) for s in shown]) == scores
+    assert _without_repeats([s["stage"] for s in shown]) == HALVES
+    assert answers[-1]["final"] == "staged"
     match = staged_then_confirmed(match, host)
-    assert (match.home_goals, match.away_goals) == (2, 1)
+    assert (match.home_goals, match.away_goals) == scores[-1]
 
 
-def test_ssl_game_controller_draw_after_a_shootout(client, feed, stage, host):
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=stage.league, name="TIGERs Mannheim"),
-        away_team=TeamFactory(league=stage.league, name="ER-Force"),
-    )
+def test_a_draw_after_a_shootout_from_a_controller_that_sends_only_the_time_left(
+    client, tournament, match, host
+):
+    _, secret = mint(tournament, host)
+    start = {"period": "first_half", "score": {"home": 0, "away": 0}}
+    end = {
+        "state": "finished",
+        "period": "penalty_shootout",
+        "score": {"home": 1, "away": 1},
+        "final": True,
+        "detail": {"shootout": {"home": 3, "away": 2}},
+    }
     clocks = []
-    for line in fixture("ssl.jsonl", match):
-        result = send(client, feed[1], line).json()
-        (state,) = live_push.states_of(stage.league.tournament)
-        clocks.append((state["down"], state["left"]))
-    # It never sends the time played, so the pages count down.
-    assert clocks == [(True, 300_000), (True, 299_000), (True, 0)]
+    for seq, (left, fields) in enumerate([(300, start), (0, end)], 1):
+        update = body(match, seq, clock={"remaining_s": left}, **fields)
+        answer = send(client, secret, update).json()
+        clocks.append((_shown(match)["down"], _shown(match)["left"]))
+    assert clocks == [(True, 300_000), (True, 0)]
     assert {moment.clock[-4:] for moment in timeline(match)} == {"left"}
-    assert list(live_push.playing_now(stage.league.tournament)) == [match.pk]
-    assert result["final"] == "staged"
+    assert list(live_push.playing_now(tournament)) == [match.pk]
+    assert answer["final"] == "staged"
     match = staged_then_confirmed(match, host)
+    # The score leaves out the shoot-out, which stays in the detail.
     assert (match.home_goals, match.away_goals) == (1, 1)
-    assert ControllerUpdate.objects.filter(match=match).latest("seq").period == "penalty_shootout"
-
-
-@pytest.mark.sweep
-def test_msl_refbox_final_without_a_half_length(client, feed, stage, host):
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=stage.league, name="Tech United Eindhoven"),
-        away_team=TeamFactory(league=stage.league, name="VDL Robotsports Falcons"),
-    )
-    running, final = (send(client, feed[1], line).json() for line in fixture("msl.jsonl", match))
-    assert running == {"ok": True, "subject": match.code, "status": "applied"}
-    assert final["final"] == "staged"
-    match = staged_then_confirmed(match, host)
-    # The score leaves out the shoot-out, which travels in detail.shootout.
-    assert (match.home_goals, match.away_goals) == (1, 1)
-    assert ControllerUpdate.objects.get(is_final=True).clock_text == "16:02"
-    state = LiveState.objects.get(match=match)
-    assert (state.game_stage, state.game_ms, state.remaining_ms) == ("full_time", 962_000, None)
-
-
-@pytest.mark.sweep
-def test_rcssserver_updates_before_and_after_the_teams_connect(client, feed, stage):
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=stage.league, name="Alpha"),
-        away_team=TeamFactory(league=stage.league, name="Bravo"),
-    )
-    statuses = [
-        send(client, feed[1], line).json()["status"] for line in fixture("sim2d.jsonl", match)
-    ]
-    assert statuses == ["applied", "applied", "applied"]
-    shown = ControllerUpdate.objects.filter(
-        match=match, status=ControllerUpdate.Status.APPLIED
-    ).latest("seq")
-    assert shown.clock == {"elapsed_s": 0.1, "remaining_s": 7.9}
-    assert shown.clock_text == "0:07 left"
-
-
-@pytest.mark.sweep
-def test_rclm3_final(client, feed, stage, host):
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=stage.league, name="Magma Offenburg"),
-        away_team=TeamFactory(league=stage.league, name="UT Austin Villa"),
-    )
-    (line,) = fixture("rclm3.jsonl", match)
-    assert send(client, feed[1], line).json()["final"] == "staged"
-    match = staged_then_confirmed(match, host)
-    assert (match.home_goals, match.away_goals) == (1, 2)
+    final = ControllerUpdate.objects.get(is_final=True)
+    assert final.payload["detail"]["shootout"] == {"home": 3, "away": 2}

@@ -446,7 +446,7 @@ def set_clock(state, reading, *, at, sent_at, now):
         and (state.remaining_ms is None) == (remaining_ms is None)
         and _same_length(state, game_ms, remaining_ms)
     ):
-        # Not every controller sends both (SSL only the time left, MSL only the time played).
+        # Not every controller sends both (MSL only the time played).
         shown = game_ms if remaining_ms is None else -remaining_ms
         counted = state.game_ms if remaining_ms is None else -state.remaining_ms
         ahead = counted + (as_of - state.as_of) / _MS - shown

@@ -85,7 +85,7 @@ def timeline(match) -> list[Moment]:
     events = LiveEvent.objects.filter(
         followed, Q(type__in=_SHOWN) | Q(type="clock_start", game_ms=0)
     ).defer("payload", "signature")
-    # A controller that sends only the time left (SSL).
+    # A controller may send only the time left.
     counts_down = not phones and not any(event.game_ms for event in events)
     moments, started = [], set()
     for event in sorted(events, key=place):

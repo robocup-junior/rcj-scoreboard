@@ -72,7 +72,7 @@ The scoreboard compares only the fields that are sent, and adds those that it do
 A controller finds its own team for a scoreboard team in this order:
 
 1. The operator's answer on this machine, if the scoreboard's `controller_team` has not changed since.
-2. The scoreboard's `controller_team`, if this machine has a team with that name or number.
+2. The scoreboard's `controller_team`, if this machine has a team with that name or number, or if it holds everything that the program needs for the team (for example the number, and the colours in `extra`). A team that is missing from the files of this machine is then playable without a question.
 3. A team with the same name on this machine. Upper and lower case do not matter.
 4. Ask the operator, once.
 
@@ -109,7 +109,7 @@ An organizer can remove a wrong `controller_team` on the Live feed page. It is `
 | `sent_at` | the controller's time at the moment it read the match clock, ISO 8601 with milliseconds, not before the year 2000. Set the computer's clock before the match: when a controller restarts or a second one goes on with a match, the scoreboard keeps the update with the later time. |
 | `subject.match_id` | the `id` of the loaded match |
 | `subject.home`, `subject.away` | the ids of the teams that play on the controller's home and away side, usually those of the loaded match. If they are the other way round than on the scoreboard, also because an organizer has swapped them since, the scoreboard turns the score round. |
-| `state` | `pre`, `running`, `paused`, `half_time` or `finished` |
+| `state` | `pre`, `running`, `paused`, `half_time` or `finished`. `paused` means that the match clock stands. If the referee stops the play and the clock runs on, send `running`: the pages count while it is `running` and stop on everything else. |
 | `period` | free text. Words such as `second`, `extra`, `overtime`, `shootout` and `penalty` decide which period the pages show. |
 | `clock` | seconds, with fractions if the controller has them; either value may be missing. Round a whole `elapsed_s` down and a whole `remaining_s` up. With whole seconds, send an update when the clock starts: the scoreboard then counts from that moment and stays within 100 ms. |
 | `score` | the goals without a penalty shoot-out, on the controller's sides |

@@ -65,7 +65,7 @@ def _state(live) -> dict | None:
         "stage": live.game_stage,
         "ms": live.game_ms,
         "left": live.remaining_ms,
-        # Game controllers count down; some (SSL) never send the time played.
+        # Game controllers count down; some send only the time left.
         "down": live.source == LiveState.Source.CONTROLLER and live.remaining_ms is not None,
         "running": live.running,
         "as_of": _ms(live.as_of),
