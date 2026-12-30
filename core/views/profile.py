@@ -3,10 +3,10 @@ phones their RefMate app is signed in on (``core.app_api.devices``), and what ea
 recorded of their privacy answers (``core.people.consent``)."""
 
 from django.contrib import messages
+from django.contrib.auth import logout
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.shortcuts import redirect
-from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic.edit import FormView
@@ -108,7 +108,7 @@ class ProfileView(LoginRequiredMixin, FormView):
 
 
 class DeviceSignOutView(LoginRequiredMixin, View):
-    """Sign the RefMate app out on one of the caller's own phones, for a phone that is lost.
+    """Sign out one of the caller's own phones that is lost.
 
     It carries no token of ``core.concurrency``: nothing is typed, and a phone that was signed
     out meanwhile is as the caller wants it. Somebody else's phone gets the same answer."""
@@ -116,8 +116,11 @@ class DeviceSignOutView(LoginRequiredMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, pk):
-        if devices.revoke(AppDevice.objects.filter(pk=pk, user=request.user)):
+        if devices.made_in(request.user, pk, request.session.session_key):
+            logout(request)  # the phone in their hand
+            return redirect("core:profile")
+        if devices.sign_out_phone(request.user, pk, request.session.session_key):
             messages.success(request, _("The app is signed out on that phone."))
         else:
             messages.info(request, _("That phone was already signed out."))
-        return redirect(reverse("core:profile") + "#app-devices")
+        return redirect("core:profile")

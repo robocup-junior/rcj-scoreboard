@@ -70,6 +70,8 @@ def _user_key(user) -> str:
 @require_GET
 def session(request):
     signed_in = request.user.is_authenticated
+    if signed_in:
+        devices.mark_session(request.session)
     return JsonResponse(
         {
             "signed_in": signed_in,
@@ -105,6 +107,7 @@ def device_list(request):
         response = _refused(429, "too_many")
         response["Retry-After"] = "3600"
         return response
+    devices.mark_session(request.session)
     secret = devices.register(request.user, request.session.session_key, body["platform"], version)
     return JsonResponse({"device_token": secret}, status=201)
 

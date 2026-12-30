@@ -7,8 +7,9 @@ import hashlib
 import secrets
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
+from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth.signals import user_logged_in, user_logged_out
+from django.contrib.sessions.models import Session
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.db.models.signals import post_save
@@ -29,6 +30,7 @@ SEEN_EVERY = dt.timedelta(hours=1)
 KEEP_REVOKED = dt.timedelta(days=30)
 KEEP_UNUSED = dt.timedelta(days=270)
 KEEP_LOG = dt.timedelta(days=90)
+APP_SESSION = "refmate_app"
 
 SIGNED_OUT = "The app was signed out on this device."
 SWITCHED_OFF = "Notifications were switched off on this device."
@@ -59,6 +61,43 @@ def revoke(devices) -> int:
             device.save(update_fields=["revoked_at", "push_token"])
         _drop_queued([d.pk for d in found], SIGNED_OUT)
     return len(found)
+
+
+def mark_session(session) -> None:
+    """Remember that the app shows its pages in this session."""
+    if not session.get(APP_SESSION):
+        session[APP_SESSION] = True
+
+
+def made_in(user, pk: int, session_key: str) -> bool:
+    """Whether this phone of the person shows its pages in the session with this key."""
+    phones = AppDevice.objects.live().filter(user=user, pk=pk)
+    return phones.filter(session_hash=_hash(session_key)).exists()
+
+
+def sign_out_phone(user, pk: int, current: str) -> bool:
+    """Sign out one of the person's phones, with the session in which the app shows its pages.
+
+    ``session_hash`` may name an older session, so every session of the app goes that belongs to
+    no other phone of theirs. Other browsers stay signed in, and so does ``current``."""
+    with transaction.atomic():
+        phones = AppDevice.objects.filter(user=user)
+        if not revoke(phones.filter(pk=pk)):
+            return False
+        own = phones.get(pk=pk).session_hash
+        others = set(phones.live().values_list("session_hash", flat=True))
+        gone = []
+        for row in Session.objects.filter(expire_date__gt=timezone.now()).iterator():
+            if row.pk == current:
+                continue
+            hashed = _hash(row.pk)
+            if hashed != own:
+                data = {} if hashed in others else row.get_decoded()
+                if not data.get(APP_SESSION) or data.get(SESSION_KEY) != str(user.pk):
+                    continue
+            gone.append(row.pk)
+        Session.objects.filter(pk__in=gone).delete()
+    return True
 
 
 def register(user, session_key: str, platform: str, app_version: str) -> str:

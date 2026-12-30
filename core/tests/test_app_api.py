@@ -171,9 +171,37 @@ def test_the_profile_page_signs_out_one_phone_and_only_the_callers_own(client, u
 
     client.post(sign_out_url(lost))
     assert [as_device(s).status_code for s in (lost, kept, theirs)] == [401, 200, 200]
+    assert client.get("/profile/").status_code == 200
     entry = site_entries().filter(object_pk=the_device(lost).pk).latest("timestamp")
     assert entry.actor == user and "revoked_at" in entry.changes
     assert sign_out_url(lost) not in client.get("/profile/").content.decode()
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_a_phone_that_is_signed_out_loses_its_page_and_nothing_else_does(client, user, linked):
+    phone, second, home, stranger = (Client() for _ in range(4))
+    for one in (phone, second, home, client):
+        one.force_login(user)
+    stranger.force_login(get_user_model().objects.create(email="other@example.test"))
+    lost, kept, theirs = register(phone), register(second), register(stranger)
+    if not linked:  # the app signed in again after its old session had ended
+        AppDevice.objects.filter(pk=the_device(lost).pk).update(session_hash="")
+
+    stranger.post(sign_out_url(lost))
+    assert phone.get("/profile/").status_code == 200
+    client.post(sign_out_url(lost))
+    pages = [c.get("/profile/").status_code for c in (phone, second, home, client, stranger)]
+    assert pages == [302, 200, 200, 200, 200]
+    assert [as_device(s).status_code for s in (lost, kept, theirs)] == [401, 200, 200]
+    register(phone, status=401)
+
+
+def test_signing_out_the_phone_in_hand_is_a_normal_sign_out(client, user):
+    client.force_login(user)
+    secret = register(client)
+    client.post(sign_out_url(secret))
+    assert not client.get(f"{API}session/").json()["signed_in"]
+    assert as_device(secret).status_code == 401
 
 
 def test_a_device_outlives_its_session_and_follows_a_new_sign_in(client, user):
