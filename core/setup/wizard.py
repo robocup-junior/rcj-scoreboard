@@ -257,6 +257,11 @@ def label(pos: Position) -> str:
     return f"{step.label} ({pos.league})" if pos.league else step.label
 
 
+def went_on(pos: Position) -> str:
+    """What a page's own Save says after it moved the wizard on to ``pos``."""
+    return f"The setup wizard went on to {label(pos)}."
+
+
 def page_url(tournament, pos: Position) -> str:
     """Where a position goes: the step's normal page, or the wizard's own page for a step
     that has none yet."""
