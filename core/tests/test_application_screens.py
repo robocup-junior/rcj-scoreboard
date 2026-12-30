@@ -164,6 +164,7 @@ def _a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent(tournament, 
     assert host_client.post(url, {**kept, **own}).status_code == 302
     helper.refresh_from_db()
     assert helper.acceptance_template.subject == "Welcome, helper"
+    assert helper.acceptance_template.topic == "applications"
     person = make_applicant(tournament=tournament)
     _welcome, mail = acceptance_mails(person, [helper], group="Rescue Line")
     assert (mail.subject, mail.html_body) == ("Welcome, helper", "<p>Bring gloves</p>")

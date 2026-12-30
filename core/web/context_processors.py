@@ -25,7 +25,8 @@ from core.models import (
 )
 from core.people.applications import OPEN, UNDECIDED, decidable_count
 from core.people.approval_models import ApprovalMode
-from core.people.approvers import loc_regions
+from core.people.approvers import is_exec, loc_regions
+from core.people.messages import committee_sports
 from core.people.models import Person
 from core.people.profile import profile_of
 from core.people.role_edit import opens_roles_page
@@ -75,6 +76,7 @@ _EMPTY_NAV = {
     # volunteer applications wait for the caller's decision (VA-02).
     "nav_people": [],
     "nav_check_in": False,  # the page Check-in (core.views.onsite)
+    "nav_email_volunteers": False,  # the page Email volunteers (core.views.volunteer_message)
     "nav_application_count": 0,
     # Below the committee here: the sidebar shows the Dashboard and the own-role entries only.
     "nav_low_role": False,
@@ -445,6 +447,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         ),
         "nav_application_count": application_count,
         "nav_check_in": opens_check_in(snapshot.caps(), loc, *on_site),
+        "nav_email_volunteers": loc or bool(committee_sports(snapshot)) or is_exec(snapshot),
         # Sport-wide: a committee member has the results desk before the first soccer league
         # exists.
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),

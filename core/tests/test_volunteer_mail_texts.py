@@ -79,18 +79,21 @@ class TestSavedTexts:
         client = Client()
         client.force_login(mailer)
         text = ensure_volunteer_texts(tournament)[Purpose.ACCEPTED]
-        own = MailTemplateFactory(tournament=tournament, name="Own", subject="Before")
+        own = MailTemplateFactory(
+            tournament=tournament, name="Own", subject="Before", owner=Sport.SOCCER
+        )
 
         def edit(who, template):
             url = reverse(
                 "tournament:mail_template_edit",
                 kwargs={"slug": tournament.slug, "pk": template.pk},
             )
-            who.post(url, {"name": template.name, "subject": "Changed", "html_body": "<p>New</p>"})
+            text = {"subject": "Changed", "html_body": "<p>New</p>"}
+            who.post(url, {"name": template.name, "topic": template.topic, **text})
             template.refresh_from_db()
             return template.subject
 
-        assert edit(client, own) == "Changed"  # a template manager edits ordinary templates
+        assert edit(client, own) == "Changed"  # a committee edits its own
         assert edit(client, text) != "Changed"
         assert edit(host_client, text) == "Changed"
 

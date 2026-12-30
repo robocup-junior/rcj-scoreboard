@@ -186,19 +186,28 @@ class MailTemplateForm(TranslationsMixin, ModelForm):
 
     class Meta:
         model = MailTemplate
-        fields = ["name", "subject", "html_body"]
+        fields = ["name", "topic", "subject", "html_body"]
         widgets = {
+            "topic": PickList(single=True, label="Purpose"),
             "html_body": forms.Textarea(
                 attrs={
                     "rows": 12,
                     "data-rich-text": "true",
                     "data-placeholder": "Write the template…",
                 }
-            )
+            ),
         }
 
-    def __init__(self, *args, translated=False, **kwargs):
+    def __init__(self, *args, translated=False, topics=(), **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.purpose:  # a saved text: what it is for is fixed
+            del self.fields["topic"]
+        else:
+            self.fields["topic"].choices = topics
+            self.fields["topic"].help_text = (
+                "Where it is listed. An email to teams can fill in ${team_name} and ${portal_url}; "
+                "one to volunteers ${first_name}, ${league_name}, ${role_names} and ${my_page_url}."
+            )
         if not translated:
             return
         template = self.instance

@@ -96,6 +96,8 @@ class _AcceptanceTextMixin:
         if subject and body:
             text, stale = text or MailTemplate(tournament=role.tournament), None
             text.name, text.subject, text.html_body = f"Role: {role.label}"[:120], subject, body
+            if text.topic == MailTemplate.Topic.TEAMS:  # volunteers get it, never a team
+                text.topic = MailTemplate.Topic.APPLICATIONS
             text.save()
         role.acceptance_template = None if stale else text
         saved = super().save(commit)

@@ -416,10 +416,31 @@ class MailTemplate(models.Model):
         VISA_LETTER = "visa_letter", "Visa letter"
         CHECKIN_TOMORROW = "checkin_tomorrow", "Check-in tomorrow"
         CHECKIN_MISSING = "checkin_missing", "Not checked in yet"
+        #: Written by hand on Email volunteers (core.views.volunteer_message): no saved text.
+        VOLUNTEER_MESSAGE = "volunteer_message", "Email to volunteers"
+
+    class Topic(models.TextChoices):
+        """What a template is for: the headings of the template list and the pickers. An email
+        to teams and one to volunteers fill in different values, so a template is for one."""
+
+        TEAMS = "teams", "Teams and leagues"
+        APPLICATIONS = "applications", "Volunteers: applications"
+        REGISTRATION = "registration", "Volunteers: registration and visa letters"
+        ACCOMMODATION = "accommodation", "Volunteers: accommodation"
+        ONSITE = "onsite", "Volunteers: check-in and on site"
+        VOLUNTEERS = "volunteers", "Volunteers: other"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.
     purpose = models.CharField(max_length=24, blank=True, default="", choices=Purpose.choices)
+    #: What an ordinary template is for; a saved text's follows from its purpose
+    #: (``core.mail.template_access.topic_of``).
+    topic = models.CharField(
+        "purpose", max_length=16, choices=Topic.choices, default=Topic.TEAMS, db_default="teams"
+    )
+    #: The group whose template it is: a sport's committee, or ``loc``. Blank: the organizers',
+    #: which everyone who writes emails may use.
+    owner = models.CharField(max_length=16, blank=True, default="", db_default="")
     #: The text in the tournament's other languages (core.i18n.content).
     translations = models.JSONField(default=dict, db_default={}, blank=True)
     #: Who saved it ("Save as template…" on the compose screen); blank for seeded rows.

@@ -28,4 +28,5 @@
   {% else %}
     <button type="submit" name="decision" value="{{ bulk }}" class="btn btn-field btn-primary" data-submit-once>Accept</button>
   {% endif %}
+  <button type="submit" class="btn btn-field btn-outline-secondary" formaction="{% url 'tournament:mail_volunteers' slug=tournament.slug %}">Write an email</button>
 </form>

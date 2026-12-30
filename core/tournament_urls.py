@@ -66,6 +66,7 @@ from core.views import (
     volunteer_data,
     volunteer_form,
     volunteer_groups,
+    volunteer_message,
     volunteer_sections,
     volunteer_steps,
 )
@@ -725,6 +726,11 @@ urlpatterns = [
         "mail/",
         mail_compose_views.MailComposeView.as_view(),
         name="mail_compose",
+    ),
+    path(
+        "mail/volunteers/",
+        volunteer_message.VolunteerMessageView.as_view(),
+        name="mail_volunteers",
     ),
     path(
         "mail/outgoing/",
