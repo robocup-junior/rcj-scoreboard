@@ -22,7 +22,7 @@ from core.tests.factories import (
 from soccer.api.auth import LIVE_RATE, LIVE_TOKEN_RATE
 from soccer.models import ControllerUpdate, LiveFeedToken, LiveState, Match
 from soccer.publish.matches import set_visibility
-from soccer.services import live_feed, live_push
+from soccer.services import live_feed, live_push, live_teams
 from soccer.services.live_events import possible_double_goals, set_clock
 from soccer.services.live_feed import MAX_BODY, confirm_final
 from soccer.services.live_timeline import timeline
@@ -304,6 +304,20 @@ def test_other_teams_than_planned_play_in_the_live_score_only(
     act(host_client, "confirm", row["item"], turned="1")
     match.refresh_from_db()
     assert (match.home_team, match.home_goals, match.away_goals) == (home, 1, 3)
+
+
+def test_saying_who_plays_leaves_a_final_of_other_teams_alone(client, feed, match, host, carol):
+    away = match.away_team
+    end = {"final": True, "state": "finished", "score": {"home": 3, "away": 0}}
+    carols = {"subject": {"match_id": match.pk, "home": carol.pk, "away": away.pk}}
+    send(client, feed[1], body(match, 1, session="a", **end) | carols)
+    send(client, feed[1], body(match, 2, session="b", swap=True, **end))
+    dave = TeamFactory(league=match.stage.league, name="Dave")
+    state = LiveState.objects.get(match=match)
+    assert state.teams == (match.home_team_id, away.pk)  # the other way round than b sends them
+    live_teams.show(state, (dave.pk, away.pk), host=host)
+    first, second = ControllerUpdate.objects.filter(is_final=True).order_by("sent_at")
+    assert (first.teams, second.teams) == ((carol.pk, away.pk), (away.pk, dave.pk))
 
 
 def test_an_organizer_chooses_the_way_round_for_two_new_teams(client, feed, match, host, carol):

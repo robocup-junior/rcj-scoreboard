@@ -50,16 +50,21 @@ def token(state: LiveState) -> str:
 
 @transaction.atomic
 def show(state: LiveState, teams, *, host) -> None:
-    """An organizer says who plays. A waiting final result was played by the same teams."""
+    """An organizer says who plays. A waiting final result of the teams shown until now was played
+    by these teams; one of other teams is another matter."""
     state = (
         LiveState.objects.select_for_update(of=("self",)).select_related("match").get(pk=state.pk)
     )
+    before = state.teams
     set_teams(state, teams, actor=host)
     state.save(update_fields=["home_team", "away_team", "follows_plan"])
-    home, away = teams[::-1] if state.turned else teams
-    ControllerUpdate.objects.filter(
+    new = dict(zip(before, teams, strict=True))
+    for final in ControllerUpdate.objects.filter(
         match=state.match_id, is_final=True, final_state=ControllerUpdate.Final.STAGED
-    ).update(home_team=home, away_team=away)
+    ):
+        if set(final.teams) == set(before):
+            final.home_team_id, final.away_team_id = (new[team] for team in final.teams)
+            final.save(update_fields=["home_team", "away_team"])
     live_push.push(state.match_id)
 
 

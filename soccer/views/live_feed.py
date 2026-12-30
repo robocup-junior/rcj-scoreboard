@@ -174,7 +174,9 @@ class LiveFeedView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateV
     def _do_show_teams(self, request):
         """The teams that the live score of a match shows: any two of its league, or the planned
         ones again."""
-        state = self._live_states().filter(pk=_int(request.POST.get("item"))).first()
+        # Locked before the token is checked: a controller may change the teams at any moment.
+        states = self._live_states().select_for_update(of=("self",))
+        state = states.filter(pk=_int(request.POST.get("item"))).first()
         if state is None:
             messages.error(request, "Nobody reports that match any more.")
             return self._back()
