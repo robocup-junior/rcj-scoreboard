@@ -228,6 +228,7 @@ TAGS: dict[str, Tags] = {
         SETUP, "a check-in point is tournament-wide, or one of the site's defaults"
     ),
     "core.Checkin": Tags(SETUP, referees=("person__referee__pk",)),
+    "core.NoShow": _none(SETUP, "a volunteer who did not show up, for the whole tournament"),
     "core.VoucherIssue": _none(SETUP, "a food voucher is for the whole tournament"),
     "core.RegistrationCase": Tags(SETUP, referees=("person__referee__pk",)),
     "core.AccommodationBlock": _none(SETUP, "a block of beds is tournament-wide"),

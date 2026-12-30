@@ -185,7 +185,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     included, also sees the earlier public tournaments on this site where they were a volunteer,
     with their roles; private ones show only to the volunteer. A tournament takes the dietary and special requirements over only
     if it asks for them; until the volunteer has answered those questions once, the application asks.
-  - *How long:* until the volunteer deletes it on the page, or the account is deleted. Archiving
+  - *How long:* until the volunteer deletes it on the page, or the account is deleted. Deleting it
+    there also deletes the no-shows recorded for the account (see "Retracted and no-show
+    applications"). Archiving
     a tournament leaves it. In the audit log its answers are masked.
   - *Filters:* the applications list can be filtered by region and by age group. It shows the
     region and never the age; organizers and the sport committees, who open this list, see the
@@ -234,6 +236,18 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     tournaments (see #602).
   - *How long:* kept until deleted by hand for now; automatic deletion is #601.
   - *Audit log:* the marker's e-mail and reason are masked like a person's.
+  - *An accepted volunteer who did not come* is marked as a no-show instead ("Mark as no-show" on
+    the page Check-in): the application stays, as withdrawn, with the date, who marked it, the
+    reason and whether the volunteer said so in advance. The organizers, those who manage all
+    volunteers and the LOC mark it, undo it and see the list; league committees do not.
+    The organizers and the LOC of later tournaments the volunteer applies to see it with the
+    application, unless the tournament they missed is private, or they had no account when it was
+    recorded (then it stays at that tournament). Undoing it deletes the record. A volunteer who
+    deletes their profile deletes every no-show recorded for their account, at whichever
+    tournament; one without a profile asks the organizers of that tournament to delete it, who undo
+    it. The reason is masked in the audit log and
+    blanked at the archive for those without "Retain my data"; the rest stays with the
+    application and is deleted with it.
 
 - **Enquiries: the contact page and e-mails to the tournament** (#690,
   proposed 2026-12-13, to be confirmed by the owner):
@@ -380,19 +394,22 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     The log never holds what archiving blanks: those fields are masked (see "Masked fields in
     the audit log").
 
-- **On site: check-ins, food vouchers and dietary requirements** (Shape 6, decided by the
+- **Check-in: check-ins, food vouchers and dietary requirements** (Shape 6, decided by the
   owner). Three switches of a tournament (Volunteer applications, Rules), all off until its
   organizers turn them on.
   - *Check-ins and vouchers* are records of the tournament: who was checked in at which point on
-    which day, who collected a food voucher on which day, when and by whom. Organizers and those
-    who manage all volunteers (`tournament.volunteers.manage`) record and see them on the On site
-    desk. A check-in or a voucher counts as having helped: the application can no longer be
+    which day, who collected a food voucher on which day, when and by whom. The organizers, those
+    who manage all volunteers (`tournament.volunteers.manage`), the LOC and the league committees
+    record and see them on the page Check-in, for every accepted volunteer: any desk checks anyone
+    in. A committee sees names, days, check-ins and vouchers there, no e-mail address and no
+    dietary requirements, as on the Groups page. Volunteers get a reminder the day before their
+    first tournament day, and one on a day they are not checked in, if the organizers set a time. A check-in or a voucher counts as having helped: the application can no longer be
     deleted, as retracted or as did not show up. Archiving keeps them, like the status and roles.
   - *Dietary requirements* (`Person.dietary`, a list of fixed choices, and `dietary_note`, the
     volunteer's own entries, up to 200 characters) *and special requirements* (`other_limitations`, up
     to 500 characters: mobility, hearing, vision and the like, so health data) are asked on the volunteer and join-link forms only while the tournament asks
     for them. Only organizers, the LOC and those who manage all volunteers see them, on the
-    application and the person's edit form; no other page lists them with a name. The On site catering page gives the counts
+    application and the person's edit form; no other page lists them with a name. The catering page gives the counts
     per choice and per own text, without names, for the caterer; it never shows the special
     requirements. They are masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the

@@ -2,6 +2,7 @@
 
 - queue the reminder to register in Cvent and to answer the accommodation form, before each
   deadline (``core.people.registration``, ``core.people.accommodation``);
+- queue the check-in reminders, the day before and on the day (``core.people.checkin_reminders``);
 - queue the pending digest to those who decide applications, once per day of the tournament;
 - queue the reminder for each draft that is due;
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
@@ -29,7 +30,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.enquiries.overdue import release_overdue_assignments
 from core.models import NotifierStatus, Tournament
 from core.models.hours import tournament_tz
-from core.people import accommodation, registration
+from core.people import accommodation, checkin_reminders, registration
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts
 from core.people.unconfirmed import delete_expired
@@ -51,6 +52,7 @@ STEPS = (
     ("draft reminders", remind_due_drafts),
     ("registration reminders", registration.remind_due),
     ("accommodation reminders", accommodation.remind_due),
+    ("check-in reminders", checkin_reminders.remind_due),
     ("overdue enquiries", release_overdue_assignments),
 )
 

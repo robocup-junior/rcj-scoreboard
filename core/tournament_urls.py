@@ -435,6 +435,8 @@ people_patterns = [
     path("join-links/<int:pk>/edit/", staff.JoinLinkEditView.as_view(), name="join_link_edit"),
     path("on-site/", onsite.OnsiteDeskView.as_view(), name="onsite"),
     path("on-site/points/", onsite.OnsitePointsView.as_view(), name="onsite_points"),
+    path("on-site/no-shows/", onsite.NoShowsView.as_view(), name="onsite_no_shows"),
+    path("on-site/no-shows/<int:pk>/", onsite.NoShowMarkView.as_view(), name="onsite_no_show"),
     path("on-site/catering/", onsite.OnsiteCateringView.as_view(), name="onsite_catering"),
     path("registration/", registration.RegistrationView.as_view(), name="registration"),
     path(

@@ -1,6 +1,6 @@
 """On site (Shape 6, ``core.people.onsite``): check-in at a point once or each day, a warning
 outside the stated times, one food voucher a day once checked in at the registration desk, the
-desk as Everyone's On site layout, "Did not show up" offered from the second day,
+page Check-in and what a league committee sees of it, no-shows and the reminders to check in,
 the caterer's counts without names, dietary requirements for organizers only, and the default
 check-in points a tournament copies."""
 
@@ -10,13 +10,17 @@ import zoneinfo
 import pytest
 from django.db import connection
 from django.urls import reverse
-from django.utils import translation
+from django.utils import timezone, translation
 from django.utils.translation import trans_real
 
 from core.forms.join import VolunteerForm as JoinForm
-from core.models import JoinLink
+from core.models import JoinLink, OutboundEmail
 from core.people import onsite
+from core.people.accommodation_models import AccommodationRequest
 from core.people.applications import record_application
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember
+from core.people.approvers import on_loc
+from core.people.checkin_reminders import remind_due
 from core.people.models import Person
 from core.people.onsite import (
     DAY_NOT_STATED,
@@ -27,12 +31,14 @@ from core.people.onsite import (
     load_bundled,
     site_points,
 )
-from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
+from core.people.onsite_models import Checkin, CheckinPoint, NoShow, VoucherIssue
 from core.setup.copy_tournament import copy_setup
+from core.team_events.models import TeamEvent, TeamEventReferee
 from core.tests.factories import PersonFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.person_page_helpers import opened_page, person_url, post_person_page
-from core.tests.retract_helpers import make_volunteer, signed_in
+from core.tests.retract_helpers import make_volunteer, signed_in, soccer_match
 from core.tests.volunteer_form_helpers import TICK
+from soccer.models import MatchReferee
 from tests.helpers import make_caller, shown_rules
 
 pytestmark = pytest.mark.django_db
@@ -60,13 +66,12 @@ def _day(tour, index):
     return tour.start_date + datetime.timedelta(days=index)
 
 
-def _everyone(tour):
-    return reverse("tournament:people", kwargs={"slug": tour.slug})
+def _page(tour, name="onsite", **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
 
 
 def _desk(client, tour, **data):
-    url = reverse("tournament:onsite", kwargs={"slug": tour.slug})
-    response = client.post(url, data)
+    response = client.post(_page(tour), data)
     return " ".join(str(m) for m in response.wsgi_request._messages)
 
 
@@ -134,7 +139,7 @@ def test_check_in_at_a_point_warnings_the_points_page_and_the_delete_guard(tour,
 def test_vouchers_one_a_day_after_the_registration_desk_and_off_when_off(tour, volunteer, host):
     # check-in on, no registration point: no voucher
     """One shared world for several facets of one scenario; a world costs more than a check."""
-    shown = host.get(_everyone(tour), {"view": "onsite"})
+    shown = host.get(_page(tour))
     _desk(host, tour, action="voucher", person=volunteer.pk)
     assert not VoucherIssue.objects.filter(person=volunteer).exists()
     assert not shown.context["rows"][0].voucher_offered
@@ -142,7 +147,7 @@ def test_vouchers_one_a_day_after_the_registration_desk_and_off_when_off(tour, v
     # check-in off: one voucher a day
     tour.checkin_enabled = False
     tour.save(update_fields=["checkin_enabled"])
-    shown = host.get(_everyone(tour), {"view": "onsite"})
+    shown = host.get(_page(tour))
     assert shown.context["rows"][0].voucher_offered
     posted = {"action": "voucher", "person": volunteer.pk, "day": _day(tour, 0).isoformat()}
     _desk(host, tour, **posted)
@@ -171,7 +176,7 @@ def test_vouchers_one_a_day_after_the_registration_desk_and_off_when_off(tour, v
     assert VoucherIssue.objects.get(person=guest).day == _day(tour, 0)
 
     picked = _day(tour, 1).isoformat()
-    shown = host.get(_everyone(tour), {"view": "onsite", "day": picked})
+    shown = host.get(_page(tour), {"day": picked})
     assert shown.context["day_value"] == picked  # the voucher buttons post the picked day
     assert training not in shown.context["points"]  # it checks in on its own day only
     _desk(host, tour, action="checkin", person=guest.pk, point=desk.pk, day=picked)
@@ -194,7 +199,7 @@ def test_vouchers_one_a_day_after_the_registration_desk_and_off_when_off(tour, v
     assert Checkin.objects.count() == checkins
 
 
-def test_on_site_is_a_layout_of_everyone_and_the_filters_and_no_show_follow_the_day(
+def test_the_list_its_filters_and_who_is_offered_as_no_show_follow_the_day(
     tour, volunteer, host, django_assert_max_num_queries
 ):
     """One shared world for several facets of one scenario; a world costs more than a check."""
@@ -203,36 +208,28 @@ def test_on_site_is_a_layout_of_everyone_and_the_filters_and_no_show_follow_the_
     other = PersonFactory(tournament=tour, status=Person.Status.APPROVED, applied_at=None)
     Checkin.objects.create(point=lunch, person=other, day=_day(tour, 0))
 
-    opened = host.get(reverse("tournament:onsite", kwargs={"slug": tour.slug}))
-    assert opened.url == _everyone(tour) + "?view=onsite"
-    shown = host.get(_everyone(tour), {"view": "onsite", "day": _day(tour, 0).isoformat()})
-    assert shown.context["layout"] == "onsite"
+    # the address it had before
+    moved = host.get(_page(tour, "people"), {"view": "onsite", "show": "arrived"})
+    assert moved.url == _page(tour) + "?show=arrived"
+    shown = host.get(_page(tour), {"day": _day(tour, 0).isoformat()})
     cells = {
         row.person.pk: [checkin is not None for _, checkin in row.cells]
         for row in shown.context["rows"]
     }
     assert cells == {volunteer.pk: [False, False], other.pk: [False, True]}
-    [on_site] = [item for item in shown.context["nav_people"] if item["label"] == "On site"]
-    assert on_site["active"] and on_site["url"].endswith("?view=onsite")
-    picked = host.get(_everyone(tour), {"view": "onsite", "person": str(other.pk)})
+    picked = host.get(_page(tour), {"person": str(other.pk)})
     assert [row.person for row in picked.context["rows"]] == [other]
-
-    # not offered on a sports page
-    sports = host.get(_everyone(tour), {"view": "onsite", "sport": "soccer"})
-    assert sports.context["layout"] == "table" and not sports.context["onsite_offered"]
-    active = {item["label"]: item["active"] for item in sports.context["nav_people"]}
-    assert active["Everyone"] and not active["On site"]
 
     # the filter links keep the picked day
     tour.vouchers_enabled = False
     tour.save()
     day = _day(tour, 1).isoformat()
-    shown = host.get(_everyone(tour), {"view": "onsite", "day": day, "show": "not_arrived"})
+    shown = host.get(_page(tour), {"day": day, "show": "not_arrived"})
     assert [row.person for row in shown.context["rows"]] == [volunteer]
     assert f"day={day}" in shown.context["state"].clear_url
     [chip] = shown.context["chips"]
     assert f"day={day}" in chip["remove_url"]
-    assert host.get(_everyone(tour) + chip["remove_url"]).context["day_value"] == day
+    assert host.get(_page(tour) + chip["remove_url"]).context["day_value"] == day
 
     # who never arrived is offered as no-show from the second day
     here = PersonFactory(tournament=tour, status=Person.Status.APPROVED, applied_at=None)
@@ -250,6 +247,147 @@ def test_on_site_is_a_layout_of_everyone_and_the_filters_and_no_show_follow_the_
     with django_assert_max_num_queries(8):
         assert offered(_day(tour, 1)) == {volunteer.pk}
     assert Person.objects.filter(pk=volunteer.pk).exists()  # offered, never marked by itself
+
+
+def _noon(tour, index, hour=12):
+    tz = zoneinfo.ZoneInfo(tour.timezone)
+    return datetime.datetime.combine(_day(tour, index), datetime.time(hour), tzinfo=tz)
+
+
+def test_a_league_committee_checks_anyone_in_without_seeing_contact_details(tour, volunteer):
+    CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    general = PersonFactory(
+        tournament=tour, status=Person.Status.APPROVED, league_type="", email="general@example.org"
+    )
+    committee = signed_in(make_caller("rescue.committee", tour))
+    shown = committee.get(_page(tour))
+    assert general in [row.person for row in shown.context["rows"]]
+    assert shown.context["nav_check_in"] and not shown.context["tabs"]
+    assert general.email not in shown.content.decode()
+    point = tour.checkin_points.get()
+    _desk(committee, tour, action="checkin", person=general.pk, point=point.pk)
+    _desk(committee, tour, action="voucher", person=general.pk)
+    assert general.checkins.exists() and general.vouchers.exists()
+
+
+def test_a_no_show_keeps_the_application_and_can_be_undone(tour, volunteer, host, monkeypatch):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
+    seat = soccer_match(tour, volunteer.referee)
+    roles = set(volunteer.assignments.values_list("role", flat=True))
+    url = _page(tour, "onsite_no_show", pk=volunteer.pk)
+    form = {"told_us": "no", "reason": "Ill"}
+    tour.approval_mode = "international"
+    tour.save()
+    group = ApprovalGroup.objects.create(tournament=tour, name="LOC", region="KOR")
+    ApprovalGroupMember.objects.create(group=group, user=volunteer.user)
+    assert on_loc(volunteer.user, tour)
+    AccommodationRequest.objects.create(person=volunteer, answer="needed", state="confirmed")
+
+    # not before the day after their first day, nor without a reason
+    monkeypatch.setattr(onsite, "local_today", lambda *_: _day(tour, 0))
+    host.post(url, form)
+    monkeypatch.setattr(onsite, "local_today", lambda *_: _day(tour, 1))
+    host.post(url, {**form, "reason": ""})
+    assert not NoShow.objects.exists()
+
+    # that they were planned for something since does not count as having come
+    start = timezone.now() - datetime.timedelta(hours=2)
+    event = TeamEvent.objects.create(
+        tournament=tour, name="Shift", starts_at=start, ends_at=start + datetime.timedelta(hours=1)
+    )
+    TeamEventReferee.objects.create(teamevent=event, referee=volunteer.referee)
+    host.post(url, form)
+    volunteer.refresh_from_db()
+    row = volunteer.no_show
+    assert (volunteer.status, row.reason, row.told_us) == (Person.Status.WITHDRAWN, "Ill", False)
+    assert not volunteer.assignments.exists()
+    assert not AccommodationRequest.objects.exists()
+    assert not MatchReferee.objects.filter(pk=seat.pk).exists()
+    assert not TeamEventReferee.objects.filter(teamevent=event).exists()
+    assert [r.person for r in host.get(_page(tour, "onsite_no_shows")).context["rows"]] == [
+        volunteer
+    ]
+
+    assert row.had_account and not on_loc(volunteer.user, tour)
+
+    host.post(_page(tour, "onsite_no_shows"), {"no_show": row.pk})
+    volunteer.refresh_from_db()
+    assert volunteer.status == Person.Status.APPROVED and not on_loc(volunteer.user, tour)
+    assert set(volunteer.assignments.values_list("role", flat=True)) == roles
+    assert not NoShow.objects.exists()
+
+    # who was checked in cannot be marked
+    point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    check_in(point, volunteer, _day(tour, 0), None)
+    host.post(url, form)
+    assert not NoShow.objects.exists()
+
+
+def test_undoing_the_no_show_of_someone_accepted_again_only_deletes_it(tour, volunteer, host):
+    role = volunteer.assignments.first().role
+    volunteer.assignments.all().delete()
+    row = NoShow.objects.create(
+        person=volunteer, reason="Ill", told_us=True, role_ids=[role.pk], had_account=True
+    )
+    page = _page(tour, "onsite_no_shows")
+    assert f'name="no_show" value="{row.pk}"' in host.get(page).content.decode()
+    host.post(page, {"no_show": row.pk})
+    volunteer.refresh_from_db()
+    assert not NoShow.objects.exists()
+    assert volunteer.status == Person.Status.APPROVED and not volunteer.assignments.exists()
+
+
+@pytest.mark.parametrize(
+    ("stated", "first"),
+    [((), 0), ((1,), 1), ((-2, 1), 1), ((-2,), 0), ((9,), 9)],
+)
+def test_the_first_day_counts_tear_down_but_no_set_up(tour, stated, first):
+    tour.availability_days_before = 3
+    picks = {_day(tour, index): None for index in stated}
+    assert onsite.first_day(tour, picks) == _day(tour, first)
+
+
+def test_the_reminders_to_check_in_go_out_once_to_who_still_has_to(tour, volunteer):
+    """One shared world for several facets of one scenario; a world costs more than a check."""
+    tour.checkin_reminder_at = datetime.time(8)
+    tour.save()
+    PersonFactory(tournament=tour, status=Person.Status.APPROVED)  # stated no days
+    assert remind_due(tour, _noon(tour, -1)) == 0  # no check-in point yet
+    desk = CheckinPoint.objects.create(tournament=tour, name="Gate", daily=True)
+
+    assert remind_due(tour, _noon(tour, -1, 8)) == 0  # too early in the day
+    assert remind_due(tour, _noon(tour, -1)) == 1
+    assert remind_due(tour, _noon(tour, -1)) == 0
+    mail = OutboundEmail.objects.get()
+    assert "Gate" in mail.html_body and f"09:00 ({tour.timezone})" in mail.html_body
+
+    # they help 09:00-11:00: not before their start, nor once their hours are over
+    assert [remind_due(tour, _noon(tour, 0, hour)) for hour in (8, 9, 12)] == [0, 0, 0]
+    checkin = Checkin.objects.create(point=desk, person=volunteer, day=_day(tour, 0))
+    assert remind_due(tour, _noon(tour, 0, 10)) == 0
+    checkin.delete()
+    other = CheckinPoint.objects.create(tournament=tour, name="Lunch")  # not the desk, yet here
+    checkin = Checkin.objects.create(point=other, person=volunteer, day=_day(tour, 0))
+    assert remind_due(tour, _noon(tour, 0, 10)) == 0
+    checkin.delete()
+    assert [remind_due(tour, _noon(tour, 0, 10)) for _ in range(2)] == [1, 0]
+    assert remind_due(tour, _noon(tour, 1, 10)) == 0  # not one of their days
+
+    # nobody checks in on a set-up day: no email about one
+    tour.availability_days_before = 2
+    tour.save()
+    start = _noon(tour, -2)
+    volunteer.availability.create(starts_at=start, ends_at=start + datetime.timedelta(hours=2))
+    OutboundEmail.objects.all().delete()
+    assert [remind_due(tour, _noon(tour, index)) for index in (-3, -2, -1)] == [0, 0, 1]
+    assert "first day" not in OutboundEmail.objects.get().html_body
+
+
+@pytest.mark.parametrize("off", ["checkin_enabled", "checkin_reminder_before"])
+def test_no_reminder_of_tomorrow_when_it_or_check_in_is_off(tour, volunteer, off):
+    CheckinPoint.objects.create(tournament=tour, name="Gate")
+    setattr(tour, off, False)
+    assert remind_due(tour, _noon(tour, -1)) == 0
 
 
 def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour, volunteer, client):

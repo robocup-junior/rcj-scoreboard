@@ -387,7 +387,7 @@ def _screens(tournament, leagues) -> dict:
 
 
 def build_world(public: bool) -> World:
-    # On site on, so its desk, points and catering pages are linked and crawled.
+    # Check-in on, so its list, points and catering pages are linked and crawled.
     tournament = TournamentFactory(
         is_public=public, checkin_enabled=True, vouchers_enabled=True, asks_dietary=True
     )
@@ -579,6 +579,7 @@ _PK_KINDS = [
     ("/badges/other/<int:pk>/", "custom_badge"),
     ("/people/roles/<int:pk>/", "volunteer_role"),
     ("/people/qualifications/<int:pk>/", "qualification"),
+    ("/people/on-site/no-shows/<int:pk>/", "volunteer"),
     ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),

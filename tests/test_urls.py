@@ -373,9 +373,6 @@ EXPECTED_GATES = {
         "tournament:applications_settings",
         "tournament:person_delete",
         "tournament:application_delete",
-        "tournament:onsite",
-        "tournament:onsite_catering",
-        "tournament:onsite_points",
         "tournament:accommodation_blocks",
         "tournament:person_edit",
         "tournament:people_import",
@@ -519,6 +516,13 @@ EXPECTED_GATES = {
     },
     "RoleRequiredMixin(has_required_role=ApplicationsDecideView)": {
         "tournament:applications_decide"
+    },
+    "RoleRequiredMixin(has_required_role=OnsiteDeskView)": {"tournament:onsite"},
+    "RoleRequiredMixin(has_required_role=_OnsiteMixin)": {
+        "tournament:onsite_catering",
+        "tournament:onsite_no_show",
+        "tournament:onsite_no_shows",
+        "tournament:onsite_points",
     },
     "RoleRequiredMixin(has_required_role=VolunteerGroupsView)": {"tournament:volunteer_groups"},
     "_ApplicationDeciderMixin(has_required_role=ApplicationCommentView)": {

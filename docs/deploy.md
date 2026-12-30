@@ -905,6 +905,22 @@ unarchiving restores cleared answers.
   address and room details of the blocks, what did not match in Cvent and the old answer about help
   with the registration do not come back. Nights, tickets and special requests stay. Emails already sent stay sent.
 
+## Notes for the check-in and no-shows release (migration core 0035_checkin_and_no_shows)
+
+- **Reminders start at once.** A tournament with check-in on now emails its accepted volunteers the
+  day before their first tournament day, from 9:00 in the tournament's time zone. To stop that,
+  untick "Email volunteers the day before they first check in" on Volunteer applications →
+  Settings right after the deploy: the setting does not exist before. The email to those who are
+  not checked in goes out only once a time is set there.
+- **More people open Check-in.** Check-in has its own page, `people/on-site/`. The local organizing
+  committee and the league committees check volunteers in there too. A committee sees no email
+  addresses and no dietary requirements on it.
+- **The privacy notice changes.** The built-in text says what is kept of a no-show. A site or a
+  tournament with its own text needs the same addition before anybody records a no-show.
+- `0035` adds columns and a table and changes no existing data.
+- **Going back:** roll forward (AGENTS.md § Migrations). The recorded no-shows are lost if the
+  revert PR drops their table. Emails already sent stay sent.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the

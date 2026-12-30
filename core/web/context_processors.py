@@ -74,6 +74,7 @@ _EMPTY_NAV = {
     # The People group's nested pages the caller may open (people_links), and how many
     # volunteer applications wait for the caller's decision (VA-02).
     "nav_people": [],
+    "nav_check_in": False,  # the page Check-in (core.views.onsite)
     "nav_application_count": 0,
     # Below the committee here: the sidebar shows the Dashboard and the own-role entries only.
     "nav_low_role": False,
@@ -206,8 +207,6 @@ def people_links(
     *,
     slot_manager=False,
     applications_open=False,
-    on_site=False,
-    on_site_view=False,
     international=False,
     loc=False,
     loc_places=False,
@@ -225,58 +224,59 @@ def people_links(
     (``applications_open``, Ruling AV), else it leads organizers to its Settings tab (past
     tournaments) and is gone for the rest. Such a
     tournament serves no join links (Ruling BA): there is no Join links item, and its page is
-    only a notice. On site is for those who manage all volunteers, ``on_site``: while the
-    tournament checks volunteers in, hands out food vouchers or asks for dietary requirements.
-    It opens Everyone's On site layout (``?view=onsite``), so it is the active item there
-    (``on_site_view``) and Everyone is not. Registration is for the organizers of an
-    ``international`` event (``core.people.registration.works_cases``). Accommodation is for
-    those who manage all volunteers and, while the tournament offers beds (``accommodation``),
-    the ``loc`` (``core.people.accommodation.confirms_beds``). Visa letters is there while the organizers send
+    only a notice. Registration is for the organizers of an ``international`` event
+    (``core.people.registration.works_cases``). Accommodation is for those who manage all
+    volunteers and, while the tournament offers beds (``accommodation``), the ``loc``
+    (``core.people.accommodation.confirms_beds``). Visa letters is there while the organizers send
     them; ``visa_letters`` is how many are still to send, ``None`` without the page."""
     caps = snapshot.caps()
     if not caps & _PEOPLE_CAPS and not loc:
         return []
-    # (label, url name, other pages of the tournament namespace it is active on, query)
+    # (label, url name, other pages of the tournament namespace it is active on)
     items = []
     if Cap.VOLUNTEERS_MANAGE in caps:
-        items.append(("Everyone", "people", ("person_", "people_import"), ""))
+        items.append(("Everyone", "people", ("person_", "people_import")))
     applications = ("application",)
     if (loc or Cap.STAFF_GRANT in caps) and (not slot_manager or applications_open):
-        items.append(("Volunteer applications", "applications", applications, ""))
+        items.append(("Volunteer applications", "applications", applications))
     elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
-        items.append(("Volunteer applications", "applications_settings", applications, ""))
+        items.append(("Volunteer applications", "applications_settings", applications))
     if loc_places or Cap.VOLUNTEERS_MANAGE in caps:
-        items.append(("Groups", "volunteer_groups", (), ""))
+        items.append(("Groups", "volunteer_groups", ()))
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
-        items.append(("Join links", "join_links", ("join_link_",), ""))
+        items.append(("Join links", "join_links", ("join_link_",)))
     if opens_roles_page(snapshot):
-        items.append(("Roles", "roles", ("role", "qualification"), ""))
+        items.append(("Roles", "roles", ("role", "qualification")))
     if (loc and accommodation) or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
-        items.append(("Accommodation", "accommodation", ("accommodation_",), ""))
-    on_site_item = on_site and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps
-    if on_site_item:
-        items.append(("On site", "people", ("onsite",), "?view=onsite"))
+        items.append(("Accommodation", "accommodation", ("accommodation_",)))
     if international and Cap.TOURNAMENT_SETTINGS in caps:
-        items.append(("Registration", "registration", ("registration_",), ""))
+        items.append(("Registration", "registration", ("registration_",)))
     if visa_letters is not None:
-        items.append(("Visa letters", "visa_letters", ("visa_letters_",), ""))
+        items.append(("Visa letters", "visa_letters", ("visa_letters_",)))
     badges = {
         "applications": (application_count, "Waiting for approval"),
         "visa_letters": (visa_letters, "Visa letters to send"),
     }
     namespace, _, page = (view_name or "").rpartition(":")
-    in_on_site = on_site_item and on_site_view
     return [
         {
             "label": label,
-            "url": reverse(f"tournament:{name}", kwargs={"slug": slug}) + query,
-            "active": namespace == "tournament"
-            and (page.startswith(others) or (page == name and bool(query) == in_on_site)),
+            "url": reverse(f"tournament:{name}", kwargs={"slug": slug}),
+            "active": namespace == "tournament" and (page.startswith(others) or page == name),
             "badge": badges.get(name, (0, ""))[0],
             "badge_title": badges.get(name, (0, ""))[1],
         }
-        for label, name, others, query in items
+        for label, name, others in items
     ]
+
+
+def opens_check_in(caps, loc, checkin, vouchers, dietary) -> bool:
+    """Whether the sidebar has Check-in: for the league committees while the tournament checks
+    volunteers in or hands out food vouchers; for the ``loc`` and those who manage all volunteers
+    also while it only asks for dietary requirements (Catering)."""
+    if loc or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
+        return checkin or vouchers or dietary
+    return Cap.VOLUNTEERS_MANAGE in caps and (checkin or vouchers)
 
 
 def has_application_page(user, slug, is_referee) -> bool:
@@ -437,10 +437,6 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             applications_open=slot_manager
             and Cap.STAFF_GRANT in snapshot.caps()
             and bool(application_count or decidable_count(user, slug, snapshot, OPEN)),
-            on_site=any(on_site),
-            # Everyone shows Table for ?view=onsite on a sport's page (core.views.onsite).
-            on_site_view=request.GET.get("view") == "onsite"
-            and request.GET.get("sport") not in League.Type.values,
             international=international,
             loc=loc,
             loc_places=bool(regions),
@@ -448,6 +444,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             visa_letters=letters_to_send,
         ),
         "nav_application_count": application_count,
+        "nav_check_in": opens_check_in(snapshot.caps(), loc, *on_site),
         # Sport-wide: a committee member has the results desk before the first soccer league
         # exists.
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),

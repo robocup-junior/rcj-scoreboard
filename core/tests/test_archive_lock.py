@@ -222,6 +222,8 @@ LOCKED = frozenset(
         "tournament:volunteer_answer",
         "tournament:volunteer_withdraw",
         "tournament:onsite",  # check-ins and vouchers on the desk
+        "tournament:onsite_no_shows",
+        "tournament:onsite_no_show",
         "tournament:onsite_points",
         "tournament:applications_notice",
         "tournament:applications_notice_mail",

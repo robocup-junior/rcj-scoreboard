@@ -41,6 +41,7 @@
         <div>{% if delete_application_url %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% else %}The organizers delete it.{% endif %}</div>
       </div>
     {% endif %}
+    {% include "people/_earlier_no_shows.html" with person=stored_person %}
     {% if stored_person.earlier_tournaments %}<p class="small mb-2" data-earlier-tournaments>Volunteered before at {% for earlier in stored_person.earlier_tournaments %}{{ earlier.tournament.name }} ({{ earlier.tournament.start_date|date:"M Y" }}{% if earlier.roles %}: {{ earlier.roles|join:", " }}{% endif %}){% if not forloop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
     {% for marker in application_markers %}
       <div class="alert alert-warning py-2" role="status" data-application-marker>

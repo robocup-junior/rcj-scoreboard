@@ -60,6 +60,7 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.ProofFile",
         "core.VisaLetter",
         "core.OutboundEmail",
+        "core.NoShow",
     }
 )
 
@@ -88,6 +89,7 @@ _RETRACTABLE = (
 
 #: The on-site records (``core.people.onsite``) among the work checks.
 ONSITE_WORK = ("was checked in on site", "collected a food voucher")
+CALENDAR_WORK = "ran a calendar item that has started"
 
 
 class RetractRefused(Exception):
@@ -95,8 +97,10 @@ class RetractRefused(Exception):
     something unclassified points at them. The message says why."""
 
 
-def _work_checks():
-    """Recorded work relative to a Person queryset, shared by the desk and deletion checks."""
+def _work_checks(*, planned=True):
+    """Recorded work relative to a Person queryset, shared by the desk and deletion checks.
+    ``planned``: a seat on a match or calendar item whose start has passed counts as well. For a
+    no-show it does not: that they were planned is no sign that they came."""
     from core.people.onsite_models import Checkin, VoucherIssue
     from core.team_events.models import TeamEvent, TeamEventReferee, TeamEventUser
     from documents.models import Review
@@ -110,7 +114,7 @@ def _work_checks():
     tournament = OuterRef("tournament_id")
     started = timezone.now()
     live = ~Q(teamevent__status=TeamEvent.Status.CANCELLED) & Q(teamevent__starts_at__lte=started)
-    return {
+    checks = {
         # A match has no "running" status: one whose start has passed is under way or over.
         "refereed a match that has started or was played": Exists(
             MatchReferee.objects.filter(referee__person=person).filter(
@@ -119,11 +123,11 @@ def _work_checks():
                     Q(match__scheduled_start__lte=started)
                     & ~Q(match__status=Match.Status.CANCELLED)
                 )
+                if planned
+                else Q(match__status__in=Match.REPORTED_STATUSES)
             )
         ),
-        "ran a calendar item that has started": Exists(
-            TeamEventReferee.objects.filter(live, referee__person=person)
-        )
+        CALENDAR_WORK: Exists(TeamEventReferee.objects.filter(live, referee__person=person))
         | Exists(TeamEventUser.objects.filter(live, user=user, teamevent__tournament=tournament)),
         ONSITE_WORK[0]: Exists(Checkin.objects.filter(person=person)),
         ONSITE_WORK[1]: Exists(VoucherIssue.objects.filter(person=person)),
@@ -164,24 +168,27 @@ def _work_checks():
             Match.objects.filter(reported_by=user, stage__league__tournament=tournament)
         ),
     }
+    if not planned:
+        del checks[CALENDAR_WORK]
+    return checks
 
 
-def helped(person) -> list[str]:
-    """What is recorded under ``person``'s name, as short phrases (empty: nothing yet)."""
-    checks = _work_checks()
+def helped(person, *, planned=True) -> list[str]:
+    """What is recorded under ``person``'s name, as short phrases (empty: nothing yet);
+    ``planned``: :func:`_work_checks`."""
+    checks = _work_checks(planned=planned)
     flags = Person.objects.values_list(*checks.values()).get(pk=person.pk)
     return [reason for reason, recorded in zip(checks, flags, strict=True) if recorded]
 
 
-def deletable_application_ids(people) -> set[int]:
-    """The same rules as deletion_refusal, for a list of people shown together."""
-    candidates = [person.pk for person in people if retractable(person)]
-    if not candidates:
+def without_work(person_ids) -> set[int]:
+    """Those of ``person_ids`` with no work recorded, a planned seat aside (:func:`helped`)."""
+    if not person_ids:
         return set()
-    eligible = Person.objects.filter(pk__in=candidates).filter(
-        *(~check for check in _work_checks().values())
+    idle = Person.objects.filter(pk__in=person_ids).filter(
+        *(~check for check in _work_checks(planned=False).values())
     )
-    return set(eligible.values_list("pk", flat=True))
+    return set(idle.values_list("pk", flat=True))
 
 
 def retractable(person) -> bool:

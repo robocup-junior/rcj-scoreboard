@@ -4,16 +4,16 @@ caterer's counts.
 Check-in points follow the site library pattern of the scoring graphs (#665): a point without a
 tournament is one of the site's defaults, bundled in code (:data:`BUNDLED`) and loaded into an
 empty list; a tournament gets a copy of each (``source`` names it) the first time its organizers
-turn check-in on (``core.forms.application_rules``), then renames, adds and deletes its own.
+turn check-in on (``core.forms.application_settings``), then renames, adds and deletes its own.
 Changing the site's list later changes no tournament's copy.
 
-The desk (:func:`desk_rows`, Everyone's On site layout) lists the tournament's accepted
+The desk (:func:`desk_rows`, the page Check-in) lists the tournament's accepted
 volunteers for one day: where they were checked in, whether they arrived at all, their voucher of
 the day (only after the registration desk, :func:`registration_desk`), and whether they said
 they would help that day (a volunteer checked in outside their stated times
-is checked in all the same, with a warning). From the day after the first tournament day a
-volunteer who never arrived is offered for "Did not show up" (``core.people.retract``); nobody
-is ever marked by itself.
+is checked in all the same, with a warning). From the day after their first day a volunteer who
+never arrived is offered for "Mark as no-show" (``core.people.no_show``); nobody is ever marked
+by itself. The reminders to check in are in ``core.people.checkin_reminders``.
 
 The callers hold the tournament lock (``core.archive.lock_tournament``) for every write.
 """
@@ -31,7 +31,7 @@ from core.models.hours import tournament_tz
 from core.people.availability import day_picks, whole_day_hours
 from core.people.models import Person
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
-from core.people.retract import ONSITE_WORK, deletable_application_ids, helped
+from core.people.retract import ONSITE_WORK, helped, without_work
 
 #: The site's default points while its list is empty: (name, checked in each day).
 BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
@@ -108,10 +108,19 @@ def pick_day(tournament, value: str | None) -> datetime.date:
     return min(max(local_today(tournament), days[0]), days[-1])
 
 
-def no_show_offered(tournament, now=None) -> bool:
-    """Whether the desk offers "Did not show up" for those who never arrived: from the day after
-    the first tournament day, while check-in is on."""
-    return tournament.checkin_enabled and local_today(tournament, now) > tournament.start_date
+def first_day(tournament, picks) -> datetime.date:
+    """The first day a volunteer with ``picks`` (``day_picks``) helps on from the tournament's
+    first day, tear-down days included; that first day when they stated none. Set-up days do not
+    count: nobody can check in on them, so nothing says whether the volunteer came."""
+    return min(
+        (day for day in picks if day >= tournament.start_date), default=tournament.start_date
+    )
+
+
+def no_show_due(tournament, first, now=None) -> bool:
+    """Whether someone whose first day is ``first`` may be marked as a no-show: from the day
+    after it, while check-in is on."""
+    return tournament.checkin_enabled and local_today(tournament, now) > first
 
 
 def stated_hours(picks, day) -> tuple[bool | None, str]:
@@ -176,14 +185,19 @@ class DeskRow:
     voucher_offered: bool  # checked in at the registration desk, or check-in is off
     expected: bool | None  # stated they help that day; None: stated no days
     hours: str  # their hours that day when they help part of it
+    first_day: datetime.date  # the first day they help (:func:`first_day`)
 
 
 def no_show_ids(tournament, rows, now=None) -> set[int]:
-    """The volunteers of ``rows`` the desk offers "Did not show up" for (:func:`no_show_offered`):
-    who never arrived and whose application may be deleted. Only they are checked."""
-    if not no_show_offered(tournament, now):
-        return set()
-    return deletable_application_ids(row.person for row in rows if not row.arrived)
+    """The volunteers of ``rows`` the desk offers "Mark as no-show" for: who never arrived, whose
+    first day is over (:func:`no_show_due`) and who have no work recorded."""
+    return without_work(
+        [
+            row.person.pk
+            for row in rows
+            if not row.arrived and no_show_due(tournament, row.first_day, now)
+        ]
+    )
 
 
 def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
@@ -214,7 +228,8 @@ def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
     rows = []
     for person in people:
         person.tournament = tournament
-        expected, hours = stated_hours(day_picks(person, whole=whole), day)
+        picks = day_picks(person, whole=whole)
+        expected, hours = stated_hours(picks, day)
         rows.append(
             DeskRow(
                 person=person,
@@ -225,6 +240,7 @@ def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
                 or (desk is not None and (desk.pk, person.pk) in here),
                 expected=expected,
                 hours=hours,
+                first_day=first_day(tournament, picks),
             )
         )
     return rows
@@ -301,7 +317,7 @@ def onsite_delete_refusal(person) -> str | None:
         return None
     return (
         f"{person.full_name} {' and '.join(work)}, so they cannot be deleted. Take those back "
-        "on the On site desk first."
+        "on the page Check-in first."
     )
 
 
@@ -320,9 +336,8 @@ def catering_counts(tournament) -> tuple[list[tuple[str, int]], list[tuple[str, 
     with its count (most first), their own entries the same way (one row for all of a volunteer's
     entries, so "nut allergy, not even traces" stays together; alike in any case count together),
     how many stated any and how many are accepted."""
-    rows = Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED).values_list(
-        "dietary", "dietary_note"
-    )
+    people = Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED)
+    rows = people.order_by("pk").values_list("dietary", "dietary_note")
     labels = dict(Person.Diet.choices)
     counts, own, spelled, stated, total = Counter(), Counter(), {}, 0, 0
     for picked, note in rows:

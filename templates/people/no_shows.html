@@ -1,0 +1,37 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz ui %}
+{# The accepted volunteers who did not show up (core.views.onsite.NoShowsView). Needs tabs, rows, withdrawn (the status a no-show has until they apply again or get a role) and opens_people. #}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Check-in</h2>
+{% page_tabs tabs label="Check-in" %}
+{% if rows %}
+{% timezone tournament.timezone %}
+<p class="small mb-2">Undo accepts the volunteer again and gives their roles back. Matches, runs, calendar items and a bed that were freed stay free, and a place on the local organizing committee is not given back. If they applied again or got a role since, it only deletes the no-show. All times in {{ tournament.timezone }}.</p>
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack volunteer-table">
+    <thead><tr><th scope="col" class="col-name">Name</th><th scope="col" class="col-league">Marked</th><th scope="col" class="col-days">Told us in advance</th><th scope="col">Reason</th><th scope="col" class="col-action text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="stack-title">{% if opens_people %}{% include "people/_person_link.html" with person=row.person %}{% else %}{{ row.person.full_name }}{% endif %}</td>
+        <td data-label="Marked">{{ row.at|date:"D j M H:i" }}{% if row.by %}<div class="text-truncate" title="{{ row.by.email }}"><small class="text-muted">by {{ row.by.email }}</small></div>{% endif %}</td>
+        <td data-label="Told us in advance">{{ row.told_us|yesno:"Yes,No" }}</td>
+        <td data-label="Reason">{{ row.reason|linebreaksbr }}</td>
+        <td class="text-end stack-actions" data-label="">
+          <form method="post" class="d-inline" data-confirm="Undo the no-show of {{ row.person.full_name }}?{% if row.person.status != withdrawn %} This only deletes the record: their application stays as it is now.{% endif %}" data-confirm-label="Undo">
+            {% csrf_token %}
+            <input type="hidden" name="no_show" value="{{ row.pk }}">
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Undo<span class="visually-hidden">: {{ row.person.full_name }}</span></button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endtimezone %}
+{% else %}
+<p class="small text-muted">No no-shows.</p>
+{% endif %}
+{% endblock %}

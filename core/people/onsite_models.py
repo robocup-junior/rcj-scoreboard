@@ -1,5 +1,5 @@
 """On site (Shape 6): the check-in points of a tournament, who was checked in at each and when,
-and who collected a food voucher on which day.
+who collected a food voucher on which day, and who did not show up.
 
 A point without a tournament is one of the site's default points; a tournament's points are
 copies of them (``source``) that its organizers rename, add to and delete
@@ -17,6 +17,7 @@ from django.db import models
 from django.utils import timezone
 
 POINT_NAME_MAX = 60
+NO_SHOW_REASON_MAX = 1000
 
 
 class CheckinPoint(models.Model):
@@ -112,3 +113,28 @@ class VoucherIssue(models.Model):
 
     def __str__(self) -> str:
         return f"{self.person}: voucher of {self.day}"
+
+
+class NoShow(models.Model):
+    """An accepted volunteer did not show up (``core.people.no_show``): their application stays,
+    as withdrawn, and ``role_ids`` are the roles they gave up, to give back when it is undone."""
+
+    person = models.OneToOneField("core.Person", on_delete=models.CASCADE, related_name="no_show")
+    reason = models.TextField(max_length=NO_SHOW_REASON_MAX)
+    told_us = models.BooleanField("Told us in advance")
+    had_account = models.BooleanField(
+        default=False,
+        help_text="Without one it stays at this tournament, also once they have an account.",
+    )
+    at = models.DateTimeField(default=timezone.now)
+    by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    role_ids = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["-at", "-pk"]
+        verbose_name = "no-show"
+
+    def __str__(self) -> str:
+        return f"{self.person} did not show up"

@@ -29,6 +29,7 @@ _MY_MATCHES = Section("my_matches", "My schedule", "tournament:my_matches")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
 _MY_INTERVIEWS = Section("my_interviews", "My interviews", "interviews:my_interviews")
 _PEOPLE = Section("people", "People", "tournament:people")
+_CHECK_IN = Section("check_in", gettext_noop("Check-in"), "tournament:onsite")
 _VOLUNTEER_FORM = Section("volunteer_form", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
@@ -99,7 +100,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:role", _PEOPLE),
     ("tournament:qualification", _PEOPLE),
     ("tournament:application", _PEOPLE),
-    ("tournament:onsite", _PEOPLE),
+    ("tournament:onsite", _CHECK_IN),
     ("tournament:registration", _PEOPLE),
     ("tournament:visa_letters", _PEOPLE),
     ("tournament:accommodation", _PEOPLE),

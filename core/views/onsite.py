@@ -1,20 +1,21 @@
-"""On site (Shape 6) for those who manage all of a tournament's volunteers: the On site layout of
-Everyone that checks volunteers in and hands out food vouchers, the tournament's check-in
-points, the caterer's counts, and the site's default points (site admins). The rules are in
-``core.people.onsite``."""
+"""The page Check-in (Shape 6): the list that checks volunteers in and hands out food vouchers, the
+no-shows, the tournament's check-in points, the caterer's counts, and the site's default points
+(site admins). The rules are in ``core.people.onsite`` and ``core.people.no_show``."""
 
 from functools import cached_property
 
 from django.contrib import messages
 from django.db.models import Count
-from django.shortcuts import redirect
-from django.urls import reverse
-from django.views.generic import TemplateView, View
+from django.shortcuts import get_object_or_404, redirect
+from django.views.generic import TemplateView
 
 from core.calendar.hours import day_label, tournament_days
+from core.forms.no_show import NoShowForm
 from core.forms.onsite import CheckinPointForm
 from core.ids import parse_pk as _int
-from core.mixins import CapabilityRequiredMixin, SiteAdminRequiredMixin, TournamentLockedPostMixin
+from core.mixins import RoleRequiredMixin, SiteAdminRequiredMixin, TournamentLockedPostMixin
+from core.people import no_show
+from core.people.approvers import on_loc
 from core.people.models import Person, in_leagues
 from core.people.onsite import (
     OnsiteRefused,
@@ -26,14 +27,13 @@ from core.people.onsite import (
     load_bundled,
     next_position,
     no_show_ids,
-    no_show_offered,
     pick_day,
     points_of_day,
     registration_desk,
     take_voucher_back,
     undo_check_in,
 )
-from core.people.onsite_models import CheckinPoint
+from core.people.onsite_models import CheckinPoint, NoShow
 from core.roles import Cap
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
@@ -45,10 +45,10 @@ from core.web.saved_filters import (
 )
 from core.web.ui import tab_list
 
-#: core.web.saved_filters list key of the On site layout.
+#: core.web.saved_filters list key of the page Check-in.
 ONSITE_LIST = "onsite"
 
-#: The On site layout's "Show" filter: ``{key: (label, whether a row is shown)}``.
+#: Its "Show" filter: ``{key: (label, whether a row is shown)}``.
 SHOW = {
     "all": ("Everyone", lambda row: True),
     "expected": ("Said they help that day", lambda row: row.expected),
@@ -62,13 +62,12 @@ def _errors(form) -> str:
     return " ".join(error for errors in form.errors.values() for error in errors)
 
 
-def onsite_url(slug: str) -> str:
-    """Everyone's On site layout, where the desk is."""
-    return reverse("tournament:people", kwargs={"slug": slug}) + "?view=onsite"
+def no_shows(tournament):
+    return NoShow.objects.filter(person__tournament=tournament)
 
 
 def onsite_context(view) -> dict:
-    """What Everyone's On site layout (``people/_onsite.html``) needs, for ``view`` (Everyone):
+    """What the list of the page Check-in (``people/_onsite.html``) needs:
     one row per accepted volunteer with a cell per check-in point of the day and the day's food
     voucher (offered once they are checked in at the registration desk). ``day`` picks the day
     (today while the tournament runs; never saved); ``person`` (the Volunteer pick list),
@@ -81,8 +80,11 @@ def onsite_context(view) -> dict:
     rows = []
     if tournament.checkin_enabled or tournament.vouchers_enabled:
         rows = desk_rows(tournament, points, day, desk=desk)
-    names = {  # the e-mail tells two of the same name apart
-        str(row.person.pk): f"{row.person.full_name} ({row.person.email})" for row in rows
+    names = {  # the email tells two of the same name apart, for those who may see it
+        str(row.person.pk): f"{row.person.full_name} ({row.person.email})"
+        if view.runs
+        else row.person.full_name
+        for row in rows
     }
     spec = FilterSpec(
         key=ONSITE_LIST,
@@ -92,7 +94,7 @@ def onsite_context(view) -> dict:
             "show": lambda raw: raw if raw in SHOW and raw != "all" else None,
         },
         multi=frozenset({"person", "league"}),
-        carry=("view", "day"),
+        carry=("day",),
     )
     state = resolve_filters(request, tournament, spec)
     values = state.values
@@ -139,30 +141,21 @@ def onsite_context(view) -> dict:
             for i, point in enumerate(points)
         ],
         "vouchers": sum(row.voucher is not None for row in rows),
-        "no_show_offered": no_show_offered(tournament),
-        "no_show_ids": no_show_ids(tournament, shown),
+        "no_show_ids": no_show_ids(tournament, shown) if view.runs else set(),
     }
 
 
 class PeopleLayoutMixin:
-    """Everyone's layouts (table, grid, On site) for a view with ``is_host`` and ``sport``. The
-    On site layout is for organizers on the whole tournament, not on one sport's page."""
-
-    @cached_property
-    def onsite_offered(self) -> bool:
-        return self.is_host and not self.sport
+    """Everyone's layouts: table and grid."""
 
     @cached_property
     def layout(self) -> str:
-        view = self.request.GET.get("view")
-        if view == "onsite" and self.onsite_offered:
-            return "onsite"
-        return "grid" if view == "grid" else "table"
+        return "grid" if self.request.GET.get("view") == "grid" else "table"
 
     def layout_queries(self) -> dict[str, str]:
         """The current query under each layout, so switching keeps what was filtered."""
         queries = {}
-        for layout in ("table", "grid", "onsite"):
+        for layout in ("table", "grid"):
             params = self.request.GET.copy()
             params.pop("view", None)
             if layout != "table":
@@ -171,12 +164,31 @@ class PeopleLayoutMixin:
         return queries
 
 
-class _OnsiteMixin(CapabilityRequiredMixin):
-    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
+class _OnsiteMixin(TournamentLockedPostMixin, RoleRequiredMixin):
+    """The pages of Check-in, for those who manage all of a tournament's volunteers and the LOC
+    (``runs``). A POST checks their role again under the tournament lock."""
+
+    rechecks_rights = True
+    rights_read = ("runs",)
+    required_role = "the organizers and the local organizing committee"
+
+    @cached_property
+    def runs(self) -> bool:
+        return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps() or on_loc(
+            self.request.user, self.tournament
+        )
+
+    def has_required_role(self, user, tournament) -> bool:
+        return self.runs
 
     def onsite_tabs(self, active):
+        """The tabs of whoever ``runs`` it; a committee has the check-in list alone."""
+        if not self.runs:
+            return []
         tournament = self.tournament
-        spec = [("desk", "Desk", onsite_url(tournament.slug))]
+        spec = [("desk", "Check-in", self.url("tournament:onsite"))]
+        if tournament.checkin_enabled or no_shows(tournament).exists():
+            spec.append(("no_shows", "No-shows", self.url("tournament:onsite_no_shows")))
         if tournament.checkin_enabled:
             spec.append(("points", "Check-in points", self.url("tournament:onsite_points")))
         if tournament.asks_dietary:
@@ -184,14 +196,29 @@ class _OnsiteMixin(CapabilityRequiredMixin):
         return tab_list(active, spec)
 
 
-class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
-    """``on-site/``: what the On site layout of Everyone posts, a check-in, a voucher, or taking
-    one back, for one accepted volunteer (``person``) on ``day``; it returns to ``next``. GET
-    opens that layout. A point with a day of its own checks in on that day; the voucher is of
-    the picked day, and only for who is checked in at the registration desk."""
+class OnsiteDeskView(_OnsiteMixin, TemplateView):
+    """``on-site/``, the page Check-in: the accepted volunteers of one day. It posts a check-in, a
+    voucher, or taking one back, for one of them (``person``) on ``day``, and returns to ``next``.
+    A point with a day of its own checks in on that day; the voucher is of the picked day, and
+    only for who is checked in at the registration desk.
 
-    def get(self, request, *args, **kwargs):
-        return redirect(onsite_url(self.tournament.slug))
+    The league committees work here too, and see everyone, as any desk checks anyone in: names,
+    days, check-ins and vouchers, never contact details (``core.views.volunteer_groups``)."""
+
+    template_name = "people/onsite.html"
+    required_role = "the organizers, the local organizing committee and the league committees"
+
+    def has_required_role(self, user, tournament) -> bool:
+        return self.runs or Cap.VOLUNTEERS_MANAGE in self.staff.caps()
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            tabs=self.onsite_tabs("desk"),
+            runs=self.runs,
+            opens_people=Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps(),
+            **onsite_context(self),
+            **kwargs,
+        )
 
     def locked_post(self, request, *args, **kwargs):
         tournament = self.tournament
@@ -202,7 +229,7 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
         ).first()
         point = tournament.checkin_points.filter(pk=_int(post.get("point"))).first()
         day = pick_day(tournament, post.get("day"))
-        back = redirect(safe_next_url(request) or onsite_url(tournament.slug))
+        back = redirect(safe_next_url(request) or self.url("tournament:onsite"))
         if person is None:
             messages.error(request, "That volunteer is not on the list.")
             return back
@@ -284,7 +311,7 @@ class _PointsEditor:
             messages.error(request, _errors(form))
 
 
-class OnsitePointsView(TournamentLockedPostMixin, _OnsiteMixin, _PointsEditor, TemplateView):
+class OnsitePointsView(_OnsiteMixin, _PointsEditor, TemplateView):
     """``on-site/points/``: the tournament's check-in points. A point with check-ins cannot be
     deleted, nor moved to other days."""
 
@@ -308,6 +335,7 @@ class OnsiteCateringView(_OnsiteMixin, TemplateView):
     """``on-site/catering/``: what the caterer needs, as counts without names."""
 
     template_name = "people/onsite_catering.html"
+    http_method_names = ["get", "head", "options"]
 
     def get_context_data(self, **kwargs):
         context = {"tabs": self.onsite_tabs("catering")}
@@ -315,6 +343,70 @@ class OnsiteCateringView(_OnsiteMixin, TemplateView):
             counts, own, stated, total = catering_counts(self.tournament)
             context.update(counts=counts, own=own, stated=stated, total=total)
         return super().get_context_data(**context, **kwargs)
+
+
+class NoShowsView(_OnsiteMixin, TemplateView):
+    """``on-site/no-shows/``: the accepted volunteers who did not show up; POST undoes one."""
+
+    template_name = "people/no_shows.html"
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            tabs=self.onsite_tabs("no_shows"),
+            rows=no_shows(self.tournament).select_related("person", "by"),
+            withdrawn=Person.Status.WITHDRAWN,
+            opens_people=Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps(),
+            **kwargs,
+        )
+
+    def locked_post(self, request, *args, **kwargs):
+        found = no_shows(self.tournament).filter(pk=_int(request.POST.get("no_show")))
+        row = found.select_related("person__tournament", "person__user").first()
+        if row is None:
+            messages.error(request, "That no-show was undone already.")
+        else:
+            name = row.person.full_name
+            if no_show.undo(row, by=request.user):
+                messages.success(
+                    request,
+                    f"{name} is an accepted volunteer again, with their roles. If they were on "
+                    "the local organizing committee, add them there again.",
+                )
+            else:
+                messages.success(
+                    request, f"Deleted the no-show of {name}. Nothing else about them changed."
+                )
+        return redirect(self.url("tournament:onsite_no_shows"))
+
+
+class NoShowMarkView(_OnsiteMixin, TemplateView):
+    """``on-site/no-shows/<pk>/``: mark one volunteer as a no-show, with the reason."""
+
+    template_name = "people/no_show_mark.html"
+
+    @property
+    def person(self) -> Person:
+        return get_object_or_404(self.tournament.people, pk=self.kwargs["pk"])
+
+    def get_context_data(self, **kwargs):
+        person = self.person
+        kwargs.setdefault("form", NoShowForm())
+        return super().get_context_data(
+            person=person, confirm_refused=no_show.refusal(person), **kwargs
+        )
+
+    def locked_post(self, request, *args, **kwargs):
+        form = NoShowForm(request.POST)
+        if not form.is_valid():
+            return self.render_to_response(self.get_context_data(form=form))
+        person = self.person
+        try:
+            no_show.mark(person, by=request.user, **form.cleaned_data)
+        except no_show.NoShowRefused as exc:
+            messages.error(request, str(exc))
+            return redirect(self.url("tournament:onsite"))
+        messages.success(request, f"Marked {person.full_name} as a no-show.")
+        return redirect(self.url("tournament:onsite_no_shows"))
 
 
 class SiteCheckinPointsView(SiteAdminRequiredMixin, _PointsEditor, TemplateView):

@@ -82,6 +82,7 @@ __all__ = [
     "LeagueScoring",
     "MailTemplate",
     "Mailing",
+    "NoShow",
     "NotificationOptIn",
     "NotificationRecipientState",
     "NotificationSettings",
@@ -225,7 +226,7 @@ from core.people.models import (  # noqa: E402
     Role,
     RoleAssignment,
 )
-from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue  # noqa: E402
+from core.people.onsite_models import Checkin, CheckinPoint, NoShow, VoucherIssue  # noqa: E402
 from core.people.past_tournaments import PastTournament  # noqa: E402
 from core.people.profile import VolunteerProfile  # noqa: E402
 from core.people.qualifications import (  # noqa: E402
@@ -372,6 +373,12 @@ audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
 audit_register(CheckinPoint, tournament="tournament", unscoped_rows=True)
 audit_register(Checkin, tournament="person__tournament")
 audit_register(VoucherIssue, tournament="person__tournament")
+audit_register(
+    NoShow,
+    tournament="person__tournament",
+    mask_fields=["reason"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # Cvent system registration: a tournament record of the person (who sent and registered them).
 # Whether Cvent heard that they asked for a visa letter is masked, as their answer is.
 audit_register(

@@ -359,7 +359,7 @@
 @media (min-width: 761px) {
   .volunteer-table { table-layout: fixed; min-width: 980px; }
   .volunteer-table > tbody > tr > td { height: 70px; }
-  .volunteer-table > tbody > tr > td .pill:not(.support-icon) { padding-inline: 5px; white-space: nowrap; }
+  .volunteer-table > tbody > tr > td .pill:not(.support-icon, .no-show-flag) { padding-inline: 5px; white-space: nowrap; }
   .volunteer-table > :not(caption) > tr > * { padding-inline: 7px; }
   .volunteer-table .row-tick { width: 34px; padding-left: 12px; }
   .volunteer-table .col-name { width: 122px; }

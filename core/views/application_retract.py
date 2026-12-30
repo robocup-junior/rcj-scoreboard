@@ -108,8 +108,9 @@ def _tell(person) -> None:
 class ApplicationDeleteView(TournamentLockedPostMixin, _PersonScopedMixin, TemplateView):
     """``people/<pk>/delete-application/``: an organizer deletes an application for good, as
     retracted or as a no-show, and the marker is recorded (``delete_application``). Refused,
-    with the reason, when the person has helped or never applied. ``?kind=no_show`` (from the
-    On site desk) starts on "Did not show up"."""
+    with the reason, when the person has helped or never applied. ``?kind=no_show``
+    starts on "Did not show up". A volunteer who did not come to the tournament is marked
+    instead (``core.people.no_show``)."""
 
     template_name = "people/application_delete.html"
 

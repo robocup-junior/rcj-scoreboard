@@ -62,8 +62,9 @@ WRITERS: dict[str, str] = {
     "core.QualifyOverride": "soccer:place_override",
     "core.CalendarExportLink": "tournament:ical_link_create",
     "core.ApplicationMarker": "tournament:application_delete",
-    "core.Checkin": "tournament:onsite",  # the On site desk: Check in
-    "core.VoucherIssue": "tournament:onsite",  # the On site desk: Give voucher
+    "core.Checkin": "tournament:onsite",  # the page Check-in: Check in
+    "core.VoucherIssue": "tournament:onsite",  # the page Check-in: Give voucher
+    "core.NoShow": "tournament:onsite_no_show",
     "core.RegistrationCase": "tournament:registration",  # Cvent registration: Add, Mark registered
     "core.AccommodationRequest": "tournament:volunteer_accommodation",  # Save, I need no bed
     "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete

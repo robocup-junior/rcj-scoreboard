@@ -1,6 +1,6 @@
 """Volunteer application settings: the kind of event, draft reminders, registration and
 accommodation reminders, visa letters, the Symposium, the chat link and the On site switches
-(check-in, food vouchers). What the form asks and offers: ``core.forms.volunteer_form_settings``.
+(check-in and its reminders, food vouchers). What the form asks and offers: ``core.forms.volunteer_form_settings``.
 
 Whether visa letters are offered at all is the admins' to say; who sends them is the organizers'.
 A draft reminder waits at least a day. Turning check-in on gives a tournament without check-in
@@ -41,12 +41,15 @@ class ApplicationRulesForm(ModelForm):
             "symposium_enabled",
             "volunteer_chat_url",
             "checkin_enabled",
+            "checkin_reminder_before",
+            "checkin_reminder_at",
             "vouchers_enabled",
         )
         widgets = {
             "approval_mode": PickList(single=True, label="Kind of tournament"),
             "visa_letters_by": PickList(single=True, label="Who sends visa letters?"),
             "cvent_due_on": forms.DateInput(attrs={"type": "date"}),
+            "checkin_reminder_at": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
         }
 
     def __init__(self, *args, admin: bool, **kwargs):
