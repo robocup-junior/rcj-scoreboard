@@ -7,6 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
+        ('core', '0030_screenconfig_language'),
         ('soccer', '0003_match_comment_about'),
     ]
 
@@ -23,11 +24,14 @@ class Migration(migrations.Migration):
                 ('running', models.BooleanField()),
                 ('home', models.PositiveSmallIntegerField()),
                 ('away', models.PositiveSmallIntegerField()),
+                ('began_at', models.DateTimeField()),
                 ('seq', models.PositiveIntegerField()),
                 ('as_of', models.DateTimeField()),
                 ('lag', models.DurationField(null=True)),
                 ('last_seen', models.DateTimeField()),
                 ('sent_at', models.DateTimeField()),
+                ('away_team', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='core.team')),
+                ('home_team', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='core.team')),
                 ('match', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='live_state', to='soccer.match')),
             ],
             options={
@@ -50,6 +54,7 @@ class Migration(migrations.Migration):
                 ('seq', models.PositiveIntegerField()),
                 ('type', models.CharField(max_length=16)),
                 ('at', models.DateTimeField()),
+                ('lag', models.DurationField()),
                 ('data', models.JSONField()),
                 ('received_at', models.DateTimeField()),
                 ('payload', models.TextField()),

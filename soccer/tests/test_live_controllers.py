@@ -21,7 +21,7 @@ from core.tests.factories import (
 from soccer.api.auth import LIVE_RATE, LIVE_TOKEN_RATE
 from soccer.models import ControllerUpdate, LiveFeedToken, LiveState, Match, TeamAlias
 from soccer.publish.matches import set_visibility
-from soccer.services import live_feed
+from soccer.services import live_feed, live_push
 from soccer.services.live_events import possible_double_goals, set_clock
 from soccer.services.live_feed import MAX_BODY, confirm_final
 from soccer.services.live_timeline import timeline
@@ -284,6 +284,23 @@ def test_a_final_with_the_sides_swapped_saves_the_scoreboards_sides(client, feed
     assert (match.home_goals, match.away_goals) == (0, 3)
 
 
+@pytest.mark.parametrize("named", [True, False])
+def test_a_score_does_not_go_to_teams_that_the_match_got_later(client, feed, match, host, named):
+    teams = {"teams": sides(match)} if named else {}
+    score = {"score": {"home": 2, "away": 1}}
+    final = body(1, code=match.code, final=True, state="finished", **teams, **score)
+    assert send(client, feed[1], final).json()["final"] == "staged"
+    match.home_team = TeamFactory(league=match.stage.league)
+    match.save()
+    event = ControllerUpdate.objects.get(is_final=True)
+    assert not confirm_final(event, host=host)
+    assert "other teams" in event.final_note
+    assert live_push.states_of(match.stage.league.tournament) == []
+    if named:
+        later = body(2, code=match.code, **teams, **score)
+        assert send(client, feed[1], later).json()["status"] == "stored_unmatched"
+
+
 def test_the_referees_result_wins_over_a_feed_final(client, feed, match, host):
     payload = body(code=match.code, final=True, state="finished", score={"home": 2, "away": 1})
     assert send(client, feed[1], payload).json()["final"] == "staged"
@@ -440,6 +457,10 @@ def test_a_countdown_in_whole_seconds_stays_within_100_ms():
         set_clock(state, reading, at=sent_at, sent_at=sent_at, now=now)
         left = state.remaining_ms - (now - state.as_of) / ms
         assert abs(left - (300_000 - (now - BASE) / ms)) < 100
+    # A correction of the time played alone counts too.
+    corrected = reading | {"game_ms": 90_000}
+    set_clock(state, corrected, at=sent_at, sent_at=sent_at, now=now)
+    assert state.game_ms == 90_000
 
 
 @pytest.mark.sweep
@@ -543,6 +564,7 @@ def _phone_row(**over):
         "away": 0,
         "seq": 3,
         "as_of": now,
+        "began_at": now,
         "last_seen": now,
         "sent_at": now,
     } | over

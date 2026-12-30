@@ -185,7 +185,7 @@ def only_what_the_caller_may_see(queryset, staff, leagues):
     return queryset.exclude(visibility=Visibility.INTERNAL, stage__league_id__in=hidden)
 
 
-def _swapped(match, home_id, away_id) -> bool:
+def swapped(match, home_id, away_id) -> bool:
     """Whether the published teams are not the ones that play. A published placeholder ("Winner
     of SF1") resolved to the team that played is no swap."""
     return any(
@@ -197,7 +197,7 @@ def _swapped(match, home_id, away_id) -> bool:
 def another_team_played(match) -> bool:
     """A published match whose score belongs to teams the public does not see in it."""
     snap = match.published_snapshot
-    return snap is not None and _swapped(match, snap.get("home_team"), snap.get("away_team"))
+    return snap is not None and swapped(match, snap.get("home_team"), snap.get("away_team"))
 
 
 def cancelled_in_public(match) -> bool:
@@ -253,7 +253,7 @@ def published_view(matches) -> list:
         view.home_placeholder = snap.get("home_placeholder", "")
         view.away_placeholder = snap.get("away_placeholder", "")
         view.hide_placeholders = bool(snap.get("hide_placeholders"))
-        if view.status in match.REPORTED_STATUSES and _swapped(
+        if view.status in match.REPORTED_STATUSES and swapped(
             match, view.home_team_id, view.away_team_id
         ):
             view.status = match.Status.SCHEDULED

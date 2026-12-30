@@ -4,6 +4,7 @@ import asyncio
 import json
 
 import pytest
+from a2wsgi import WSGIMiddleware
 from django.core.cache import cache
 from django.db import connection
 from django.urls import reverse
@@ -168,7 +169,7 @@ class TestInDjango:
     def test_a_request_that_stalls_gives_its_thread_back(
         self, application, raw, monkeypatch, trickles
     ):
-        monkeypatch.setattr("rcj_scoreboard.asgi.BODY_SILENCE", 0.2)
+        monkeypatch.setattr("rcj_scoreboard.asgi.SILENCE", 0.2)
         part = {"type": "http.request", "body": b" ", "more_body": True}
         parts = [part]
         scope = {
@@ -204,6 +205,32 @@ class TestInDjango:
 
         asyncio.run(scenario())
         assert sent[0]["status"] == 500
+
+
+def test_a_visitor_who_stops_reading_gives_the_thread_back(application, monkeypatch):
+    def django(environ, start_response):
+        start_response("200 OK", [])
+        return iter([b"x"] * 50)
+
+    monkeypatch.setattr("rcj_scoreboard.asgi.SILENCE", 0.2)
+    monkeypatch.setattr("rcj_scoreboard.asgi.pages", WSGIMiddleware(django, workers=1))
+    scope = {"type": "http", "http_version": "1.1", "method": "GET", "path": "/"}
+    scope |= {"query_string": b"", "headers": []}
+    read = []
+
+    async def stalls(message):
+        await asyncio.Event().wait()
+
+    async def reads(message):
+        read.append(message)
+
+    async def scenario():
+        async with asyncio.timeout(10):
+            await application(scope, asyncio.Event().wait, stalls)
+            await application(scope, asyncio.Event().wait, reads)
+
+    asyncio.run(scenario())
+    assert len(read) == 52
 
 
 def answers(status, body, seen=None, headers=()):

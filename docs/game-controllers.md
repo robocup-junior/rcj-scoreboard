@@ -64,17 +64,17 @@ Browser tools can call the API from any origin.
 |---|---|
 | `event_id` | `<session>-<seq>`. The session is any text that is new each time the controller starts, for example its name and a random part. |
 | `seq` | goes up with every update of the session |
-| `sent_at` | the controller's time at the moment it read the match clock, ISO 8601 with milliseconds, not before the year 2000. Only its steady run matters; it need not be the right time. |
+| `sent_at` | the controller's time at the moment it read the match clock, ISO 8601 with milliseconds, not before the year 2000. Set the computer's clock before the match: when a controller restarts or a second one goes on with a match, the scoreboard keeps the update with the later time. |
 | `subject.match_id` | the `id` of the loaded match |
-| `subject.teams` | who plays on the controller's home and away side. The scoreboard turns the score round if the sides are swapped. |
+| `subject.teams` | who plays on the controller's home and away side. The scoreboard turns the score round if the sides are swapped. If the match got other teams meanwhile, the update waits on the Live feed page until an organizer assigns it. |
 | `state` | `pre`, `running`, `paused`, `half_time` or `finished` |
 | `period` | free text. Words such as `second`, `extra`, `overtime`, `shootout` and `penalty` decide which period the pages show. |
-| `clock` | seconds, with fractions if the controller has them; either value may be missing. With whole seconds, send an update when the clock starts: the scoreboard then counts from that moment and stays within 100 ms. |
+| `clock` | seconds, with fractions if the controller has them; either value may be missing. Round a whole `elapsed_s` down and a whole `remaining_s` up. With whole seconds, send an update when the clock starts: the scoreboard then counts from that moment and stays within 100 ms. |
 | `score` | the goals without a penalty shoot-out |
 | `final` | `true` when the match is decided. Organizers see it once, also if the controller goes on sending the same final state. |
 | `detail` | anything else, stored as sent. Shoot-out goals go into `detail.shootout`: `{"home": 3, "away": 2}`. |
 
-No separate events are needed for goals or the clock. The scoreboard compares each state with the one before and logs what changed: goals, removed goals, clock starts and stops, changes of period and the end of the match. If an update is lost, the next one makes up for it. So a controller only has to send its newest state again after a failure, not the ones it missed. The exception is the `final` update: send it again until it is answered.
+No separate events are needed for goals or the clock. The scoreboard compares each state with the one before and logs what changed: goals, removed goals, clock starts and stops, changes of period and the end of the match. If an update is lost, the next one makes up for it. So a controller only has to send its newest state again after a failure, not the ones it missed. After a restart in a match, it sends nothing until it has the score back, because a score of 0:0 counts as goals removed. The exception is the `final` update: send it again until it is answered.
 
 For the next match, load it and send its `match_id`. After a match has a result, updates no longer change its live score.
 

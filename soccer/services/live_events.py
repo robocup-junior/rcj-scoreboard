@@ -22,11 +22,12 @@ from auditlog.models import LogEntry
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q, Subquery
+from django.db.models import Exists, F, Min, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from core.activity.audit import log_bulk
 from soccer.models import LiveEvent, LiveState, Match
+from soccer.models.live import CONTROLLER_KEY
 from soccer.services.match_writes import parse_device_time
 
 VERSION = 1
@@ -336,7 +337,7 @@ def store_events(match, batch, checked, now) -> list[dict]:
             results.append({"id": item.id, "status": "rejected", "reason": item.reason})
         elif item.event.event_id not in known:
             known[item.event.event_id] = item.event.payload
-            item.event.received_at = received_at
+            item.event.received_at, item.event.lag = received_at, now - batch.sent_at
             fresh.append(item.event)
             results.append({"id": item.id, "status": "accepted"})
         elif known[item.event.event_id] == item.event.payload:
@@ -362,7 +363,8 @@ def _logged_changes(event):
 
 
 def _follow(match, batch, fresh, now):
-    """Move the live state to the newest event of the run it follows; a new run takes over."""
+    """Move the live state to the newest event of the run it follows. A new run takes over, but
+    not one that began earlier: its phone was offline while another one started."""
     # Locked: heartbeats write to it without the tournament lock.
     states = LiveState.objects.select_for_update().filter(match=match)
     state = states.first()
@@ -376,8 +378,21 @@ def _follow(match, batch, fresh, now):
         run = (event.key, event.run)
         if run not in seen:
             seen.add(run)
-            state = LiveState(pk=state.pk if state else None, match=match)
-            state.key, state.run, state.seq = event.key, event.run, 0
+            if (
+                state is None
+                or state.source == LiveState.Source.CONTROLLER
+                or event.server_at >= state.began_at
+            ):
+                state = LiveState(
+                    pk=state.pk if state else None,
+                    match=match,
+                    key=event.key,
+                    run=event.run,
+                    seq=0,
+                    began_at=event.server_at,
+                    home_team_id=match.home_team_id,
+                    away_team_id=match.away_team_id,
+                )
         if run != (state.key, state.run) or event.seq <= state.seq:
             continue
         state.seq = event.seq
@@ -394,6 +409,13 @@ def _follow(match, batch, fresh, now):
         return
     state.home, state.away = newest.home, newest.away
     state.save()
+
+
+def _same_length(state, game_ms, remaining_ms) -> bool:
+    """Whether the time played and the time left still add up: else one of them was corrected."""
+    if not game_ms or remaining_ms is None:
+        return True  # one of them is not sent
+    return abs(state.game_ms + state.remaining_ms - game_ms - remaining_ms) < 1000
 
 
 def set_clock(state, reading, *, at, sent_at, now):
@@ -418,6 +440,7 @@ def set_clock(state, reading, *, at, sent_at, now):
         and reading["running"]
         and state.game_stage == reading["game_stage"]
         and (state.remaining_ms is None) == (remaining_ms is None)
+        and _same_length(state, game_ms, remaining_ms)
     ):
         # Not every controller sends both (SSL only the time left, MSL only the time played).
         shown = game_ms if remaining_ms is None else -remaining_ms
@@ -536,6 +559,27 @@ def continued_runs(**events) -> dict[tuple, int]:
     return known
 
 
+def replaced_runs(**events) -> dict[tuple, int]:
+    """``continued_runs``, and before them the runs of other phones with a goal that came only
+    after the followed run had begun: the referee started again without it."""
+    known = continued_runs(**events)
+    missed = (
+        LiveEvent.objects.filter(
+            ~Q(key=F("match__live_state__key")),
+            received_at__gt=F("match__live_state__began_at"),
+            type__in=("goal", "goal_removed"),
+            **events,
+        )
+        .exclude(key__startswith=CONTROLLER_KEY)
+        .values_list("match", "key", "run")
+        .annotate(first=Min("seq"))
+        .order_by("first")
+    )
+    for *run, first in missed:
+        known.setdefault(tuple(run), first - 1)
+    return known
+
+
 def of_runs(runs) -> Q:
     """The events of these ``(match, key, run)``; for no runs it filters nothing."""
     found = Q()
@@ -577,7 +621,7 @@ def late_goals(tournament) -> list[Match]:
     The server cannot know whether the referee added them on the other phone. A later result that
     differs from that phone's score was decided by somebody, so the match leaves the list.
     """
-    known = continued_runs(match__stage__league__tournament=tournament)
+    known = replaced_runs(match__stage__league__tournament=tournament)
     if not known:
         return []
     late = defaultdict(list)

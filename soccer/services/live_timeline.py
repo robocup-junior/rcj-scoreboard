@@ -11,7 +11,7 @@ from django.db.models import Q
 
 from soccer.models import LiveEvent, LiveState, Match
 from soccer.models.live import CONTROLLER_KEY
-from soccer.services.live_events import continued_runs, of_runs
+from soccer.services.live_events import of_runs, replaced_runs
 
 _SHOWN = ("goal", "goal_removed", "stage_change", "takeover", "match_end")
 
@@ -36,7 +36,11 @@ def goal_text(event, match) -> str:
 
 
 def clock(event) -> str:
-    minutes, seconds = divmod(event.game_ms // 1000, 60)
+    return _minutes(event.game_ms)
+
+
+def _minutes(ms) -> str:
+    minutes, seconds = divmod(ms // 1000, 60)
     return f"{minutes}:{seconds:02d}"
 
 
@@ -46,15 +50,15 @@ def _text(event, match, phone):
     if event.type == "takeover":
         return f"Phone {phone} takes over"
     if event.type == "clock_start":
-        return "Start"
+        return "Start" if phone in (None, 1) else f"Phone {phone} starts"
     if event.type == "match_end":
         return "Ended early" if event.data.get("reason") == "ended_early" else "Full time"
     return event.get_game_stage_display()
 
 
 def timeline(match) -> list[Moment]:
-    """The run that the live score follows, after the runs it goes on with. Each in the order of
-    its events, as the clocks of two phones need not agree.
+    """The run that the live score follows, after the runs it replaced. Each in the order of its
+    events, as a late goal belongs to its own phone.
 
     A game controller goes on with its match through every restart, which is a run of its own.
     """
@@ -65,7 +69,7 @@ def timeline(match) -> list[Moment]:
     if state.source == LiveState.Source.CONTROLLER:
         followed, place = Q(match=match, key__startswith=CONTROLLER_KEY), attrgetter("pk")
     else:
-        known = continued_runs(match=match)
+        known = replaced_runs(match=match)
         runs = [*reversed(known), (match.pk, state.key, state.run)]
         phones = {key: number for number, key in enumerate(dict.fromkeys(r[1] for r in runs), 1)}
         followed = of_runs(runs)
@@ -76,22 +80,27 @@ def timeline(match) -> list[Moment]:
     events = LiveEvent.objects.filter(
         followed, Q(type__in=_SHOWN) | Q(type="clock_start", game_ms=0)
     ).defer("payload", "signature")
-    moments, started = [], False
+    # A controller that sends only the time left (SSL).
+    counts_down = not phones and not any(event.game_ms for event in events)
+    moments, started = [], set()
     for event in sorted(events, key=place):
         if event.type == "clock_start":
-            if started:
+            run = event.run if phones else None
+            if run in started:
                 continue
-            started = True
+            started.add(run)
         is_goal = event.type in ("goal", "goal_removed")
         late = is_goal and event.seq > known.get((match.pk, event.key, event.run), event.seq)
         phone = phones.get(event.key)
         moments.append(
             Moment(
-                at=event.at,
+                at=event.server_at,
                 text=_text(event, match, phone),
                 home=event.home,
                 away=event.away,
-                clock=clock(event),
+                clock=(
+                    f"{_minutes(event.remaining_ms or 0)} left" if counts_down else clock(event)
+                ),
                 phone=phone,
                 arrived=event.received_at if late else None,
             )

@@ -6,6 +6,7 @@ from django.core.cache import cache
 from core.tests.factories import FieldFactory, TeamFactory
 from soccer.models import ControllerUpdate, LiveState
 from soccer.services import live_push
+from soccer.services.live_timeline import timeline
 from soccer.tests.factories import MatchFactory
 from soccer.tests.live_controller import fixture, mint, send, staged_then_confirmed
 
@@ -54,6 +55,7 @@ def test_ssl_game_controller_draw_after_a_shootout(client, feed, stage, host):
         clocks.append((state["down"], state["left"]))
     # It never sends the time played, so the pages count down.
     assert clocks == [(True, 300_000), (True, 299_000), (True, 0)]
+    assert {moment.clock[-4:] for moment in timeline(match)} == {"left"}
     assert list(live_push.playing_now(stage.league.tournament)) == [match.pk]
     assert result["final"] == "staged"
     match = staged_then_confirmed(match, host)

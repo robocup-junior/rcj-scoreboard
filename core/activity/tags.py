@@ -577,7 +577,7 @@ def _token_event(action: int, changes: Mapping, state: Mapping) -> str | None:
 
 def _live_event(action, changes, state):
     """The clock, the periods and the robots of a match; not its goals."""
-    if state.get("type") in ("goal", "goal_removed", "takeover"):
+    if state.get("type") in ("goal", "goal_removed", "goals_confirmed", "takeover"):
         return None
     return "game_state"
 

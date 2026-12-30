@@ -41,6 +41,7 @@ from soccer.publish.snapshot import (
     cancelled_in_public,
     field_in_public,
     published_view,
+    swapped,
 )
 from soccer.services import live_events, live_push
 from soccer.services.match_writes import (
@@ -336,6 +337,14 @@ def _check_limits(token: LiveFeedToken, match: Match):
         raise OutsideToken("this match is on another field than the token's")
 
 
+def _names_others(match: Match, refs: list[TeamRef]) -> bool:
+    """Whether the controller plays with teams that are not in the match: it got others after the
+    controller loaded it. Names that are not known here say nothing."""
+    known = [team_in_league(match.stage.league, ref) for ref in refs]
+    sides = (match.home_team_id, match.away_team_id)
+    return any(team is not None and team.pk not in sides for team in known)
+
+
 def _sides(match: Match, refs: list[TeamRef], *, unknown: bool) -> bool:
     """Whether the controller's home is the scoreboard's away team; ``unknown`` when its team
     names do not say."""
@@ -350,8 +359,8 @@ def _sides(match: Match, refs: list[TeamRef], *, unknown: bool) -> bool:
 def resolve(token: LiveFeedToken, body: Body) -> Resolved:
     """The contract's order: the ``match_id`` the controller loaded, or a ``match_code``; else the
     token's league + field + teams picks the earliest scheduled match; else nothing (stored
-    unmatched). A named match that is not there is not replaced by another one of the same teams:
-    that one would get its result.
+    unmatched). A named match that is not there, or has other teams, is not replaced by another
+    one of the same teams: that one would get its result.
 
     Raises ``OutsideToken`` when what the body names is outside the token's league or field.
     """
@@ -366,6 +375,8 @@ def resolve(token: LiveFeedToken, body: Body) -> Resolved:
         if match is None:
             return Resolved()
         _check_limits(token, match)
+        if _names_others(match, body.teams):
+            return Resolved()
         return Resolved(match=match, swapped=_sides(match, body.teams, unknown=False))
 
     named_field = _field_named(token, body.field_name)
@@ -582,8 +593,13 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, swapped: bool, n
         "away": before.away if away is None else away,
     }
     state = row or LiveState(match=match, source=LiveState.Source.CONTROLLER, running=False)
-    if (state.key, state.run) != (key, run):
+    is_new = (state.key, state.run) != (key, run)
+    if is_new:
         state.key, state.run, state.lag = key, run, None  # another clock
+        state.began_at = body.arrived
+    if is_new or body.teams:
+        # Named teams are the match's, or a person said so (``_ingest``).
+        state.home_team_id, state.away_team_id = match.home_team_id, match.away_team_id
     state.home, state.away, state.seq = score["home"], score["away"], _last_seq(match, key, run)
     live_events.set_clock(state, reading, at=body.clock_at, sent_at=body.clock_at, now=body.arrived)
     after = LiveState(**reading, **score)
@@ -596,7 +612,9 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, swapped: bool, n
             seq=seq,
             type=event_type,
             data=data,
-            at=body.sent_at,
+            # A controller's clock need not be right; its events are not kept back either.
+            at=min(body.clock_at + state.lag, body.arrived),
+            lag=datetime.timedelta(0),
             received_at=now,
             **reading,
             **score,
@@ -646,6 +664,8 @@ def _kept(token: LiveFeedToken, row: ControllerUpdate | None, body: Body) -> Res
     if not _same_subject(row, body) or row.match is None:
         return None
     match = row.match
+    if row.handled_by_id is None and _names_others(match, body.teams):
+        return None
     _check_limits(token, match)
     return Resolved(match=match, swapped=_sides(match, body.teams, unknown=row.swapped))
 
@@ -823,6 +843,14 @@ def _stage(event: ControllerUpdate, note: str):
     )
 
 
+def _played_by_others(event: ControllerUpdate, match: Match) -> bool:
+    body, _ = parse(event.payload)
+    if body.teams:
+        return _names_others(match, body.teams)
+    live = LiveState.objects.filter(match=match).first()
+    return live is not None and swapped(match, live.home_team_id, live.away_team_id)
+
+
 def confirm_final(event: ControllerUpdate, *, host) -> bool:
     """A host saves a staged final soccer score as the match result, unless one is there.
 
@@ -843,6 +871,9 @@ def confirm_final(event: ControllerUpdate, *, host) -> bool:
         return False
     if home is None or away is None:
         _stage(event, "The final update has no score.")
+        return False
+    if event.handled_by_id is None and _played_by_others(event, match):
+        _stage(event, "The match has other teams now than when it was played.")
         return False
     if event.swapped:
         home, away = away, home
