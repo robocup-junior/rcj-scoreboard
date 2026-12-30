@@ -246,7 +246,7 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(
     tournament = world[0]
     referee = RefereeFactory(tournament=tournament)
     response = referee_post(host_client, referee, notify="on", notify_consent="on", email="")
-    assert response.status_code == 400, "no e-mail"
+    assert response.status_code == 400, "no email"
     assert not NotificationOptIn.objects.exists()
 
     settings_on(tournament)

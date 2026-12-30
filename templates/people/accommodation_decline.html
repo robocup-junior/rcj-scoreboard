@@ -8,7 +8,7 @@
 <p class="small mb-1"><a href="{{ back }}">Accommodation</a></p>
 <h2 class="h4 mb-3">Decline the bed of {{ bed.person.full_name }}</h2>
 {% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
-{% card title="E-mail to the volunteer" id="bed-decline" %}
+{% card title="Email to the volunteer" id="bed-decline" %}
   <p class="card-intro">Asked for {{ nights|default:"no night" }}. <span class="pill {{ pill.0 }}">{{ pill.1 }}</span> Nothing is declined until you choose one of the buttons. The application stays as it is.</p>
   <form method="post" action="{% url 'tournament:accommodation_decline' slug=tournament.slug pk=bed.person.pk %}" id="bed-decline-form">
     {% csrf_token %}
@@ -16,7 +16,7 @@
     <input type="hidden" name="token" value="{{ token }}">
     <div class="mb-2">
       <label class="form-label" for="bed-decline-to">To</label>
-      <input class="form-control" id="bed-decline-to" value="{{ to|default:'No e-mail address' }}" readonly>
+      <input class="form-control" id="bed-decline-to" value="{{ to|default:'No email address' }}" readonly>
     </div>
     <div class="mb-2">
       <label class="form-label" for="bed-decline-subject">Subject</label>
@@ -25,11 +25,11 @@
     <div class="mb-2">
       <label class="form-label" for="bed-decline-body">Text</label>
       <textarea class="form-control font-monospace" id="bed-decline-body" name="body" lang="{{ language }}" rows="10" required aria-describedby="bed-decline-body-help">{{ body }}</textarea>
-      <div class="form-text" id="bed-decline-body-help">The default text from Messages, Templates: Bed declined. A change here is only for this e-mail.{% if language_name %} It is written in {{ language_name }}.{% endif %}</div>
+      <div class="form-text" id="bed-decline-body-help">The default text from Messages, Templates: Bed declined. A change here is only for this email.{% if language_name %} It is written in {{ language_name }}.{% endif %}</div>
     </div>
     {% card_actions %}
       {% if to %}<button class="btn btn-danger" type="submit" form="bed-decline-form" name="action" value="send">Decline and send</button>{% endif %}
-      <button class="btn btn-outline-danger" type="submit" form="bed-decline-form" name="action" value="skip" formnovalidate>Decline without an e-mail</button>
+      <button class="btn btn-outline-danger" type="submit" form="bed-decline-form" name="action" value="skip" formnovalidate>Decline without an email</button>
       <a class="btn" href="{{ back }}">Cancel</a>
     {% endcard_actions %}
   </form>

@@ -26,7 +26,7 @@
     {% if form.stale %}<fieldset disabled>{% endif %}
     {% translate "Account" as account_title %}
     {% card title=account_title id="account" heading=2 %}
-      <dl class="kv mb-0"><dt>{% translate "E-mail address" %}</dt><dd>{{ user.email }}</dd></dl>
+      <dl class="kv mb-0"><dt>{% translate "Email address" %}</dt><dd>{{ user.email }}</dd></dl>
     {% endcard %}
     {% translate "About you" as about_title %}
     {% card title=about_title id="about-you" heading=2 %}

@@ -135,7 +135,7 @@ def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
     url = _archive_url(tournament)
     SiteSettings(archive_deletes_data=False).save()
     keeps = (
-        '2 enquiries from volunteers without "Retain my data" and 3 e-mails sent to volunteers'
+        '2 enquiries from volunteers without "Retain my data" and 3 emails sent to volunteers'
         ' without "Retain my data".'
     )
     page = host_client.get(url)
@@ -164,7 +164,7 @@ def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
         '"Retain my data". 1 of them still waits for an answer.'
     ) in text
     assert (
-        'Archiving deletes 3 e-mails sent to volunteers who didn\'t tick "Retain my data".' in text
+        'Archiving deletes 3 emails sent to volunteers who didn\'t tick "Retain my data".' in text
     )
     box = page.split('id="archive-enquiry-list"', 1)[1].split("</table>", 1)[0]
     for subject in ("Parking at the venue", "Where is the hotel"):
@@ -190,7 +190,7 @@ def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
 
     said = " ".join(m.message for m in response.context["messages"])
     assert 'Deleted 2 enquiries from volunteers who did not tick "Retain my data".' in said
-    assert 'Deleted 3 e-mails sent to volunteers who did not tick "Retain my data".' in said
+    assert 'Deleted 3 emails sent to volunteers who did not tick "Retain my data".' in said
     assert set(Enquiry.objects.all()) == {scene.kept, scene.unlinked, scene.elsewhere}
     gone = [scene.waiting.pk, scene.answered.pk]
     assert not EnquiryMessage.objects.filter(enquiry_id__in=gone).exists()

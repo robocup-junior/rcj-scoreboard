@@ -28,7 +28,7 @@ def test_only_volunteers_on_an_older_text_get_it_once_and_only_when_sent(
 
     page = host_client.get(_url(public_tournament, "applications_form"))
     assert page.context["notice_mail_count"] == 1
-    assert "E-mail 1 volunteer" in page.content.decode()
+    assert "Email 1 volunteer" in page.content.decode()
 
     for _ in range(2):
         host_client.post(_url(public_tournament, "applications_notice_mail"))

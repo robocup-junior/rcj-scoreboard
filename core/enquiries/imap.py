@@ -47,7 +47,7 @@ class Mailbox:
     def _search(self, *criteria: str) -> list[bytes]:
         status, data = self._connection.uid("SEARCH", None, *criteria)
         if status != "OK":
-            raise MailboxError("The mailbox did not list its unread e-mails.")
+            raise MailboxError("The mailbox did not list its unread emails.")
         return (data[0] or b"").split()
 
     def unread_uids(self) -> list[bytes]:
@@ -98,12 +98,12 @@ def open_mailbox(account: Account):
             account.host, account.port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT
         )
     except OSError, imaplib.IMAP4.error:
-        raise MailboxError("Could not reach the e-mail server.") from None
+        raise MailboxError("Could not reach the email server.") from None
     try:
         try:
             connection.login(account.user, account.password)
         except OSError, imaplib.IMAP4.error:
-            raise MailboxError("The e-mail server refused the sign-in.") from None
+            raise MailboxError("The email server refused the sign-in.") from None
         try:
             status, _ = connection.select(account.folder)
         except OSError, imaplib.IMAP4.error:
@@ -113,7 +113,7 @@ def open_mailbox(account: Account):
         try:
             yield Mailbox(connection, account)
         except OSError, imaplib.IMAP4.error:
-            raise MailboxError("The e-mail server stopped answering.") from None
+            raise MailboxError("The email server stopped answering.") from None
     finally:
         with suppress(OSError, imaplib.IMAP4.error):
             connection.logout()

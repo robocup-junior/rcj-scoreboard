@@ -68,7 +68,7 @@
     {% endcard %}
 
     {% card title="Privacy notice" id="applications-notice" %}
-      <p class="card-intro">Volunteers confirm this text when they send their application. Leave the field empty to show the site's notice. Every saved text is kept: a volunteer's page names the one they confirmed and offers a newer one to confirm. Nobody gets an e-mail about a change unless you send it below.</p>
+      <p class="card-intro">Volunteers confirm this text when they send their application. Leave the field empty to show the site's notice. Every saved text is kept: a volunteer's page names the one they confirmed and offers a newer one to confirm. Nobody gets an email about a change unless you send it below.</p>
       <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
         {% csrf_token %}
         {# Refused settings show this page at an address that only takes posts. #}
@@ -88,14 +88,14 @@
       {% endif %}
       <div class="border-top mt-3 pt-3" data-notice-mail>
         {% if notice_mail_count %}
-          <p class="mb-2">{{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }} confirmed an older text and {{ notice_mail_count|pluralize:"has,have" }} not had an e-mail about this one. The e-mail is the text Privacy notice changed, under Messages, Templates; it links their page "Your data".</p>
+          <p class="mb-2">{{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }} confirmed an older text and {{ notice_mail_count|pluralize:"has,have" }} not had an email about this one. The email is the text Privacy notice changed, under Messages, Templates; it links their page "Your data".</p>
           <form method="post" action="{% url 'tournament:applications_notice_mail' slug=tournament.slug %}">
             {% csrf_token %}
             {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
-            <button class="btn btn-sm btn-outline-primary" type="submit">E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}</button>
+            <button class="btn btn-sm btn-outline-primary" type="submit">Email {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}</button>
           </form>
         {% else %}
-          <p class="text-muted mb-0">No volunteer needs an e-mail about the notice: none confirmed an older text, or each has had one about this text.</p>
+          <p class="text-muted mb-0">No volunteer needs an email about the notice: none confirmed an older text, or each has had one about this text.</p>
         {% endif %}
       </div>
     {% endcard %}
@@ -106,7 +106,7 @@
         <li><a href="{% url 'tournament:qualifications' slug=tournament.slug %}">Qualifications</a>: questions of your own under "About you"</li>
         <li><a href="{% url 'tournament:applications_settings' slug=tournament.slug %}#applications-rules">Settings</a>: who sends visa letters, who decides, and the draft reminder</li>
         <li><a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a>: their names and descriptions</li>
-        <li><a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Message templates</a>: the e-mails volunteers get</li>
+        <li><a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Message templates</a>: the emails volunteers get</li>
       </ul>
     {% endcard %}
   </div>

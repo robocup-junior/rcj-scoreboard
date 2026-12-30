@@ -3,11 +3,11 @@
   <div class="alert alert-info py-2" data-application-steps>
     {% if person.hold %}Held until {{ person.hold.until|date:"j M, H:i T" }}. {% if person.hold.side %}{{ person.hold.side }} approved. {% endif %}{% if person.can_approve %}You can confirm now or veto.{% else %}It waits for {{ person.hold.waits_for }}.{% endif %}
     {% elif person.can_approve %}This application waits for approval.
-    {% elif approval.open_notice %}Vetoed. The rejection e-mail is not sent yet.
+    {% elif approval.open_notice %}Vetoed. The rejection email is not sent yet.
     {% elif person.can_lift %}Vetoed. They cannot apply again unless the veto is lifted.{% endif %}
     {% include "people/_approval_actions.html" with actions_class="ms-2" %}
     {% if approval.open_notice %}
-      <a class="btn btn-sm btn-outline-secondary ms-2" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
+      <a class="btn btn-sm btn-outline-secondary ms-2" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the email</a>
     {% endif %}
   </div>
 {% endif %}
@@ -35,6 +35,6 @@
   {% else %}{% card_empty "No decision yet." %}{% endif %}
 {% endcard %}
 {% card title="Comments" id="comments" count=approval.comments|length %}
-  <p class="card-intro">Only people who can approve see comments. The volunteer never sees them. Everyone who commented before gets an e-mail about a new comment.</p>
+  <p class="card-intro">Only people who can approve see comments. The volunteer never sees them. Everyone who commented before gets an email about a new comment.</p>
   {% include "people/_application_comments.html" with comments=approval.comments choices=approval.comment_choices idp="page" %}
 {% endcard %}

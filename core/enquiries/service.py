@@ -206,14 +206,14 @@ def _footer(enquiry, reply_to: str, *, named: bool) -> str:
     with translation.override(language_of_address(tournament, enquiry.from_email)):
         if not named:
             return gettext(
-                "Please do not answer this e-mail. To write to us again, use %(link)s"
+                "Please do not answer this email. To write to us again, use %(link)s"
             ) % {"link": full_url(contact_url())}
         if reply_to:
             return gettext(
-                "You can answer this e-mail. Your answer reaches the same people at %(tournament)s."
+                "You can answer this email. Your answer reaches the same people at %(tournament)s."
             ) % {"tournament": tournament.name}
         return gettext(
-            "Please do not answer this e-mail. To write to %(tournament)s again, use %(link)s"
+            "Please do not answer this email. To write to %(tournament)s again, use %(link)s"
         ) % {"tournament": tournament.name, "link": full_url(contact_url(tournament.slug))}
 
 

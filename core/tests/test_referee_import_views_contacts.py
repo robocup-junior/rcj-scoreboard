@@ -171,7 +171,7 @@ def test_a_blank_login_email_unlinks_the_account_only_with_the_tick_and_never_a_
         [message] = _flash(response)
         assert message == (
             "Import aborted: Dee Schulz reviews documents with their sign-in account, which this "
-            "row would remove. Change their e-mail on the referee form instead. No rows were "
+            "row would remove. Change their email on the referee form instead. No rows were "
             "committed."
         ), cell
         dee.person.refresh_from_db()

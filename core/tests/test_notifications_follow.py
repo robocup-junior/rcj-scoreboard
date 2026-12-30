@@ -43,7 +43,7 @@ def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_un
             assert r.status_code == 200 and b"not valid any more" in r.content, "neutral page"
 
     response = follow(client, world, follow=True)
-    assert b"If this address can receive e-mail" in response.content
+    assert b"If this address can receive email" in response.content
     f = TeamFollow.objects.get()
     assert f.confirmed_at is None and not f.active
     d = OutboundEmail.objects.get()
@@ -69,7 +69,7 @@ def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_un
     f.refresh_from_db()
     assert f.active and [e["event"] for e in f.events] == ["requested", "confirmed"]
     second = follow(client, world, follow=True).content
-    assert b"If this address can receive e-mail" in second, "the same answer for a follower"
+    assert b"If this address can receive email" in second, "the same answer for a follower"
     assert OutboundEmail.objects.count() == 1  # nothing more sent
 
     client.post(reverse("core:notify_follow", args=[f.token]))
@@ -96,7 +96,7 @@ def test_a_follow_request_confirms_by_post_gives_everyone_the_same_answer_and_un
     cache.clear()
     with override_settings(FOLLOW_EMAILS_PER_HOUR=1):
         r = follow(client, world, "late@example.test", follow=True)
-        assert b"If this address can receive e-mail" in r.content
+        assert b"If this address can receive email" in r.content
     assert not OutboundEmail.objects.filter(to_email="late@example.test").exists()
 
     cache.clear()

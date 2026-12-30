@@ -1,9 +1,9 @@
 {# The Everyone filters, inside templates/_saved_filter_bar.html. Needs state, leagues, discipline_pick, role_pick and sport (a sport's page has no Sport filter). #}
 {% load picklist_tags %}
 <div>
-  <label for="fbar-q">Name or e-mail</label>
+  <label for="fbar-q">Name or email</label>
   <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
-         placeholder="Search name, e-mail or preferences" value="{{ state.values.q|default:'' }}" autocomplete="off"{% if request.GET.focus == "q" %} autofocus{% endif %}>
+         placeholder="Search name, email or preferences" value="{{ state.values.q|default:'' }}" autocomplete="off"{% if request.GET.focus == "q" %} autofocus{% endif %}>
 </div>
 <div>
   <label>League</label>

@@ -153,7 +153,7 @@ class VolunteerForm(
         help_texts = {
             "external_id": (
                 "Optional. This person's id in the system their list came from. A re-import "
-                "matches on it first, then on the e-mail address, then on the name."
+                "matches on it first, then on the email address, then on the name."
             ),
         }
         widgets = {

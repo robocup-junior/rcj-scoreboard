@@ -19,7 +19,7 @@ so the ZIP does not hold them:
   or the stage ID from tournament.json.
 - teams.csv lists the teams in each league.
 - reviewers.csv names each reviewer of a submitted review, as the review
-  pages do: the full name, or the e-mail address when no name is set.
+  pages do: the full name, or the email address when no name is set.
 - interviewers.csv names each interviewer of a submitted interview score
   the same way.
 - interview-results.csv lists each team's interview result as the Interviews

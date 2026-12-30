@@ -17,7 +17,7 @@ class Enquiry(models.Model):
     class Source(models.TextChoices):
         QUESTION = "question", "Volunteer question"
         FORM = "form", "Contact form"
-        EMAIL = "email", "E-mail"
+        EMAIL = "email", "Email"
 
     class Category(models.TextChoices):
         LEAGUE = "league", "A league"
@@ -148,10 +148,10 @@ class EnquiryMailbox(models.Model):
     )
     address = models.EmailField("Mailbox", blank=True)
     takes_unknown_senders = models.BooleanField(
-        "E-mail from unknown senders opens an enquiry here",
+        "Email from unknown senders opens an enquiry here",
         default=True,
         help_text=(
-            "When several tournaments read the same mailbox, an e-mail from someone none of"
+            "When several tournaments read the same mailbox, an email from someone none of"
             " them knows goes to the one that ticks this."
         ),
     )

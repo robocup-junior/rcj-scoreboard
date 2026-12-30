@@ -246,7 +246,7 @@ def test_an_email_becomes_an_enquiry_of_its_text_and_is_stored_once(
     assert not Enquiry.objects.filter(subject="Nobody").exists()
     assert (box.unread(), box.flagged) == (["6"], {"6"})
     row.refresh_from_db()
-    assert (row.set_aside, row.set_aside_reason) == (1, "The e-mail names no sender address.")
+    assert (row.set_aside, row.set_aside_reason) == (1, "The email names no sender address.")
 
     box.read.clear()  # a run that stopped before the mail server heard "read"
     assert _fetch().startswith(f"{ADDRESS}: 0 stored")
@@ -455,8 +455,8 @@ def test_the_mailbox_password_is_nowhere_a_person_or_a_log_could_read_it(
 
     assert EnquiryMailbox.objects.get(tournament=tournament).address == ADDRESS
     assert "It holds 1 unread" in seen[2]
-    assert "The test failed. The e-mail server refused the sign-in." in seen[4]
-    assert "The e-mail server refused the sign-in." in seen[6]
+    assert "The test failed. The email server refused the sign-in." in seen[4]
+    assert "The email server refused the sign-in." in seen[6]
     for text in (*seen, caplog.text, _everything_stored(), repr(accounts())):
         assert SECRET not in text
     assert "imap.example.org" not in seen[0]  # the page names the address only

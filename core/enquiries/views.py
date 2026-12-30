@@ -115,7 +115,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
 
     def _reply_form(self, enquiry, data=None):
         form = MessageForm(data, prefix="reply")
-        form.fields["body"].label = f"Reply by e-mail to {enquiry.from_email}"
+        form.fields["body"].label = f"Reply by email to {enquiry.from_email}"
         return form
 
     @staticmethod
@@ -258,6 +258,6 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
                 messages.success(
                     request,
                     f"The mailbox {mailbox.address} answers. It holds {unread} unread "
-                    f"e-mail{'' if unread == 1 else 's'}.",
+                    f"email{'' if unread == 1 else 's'}.",
                 )
         return redirect(self.url("tournament:mail_enquiry_mailbox"))

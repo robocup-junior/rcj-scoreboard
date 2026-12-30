@@ -51,7 +51,7 @@
         <td data-label="Visa letter">{% if row.person.visa_letter %}Asked{% if row.letter_waits and row.state != "requested" %}<div><small class="text-muted">Not in a sent file yet</small></div>{% endif %}{% else %}No{% endif %}</td>
         <td data-label="Symposium">{% if row.person.symposium_attending %}Yes{% else %}No{% endif %}</td>
         <td data-label="State" class="text-nowrap">
-          {% if row.state == "registered" %}<span class="pill ok">Registered {{ row.case.registered_at|date:"j M" }}</span>{% if row.person.pk in unsent %}<div><small class="text-muted">E-mail not sent</small></div>{% endif %}
+          {% if row.state == "registered" %}<span class="pill ok">Registered {{ row.case.registered_at|date:"j M" }}</span>{% if row.person.pk in unsent %}<div><small class="text-muted">Email not sent</small></div>{% endif %}
           {% elif row.state == "sent" %}<span class="pill accent">Sent {{ row.case.sent_at|date:"j M" }}</span>
           {% else %}<span class="pill warn">Requested</span>{% endif %}
         </td>

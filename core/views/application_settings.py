@@ -167,7 +167,7 @@ class ApplicationNoticeMailView(_SettingsWrite):
         count = mail_notice_change(tournament, request.user)
         messages.success(
             request,
-            f"Queued {count} e-mail{'' if count == 1 else 's'} about the changed privacy notice.",
+            f"Queued {count} email{'' if count == 1 else 's'} about the changed privacy notice.",
         )
 
 

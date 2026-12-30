@@ -51,7 +51,7 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="add_organizer">
         <div>
-          <label class="form-label small mb-1" for="organizer-email">Add organizer by e-mail</label>
+          <label class="form-label small mb-1" for="organizer-email">Add organizer by email</label>
           <input class="form-control form-control-sm" type="email" id="organizer-email" name="email"
                  placeholder="name@example.org" autocomplete="off" list="known-accounts" required>
           {% include "people/_known_accounts.html" %}

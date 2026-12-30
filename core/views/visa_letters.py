@@ -104,8 +104,8 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
                 return back
             report = _report(
                 request,
-                f"{name} has the letter and got the e-mail.",
-                f"{name} has the letter, but the e-mail could not be sent. Use Send again.",
+                f"{name} has the letter and got the email.",
+                f"{name} has the letter, but the email could not be sent. Use Send again.",
             )
             try:
                 upload(person, form.cleaned_data["letter"], report)
@@ -113,11 +113,11 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
                 messages.error(request, f"{name}: {exc.message}")
         elif action == "resend":
             report = _report(
-                request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."
+                request, f"{name} got the email.", f"The email to {name} could not be sent."
             )
             if not resend(person, report):
                 messages.info(
-                    request, f"{name} has no letter they can open, or the e-mail went out."
+                    request, f"{name} has no letter they can open, or the email went out."
                 )
         elif action == "remove":
             if remove(person):

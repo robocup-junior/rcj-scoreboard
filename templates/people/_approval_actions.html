@@ -10,7 +10,7 @@
     {% endif %}
     {% if person.can_waitlist %}
       <form method="post" action="{{ decide_action }}" class="d-inline"
-            data-confirm-label="Put on the list" data-confirm="Put {{ person.full_name }} on the waiting list? They get the e-mail &ldquo;You are on the waiting list&rdquo;. You can still approve or veto them later.{% if person.status == "held" %} The hold ends.{% endif %}">
+            data-confirm-label="Put on the list" data-confirm="Put {{ person.full_name }} on the waiting list? They get the email &ldquo;You are on the waiting list&rdquo;. You can still approve or veto them later.{% if person.status == "held" %} The hold ends.{% endif %}">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ request.get_full_path }}">
         <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
@@ -19,7 +19,7 @@
     {% endif %}
     {% if person.can_unlist %}
       <form method="post" action="{{ decide_action }}" class="d-inline"
-            data-confirm-label="Back to Waiting" data-confirm="Put {{ person.full_name }} back to Waiting? No e-mail is sent. Their volunteer page says &ldquo;Waiting for a decision&rdquo; again.">
+            data-confirm-label="Back to Waiting" data-confirm="Put {{ person.full_name }} back to Waiting? No email is sent. Their volunteer page says &ldquo;Waiting for a decision&rdquo; again.">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ request.get_full_path }}">
         <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
@@ -28,7 +28,7 @@
     {% endif %}
     {% if person.can_veto %}
       <form method="post" action="{{ decide_action }}" class="d-inline"
-            data-confirm-label="Veto the application" data-confirm="Veto the application from {{ person.full_name }}? They cannot apply again unless the veto is lifted. Nothing is sent yet: next you read the rejection e-mail, then send or skip it.">
+            data-confirm-label="Veto the application" data-confirm="Veto the application from {{ person.full_name }}? They cannot apply again unless the veto is lifted. Nothing is sent yet: next you read the rejection email, then send or skip it.">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ request.get_full_path }}">
         <input type="hidden" name="seen" value="{{ person|seen:tournament }}">

@@ -67,8 +67,8 @@
     {% endif %}
     {% if person.rejection_notice %}
       <div data-rejection-notice>
-        <span class="pill {% if person.rejection_notice.notice_state == 'skipped' %}mute{% else %}warn{% endif %}">E-mail {% if person.rejection_notice.notice_state == "skipped" %}skipped{% else %}not sent{% endif %}</span>
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
+        <span class="pill {% if person.rejection_notice.notice_state == 'skipped' %}mute{% else %}warn{% endif %}">Email {% if person.rejection_notice.notice_state == "skipped" %}skipped{% else %}not sent{% endif %}</span>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the email</a>
       </div>
     {% endif %}
     {% include "people/_approval_actions.html" %}

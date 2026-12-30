@@ -74,7 +74,7 @@ class ContactForm(forms.Form):
         widget=PickList(single=True, label=_("What is it about?")),
     )
     name = forms.CharField(label=_("Your name"), max_length=200)
-    email = forms.EmailField(label=_("Your e-mail address"), max_length=254)
+    email = forms.EmailField(label=_("Your email address"), max_length=254)
     message = _message_field(_("Your message"))
     website = forms.CharField(
         label=_("Website (leave this empty)"),
@@ -206,8 +206,8 @@ class EnquiryMailboxForm(ModelForm):
         self.fields["address"] = forms.ChoiceField(
             label="Read this mailbox",
             required=False,
-            choices=[("", "None: e-mails are not read"), *((a, a) for a in known)],
+            choices=[("", "None: emails are not read"), *((a, a) for a in known)],
             widget=PickList(single=True, label="Read this mailbox"),
-            help_text="E-mails sent to this address become enquiries. Replies name it as the "
+            help_text="Emails sent to this address become enquiries. Replies name it as the "
             "address to answer to.",
         )

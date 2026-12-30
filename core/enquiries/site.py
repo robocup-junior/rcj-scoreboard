@@ -85,7 +85,7 @@ def _locked(pk, posted) -> Enquiry | None:
 def _footer(enquiry) -> str:
     language = getattr(enquiry.asker, "language", "") or settings.LANGUAGE_CODE
     with translation.override(language):
-        return gettext("Please do not answer this e-mail. To write to us again, use %(link)s") % {
+        return gettext("Please do not answer this email. To write to us again, use %(link)s") % {
             "link": full_url(reverse("core:contact"))
         }
 

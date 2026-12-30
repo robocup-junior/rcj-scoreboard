@@ -180,7 +180,7 @@ class VolunteerForm(
     #: when the form is shown again or kept as a draft (``core.people.profile.keep_answers``).
     filled_in_signed_out = forms.BooleanField(required=False, widget=forms.HiddenInput)
     email = forms.EmailField(
-        label=_("Your e-mail address"),
+        label=_("Your email address"),
         max_length=254,
         widget=forms.EmailInput(attrs={"autocomplete": "email"}),
         help_text=_(

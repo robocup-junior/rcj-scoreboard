@@ -28,12 +28,12 @@ from core.enquiries.mailboxes import accounts, live_readers, read_addresses
 
 logger = logging.getLogger(__name__)
 
-NOT_MARKED_READ = "The mailbox did not mark an e-mail read. The next run will try again."
+NOT_MARKED_READ = "The mailbox did not mark an email read. The next run will try again."
 READ_FAILED = "The mailbox could not be read."
-NOT_HANDED_OVER = "The e-mail server did not hand the e-mail over."
-NOT_STORED = "The e-mail could not be stored ({error})."
+NOT_HANDED_OVER = "The email server did not hand the email over."
+NOT_STORED = "The email could not be stored ({error})."
 NOT_SET_ASIDE = (
-    "An e-mail could not be processed, and the mailbox did not take the flag that sets it aside."
+    "An email could not be processed, and the mailbox did not take the flag that sets it aside."
 )
 
 
@@ -80,7 +80,7 @@ def fetch(address: str) -> Run:
                     continue
                 # One e-mail we cannot process must not block the ones behind it, and must not
                 # be tried on every run. It stays in the mailbox for a person to read.
-                logger.warning("fetch_enquiry_mail: set an e-mail of %s aside: %s", address, reason)
+                logger.warning("fetch_enquiry_mail: set an email of %s aside: %s", address, reason)
                 run.reason = reason
                 if not mailbox.set_aside(uid):
                     run.error = NOT_SET_ASIDE
@@ -115,7 +115,7 @@ def note_run(address: str, now, run: Run) -> None:
 
 
 class Command(BaseCommand):
-    help = "Read the tournaments' enquiry mailboxes and store new e-mails as enquiries."
+    help = "Read the tournaments' enquiry mailboxes and store new emails as enquiries."
 
     def handle(self, *args, **options):
         for address in read_addresses():

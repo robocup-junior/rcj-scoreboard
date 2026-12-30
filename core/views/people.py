@@ -387,7 +387,7 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
                 total=self.in_scope().count(),
                 noun="person",
                 plural="people",
-                q_label="Name or e-mail",
+                q_label="Name or email",
                 choices=(
                     ("league_type", "Sport", dict(discipline_pick)),
                     ("role", "Role", role_flat),

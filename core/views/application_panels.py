@@ -22,10 +22,10 @@ _CONFIRMS = {
     Side.INTERNATIONAL.value: "the LOC",
 }
 _NOTICE_NOTES = {
-    NoticeState.PENDING: "Rejection e-mail not sent yet.",
-    NoticeState.SKIPPED: "Rejection e-mail skipped, kept as a to-do.",
-    NoticeState.SENT: "Rejection e-mail sent.",
-    NoticeState.CANCELLED: "Rejection e-mail not sent: the veto was lifted.",
+    NoticeState.PENDING: "Rejection email not sent yet.",
+    NoticeState.SKIPPED: "Rejection email skipped, kept as a to-do.",
+    NoticeState.SENT: "Rejection email sent.",
+    NoticeState.CANCELLED: "Rejection email not sent: the veto was lifted.",
 }
 _STEP_NOTES = {A.APPROVE: "Hold started.", A.HOLD_EXPIRED: "Accepted."}
 

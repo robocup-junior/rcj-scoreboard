@@ -70,7 +70,7 @@
 {{ night_labels|json_script:"accommodation-night-labels" }}
 <script src="{% static 'js/accommodation_blocks.js' %}" defer></script>
 
-{% card title="E-mail" id="accommodation-mail" %}
+{% card title="Email" id="accommodation-mail" %}
   <p class="small mb-0">The text Accommodation confirmed is sent when a bed is fully confirmed, and again when a change of its nights is final.{% if edits_mail %} <a href="{{ mail_url }}">Edit the text</a>{% else %} Those who manage the message templates can edit it.{% endif %}</p>
 {% endcard %}
 {% endblock %}

@@ -108,7 +108,7 @@ class Purged(NamedTuple):
             said.append(f"the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}")
         if self.follows:
             said.append(
-                f"the e-mail addresses of {self.follows} visitor{pluralize(self.follows)}"
+                f"the email addresses of {self.follows} visitor{pluralize(self.follows)}"
                 f" who follow{pluralize(self.follows, 's,')} teams"
             )
         if self.enquiries:
@@ -118,13 +118,13 @@ class Purged(NamedTuple):
             )
         if self.mails:
             said.append(
-                f"{self.mails} e-mail{pluralize(self.mails)} sent to volunteers without"
+                f"{self.mails} email{pluralize(self.mails)} sent to volunteers without"
                 ' "Retain my data"'
             )
         if self.planner:
             said.append(
                 "the schedule-mail records of"
-                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}"
+                f" {self.planner} email address{pluralize(self.planner, 'es')}"
             )
         return str(get_text_list(said, "and"))
 
@@ -149,7 +149,7 @@ class Purged(NamedTuple):
             )
         if self.follows:
             said.append(
-                f"Deleted the e-mail addresses of {self.follows}"
+                f"Deleted the email addresses of {self.follows}"
                 f" visitor{pluralize(self.follows)} who followed teams."
             )
         if self.enquiries:
@@ -159,13 +159,13 @@ class Purged(NamedTuple):
             )
         if self.mails:
             said.append(
-                f"Deleted {self.mails} e-mail{pluralize(self.mails)} sent to volunteers who did"
+                f"Deleted {self.mails} email{pluralize(self.mails)} sent to volunteers who did"
                 ' not tick "Retain my data".'
             )
         if self.planner:
             said.append(
                 "Deleted the schedule-mail records of"
-                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}."
+                f" {self.planner} email address{pluralize(self.planner, 'es')}."
             )
         return " ".join(said)
 

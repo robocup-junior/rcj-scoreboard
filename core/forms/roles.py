@@ -39,7 +39,7 @@ SPORT_HELP = (
 
 
 ACCEPTANCE_HELP = (
-    "This role's own acceptance e-mail: a person who gets the role receives it instead of the "
+    "This role's own acceptance email: a person who gets the role receives it instead of the "
     "general text. Written as HTML, with the placeholders of Messages, Templates, such as "
     "${first_name}, ${role_names} and ${my_page_url}. Leave subject and text empty to send the "
     "general text."
@@ -56,13 +56,13 @@ class _AcceptanceTextMixin:
         text = self.instance.acceptance_template if self.instance.pk else None
         translated = other_languages(self.instance.tournament)
         self.fields["acceptance_subject"] = forms.CharField(
-            label="Acceptance e-mail: subject",
+            label="Acceptance email: subject",
             required=False,
             max_length=255,
             initial=text.subject if text else "",
         )
         self.fields["acceptance_body"] = forms.CharField(
-            label="Acceptance e-mail: text",
+            label="Acceptance email: text",
             required=False,
             widget=forms.Textarea(attrs={"rows": 6}),
             initial=text.html_body if text else "",
@@ -85,7 +85,7 @@ class _AcceptanceTextMixin:
         if bool(subject) != bool(body):
             self.add_error(
                 "acceptance_subject" if body else "acceptance_body",
-                "An acceptance e-mail needs a subject and a text.",
+                "An acceptance email needs a subject and a text.",
             )
         return cleaned
 

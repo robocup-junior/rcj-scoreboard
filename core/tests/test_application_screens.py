@@ -265,7 +265,7 @@ def _a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied(tourn
     _decide(host_client, person, decision="decline")
     page = host_client.get(_url("person_edit", tournament, pk=person.pk)).context
     [decision] = page["approval"]["decisions"]
-    assert decision.what == "Vetoed. Rejection e-mail not sent yet."
+    assert decision.what == "Vetoed. Rejection email not sent yet."
     shown = page["object"]
     assert shown.can_lift and page["approval"]["open_notice"]
     assert not shown.can_approve and not shown.can_veto

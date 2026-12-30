@@ -59,7 +59,7 @@ NOTICE_TOO_LONG = f"The notice can have {NOTICE_MAX} characters at most."
 BUILT_IN_NOTICE = pgettext_noop(
     "consent",
     "This tournament stores what you enter on this form and on your volunteer page to organise "
-    "its volunteers: your name and e-mail address, your answers, your proof of travel if you ask "
+    "its volunteers: your name and email address, your answers, your proof of travel if you ask "
     "for a bed, the roles you ask for and are given, and what is decided about your application "
     "and your bed.\n\n"
     "Who sees it: the organizers of this tournament and the people who help them decide "
@@ -69,7 +69,7 @@ BUILT_IN_NOTICE = pgettext_noop(
     "asks for dietary requirements and other limitations, only its "
     "organizers and the people managing all its volunteers see what you state; the caterer gets "
     "counts of the dietary requirements without names.\n\n"
-    "If you are to be registered for RoboCup, your name, e-mail address, country, league, the day "
+    "If you are to be registered for RoboCup, your name, email address, country, league, the day "
     "you applied, the state of the registration, when it last changed and whether you need a visa "
     "letter are passed on to Cvent, the company whose system RoboCup uses for that. If the "
     "organizers upload a visa letter for you here, only you and the people managing all "
@@ -90,7 +90,7 @@ BUILT_IN_NOTICE = pgettext_noop(
     "ask to retract your application on its page, and you can ask the organizers to correct "
     "or delete your data.\n\n"
     "If you send this form without signing in, it waits until you confirm it with the link we "
-    "e-mail you. If you do not, it is deleted after 3 days. "
+    "email you. If you do not, it is deleted after 3 days. "
     "Opening the link creates an account for your address if there is none. "
     'Such an application changes a profile only if "Retain my data" is ticked.\n\n'
     'Your account can keep a profile: it is saved when you send a new application with "Retain my '

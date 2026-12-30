@@ -119,7 +119,7 @@ def _said(request, done, name, side, *, hold_hours=None):
         other = "the international side" if side == Side.LOCAL else "the LOC"
         messages.success(request, f"Saved your approval of {name}'s bed. It waits for {other}.")
     elif done.mailed is False:
-        messages.warning(request, f"Confirmed {name}'s bed, but the e-mail could not be sent.")
+        messages.warning(request, f"Confirmed {name}'s bed, but the email could not be sent.")
     else:
         messages.success(request, f"Confirmed {name}'s bed.")
 
@@ -236,7 +236,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
                 else:
                     messages.warning(
                         request,
-                        f"Put {name}'s request on the waiting list, but the e-mail could not be "
+                        f"Put {name}'s request on the waiting list, but the email could not be "
                         "sent.",
                     )
             elif action == "undo":
@@ -247,7 +247,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
                 if done.mailed is False:
                     messages.warning(
                         request,
-                        f"Confirmed the change to {name}'s bed, but the e-mail could not be sent.",
+                        f"Confirmed the change to {name}'s bed, but the email could not be sent.",
                     )
                 else:
                     messages.success(request, f"Confirmed the change to {name}'s bed.")
@@ -332,17 +332,17 @@ class AccommodationDeclineView(_OneBedView):
         name, action = bed.person.full_name, request.POST.get("action")
         if action == "skip":
             decline(bed, side=self.side, by=request.user)
-            messages.success(request, f"Declined {name}'s bed. No e-mail went out.")
+            messages.success(request, f"Declined {name}'s bed. No email went out.")
         elif action != "send":
-            messages.error(request, "Choose whether the e-mail goes out.")
+            messages.error(request, "Choose whether the email goes out.")
             return self._editor(bed, (subject, body))
         elif not subject or not body:
-            messages.error(request, "The e-mail needs a subject and a text.")
+            messages.error(request, "The email needs a subject and a text.")
             return self._editor(bed, (subject, body))
         elif decline_and_tell(bed, side=self.side, by=request.user, subject=subject, html=body):
-            messages.success(request, f"Declined {name}'s bed and sent the e-mail.")
+            messages.success(request, f"Declined {name}'s bed and sent the email.")
         else:
-            messages.warning(request, f"Declined {name}'s bed, but the e-mail could not be sent.")
+            messages.warning(request, f"Declined {name}'s bed, but the email could not be sent.")
         return redirect(self._back())
 
 
@@ -413,7 +413,7 @@ class AccommodationConfirmView(_OneBedView):
         """What saving a change of a bed confirmed by all it needs does."""
         name = bed.person.first_name or bed.person.full_name
         moved = (
-            f" A change of only the block is final at once and sends no e-mail; you can then "
+            f" A change of only the block is final at once and sends no email; you can then "
             f"write to {name} yourself."
         )
         if ledger.loc_alone(bed, block_id):
@@ -497,12 +497,12 @@ class AccommodationConfirmView(_OneBedView):
         name, first = bed.person.full_name, bed.person.first_name or bed.person.full_name
         if was is None:
             messages.success(
-                self.request, f"Moved {name}'s bed. No e-mail went out: tell {first} yourself."
+                self.request, f"Moved {name}'s bed. No email went out: tell {first} yourself."
             )
             return redirect(self.url("tournament:accommodation"))
         messages.success(
             self.request,
-            f"Moved {name}'s bed. No e-mail went out: send {first} the message below if you "
+            f"Moved {name}'s bed. No email went out: send {first} the message below if you "
             "like, or leave the page.",
         )
         query = urlencode({"bed_moved": bed.pk, "was": was})

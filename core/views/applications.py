@@ -339,7 +339,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 shown=len(people),
                 total=len(rows),
                 noun="application",
-                q_label="Name or e-mail",
+                q_label="Name or email",
                 choices=(
                     ("sport", "Sport", sport_choices),
                     ("role", "Role", role_choices),
@@ -573,8 +573,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, View):
             else:
                 messages.warning(
                     request,
-                    f"Put {person.full_name} on the waiting list, but the e-mail could not be "
-                    "sent.",
+                    f"Put {person.full_name} on the waiting list, but the email could not be sent.",
                 )
         elif decided.action == A.UNLIST:
             messages.success(request, f"Put {person.full_name} back to Waiting.")
@@ -789,13 +788,13 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
             else:
                 messages.warning(
                     request,
-                    f"The rejection e-mail for {self.target.full_name} was not sent: it went "
+                    f"The rejection email for {self.target.full_name} was not sent: it went "
                     "out already, or the veto was lifted, or the tournament was archived.",
                 )
         except NoticeNotSent:
             messages.error(
                 request,
-                "The rejection e-mail could not be sent. The notice stays open: try again, or "
+                "The rejection email could not be sent. The notice stays open: try again, or "
                 "skip it for now.",
             )
             return False
