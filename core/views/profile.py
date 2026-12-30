@@ -1,13 +1,18 @@
-"""``/profile/``: what a volunteer's new applications start with (``core.people.profile``), and
-what each tournament has recorded of their privacy answers (``core.people.consent``)."""
+"""``/profile/``: what a volunteer's new applications start with (``core.people.profile``), the
+phones their RefMate app is signed in on (``core.app_api.devices``), and what each tournament has
+recorded of their privacy answers (``core.people.consent``)."""
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.translation import gettext as _
+from django.views import View
 from django.views.generic.edit import FormView
 
+from core.app_api import devices
+from core.app_api.models import AppDevice
 from core.forms.consent import ConsentForm
 from core.forms.profile import ProfileForm
 from core.people.consent import consent_record
@@ -69,6 +74,9 @@ class ProfileView(LoginRequiredMixin, FormView):
         return super().get_context_data(
             sections=data_sections(self.request, posted),
             has_profile=VolunteerProfile.objects.filter(user=self.request.user).exists(),
+            app_devices=AppDevice.objects.live()
+            .filter(user=self.request.user)
+            .order_by("-last_seen_at", "-pk"),
             **kwargs,
         )
 
@@ -97,3 +105,19 @@ class ProfileView(LoginRequiredMixin, FormView):
             write(user)
         messages.success(self.request, done)
         return redirect("core:profile")
+
+
+class DeviceSignOutView(LoginRequiredMixin, View):
+    """Sign the RefMate app out on one of the caller's own phones, for a phone that is lost.
+
+    It carries no token of ``core.concurrency``: nothing is typed, and a phone that was signed
+    out meanwhile is as the caller wants it. Somebody else's phone gets the same answer."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        if devices.revoke(AppDevice.objects.filter(pk=pk, user=request.user)):
+            messages.success(request, _("The app is signed out on that phone."))
+        else:
+            messages.info(request, _("That phone was already signed out."))
+        return redirect(reverse("core:profile") + "#app-devices")

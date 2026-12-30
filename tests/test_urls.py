@@ -540,6 +540,7 @@ EXPECTED_GATES = {
     },
     "LoginRequiredMixin": {
         "core:profile",
+        "core:profile_device_sign_out",
         "core:organizer_request_create",
         "core:organizer_request_list",
         "core:organizer_request_review",

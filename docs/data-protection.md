@@ -497,8 +497,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     Deactivating it signs them out. Archiving a tournament drops its waiting messages. The
     planner's rows go as those for mail do: when the tournament is archived with deleting personal
     data switched on.
-  - *A lost phone:* the person cannot sign it out from another device yet. A site admin can end its
-    access by deactivating the account. The phone can only read the calendar and its own setting.
+  - *A lost phone:* the person signs it out on their profile page, which lists the phones the app
+    is signed in on with Android or iPhone, the app version, and when each was signed in and last
+    used. A site admin can end the access of all of a person's phones by deactivating the account.
+    The phone can only read the calendar and its own setting.
   - *Audit log:* signing a device in and out is logged with the platform and app version. The
     secret, the session and the push token are never written there or to the application logs.
     A change of the push settings is logged too, for the service account key only its account and
