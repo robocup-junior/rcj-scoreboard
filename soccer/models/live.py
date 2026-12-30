@@ -38,6 +38,8 @@ class LiveEvent(LiveReading):
     type = models.CharField(max_length=16)
     #: The phone's wall time of the event.
     at = models.DateTimeField()
+    #: The server's clock minus the phone's when the phone sent it.
+    lag = models.DurationField()
     data = models.JSONField()
     received_at = models.DateTimeField()
     #: The exact signed text and its signature, so the event can be checked again later.
@@ -57,16 +59,30 @@ class LiveEvent(LiveReading):
     def __str__(self):
         return f"{self.type.replace('_', ' ')} in {self.match.code}: {self.home}:{self.away}"
 
+    @property
+    def server_at(self):
+        """The server's time of the event, so that events of two phones compare."""
+        return min(self.at + self.lag, self.received_at)
+
 
 class LiveState(LiveReading):
     """The latest known reading of a match: display only, never a result.
 
-    It follows the run the server saw first most recently. The heartbeat's clock is not signed,
-    so it moves this row and never the event log.
+    It follows the run that began last. The heartbeat's clock is not signed, so it moves this row
+    and never the event log.
     """
 
     match = models.OneToOneField(
         "soccer.Match", on_delete=models.CASCADE, related_name="live_state"
+    )
+    #: When the run began, on the server's clock.
+    began_at = models.DateTimeField()
+    #: Who played when it began: the score is theirs, also if the match gets other teams.
+    home_team = models.ForeignKey(
+        "core.Team", on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    away_team = models.ForeignKey(
+        "core.Team", on_delete=models.SET_NULL, null=True, related_name="+"
     )
     #: The newest event the row includes.
     seq = models.PositiveIntegerField()

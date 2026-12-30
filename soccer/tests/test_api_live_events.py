@@ -286,11 +286,15 @@ def test_a_minute_of_heartbeats_and_events_stays_under_the_limit(send, phone):
 def test_every_event_is_logged_and_only_the_goals_show_unasked(
     send, phone, match, minted, tournament
 ):
-    send(phone.batch(phone.start(), phone.goal(), phone.event("clock_stop")))
+    goals = [phone.start(), phone.goal(), phone.goal()]
+    ids = [json.loads(event["payload"])["id"] for event in goals[1:]]
+    confirmed = phone.event("goals_confirmed", {"goal_ids": ids})
+    send(phone.batch(*goals, confirmed, phone.event("clock_stop")))
     send(phone.batch())  # a heartbeat is no change
     logged = LogEntry.objects.get_for_model(LiveEvent)
-    assert logged.count() == 3
-    entry = (activity_queryset(tournament, ActivityFilter()) & logged).get()
+    assert logged.count() == 5
+    *_, entry = shown = (activity_queryset(tournament, ActivityFilter()) & logged).order_by("-pk")
+    assert [e.changes_dict["type"][1] for e in shown] == ["goals_confirmed", "goal", "goal"]
     asked = activity_queryset(tournament, ActivityFilter(categories=("game_state",)))
     assert {e.changes_dict["type"][1] for e in asked} == {"clock_start", "clock_stop"}
     assert entry.actor_id == minted[2].pk
@@ -598,6 +602,28 @@ def test_a_goal_that_a_replaced_phone_sends_late_is_a_todo_with_a_timeline(
     [found] = late_goals(tournament)
     assert len(found.late_goals) == 1
     assert [moment.phone for moment in live_timeline.timeline(match)] == [1] * 4 + [2] * 3 + [None]
+
+
+def test_a_phone_that_was_offline_from_the_start_does_not_take_the_match_back(
+    send, phone, match, tournament
+):
+    """The referee started again on another phone, which has no takeover then."""
+    before = (timezone.now() - dt.timedelta(minutes=9)).isoformat()
+    second = SimulatedPhone(match.code)
+    send(second.batch(second.start(), second.goal("away")))
+    send(phone.batch(phone.start(at=before), phone.goal(at=before)))
+    send(phone.batch(phone.goal(at=before)))
+    state = LiveState.objects.get(match=match)
+    assert (state.key, state.home, state.away) == (second.key, 0, 1)
+    [found] = late_goals(tournament)
+    assert len(found.late_goals) == 2
+    assert [(m.text, m.phone, bool(m.arrived)) for m in live_timeline.timeline(match)] == [
+        ("Start", 1, False),
+        (f"Goal for {match.home_team}", 1, True),
+        (f"Goal for {match.home_team}", 1, True),
+        ("Phone 2 starts", 2, False),
+        (f"Goal for {match.away_team}", 2, False),
+    ]
 
 
 @pytest.mark.sweep

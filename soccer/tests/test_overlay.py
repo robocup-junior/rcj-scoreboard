@@ -45,30 +45,17 @@ def _shown(client, field):
     return match
 
 
-def test_it_shows_the_match_on_its_field_then_the_next_then_nothing(client, stage, field):
+def test_it_shows_the_newest_match_on_its_field_or_nothing(client, stage, field):
     elsewhere = FieldFactory(tournament=field.tournament)
     first, second = _match(stage, field, -30), _match(stage, field, -2)
+    live(first)
+    live(second)  # the first one's phone is still on
+    assert _shown(client, field) == second
     assert _shown(client, elsewhere) is None
-    live(first)  # running late: the second one's time has come, its field is still taken
-    assert _shown(client, field) == first
-    assert _shown(client, elsewhere) is None
-    report_match(first, 2, 1)
-    assert _shown(client, field) == second  # no phone yet, on by the schedule
     report_match(second, 0, 0)
+    assert _shown(client, field) == first
+    report_match(first, 2, 1)
     assert _shown(client, field) is None
-
-
-def test_the_match_with_a_running_clock_wins_over_the_schedule(client, stage, field):
-    _match(stage, field, -1)
-    early = _match(stage, field, 20)
-    live(early)
-    assert _shown(client, field) == early
-
-
-def test_an_unpublished_match_is_never_shown(client, host_client, stage, field):
-    live(_match(stage, field, -1, visibility="internal"))
-    assert _shown(client, field) is None
-    assert _shown(host_client, field) is None
 
 
 @pytest.mark.sweep

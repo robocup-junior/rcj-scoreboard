@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from django.db.models import Q
 
 from soccer.models import LiveEvent, LiveState, Match
-from soccer.services.live_events import continued_runs, of_runs
+from soccer.services.live_events import of_runs, replaced_runs
 
 _SHOWN = ("goal", "goal_removed", "stage_change", "takeover", "match_end")
 
@@ -44,36 +44,36 @@ def _text(event, match, phone):
     if event.type == "takeover":
         return f"Phone {phone} takes over"
     if event.type == "clock_start":
-        return "Start"
+        return "Start" if phone == 1 else f"Phone {phone} starts"
     if event.type == "match_end":
         return "Ended early" if event.data["reason"] == "ended_early" else "Full time"
     return event.get_game_stage_display()
 
 
 def timeline(match) -> list[Moment]:
-    """The run that the live score follows, after the runs it goes on with. Each in the order of
-    its events, as the clocks of two phones need not agree."""
+    """The run that the live score follows, after the runs it replaced. Each in the order of its
+    events, as a late goal belongs to its own phone."""
     state = LiveState.objects.filter(match=match).first()
     if state is None:
         return []
-    known = continued_runs(match=match)
+    known = replaced_runs(match=match)
     runs = [*reversed(known), (match.pk, state.key, state.run)]
     phones = {key: number for number, key in enumerate(dict.fromkeys(r[1] for r in runs), 1)}
     events = LiveEvent.objects.filter(
         of_runs(runs), Q(type__in=_SHOWN) | Q(type="clock_start", game_ms=0)
     ).defer("payload", "signature")
-    moments, started = [], False
+    moments, started = [], set()
     for event in sorted(events, key=lambda e: (runs.index((e.match_id, e.key, e.run)), e.seq)):
         if event.type == "clock_start":
-            if started:
+            if event.run in started:
                 continue
-            started = True
+            started.add(event.run)
         is_goal = event.type in ("goal", "goal_removed")
         late = is_goal and event.seq > known.get((match.pk, event.key, event.run), event.seq)
         phone = phones[event.key]
         moments.append(
             Moment(
-                at=event.at,
+                at=event.server_at,
                 text=_text(event, match, phone),
                 home=event.home,
                 away=event.away,

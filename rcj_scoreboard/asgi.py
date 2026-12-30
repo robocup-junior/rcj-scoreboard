@@ -18,12 +18,13 @@ from soccer.services import live_socket
 PHONES = "/api/v1/soccer/"
 PHONE_THREADS = 2
 
-#: Seconds a request may stall while its body arrives. A phone that leaves the Wi-Fi meanwhile
-#: never closes the connection, and Gunicorn's timeout does not end the thread that waits.
-BODY_SILENCE = 60
-#: Bytes a second that a body needs beyond its first ``BODY_SILENCE`` seconds, so that one byte
-#: now and then does not hold a thread either.
-BODY_RATE = 10_000
+#: Seconds a request may stall while its body arrives, or its answer leaves. A phone that leaves
+#: the Wi-Fi meanwhile never closes the connection, and Gunicorn's timeout does not end the thread
+#: that waits.
+SILENCE = 60
+#: Bytes a second that either needs beyond its first ``SILENCE`` seconds, so that one byte now and
+#: then does not hold a thread either.
+MIN_RATE = 10_000
 
 live_socket.served = True
 phones = WSGIMiddleware(django_app, workers=PHONE_THREADS)
@@ -39,13 +40,36 @@ def _in_time(receive):
     async def receive_in_time():
         nonlocal deadline
         now = clock()
-        deadline = deadline or now + BODY_SILENCE
-        async with asyncio.timeout_at(min(deadline, now + BODY_SILENCE)):
+        deadline = deadline or now + SILENCE
+        async with asyncio.timeout_at(min(deadline, now + SILENCE)):
             message = await receive()
-        deadline += len(message.get("body", b"")) / BODY_RATE
+        deadline += len(message.get("body", b"")) / MIN_RATE
         return message
 
     return receive_in_time
+
+
+def _sent_in_time(send):
+    """A visitor who takes an answer too slowly gets no more of it. The rest is dropped, so that
+    Django comes to its end; the server then closes the connection."""
+    clock = asyncio.get_running_loop().time
+    left = SILENCE
+
+    async def send_in_time(message):
+        nonlocal left
+        if left <= 0:
+            return
+        began = clock()
+        try:
+            async with asyncio.timeout(left):
+                await send(message)
+        except TimeoutError:
+            left = 0
+            return
+        earned = len(message.get("body", b"")) / MIN_RATE
+        left = min(SILENCE, left - (clock() - began) + earned)
+
+    return send_in_time
 
 
 def _headers(scope):
@@ -57,7 +81,7 @@ def _headers(scope):
 async def application(scope, receive, send):
     if scope["type"] != "websocket":
         lane = phones if scope["path"].startswith(PHONES) else pages
-        await lane({**scope, "headers": _headers(scope)}, _in_time(receive), send)
+        await lane({**scope, "headers": _headers(scope)}, _in_time(receive), _sent_in_time(send))
     elif scope["path"] == live_socket.PATH:
         await live_socket.serve(receive, send)
     elif scope["path"] == phone_socket.PATH:

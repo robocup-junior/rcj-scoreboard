@@ -15,7 +15,12 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from soccer.models import LiveState, Match
-from soccer.publish.snapshot import another_team_played, cancelled_in_public, published_view
+from soccer.publish.snapshot import (
+    another_team_played,
+    cancelled_in_public,
+    published_view,
+    swapped,
+)
 from soccer.results.scoring import result_text
 
 CHANNEL = "soccer_live"
@@ -38,7 +43,7 @@ def _state(live) -> dict | None:
     match = live.match
     if not match.is_published or cancelled_in_public(match):
         return None
-    if another_team_played(match):
+    if another_team_played(match) or swapped(match, live.home_team_id, live.away_team_id):
         return None
     return {
         "id": match.pk,

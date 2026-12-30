@@ -115,10 +115,9 @@ class FieldOverlayView(PublicOrMemberMixin, TemplateView):
     def get_context_data(self, **kwargs):
         fields = self.tournament.fields.filter(group=Field.Group.SOCCER)
         field = get_object_or_404(fields, pk=self.kwargs["pk"])
-        playing = playing_now(self.tournament)
         now_playing, _ = partition_now_playing(
-            upcoming_matches(self.tournament), timezone.now(), playing
+            upcoming_matches(self.tournament), timezone.now(), playing_now(self.tournament)
         )
         here = [match for match in now_playing if match.field_id == field.pk]
-        match = max(here, key=lambda m: (m.pk in playing, m.scheduled_start), default=None)
+        match = max(here, key=lambda m: m.scheduled_start, default=None)
         return super().get_context_data(field=field, match=match, **kwargs)
