@@ -750,6 +750,7 @@ GLOBAL = {
     "core:backup_start": G_SITE_ADMIN,
     "core:contact": G_PUBLIC,
     "core:profile": G_SIGNED_IN,
+    "core:profile_device_sign_out": G_SIGNED_IN,  # only the caller's own phones
     "core:question_list": G_SITE_ADMIN,  # questions sent without a tournament
     "core:question_detail": G_SITE_ADMIN,
     "core:mail_sending": G_SITE_ADMIN,  # the scheduler's last run and "Run now"

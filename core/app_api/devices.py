@@ -48,9 +48,9 @@ def _drop_queued(devices, reason: str) -> None:
     )
 
 
-def revoke(devices) -> None:
+def revoke(devices) -> int:
     """Sign out the devices of this queryset: the app's token stops working and nothing more is
-    pushed. Saved one by one, so each is in the audit log."""
+    pushed. Saved one by one, so each is in the audit log. Returns how many were signed in."""
     with transaction.atomic():
         found = list(devices.filter(revoked_at__isnull=True).select_for_update(of=("self",)))
         for device in found:
@@ -58,6 +58,7 @@ def revoke(devices) -> None:
             device.push_token = None
             device.save(update_fields=["revoked_at", "push_token"])
         _drop_queued([d.pk for d in found], SIGNED_OUT)
+    return len(found)
 
 
 def register(user, session_key: str, platform: str, app_version: str) -> str:

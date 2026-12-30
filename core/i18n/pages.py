@@ -15,6 +15,7 @@ VIEWS = frozenset(
         "core:apply_sent",
         "core:contact",
         "core:profile",
+        "core:profile_device_sign_out",
         "core:volunteer_list",
         "core:join_code",
         "core:notify_confirm",

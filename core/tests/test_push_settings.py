@@ -1,6 +1,7 @@
 """The Firebase project in Site settings: what is checked, and that the key never comes back (#746)."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -10,7 +11,7 @@ from django.urls import reverse
 
 from core.activity.audit import site_entries
 from core.models import AppDevice, SiteSettings
-from core.notifications.push import config, fcm
+from core.notifications.push import config, fcm, trial
 
 pytestmark = pytest.mark.django_db
 
@@ -148,3 +149,24 @@ def test_the_test_message_goes_to_the_admins_own_phones(
     client.force_login(other)  # staff without the permission for site settings
     assert client.post(url).status_code == 403
     assert admin_client.get(url).status_code == 405
+
+
+def test_the_test_message_starts_no_phone_after_its_time_is_up(monkeypatch):
+    """Ten phones at 15 seconds each on a service that hangs would outlast the web worker."""
+    clock = [0.0]
+    sent = []
+
+    class Sender:
+        def send(self, token, message):
+            sent.append(token)
+            clock[0] += trial.MANUAL_SECONDS + 1
+            return fcm.Outcome(fcm.RETRY, "NO_CONNECTION")
+
+    monkeypatch.setattr(fcm, "configured_sender", Sender)
+    monkeypatch.setattr(trial, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    phones = [AppDevice(pk=n, platform="ios", push_token=f"tok{n}") for n in (1, 2, 3)]
+    results = trial.send_test(phones)
+    assert sent == ["tok1"]
+    assert [taken for _line, taken in results] == [False] * 3
+    assert "NO_CONNECTION" in results[0][0]
+    assert all("not tried" in line for line, _taken in results[1:])

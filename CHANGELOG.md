@@ -3,7 +3,7 @@
 ## 2026-12-29
 
 ### Added
-- **RefMate app** People who sign in there see their own schedule on the phone and can switch on push messages for reminders and changes. A site admin enters the Firebase project in Site settings first.
+- **RefMate app** People who sign in there see their own schedule on the phone and can switch on push messages for reminders and changes. A site admin enters the Firebase project in Site settings first. Your profile lists the phones the app is signed in on, and signs out one that you lost.
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
 - **Fields** Add fields also takes a list of full names, one per line, and names each field as typed.
 - **Match page** The Teams card has a list of all teams: drag one onto Home or Away, or drag one side onto the other to swap them, then press Change teams.

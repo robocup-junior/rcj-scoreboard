@@ -6,8 +6,10 @@ import json
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client
+from django.urls import reverse
 from django.utils import timezone
 
+from core.activity.audit import site_entries
 from core.app_api import devices
 from core.app_api.calendar import _tournaments
 from core.models import AppDevice, PushDelivery, SiteSettings, TeamContact, TeamEvent
@@ -47,6 +49,10 @@ def set_push(secret, token, status=204):
 
 def the_device(secret):
     return AppDevice.objects.get(token_hash=devices._hash(secret))
+
+
+def sign_out_url(secret):
+    return reverse("core:profile_device_sign_out", args=[the_device(secret).pk])
 
 
 def test_the_session_says_who_is_signed_in_and_lists_complete_platforms_only(client, user):
@@ -129,7 +135,11 @@ def _deactivate(client, user, secret):
     user.save()
 
 
-@pytest.mark.parametrize("end", [_sign_out, _delete, _deactivate])
+def _profile(client, user, secret):
+    client.post(sign_out_url(secret))
+
+
+@pytest.mark.parametrize("end", [_sign_out, _delete, _deactivate, _profile])
 def test_a_device_ends_with_its_session_itself_or_the_account(client, user, tournament, end):
     client.force_login(user)
     secret = register(client)
@@ -142,6 +152,28 @@ def test_a_device_ends_with_its_session_itself_or_the_account(client, user, tour
     assert device.revoked_at and device.push_token is None
     waiting.refresh_from_db()
     assert waiting.status == "dropped" and waiting.reason
+
+
+def test_the_profile_page_signs_out_one_phone_and_only_the_callers_own(client, user):
+    client.force_login(user)
+    lost, kept = register(client), register(client)
+    other = Client()
+    other.force_login(get_user_model().objects.create(email="other@example.test"))
+    theirs = register(other)
+    page = client.get("/profile/").content.decode()
+    assert sign_out_url(lost) in page and sign_out_url(theirs) not in page
+
+    forged = Client(enforce_csrf_checks=True)
+    forged.force_login(user)
+    for refused in (client.get, forged.post, other.post):
+        refused(sign_out_url(lost))
+    assert as_device(lost).status_code == 200
+
+    client.post(sign_out_url(lost))
+    assert [as_device(s).status_code for s in (lost, kept, theirs)] == [401, 200, 200]
+    entry = site_entries().filter(object_pk=the_device(lost).pk).latest("timestamp")
+    assert entry.actor == user and "revoked_at" in entry.changes
+    assert sign_out_url(lost) not in client.get("/profile/").content.decode()
 
 
 def test_a_device_outlives_its_session_and_follows_a_new_sign_in(client, user):

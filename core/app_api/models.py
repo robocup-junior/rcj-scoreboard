@@ -20,7 +20,8 @@ class AppDeviceQuerySet(models.QuerySet):
 
 class AppDevice(models.Model):
     """One sign-in of the app on one phone. It outlives the web session that made it and ends
-    when that session signs out, when the app deletes it or when the account is deactivated.
+    when that session signs out, when the app deletes it, when the person signs it out on their
+    profile page or when the account is deactivated.
     ``push_token`` is the person's opt-in to push: they switch it on and off in the app.
 
     The app's secret and the session are kept only as SHA-256 hashes (both are long random
