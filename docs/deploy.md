@@ -851,7 +851,7 @@ unarchiving restores cleared answers.
   ```sql
   DELETE FROM soccer_livestate WHERE source = 'controller';
   DELETE FROM soccer_liveevent WHERE key LIKE 'gc:%';
-  DROP TABLE soccer_controllerupdate, soccer_livefeedtoken, soccer_teamalias;
+  DROP TABLE soccer_controllerupdate, soccer_livefeedtoken, soccer_controllerteam;
   ALTER TABLE soccer_livestate DROP COLUMN source, ALTER COLUMN remaining_ms SET NOT NULL;
   ALTER TABLE soccer_liveevent ALTER COLUMN remaining_ms SET NOT NULL;
   ```

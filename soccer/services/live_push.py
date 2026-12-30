@@ -18,8 +18,9 @@ from soccer.models import LiveState, Match
 from soccer.publish.snapshot import (
     another_team_played,
     cancelled_in_public,
+    public_teams,
     published_view,
-    swapped,
+    turned,
 )
 from soccer.results.scoring import result_text
 
@@ -43,12 +44,20 @@ def _state(live) -> dict | None:
     match = live.match
     if not match.is_published or cancelled_in_public(match):
         return None
-    if another_team_played(match) or swapped(match, live.home_team_id, live.away_team_id):
+    has_result = match.status in Match.REPORTED_STATUSES
+    if has_result and another_team_played(match):
         return None
+    scored, shown = (live.home_team_id, live.away_team_id), public_teams(match)
+    teams_changed = set(scored) != set(shown)
+    if teams_changed and set(shown) != {match.home_team_id, match.away_team_id}:
+        return None  # the change of teams waits for Publish
+    home, away = (live.away, live.home) if turned(scored, shown) else (live.home, live.away)
     return {
         "id": match.pk,
-        "home": live.home,
-        "away": live.away,
+        "home": home,
+        "away": away,
+        # Whoever scores the match has not said yet that these teams play it.
+        "teams_changed": teams_changed and not has_result,
         "stage": live.game_stage,
         "ms": live.game_ms,
         "left": live.remaining_ms,
@@ -60,7 +69,7 @@ def _state(live) -> dict | None:
         "final": (
             # A forfeit may have no goals: its status says it is over.
             result_text(match, match.stage.league.goal_diff_cap) or match.get_status_display()
-            if match.status in Match.REPORTED_STATUSES
+            if has_result
             else None
         ),
     }

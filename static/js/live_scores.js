@@ -106,7 +106,14 @@
         const quiet = now - state.seen;
         setText(score, final ? state.final : `${state.home}\u2013${state.away}`);
         setText(clock, final ? "" : clockText(state, now));
-        setText(tag, final ? gettext("final") : gettext("live, not final"));
+        setText(
+          tag,
+          final
+            ? gettext("final")
+            : state.teams_changed
+              ? gettext("live, teams changed, not confirmed yet")
+              : gettext("live, not final"),
+        );
         setText(note, final || quiet < QUIET ? "" : ago(quiet));
         place.classList.toggle("is-final", final);
         place.classList.toggle("is-quiet", Boolean(note.textContent));

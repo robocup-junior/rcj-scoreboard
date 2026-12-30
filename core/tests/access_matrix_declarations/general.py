@@ -806,4 +806,5 @@ GLOBAL = {
     "soccer_api:match_events": G_API_TOKEN,
     "live_api:events": G_API_TOKEN,
     "live_api:matches": G_API_TOKEN,
+    "live_api:team": G_API_TOKEN,
 }

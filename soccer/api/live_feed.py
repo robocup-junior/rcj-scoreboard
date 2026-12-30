@@ -1,24 +1,25 @@
 """The game controllers' API (v1, ``docs/game-controllers.md``): ``GET /api/v1/live/matches/``
-lists the matches a controller can load, ``POST /api/v1/live/events/`` takes the state of one.
+lists the teams and the matches a controller can load, ``PUT /api/v1/live/teams/<id>/`` takes what
+the program calls a team, ``POST /api/v1/live/events/`` takes the state of a match.
 
-Answers to an update: 202 ``{"ok": true, "subject", "status"}`` (plus ``"final": "staged"``
-for a final: a feed final never saves itself), 400 ``{"ok": false, "errors"}``, 401, 429. Beyond the
-contract: 403 when the body names a match outside the token's league or field or the token
-has stored too many updates, and 423
-when the tournament is archived; a controller treats every 4xx but 429 as permanent.
+A feed final never saves itself: it is answered with ``"final": "staged"``. A controller treats
+every 4xx but 429 as permanent.
 
-Browser tools post cross-origin, so the view answers the CORS preflight itself; no cookies
+Browser tools call from any origin, so the views answer the CORS preflight themselves; no cookies
 are involved, so any origin may.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import timedelta
 
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
+from django.utils.cache import get_conditional_response
 from django.utils.decorators import method_decorator
+from django.utils.http import quote_etag
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
@@ -34,19 +35,25 @@ from soccer.api.auth import (
     bearer_credentials,
 )
 from soccer.models import LiveFeedToken
+from soccer.services import controller_teams
 from soccer.services import live_feed as feed
 
 LAST_USED_EVERY = timedelta(minutes=1)
 
 
+def _body(request):
+    """The request's JSON, or None."""
+    if len(request.body) > feed.MAX_BODY:
+        return None
+    try:
+        return json.loads(request.body.decode("utf-8"))
+    except UnicodeDecodeError, ValueError, RecursionError:
+        return None
+
+
 def _session_of(request) -> str:
     """The body's ``event_id`` without its number; empty when the body does not say."""
-    if len(request.body) > feed.MAX_BODY:
-        return ""
-    try:
-        raw = json.loads(request.body.decode("utf-8"))
-    except UnicodeDecodeError, ValueError, RecursionError:
-        return ""
+    raw = _body(request)
     event_id = raw.get("event_id") if isinstance(raw, dict) else None
     return event_id.rpartition("-")[0][: feed.MAX_TEXT] if isinstance(event_id, str) else ""
 
@@ -95,14 +102,19 @@ def authenticate(request) -> LiveFeedToken | None:
 
 def _cors(response):
     response["Access-Control-Allow-Origin"] = "*"
-    response["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    response["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+    response["Access-Control-Allow-Methods"] = "GET, POST, PUT, OPTIONS"
+    response["Access-Control-Allow-Headers"] = "Authorization, Content-Type, If-None-Match"
+    response["Access-Control-Expose-Headers"] = "ETag, Retry-After"
     response["Access-Control-Max-Age"] = "600"
     return response
 
 
 def _json(code, **body):
     return _cors(JsonResponse(body, status=code))
+
+
+def _wrong(code, **errors):
+    return _json(code, ok=False, errors={key: [message] for key, message in errors.items()})
 
 
 class _ControllerView(View):
@@ -122,6 +134,9 @@ class _ControllerView(View):
             return None, _json(401, ok=False, reason="unauthorized")
         if token.tournament.is_archived:
             return None, _json(423, ok=False, reason="archived")
+        now = timezone.now()
+        if token.last_used_at is None or token.last_used_at < now - LAST_USED_EVERY:
+            LiveFeedToken.objects.filter(pk=token.pk).update(last_used_at=now)
         return token, None
 
     def options(self, request, *args, **kwargs):
@@ -140,12 +155,49 @@ class LiveMatchesAPIView(_ControllerView):
         token, refusal = self._authenticate(request)
         if refusal is not None:
             return refusal
-        return _json(
-            200,
-            ok=True,
-            tournament=token.tournament.name,
-            matches=feed.loadable_matches(token),
+        controller = request.GET.get("controller", "").strip()
+        if not controller or len(controller) > feed.MAX_SOURCE or feed.unstorable(controller):
+            return _wrong(400, controller=f"required, at most {feed.MAX_SOURCE} characters")
+        response = JsonResponse(
+            {
+                "ok": True,
+                "tournament": token.tournament.name,
+                "teams": controller_teams.listed(token, controller),
+                "matches": feed.loadable_matches(token),
+            }
         )
+        # Controllers ask every 30 seconds; mostly nothing has changed.
+        etag = quote_etag(hashlib.sha256(response.content).hexdigest())
+        response["ETag"] = etag
+        return _cors(get_conditional_response(request, etag=etag, response=response))
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class LiveTeamAPIView(_ControllerView):
+    http_method_names = ["put", "options"]
+
+    @method_decorator(ratelimit(key=client_ip, rate=LIVE_ADDRESS_RATE, method="PUT", block=False))
+    @method_decorator(ratelimit(key=token_key, rate=LIVE_RATE, method="PUT", block=False))
+    def put(self, request, pk):
+        token, refusal = self._authenticate(request)
+        if refusal is not None:
+            return refusal
+        said, errors = controller_teams.parse(_body(request))
+        if errors:
+            return _json(400, ok=False, errors=errors)
+        try:
+            row = controller_teams.save(token, pk, said)
+        except feed.NoMatch:
+            return _wrong(404, subject="no such team in this tournament")
+        except feed.OutsideToken as exc:
+            return _wrong(403, subject=str(exc))
+        except controller_teams.Differs as exc:
+            known = controller_teams.as_json(exc.args[0])
+            return _json(409, ok=False, reason="differs", controller_team=known)
+        except controller_teams.Taken as exc:
+            team = {"id": exc.args[0].pk, "name": exc.args[0].name}
+            return _json(409, ok=False, reason="taken", team=team)
+        return _json(200, ok=True, controller_team=controller_teams.as_json(row))
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -160,29 +212,22 @@ class LiveEventsAPIView(_ControllerView):
         if refusal is not None:
             return refusal
         if len(request.body) > feed.MAX_BODY:
-            return _json(400, ok=False, errors={"__all__": ["body larger than 64 KiB"]})
-        try:
-            raw = json.loads(request.body.decode("utf-8"))
-        except UnicodeDecodeError, ValueError, RecursionError:
-            raw = None
-        body, errors = feed.parse(raw, self.received_at)
+            return _wrong(400, __all__="body larger than 64 KiB")
+        body, errors = feed.parse(_body(request), self.received_at)
         if errors:
             return _json(400, ok=False, errors=errors)
-        self._touch(token)
         try:
             outcome = feed.ingest(token, body)
+        except feed.NoMatch:
+            return _wrong(404, subject="no such match in this tournament")
         except feed.OutsideToken as exc:
-            return _json(403, ok=False, errors={"subject": [str(exc)]})
+            return _wrong(403, subject=str(exc))
         except feed.TokenFull:
             message = "this token has stored its last update; an organizer has to create a new one"
-            return _json(403, ok=False, errors={"__all__": [message]})
+            return _wrong(403, __all__=message)
         out = {"ok": True, "subject": outcome.subject, "status": outcome.status}
+        if outcome.result:
+            out["result"] = outcome.result
         if outcome.final:
             out["final"] = outcome.final
         return _json(202, **out)
-
-    @staticmethod
-    def _touch(token):
-        now = timezone.now()
-        if token.last_used_at is None or token.last_used_at < now - LAST_USED_EVERY:
-            LiveFeedToken.objects.filter(pk=token.pk).update(last_used_at=now)

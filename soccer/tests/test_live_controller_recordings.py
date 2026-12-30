@@ -3,7 +3,7 @@
 import pytest
 from django.core.cache import cache
 
-from core.tests.factories import FieldFactory, TeamFactory
+from core.tests.factories import TeamFactory
 from soccer.models import ControllerUpdate, LiveState
 from soccer.services import live_push
 from soccer.services.live_timeline import timeline
@@ -30,10 +30,9 @@ def test_hsl_gamecontroller_updates(client, tournament, feed, stage, host):
         home_team=TeamFactory(league=stage.league, name="B-Human"),
         away_team=TeamFactory(league=stage.league, name="Ruhrbot Devils"),
     )
-    lines = fixture("hsl.jsonl")
+    lines = fixture("hsl.jsonl", match)
     statuses = []
     for line in lines:
-        line["subject"]["match_code"] = match.code  # the code the operator typed
         statuses.append(send(client, feed[1], line).json())
     assert [s["status"] for s in statuses] == ["applied", "applied", "applied"]
     assert statuses[-1]["final"] == "staged"
@@ -48,8 +47,7 @@ def test_ssl_game_controller_draw_after_a_shootout(client, feed, stage, host):
         away_team=TeamFactory(league=stage.league, name="ER-Force"),
     )
     clocks = []
-    for line in fixture("ssl.jsonl"):
-        line["subject"]["match_code"] = match.code
+    for line in fixture("ssl.jsonl", match):
         result = send(client, feed[1], line).json()
         (state,) = live_push.states_of(stage.league.tournament)
         clocks.append((state["down"], state["left"]))
@@ -64,16 +62,13 @@ def test_ssl_game_controller_draw_after_a_shootout(client, feed, stage, host):
 
 
 @pytest.mark.sweep
-def test_msl_refbox_final_found_by_field_and_teams(client, tournament, feed, stage, host):
-    """No match code and no half length: the field and team names find the match."""
-    arena = FieldFactory(tournament=tournament, name="MSL-1", short_name="M1")
+def test_msl_refbox_final_without_a_half_length(client, feed, stage, host):
     match = MatchFactory(
         stage=stage,
-        field=arena,
         home_team=TeamFactory(league=stage.league, name="Tech United Eindhoven"),
         away_team=TeamFactory(league=stage.league, name="VDL Robotsports Falcons"),
     )
-    running, final = (send(client, feed[1], line).json() for line in fixture("msl.jsonl"))
+    running, final = (send(client, feed[1], line).json() for line in fixture("msl.jsonl", match))
     assert running == {"ok": True, "subject": match.code, "status": "applied"}
     assert final["final"] == "staged"
     match = staged_then_confirmed(match, host)
@@ -85,16 +80,16 @@ def test_msl_refbox_final_found_by_field_and_teams(client, tournament, feed, sta
 
 
 @pytest.mark.sweep
-def test_rcssserver_updates_before_and_after_the_teams_connect(client, tournament, feed, stage):
-    pitch = FieldFactory(tournament=tournament, name="SIM2D-1", short_name="S1")
+def test_rcssserver_updates_before_and_after_the_teams_connect(client, feed, stage):
     match = MatchFactory(
         stage=stage,
-        field=pitch,
         home_team=TeamFactory(league=stage.league, name="Alpha"),
         away_team=TeamFactory(league=stage.league, name="Bravo"),
     )
-    statuses = [send(client, feed[1], line).json()["status"] for line in fixture("sim2d.jsonl")]
-    assert statuses == ["stored_unmatched", "applied", "applied"]
+    statuses = [
+        send(client, feed[1], line).json()["status"] for line in fixture("sim2d.jsonl", match)
+    ]
+    assert statuses == ["applied", "applied", "applied"]
     shown = ControllerUpdate.objects.filter(
         match=match, status=ControllerUpdate.Status.APPLIED
     ).latest("seq")
@@ -103,14 +98,13 @@ def test_rcssserver_updates_before_and_after_the_teams_connect(client, tournamen
 
 
 @pytest.mark.sweep
-def test_rclm3_final_found_by_field_and_teams(client, tournament, feed, stage, host):
+def test_rclm3_final(client, feed, stage, host):
     match = MatchFactory(
         stage=stage,
-        field=FieldFactory(tournament=tournament, name="SIM3D-1", short_name="S3"),
         home_team=TeamFactory(league=stage.league, name="Magma Offenburg"),
         away_team=TeamFactory(league=stage.league, name="UT Austin Villa"),
     )
-    (line,) = fixture("rclm3.jsonl")
+    (line,) = fixture("rclm3.jsonl", match)
     assert send(client, feed[1], line).json()["final"] == "staged"
     match = staged_then_confirmed(match, host)
     assert (match.home_goals, match.away_goals) == (1, 2)

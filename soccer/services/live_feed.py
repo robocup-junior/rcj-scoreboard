@@ -20,12 +20,12 @@ import uuid
 from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Max, Q
+from django.db.models import Max
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.activity.audit import audit_context
-from core.models import Field, League, Team
+from core.models import Team
 from core.models.hours import tournament_tz
 from soccer.models import (
     ControllerUpdate,
@@ -33,15 +33,15 @@ from soccer.models import (
     LiveFeedToken,
     LiveState,
     Match,
-    TeamAlias,
 )
 from soccer.models.live import CONTROLLER_KEY
 from soccer.publish.snapshot import (
     another_team_played,
     cancelled_in_public,
     field_in_public,
+    public_teams,
     published_view,
-    swapped,
+    turned,
 )
 from soccer.services import live_events, live_push
 from soccer.services.match_writes import (
@@ -57,13 +57,14 @@ logger = logging.getLogger(__name__)
 
 VERSION = 1
 STATES = ("pre", "running", "paused", "half_time", "finished")
-SIDES = ("home", "away")
 MAX_BODY = 64 * 1024
 MAX_TEXT = 200
+MAX_SOURCE = 80
 MAX_SEQ = 2**63 - 1  # ControllerUpdate.seq, a bigint
 #: Sessions and finals of one token. A week of matches on every field needs a few hundred.
 MAX_ROWS = 3000
 MAX_GOALS = 32767  # LiveState.home/away, smallints
+OTHER_TEAMS = "The match has other teams now than when it was played."
 MAX_SECONDS = 10**6  # in milliseconds, LiveState.game_ms and remaining_ms stay in an int32
 
 
@@ -72,21 +73,14 @@ class TokenFull(Exception):
 
 
 class OutsideToken(Exception):
-    """The subject is a match the token may not post for (its league or field)."""
+    """The subject is outside the token's league or field."""
 
 
-class _Reassigned(Exception):
-    """A host assigned the session while its match was being looked up."""
+class NoMatch(Exception):
+    """The tournament has no such match (or team)."""
 
 
 # --- Checking the body --------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class TeamRef:
-    side: str | None
-    name: str
-    number: int | None
 
 
 @dataclass
@@ -100,10 +94,9 @@ class Body:
     #: ``sent_at`` by the controller's own clock, which may be ahead, and when it arrived.
     clock_at: datetime.datetime
     arrived: datetime.datetime
-    match_id: int | None
-    match_code: str
-    field_name: str
-    teams: list[TeamRef]
+    match_id: int
+    #: The teams on the controller's home and away side.
+    teams: tuple[int, int]
     state: str
     period: str
     clock: dict
@@ -112,7 +105,7 @@ class Body:
     away: int | None = None
 
 
-def _text(value, *, required=False, limit=MAX_TEXT):
+def text(value, *, required=False, limit=MAX_TEXT):
     if value is None:
         return "" if not required else None
     if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
@@ -120,7 +113,7 @@ def _text(value, *, required=False, limit=MAX_TEXT):
     return value.strip()
 
 
-def _int(value, *, maximum):
+def whole(value, *, maximum):
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= maximum:
         return None
     return value
@@ -133,7 +126,7 @@ def _seconds(value) -> bool:
     )
 
 
-def _unstorable(raw) -> bool:
+def unstorable(raw) -> bool:
     """Whether the body holds what Python reads as JSON but PostgreSQL cannot store: a NUL or
     half a surrogate pair in a key or text, ``NaN`` or an infinite number."""
     stack = [raw]
@@ -158,7 +151,7 @@ def parse(raw, arrived=None) -> tuple[Body | None, dict]:
     arrived = arrived or timezone.now()
     if not isinstance(raw, dict):
         return None, {"__all__": ["malformed body"]}
-    if _unstorable(raw):
+    if unstorable(raw):
         return None, {"__all__": ["holds a NUL, half a surrogate pair, NaN or an infinite number"]}
     errors: dict[str, list[str]] = {}
 
@@ -167,13 +160,13 @@ def parse(raw, arrived=None) -> tuple[Body | None, dict]:
 
     if raw.get("v") != VERSION or isinstance(raw.get("v"), bool):
         bad("v", f"must be {VERSION}")
-    source = _text(raw.get("source"), required=True, limit=80)
+    source = text(raw.get("source"), required=True, limit=MAX_SOURCE)
     if source is None:
-        bad("source", "required, at most 80 characters")
-    seq = _int(raw.get("seq"), maximum=MAX_SEQ)
+        bad("source", f"required, at most {MAX_SOURCE} characters")
+    seq = whole(raw.get("seq"), maximum=MAX_SEQ)
     if seq is None:
         bad("seq", f"must be a whole number from 0 to {MAX_SEQ}")
-    event_id = _text(raw.get("event_id"), required=True)
+    event_id = text(raw.get("event_id"), required=True)
     session = ""
     if event_id is None:
         bad("event_id", f"required, at most {MAX_TEXT} characters")
@@ -196,48 +189,17 @@ def parse(raw, arrived=None) -> tuple[Body | None, dict]:
         bad("sent_at", "must be an ISO 8601 time after 1999")
 
     subject = raw.get("subject")
-    match_id, match_code, field_name, teams = None, "", "", []
-    if not isinstance(subject, dict):
-        bad("subject", "required object")
-    else:
-        # Runs (Rescue, @Home) are not taken here [owner, 2026-12-24].
-        if subject.get("kind") != "match":
-            bad("subject", "kind must be match")
-        match_id = subject.get("match_id")
-        if match_id is not None and _int(match_id, maximum=MAX_SEQ) is None:
-            bad("subject", "match_id must be the id of a loaded match")
-        match_code = _text(subject.get("match_code"), limit=40)
-        if match_code is None:
-            bad("subject", "match_code must be text")
-        field_name = _text(subject.get("field"), limit=80)
-        if field_name is None:
-            bad("subject", "field must be text")
-        raw_teams = subject.get("teams", [])
-        if not isinstance(raw_teams, list) or len(raw_teams) > 2:
-            bad("subject", "teams must be a list of at most two")
-            raw_teams = []
-        for item in raw_teams:
-            side = item.get("side") if isinstance(item, dict) else None
-            name = _text(item.get("name"), limit=120) if isinstance(item, dict) else None
-            number = item.get("number") if isinstance(item, dict) else None
-            if (
-                not isinstance(item, dict)
-                or side not in (None, *SIDES)
-                or name is None
-                or (number is not None and _int(number, maximum=MAX_SEQ) is None)
-            ):
-                bad("subject", "each team has a name or a number; side is home or away")
-                continue
-            # A simulator reports its sides before the teams connect (rcssserver: name "").
-            if name or number is not None:
-                teams.append(TeamRef(side, name, number))
-        if len({t.side for t in teams}) != len(teams):
-            bad("subject", "the two teams need different sides")
+    ids = [
+        whole(subject.get(key), maximum=MAX_SEQ) if isinstance(subject, dict) else None
+        for key in ("match_id", "home", "away")
+    ]
+    if None in ids or ids[1] == ids[2]:
+        bad("subject", "needs match_id, home and away: the ids of the match and of its two teams")
 
     state = raw.get("state")
     if state not in STATES:
         bad("state", f"one of {', '.join(STATES)}")
-    if raw.get("period") is not None and _text(raw.get("period"), limit=40) is None:
+    if raw.get("period") is not None and text(raw.get("period"), limit=40) is None:
         bad("period", "must be text")
     clock = raw.get("clock")
     if clock is not None and (
@@ -260,7 +222,7 @@ def parse(raw, arrived=None) -> tuple[Body | None, dict]:
         bad("score", "must be an object")
     elif isinstance(score, dict):
         home, away = score.get("home"), score.get("away")
-        if any(v is not None and _int(v, maximum=MAX_GOALS) is None for v in (home, away)):
+        if any(v is not None and whole(v, maximum=MAX_GOALS) is None for v in (home, away)):
             bad("score", f"home and away are whole numbers from 0 to {MAX_GOALS}")
 
     if errors:
@@ -275,10 +237,8 @@ def parse(raw, arrived=None) -> tuple[Body | None, dict]:
         sent_at=min(clock_at, arrived),
         clock_at=clock_at,
         arrived=arrived,
-        match_id=match_id,
-        match_code=match_code,
-        field_name=field_name,
-        teams=teams,
+        match_id=ids[0],
+        teams=(ids[1], ids[2]),
         state=state,
         period=raw.get("period") or "",
         clock=clock or {},
@@ -288,44 +248,7 @@ def parse(raw, arrived=None) -> tuple[Body | None, dict]:
     ), {}
 
 
-# --- Finding the match ----------------------------------------------------------------------
-
-
-@dataclass
-class Resolved:
-    match: Match | None = None
-    swapped: bool = False
-
-    @property
-    def found(self):
-        return self.match is not None
-
-
-def team_in_league(league: League, ref: TeamRef) -> Team | None:
-    """A host's alias (number, then name), else the team with exactly that name [INFERENCE:
-    a controller's team number is its own registry's, e.g. SPL's, so it never falls back to the
-    scoreboard's start number]."""
-    aliases = TeamAlias.objects.filter(league=league).select_related("team")
-    if ref.number is not None:
-        alias = aliases.filter(external_number=ref.number).first()
-        if alias is not None:
-            return alias.team
-    if ref.name:
-        alias = aliases.filter(external_name__iexact=ref.name).first()
-        if alias is not None:
-            return alias.team
-        return Team.objects.filter(league=league, name__iexact=ref.name).first()
-    return None
-
-
-def _field_named(token: LiveFeedToken, name: str) -> Field | None:
-    if not name:
-        return None
-    return (
-        Field.objects.filter(tournament=token.tournament)
-        .filter(Q(name__iexact=name) | Q(short_name__iexact=name))
-        .first()
-    )
+# --- The match -------------------------------------------------------------------------------
 
 
 def _check_limits(token: LiveFeedToken, match: Match):
@@ -337,99 +260,19 @@ def _check_limits(token: LiveFeedToken, match: Match):
         raise OutsideToken("this match is on another field than the token's")
 
 
-def _in_match(match: Match, refs: list[TeamRef]) -> bool | None:
-    """Whether the controller's teams are the match's; not if it got others after the controller
-    loaded it. None when its names leave that open: the scoreboard does not know both."""
-    found = [team_in_league(match.stage.league, ref) for ref in refs]
-    known = {team.pk for team in found if team is not None}
-    sides = {match.home_team_id, match.away_team_id}
-    return known == sides or (None if known < sides else False)
+def _teams(match: Match) -> tuple:
+    return match.home_team_id, match.away_team_id
 
 
-def _sides(match: Match, refs: list[TeamRef], *, unknown: bool) -> bool:
-    """Whether the controller's home is the scoreboard's away team; ``unknown`` when its team
-    names do not say."""
-    named = {ref.side: team_in_league(match.stage.league, ref) for ref in refs if ref.side}
-    home, away = named.get("home"), named.get("away")
-    sides = (match.home_team_id, match.away_team_id)
-    if home is None or away is None or home == away or {home.pk, away.pk} != set(sides):
-        return unknown
-    return home.pk == match.away_team_id
-
-
-def resolve(token: LiveFeedToken, body: Body) -> Resolved:
-    """The contract's order: the ``match_id`` the controller loaded, or a ``match_code``; else the
-    token's league + field + teams picks the earliest scheduled match; else nothing (stored
-    unmatched). A named match that is not there, or has other teams, is not replaced by another
-    one of the same teams: that one would get its result.
-
-    Raises ``OutsideToken`` when what the body names is outside the token's league or field.
-    """
-    tournament = token.tournament
-    if body.match_id is not None or body.match_code:
-        named = {"pk": body.match_id} if body.match_id is not None else {"code": body.match_code}
-        match = (
-            Match.objects.select_related("stage__league", "home_team", "away_team")
-            .filter(stage__league__tournament=tournament, **named)
-            .first()
-        )
-        if match is None:
-            return Resolved()
-        _check_limits(token, match)
-        if _in_match(match, body.teams) is False:
-            return Resolved()
-        return Resolved(match=match, swapped=_sides(match, body.teams, unknown=False))
-
-    named_field = _field_named(token, body.field_name)
-    if token.field_id is not None:
-        if named_field is not None and named_field.pk != token.field_id:
-            raise OutsideToken("the body names another field than the token's")
-        field_id = token.field_id
-    else:
-        field_id = named_field.pk if named_field is not None else None
-    # Without a name known here, a field cannot tell two matches of the same teams apart.
-    guess = field_id is not None or not body.field_name
-
-    if not body.teams:
-        return Resolved()
-    leagues = (
-        [token.league]
-        if token.league_id is not None
-        else League.objects.filter(tournament=tournament, league_type=League.Type.SOCCER)
-    )
-    found: list[Resolved] = []
-    for league in leagues:
-        teams = []
-        for ref in body.teams:
-            team = team_in_league(league, ref)
-            if team is None:
-                break
-            teams.append(team)
-        else:
-            hit = _match_for(league, teams, body.teams, field_id, guess=guess)
-            if hit.found:
-                found.append(hit)
-    # Two leagues each with a candidate: the body does not say which one [INFERENCE].
-    return found[0] if len(found) == 1 else Resolved()
-
-
-def _match_for(league, teams, refs, field_id, *, guess) -> Resolved:
-    """The earliest open match of the two teams; with ``guess`` off, only if it is the only one."""
-    if len(teams) != 2 or teams[0].pk == teams[1].pk:
-        return Resolved()
-    ids = [t.pk for t in teams]
-    candidates = Match.objects.select_related("stage__league", "home_team", "away_team").filter(
-        stage__league=league,
-        status=Match.Status.SCHEDULED,
-        home_team_id__in=ids,
-        away_team_id__in=ids,
-    )
-    if field_id is not None:
-        candidates = candidates.filter(field_id=field_id)
-    first = candidates.order_by(F("scheduled_start").asc(nulls_last=True), "number", "pk")[:2]
-    if not first or (len(first) > 1 and not guess):
-        return Resolved()
-    return Resolved(match=first[0], swapped=_sides(first[0], refs, unknown=False))
+def _has_other_teams(match: Match, body: Body) -> bool:
+    """Whether the match got other teams since the controller loaded it. The list has them only
+    when they are published, and until then the controller goes on with the old ones."""
+    if set(body.teams) in (set(public_teams(match)), set(_teams(match))):
+        return False
+    known = Team.objects.filter(league=match.stage.league_id, pk__in=body.teams).count()
+    if known < 2:
+        raise NoMatch
+    return True
 
 
 def loadable_matches(token: LiveFeedToken) -> list[dict]:
@@ -444,21 +287,10 @@ def loadable_matches(token: LiveFeedToken) -> list[dict]:
     )
     if token.league_id is not None:
         matches = matches.filter(stage__league=token.league_id)
-    numbers, names = {}, {}
-    for alias in TeamAlias.objects.filter(league__tournament=token.tournament):
-        if alias.external_number is not None:
-            numbers.setdefault(alias.team_id, alias.external_number)
-        if alias.external_name:
-            names.setdefault(alias.team_id, alias.external_name)
     tz = tournament_tz(token.tournament)
 
     def side(team):
-        return {
-            "id": team.pk,
-            "name": team.name,
-            "number": numbers.get(team.pk),
-            "controller_name": names.get(team.pk),
-        }
+        return {"id": team.pk, "name": team.name}
 
     working = {
         match.pk: match
@@ -492,13 +324,24 @@ def loadable_matches(token: LiveFeedToken) -> list[dict]:
 
 @dataclass(frozen=True)
 class Outcome:
-    status: str  # applied | stored_unmatched | duplicate | stale
-    subject: str | None
+    status: str  # applied | other_teams | duplicate | stale
+    subject: str | None  # the match's code; None when a duplicate's match is deleted
     final: str | None = None  # "staged", only for a final
+    #: The match's result, if it has one, on the controller's sides.
+    result: dict | None = None
 
 
 def _code(match: Match | None) -> str | None:
     return match.code if match is not None else None
+
+
+def _result(match: Match, body: Body) -> dict | None:
+    if match.status not in Match.REPORTED_STATUSES:
+        return None
+    goals = [match.home_goals, match.away_goals]
+    if turned(body.teams, _teams(match)):
+        goals.reverse()
+    return {"home": goals[0], "away": goals[1]}
 
 
 def _newer_elsewhere(token: LiveFeedToken, match: Match, body: Body) -> bool:
@@ -506,9 +349,8 @@ def _newer_elsewhere(token: LiveFeedToken, match: Match, body: Body) -> bool:
     second device on the same match). A session's row is its newest update, so the sessions'
     rows are enough."""
     return (
-        ControllerUpdate.objects.filter(
-            match=match, status=ControllerUpdate.Status.APPLIED, is_final=False
-        )
+        ControllerUpdate.objects.filter(match=match, is_final=False)
+        .exclude(status=ControllerUpdate.Status.STALE)
         .exclude(token=token, session=body.session)
         .filter(sent_at__gt=body.sent_at)
         .exists()
@@ -546,7 +388,7 @@ def _events_between(before: LiveState, after: LiveState) -> list[tuple[str, dict
     """The events, as the phones name them, that lead from one reading to the next. A score that
     moved by several goals is one event for its side: the readings say how many."""
     events = []
-    for side in SIDES:
+    for side in ("home", "away"):
         goals = getattr(after, side) - getattr(before, side)
         if goals > 0:
             events.append(("goal", {"side": side, "automatic": False}))
@@ -565,16 +407,14 @@ def _last_seq(match: Match, key: str, run: uuid.UUID) -> int:
     return logged.aggregate(last=Max("seq"))["last"] or 0
 
 
-def _move_state(token: LiveFeedToken, body: Body, resolved: Resolved, assigned, now) -> None:
+def _move_state(token: LiveFeedToken, match: Match, body: Body, now) -> None:
     """The update onto the match's live state, and what changed into the event log, unless a
-    phone reports the match. ``assigned``: a host said that the session plays this match.
+    phone reports the match.
 
     Phones hold the tournament lock and controllers the match lock, so they do not exclude each
     other: PostgreSQL re-checks ``source`` after waiting on a phone's row, and the insert gives
     way to a phone's.
     """
-    match = resolved.match
-    home, away = (body.away, body.home) if resolved.swapped else (body.home, body.away)
     stage = _stage_of(body)
     reading = {
         "game_stage": stage,
@@ -585,6 +425,14 @@ def _move_state(token: LiveFeedToken, body: Body, resolved: Resolved, assigned, 
     controller = LiveState.objects.filter(match=match, source=LiveState.Source.CONTROLLER)
     row = controller.select_for_update().first()
     before = copy.copy(row) if row else _BEFORE_KICKOFF
+    scored = (row.home_team_id, row.away_team_id) if row else _teams(match)
+    # The sides follow the teams; with two new teams, the sides that the old ones had.
+    side = scored if set(body.teams).isdisjoint(_teams(match)) else _teams(match)
+    teams, home, away = body.teams, body.home, body.away
+    if turned(teams, side):
+        teams, home, away = teams[::-1], away, home
+    if turned(scored, teams):  # an organizer has swapped home and away since
+        before.home, before.away = before.away, before.home
     if before.game_stage == LiveState.Stage.FULL_TIME and stage == LiveState.Stage.PRE:
         return  # The controller was reset for its next match; the final may still wait.
     key = f"{CONTROLLER_KEY}{token.pk}"
@@ -598,12 +446,7 @@ def _move_state(token: LiveFeedToken, body: Body, resolved: Resolved, assigned, 
     if (state.key, state.run) != (key, run):
         state.key, state.run, state.lag = key, run, None  # another clock
         state.began_at = body.arrived
-    teams = (match.home_team_id, match.away_team_id)
-    if row is None or (
-        (state.home_team_id, state.away_team_id) != teams
-        and (assigned or _in_match(match, body.teams))
-    ):
-        state.home_team_id, state.away_team_id = teams
+    state.home_team_id, state.away_team_id = teams
     state.home, state.away, state.seq = score["home"], score["away"], _last_seq(match, key, run)
     live_events.set_clock(state, reading, at=body.clock_at, sent_at=body.clock_at, now=body.arrived)
     after = LiveState(**reading, **score)
@@ -640,38 +483,19 @@ def _move_state(token: LiveFeedToken, body: Body, resolved: Resolved, assigned, 
     live_push.push(match.pk)
 
 
-def _same_subject(row: ControllerUpdate | None, body: Body) -> bool:
-    """Whether ``body`` speaks of what the session's row did. A host's assignment or dismissal
-    holds only so long: a session can outlive its match."""
-    return row is not None and row.payload.get("subject") == body.raw.get("subject")
-
-
-def _is_repeat(row: ControllerUpdate | None, body: Body, match: Match | None) -> bool:
+def _is_repeat(row: ControllerUpdate | None, body: Body) -> bool:
     """Whether the session's last update was this final already. A controller that goes on
     sending its final state must not fill the organizers' list with it."""
 
     def decided(payload):
-        return payload.get("score"), (payload.get("detail") or {}).get("shootout")
+        shootout = (payload.get("detail") or {}).get("shootout")
+        return payload["subject"], payload.get("score"), shootout
 
     return (
-        _same_subject(row, body)
+        row is not None
         and row.payload.get("final", False)
-        and row.match_id == (match.pk if match is not None else None)
         and decided(row.payload) == decided(body.raw)
     )
-
-
-def _kept(token: LiveFeedToken, row: ControllerUpdate | None, body: Body) -> Resolved | None:
-    """The session's match, found earlier or assigned by a host, while it speaks of the same
-    subject. Matching again would move on to the teams' next meeting once this one has a result.
-    """
-    if not _same_subject(row, body) or row.match is None:
-        return None
-    match = row.match
-    if row.handled_by_id is None and _in_match(match, body.teams) is False:
-        return None
-    _check_limits(token, match)
-    return Resolved(match=match, swapped=_sides(match, body.teams, unknown=row.swapped))
 
 
 def ingest(token: LiveFeedToken, body: Body) -> Outcome:
@@ -679,163 +503,95 @@ def ingest(token: LiveFeedToken, body: Body) -> Outcome:
     its own row, staged. A replay of the session's newest is a duplicate; an older one is stale
     and not kept (a final is kept, stale).
 
-    Raises ``OutsideToken`` or ``TokenFull`` (403).
+    Raises ``NoMatch`` (404), ``OutsideToken`` or ``TokenFull`` (403).
     """
     try:
         return _ingest(token, body)
-    except IntegrityError, _Reassigned:
-        # Another request stored the session's first row or this final in between, or a host
-        # assigned the session. That is saved now, so the second try sees it.
+    except IntegrityError:
+        # Another request stored the session's first row or this final in between. That is saved
+        # now, so the second try sees it.
         return _ingest(token, body)
 
 
 def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
-    t = token.tournament
-    updates = ControllerUpdate.objects.select_related("match__stage__league")
+    updates = ControllerUpdate.objects.filter(token=token).select_related("match")
     if body.final:
-        prior = updates.filter(token=token, event_id=body.event_id, is_final=True).first()
+        prior = updates.filter(event_id=body.event_id, is_final=True).first()
         if prior is not None:
             return Outcome("duplicate", _code(prior.match))
-    # By token: a token limited to one league cannot reach another token's sessions.
-    session = updates.filter(token=token, session=body.session, is_final=False)
-    known = session.first()
-    resolved = _kept(token, known, body) or resolve(token, body)
     with transaction.atomic():
-        if resolved.found:
-            # ``no_key``: a host who assigns holds the session's row and only refers to the match.
-            locked = Match.objects.select_for_update(no_key=True).filter(pk=resolved.match.pk)
-            is_open = locked.filter(status=Match.Status.SCHEDULED).exists()
+        # ``no_key``: rows that refer to the match can be saved meanwhile.
+        match = (
+            Match.objects.select_for_update(no_key=True, of=("self",))
+            .select_related("stage__league")
+            .filter(stage__league__tournament=token.tournament, pk=body.match_id)
+            .first()
+        )
+        if match is None:
+            raise NoMatch
+        _check_limits(token, match)
+        # By token: a token limited to one league cannot reach another token's sessions.
+        session = updates.filter(session=body.session, is_final=False)
         row = session.select_for_update(of=("self",)).first()
         if row is not None and body.seq == row.seq:
             return Outcome("duplicate", _code(row.match))
-        if known is not None and row is not None and row.match_id != known.match_id:
-            raise _Reassigned
-        if not resolved.found:
-            status = ControllerUpdate.Status.UNMATCHED
-        elif (row is not None and body.seq < row.seq) or _newer_elsewhere(
-            token, resolved.match, body
-        ):
+        if (row is not None and body.seq < row.seq) or _newer_elsewhere(token, match, body):
             status = ControllerUpdate.Status.STALE
+        elif _has_other_teams(match, body):
+            status = ControllerUpdate.Status.OTHER_TEAMS
         else:
             status = ControllerUpdate.Status.APPLIED
         now = timezone.now()
         fields = {
+            "tournament": token.tournament,
             "token": token,
+            "session": body.session,
             "event_id": body.event_id,
             "source": body.source,
             "seq": body.seq,
             "sent_at": body.sent_at,
             "payload": body.raw,
-            "match": resolved.match,
-            "swapped": resolved.swapped,
+            "match": match,
             "status": status,
         }
-        is_repeat = body.final and _is_repeat(row, body, resolved.match)
-        if (row is None or (body.final and not is_repeat)) and (
-            ControllerUpdate.objects.filter(token=token).count() >= MAX_ROWS
-        ):
+        is_repeat = body.final and _is_repeat(row, body)
+        if (row is None or (body.final and not is_repeat)) and updates.count() >= MAX_ROWS:
             raise TokenFull
-        # Another subject: the host's decision was about the previous match.
-        reset = (
-            {"final_state": ControllerUpdate.Final.NONE, "handled_by": None, "handled_at": None}
-            if row is not None and not _same_subject(row, body)
-            else {}
-        )
         if row is None or body.seq > row.seq:
             # Only a newer update replaces the row, so it stays the session's newest.
             if row is None:
-                ControllerUpdate.objects.create(tournament=t, session=body.session, **fields)
+                ControllerUpdate.objects.create(**fields)
             else:
-                session.filter(pk=row.pk).update(received_at=now, **fields, **reset)
+                session.filter(pk=row.pk).update(received_at=now, **fields)
             # With a result the pages show that. A controller that is reset for its next match
             # must not count the goals back.
-            if status == ControllerUpdate.Status.APPLIED and is_open:
-                assigned = row is not None and row.handled_by_id is not None and not reset
-                _move_state(token, body, resolved, assigned, now)
+            is_open = match.status == Match.Status.SCHEDULED
+            if status != ControllerUpdate.Status.STALE and is_open:
+                _move_state(token, match, body, now)
+        result = _result(match, body)
         if not body.final:
-            return Outcome(status, _code(resolved.match))
-        if is_repeat:
-            return Outcome(status, _code(resolved.match), final=ControllerUpdate.Final.STAGED)
-        dismissed = (
-            row is not None
-            and row.final_state == ControllerUpdate.Final.DISMISSED
-            and _same_subject(row, body)
-            and status == ControllerUpdate.Status.UNMATCHED
-        )
-        ControllerUpdate.objects.create(
-            tournament=t,
-            session=body.session,
-            is_final=True,
-            final_state=(
-                ControllerUpdate.Final.DISMISSED if dismissed else ControllerUpdate.Final.STAGED
-            ),
-            final_note=_staged_note(status),
-            **fields,
-        )
+            return Outcome(status, match.code, result=result)
+        if not is_repeat:
+            ControllerUpdate.objects.create(
+                is_final=True,
+                final_state=ControllerUpdate.Final.STAGED,
+                final_note=_staged_note(status),
+                **fields,
+            )
     # A final is never saved on arrival: the referee's confirmed submission wins over a feed
     # final, and a result the feed saved first would block it. A host confirms it instead.
-    return Outcome(status, _code(resolved.match), final=ControllerUpdate.Final.STAGED)
+    return Outcome(status, match.code, final=ControllerUpdate.Final.STAGED, result=result)
 
 
-def _unmatched_like(row: ControllerUpdate):
-    """The session's unmatched rows on ``row``'s subject: its newest update and its finals."""
-    return ControllerUpdate.objects.filter(
-        token=row.token_id,
-        session=row.session,
-        status=ControllerUpdate.Status.UNMATCHED,
-        payload__subject=row.payload["subject"],
+def dismiss(event: ControllerUpdate, *, host) -> None:
+    ControllerUpdate.objects.filter(pk=event.pk).update(
+        final_state=ControllerUpdate.Final.DISMISSED, handled_by=host, handled_at=timezone.now()
     )
-
-
-def unmatched_rows(tournament, limit: int) -> list[ControllerUpdate]:
-    """What a host has to match: the unmatched sessions' newest updates, and the finals of
-    sessions that have moved on to another subject since."""
-    sessions = list(
-        ControllerUpdate.objects.filter(
-            tournament=tournament, status=ControllerUpdate.Status.UNMATCHED, is_final=False
-        )
-        .exclude(final_state=ControllerUpdate.Final.DISMISSED)
-        .select_related("token")[:limit]
-    )
-    shown = {(row.token_id, row.session, row.subject_key) for row in sessions}
-    finals = staged_finals(
-        tournament=tournament, status=ControllerUpdate.Status.UNMATCHED
-    ).select_related("token")[:limit]
-    return sessions + [
-        row for row in finals if (row.token_id, row.session, row.subject_key) not in shown
-    ]
-
-
-def assign_session(row: ControllerUpdate, match: Match, *, swapped: bool, host) -> None:
-    """A host's match for an unmatched session: its unmatched rows on that subject and its later
-    updates on it. ``swapped`` is the host's word on the sides, for team names not known here.
-    Raises ``OutsideToken``: the later updates would be refused."""
-    _check_limits(row.token, match)
-    body, _ = parse(row.payload)
-    rows = _unmatched_like(row)
-    rows.filter(is_final=True).update(final_note="Assigned by a person; confirm to save it.")
-    rows.update(
-        match=match,
-        status=ControllerUpdate.Status.APPLIED,
-        swapped=_sides(match, body.teams, unknown=swapped),
-        handled_by=host,
-        handled_at=timezone.now(),
-    )
-
-
-def dismiss(row: ControllerUpdate, *, host) -> None:
-    """A matched final alone; an unmatched update with everything unmatched its session sent on
-    the subject, and the finals it still sends on it."""
-    now = timezone.now()
-    which = ControllerUpdate.objects.filter(pk=row.pk)
-    if row.status == ControllerUpdate.Status.UNMATCHED:
-        which = _unmatched_like(row)
-    which.update(final_state=ControllerUpdate.Final.DISMISSED, handled_by=host, handled_at=now)
 
 
 def _staged_note(status: str) -> str:
-    if status == ControllerUpdate.Status.UNMATCHED:
-        return "Not matched to a match yet."
+    if status == ControllerUpdate.Status.OTHER_TEAMS:
+        return OTHER_TEAMS
     if status == ControllerUpdate.Status.STALE:
         return "Older than the last update already shown."
     return "The referee's result comes first; save this one only if none arrives."
@@ -848,16 +604,21 @@ def _stage(event: ControllerUpdate, note: str):
     )
 
 
-def _played_by_others(event: ControllerUpdate, match: Match) -> bool:
-    body, _ = parse(event.payload)
-    if (found := _in_match(match, body.teams)) is not None:
-        return not found
-    live = LiveState.objects.filter(match=match).first()
-    return live is not None and swapped(match, live.home_team_id, live.away_team_id)
+def final_choices(event: ControllerUpdate) -> list[tuple[bool, int, int]]:
+    """``(turned, home, away)``: how the final's score can go to the teams the match has now. If
+    both are new, nobody but the host knows which of them has which goals."""
+    home, away = event.score.get("home"), event.score.get("away")
+    if event.match is None or home is None or away is None:
+        return []
+    as_sent, other = (False, home, away), (True, away, home)
+    if set(event.teams).isdisjoint(_teams(event.match)):
+        return [as_sent, other]
+    return [other if event.swapped else as_sent]
 
 
-def confirm_final(event: ControllerUpdate, *, host) -> bool:
+def confirm_final(event: ControllerUpdate, *, host, turned: bool | None = None) -> bool:
     """A host saves a staged final soccer score as the match result, unless one is there.
+    ``turned`` is one of ``final_choices``; a match that has other teams now needs it.
 
     Only from SCHEDULED (``SCHEDULED_WITH_TEAMS`` in the CAS): a result the referee or anyone
     else entered is never overwritten; the final stays staged instead. The shoot-out goals in
@@ -865,8 +626,6 @@ def confirm_final(event: ControllerUpdate, *, host) -> bool:
     why it was not saved, or that the bracket after the match was not updated.
     Raises ``core.archive.TournamentArchived``.
     """
-    score = event.score
-    home, away = score.get("home"), score.get("away")
     match = Match.objects.select_related("stage__league__tournament").get(pk=event.match_id)
     if match.status != Match.Status.SCHEDULED:
         _stage(event, "The match already has a result; a person decides.")
@@ -874,14 +633,18 @@ def confirm_final(event: ControllerUpdate, *, host) -> bool:
     if match.home_team_id is None or match.away_team_id is None:
         _stage(event, "The match does not have both teams yet.")
         return False
-    if home is None or away is None:
+    event.match = match
+    choices = final_choices(event)
+    if not choices:
         _stage(event, "The final update has no score.")
         return False
-    if event.handled_by_id is None and _played_by_others(event, match):
-        _stage(event, "The match has other teams now than when it was played.")
+    if turned is None and set(event.teams) == set(_teams(match)):
+        turned = event.swapped
+    goals = next((goals for way, *goals in choices if way is turned), None)
+    if goals is None:
+        _stage(event, OTHER_TEAMS)
         return False
-    if event.swapped:
-        home, away = away, home
+    home, away = goals
     payload = completion_payload(match, home, away, "", host)
     errors = shadow_validate_match_payload(match, payload)
     if errors:

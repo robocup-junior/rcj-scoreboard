@@ -28,7 +28,7 @@ from soccer.models.config import (
     plays_third_place,
 )
 from soccer.models.live import LiveEvent, LiveState
-from soccer.models.live_feed import ControllerUpdate, LiveFeedToken, TeamAlias
+from soccer.models.live_feed import ControllerTeam, ControllerUpdate, LiveFeedToken
 from soccer.models.match import Match
 from soccer.models.module import Module
 from soccer.models.referee import (
@@ -64,6 +64,7 @@ __all__ = [
     "SUPPORTED_SE_BRACKET_SIZES",
     "_SOCCER_TYPE_FIELD",
     "AwardScore",
+    "ControllerTeam",
     "ControllerUpdate",
     "FieldAvailability",
     "FieldHoursDay",
@@ -84,7 +85,6 @@ __all__ = [
     "ResultSubmission",
     "ScheduleTemplate",
     "SoccerStageConfig",
-    "TeamAlias",
     "bracket_size_label",
     "knockout_choice_for",
     "knockout_choices",
@@ -124,7 +124,7 @@ for model, path in (
     (AwardScore, "team__league__tournament"),
     # Minting and revoking are logged; the secret's hash and each send are not.
     (LiveFeedToken, "tournament"),
-    (TeamAlias, "league__tournament"),
+    (ControllerTeam, "league__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))
 

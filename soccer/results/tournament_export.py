@@ -66,7 +66,7 @@ LEFT_OUT = {
     "soccer.LiveEvent": "what phones and game controllers reported during a match; the result is exported",
     "soccer.ControllerUpdate": "raw game controller updates; a confirmed final is exported as the result",
     "soccer.LiveFeedToken": "controller credentials (secret hashes); minted again for an event",
-    "soccer.TeamAlias": "how one venue's controllers name teams; set up again with the controllers",
+    "soccer.ControllerTeam": "what the controllers call the teams; they send it again",
     "soccer.LiveState": "the live clock and score while a match is played; the result is exported",
     "soccer.RefereePlanDraft": PLANNING,
     "soccer.Module": "MAC address of a robot's hardware module (device identifier)",

@@ -509,7 +509,7 @@ R_JOIN = (
 R_NEW = "creates a new tournament; there is no archived one to protect"
 R_API = "referee API: refuses with 423 in MatchResultAPIView (tests below)"
 R_LIVE_API = (
-    "controller live feed: refuses with 423 in LiveEventsAPIView (soccer/tests); it takes no "
+    "controller live feed: refuses with 423 in _ControllerView (soccer/tests); it takes no "
     "tournament lock, so one update sent while the host archives may still land. A result is "
     "only saved by a host, under the lock"
 )
@@ -607,6 +607,7 @@ ROOT = {
     "soccer_api:match_events": R_API,
     "live_api:events": R_LIVE_API,
     "live_api:matches": R_NONE,
+    "live_api:team": R_LIVE_API,
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
     "core:notify_manage": R_PRIVACY,

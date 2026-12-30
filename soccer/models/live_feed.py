@@ -1,15 +1,14 @@
-"""Live updates from game controllers (contract v1): feed tokens, team aliases, the raw updates.
+"""Live updates from game controllers (contract v1): feed tokens, what the controllers call the
+teams, the raw updates.
 
 A game controller posts the state of a match to ``/api/v1/live/events/`` with a feed token.
 A controller's session keeps one ``ControllerUpdate`` row, replaced by each newer update; a
-``final`` update also keeps its own row, which waits for a host. A matched update moves the
-match's ``LiveState`` while no phone reports it.
+``final`` update also keeps its own row, which waits for a host. An update moves the match's ``LiveState`` while no phone reports it.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
 import secrets
 
 from django.conf import settings
@@ -18,6 +17,7 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from core.concurrency import snapshot_token
+from soccer.publish.snapshot import turned
 
 
 class LiveFeedToken(models.Model):
@@ -83,43 +83,49 @@ class LiveFeedToken(models.Model):
         return self.revoked_at is None and self.expires_at > timezone.now()
 
 
-class TeamAlias(models.Model):
-    """How a controller names a team in one league: its number and/or name -> the Team."""
+class ControllerTeam(models.Model):
+    """What a controller program calls a team: its name and/or number there. A controller sends it
+    (``soccer.services.controller_teams``), and the program's other machines get it from here."""
 
-    MAX_NUMBER = 2**31 - 1  # external_number, an int4
+    MAX_NUMBER = 2**31 - 1  # number, an int4
+    MAX_NAME = 120
 
+    #: The program, as in ``ControllerUpdate.source``.
+    controller = models.CharField(max_length=80)
     league = models.ForeignKey("core.League", on_delete=models.CASCADE, related_name="+")
     team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="+")
-    external_number = models.PositiveIntegerField(null=True, blank=True)
-    external_name = models.CharField(max_length=120, blank=True)
+    name = models.CharField(max_length=MAX_NAME, blank=True)
+    number = models.PositiveIntegerField(null=True, blank=True)
+    #: What else the program needs for the team on another machine, such as a network address.
+    extra = models.JSONField(default=dict, blank=True)
 
     class Meta:
-        ordering = ("league", "external_number", "external_name")
+        ordering = ("league", "controller", "team__name")
         constraints = [
             models.UniqueConstraint(
-                fields=["league", "external_number"],
-                condition=models.Q(external_number__isnull=False),
-                name="soccer_teamalias_league_number_uniq",
+                fields=["controller", "team"], name="soccer_controllerteam_team_uniq"
             ),
             models.UniqueConstraint(
+                fields=["controller", "league", "number"],
+                condition=models.Q(number__isnull=False),
+                name="soccer_controllerteam_number_uniq",
+            ),
+            models.UniqueConstraint(
+                "controller",
                 "league",
-                Lower("external_name"),
-                condition=~models.Q(external_name=""),
-                name="soccer_teamalias_league_name_uniq",
+                Lower("name"),
+                condition=~models.Q(name=""),
+                name="soccer_controllerteam_name_uniq",
             ),
             models.CheckConstraint(
-                condition=models.Q(external_number__isnull=False) | ~models.Q(external_name=""),
-                name="soccer_teamalias_names_something",
+                condition=models.Q(number__isnull=False) | ~models.Q(name=""),
+                name="soccer_controllerteam_names_something",
             ),
         ]
 
     def __str__(self):
-        return f"{self.said} -> {self.team_id}"
-
-    @property
-    def said(self) -> str:
-        number = "" if self.external_number is None else str(self.external_number)
-        return " / ".join(part for part in (number, self.external_name) if part)
+        said = " / ".join(str(part) for part in (self.name, self.number) if part not in ("", None))
+        return f"{said} in {self.controller}"
 
 
 class ControllerUpdate(models.Model):
@@ -128,7 +134,7 @@ class ControllerUpdate(models.Model):
 
     class Status(models.TextChoices):
         APPLIED = "applied", "Applied"
-        UNMATCHED = "stored_unmatched", "Not matched"
+        OTHER_TEAMS = "other_teams", "The match has other teams now"
         STALE = "stale", "Older than the last applied"
 
     class Final(models.TextChoices):
@@ -149,8 +155,6 @@ class ControllerUpdate(models.Model):
     match = models.ForeignKey(
         "soccer.Match", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
-    #: The controller's home side is the scoreboard's away team.
-    swapped = models.BooleanField(default=False)
     status = models.CharField(max_length=20, choices=Status.choices)
     is_final = models.BooleanField(default=False)
     final_state = models.CharField(max_length=10, choices=Final.choices, blank=True)
@@ -218,6 +222,17 @@ class ControllerUpdate(models.Model):
         return score if isinstance(score, dict) else {}
 
     @property
+    def swapped(self) -> bool:
+        """Whether the controller's home side is the match's away team."""
+        match = self.match
+        return match is not None and turned(self.teams, (match.home_team_id, match.away_team_id))
+
+    @property
+    def teams(self) -> tuple[int, int]:
+        """The teams on the controller's home and away side."""
+        return self.payload["subject"]["home"], self.payload["subject"]["away"]
+
+    @property
     def home_score(self):
         return self.score.get("away" if self.swapped else "home")
 
@@ -226,34 +241,14 @@ class ControllerUpdate(models.Model):
         return self.score.get("home" if self.swapped else "away")
 
     @property
-    def subject(self) -> dict:
-        subject = self.payload.get("subject")
-        return subject if isinstance(subject, dict) else {}
-
-    @property
-    def subject_key(self) -> str:
-        """Names the subject: a session's row can move on to another match."""
-        text = json.dumps(self.subject, sort_keys=True)
-        return hashlib.sha256(text.encode()).hexdigest()[:16]
-
-    @property
     def decision_token(self) -> str:
-        """What a host's click is decided on. Without ``seq``: a running match sends updates all
-        the time, and a newer one about the same match must not refuse the click."""
-        return snapshot_token(
-            self, [self.subject_key, self.status, self.match_id, self.final_state]
-        )
+        """What a host's click on a final is decided on, with the teams that the match has."""
+        teams = self.match and [self.match.home_team_id, self.match.away_team_id]
+        return snapshot_token(self, [self.final_state, teams])
 
     @property
     def waits_for_confirmation(self) -> bool:
         return self.is_final and self.final_state == self.Final.STAGED and self.match_id is not None
-
-    @property
-    def teams_text(self) -> str:
-        """``B-Human vs 12``: each team as the controller named it, else by its number; its home
-        first, as in the score."""
-        teams = sorted(self.subject.get("teams") or [], key=lambda t: t.get("side") == "away")
-        return " vs ".join(str(t.get("name") or t.get("number") or "?") for t in teams)
 
     @property
     def summary(self) -> str:

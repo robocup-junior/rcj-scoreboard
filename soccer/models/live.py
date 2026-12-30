@@ -100,7 +100,7 @@ class LiveState(LiveReading):
     )
     #: When the run began, on the server's clock.
     began_at = models.DateTimeField()
-    #: Who played when it began: the score is theirs, also if the match gets other teams.
+    #: Whose goals ``home`` and ``away`` are, also if the match gets other teams.
     home_team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, related_name="+"
     )

@@ -200,6 +200,21 @@ def another_team_played(match) -> bool:
     return snap is not None and swapped(match, snap.get("home_team"), snap.get("away_team"))
 
 
+def public_teams(match) -> tuple:
+    """The ids of the teams the public sees in ``match``, home first. A published placeholder
+    whose team is known by now counts as that team."""
+    snap = match.published_snapshot or {}
+    return (
+        snap.get("home_team") or match.home_team_id,
+        snap.get("away_team") or match.away_team_id,
+    )
+
+
+def turned(one, other) -> bool:
+    """Whether two pairs of teams (home, away) share a team that is on the other side."""
+    return any(a is not None and a == b for a, b in zip(one, reversed(other), strict=True))
+
+
 def cancelled_in_public(match) -> bool:
     """Whether the public sees the match as cancelled: a change waits for Publish."""
     snap = match.published_snapshot

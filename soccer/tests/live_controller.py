@@ -12,8 +12,10 @@ URL = "/api/v1/live/events/"
 BASE = dt.datetime(2026, 6, 18, 10, 15, tzinfo=dt.UTC)  # past: a later time is cut to now
 
 
-def fixture(name):
-    return [json.loads(line) for line in (FIXTURES / name).read_text().splitlines() if line]
+def fixture(name, match):
+    """The recorded updates, about ``match``."""
+    lines = [json.loads(line) for line in (FIXTURES / name).read_text().splitlines() if line]
+    return [line | {"subject": subject(match)} for line in lines]
 
 
 def mint(tournament, user, **limits):
@@ -22,23 +24,25 @@ def mint(tournament, user, **limits):
     )
 
 
-def body(seq=1, *, session="9f0c", kind="match", code="", field="", teams=(), **fields):
+def subject(match, *, swap=False):
+    """The ids as the controller loaded them; ``swap``: its home side is the match's away team."""
+    teams = [match.home_team_id, match.away_team_id] if match else [2, 3]
+    home, away = reversed(teams) if swap else teams
+    return {"match_id": match.pk if match else 1, "home": home, "away": away}
+
+
+def body(match, seq=1, *, session="9f0c", swap=False, **fields):
     return {
         "v": 1,
         "source": "test-gc",
         "event_id": f"test-gc-{session}-{seq}",
         "seq": seq,
         "sent_at": (BASE + dt.timedelta(seconds=seq)).isoformat(),
-        "subject": {"kind": kind, "match_code": code, "field": field, "teams": list(teams)},
+        "subject": subject(match, swap=swap),
         "state": "running",
         "final": False,
         **fields,
     }
-
-
-def sides(match, *, swap=False):
-    home, away = (match.away_team, match.home_team) if swap else (match.home_team, match.away_team)
-    return [{"side": "home", "name": home.name}, {"side": "away", "name": away.name}]
 
 
 def send(client, secret, payload, **extra):

@@ -179,7 +179,7 @@ TAGS: dict[str, Tags] = {
     # Rotating or revoking a team link concerns that team; the whole-event link has neither.
     "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "soccer.LiveFeedToken": Tags(ACCESS, leagues=("league_id",), fields=("field_id",)),
-    "soccer.TeamAlias": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
+    "soccer.ControllerTeam": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
         leagues=("leagues__id",),

@@ -70,40 +70,33 @@
 
 <div class="panel mb-3">
   <div class="panel-head"><div class="panel-title">Team names in controllers</div></div>
-  <p class="text-muted px-3">A controller names teams by its own number or name. When that differs from the team's name here, say which team it means.</p>
+  <p class="text-muted px-3">The controllers send these by themselves, so that every machine knows the teams. If one is wrong, remove it, and the controller asks its operator again.</p>
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Team names in controllers">
-      <thead><tr><th>League</th><th>Controller number</th><th>Controller name</th><th>Team</th><th style="text-align:right">Actions</th></tr></thead>
+      <thead><tr><th>Team</th><th>League</th><th>Controller</th><th>Name there</th><th>Number there</th><th>Also sent</th><th style="text-align:right">Actions</th></tr></thead>
       <tbody>
-        {% for alias in aliases %}
+        {% for item in controller_teams %}
           <tr>
-            <td data-label="League">{{ alias.league.abbrev }}</td>
-            <td data-label="Controller number">{{ alias.external_number|default_if_none:"" }}</td>
-            <td data-label="Controller name">{{ alias.external_name }}</td>
-            <td class="stack-title">{{ alias.team.name }}</td>
+            <td class="stack-title">{{ item.team.name }}</td>
+            <td data-label="League">{{ item.league.abbrev }}</td>
+            <td data-label="Controller">{{ item.controller }}</td>
+            <td data-label="Name there">{{ item.name }}</td>
+            <td data-label="Number there">{{ item.number|default_if_none:"" }}</td>
+            <td data-label="Also sent" class="text-break">{% for key, value in item.extra.items %}{{ key }}: {{ value }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
             <td class="stack-actions" style="text-align:right">
               <form method="post" class="d-inline">{% csrf_token %}
-                <input type="hidden" name="action" value="alias_delete">
-                <input type="hidden" name="alias" value="{{ alias.pk }}">
+                <input type="hidden" name="action" value="forget_team">
+                <input type="hidden" name="item" value="{{ item.pk }}">
                 <button type="submit" class="btn btn-sm btn-outline-secondary">Remove</button>
               </form>
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="5" class="text-muted">None yet. Teams are found by their name here.</td></tr>
+          <tr><td colspan="7" class="text-muted">None yet. A controller sends a team's name when it loads a match of the team.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  <form method="post" class="px-3 pb-3">{% csrf_token %}
-    <input type="hidden" name="action" value="alias_add">
-    <div class="d-flex flex-wrap gap-2 align-items-end">
-      <div><div>Team</div>{% picklist "team" teams single=True empty="Choose a team" submit=False label="Team" id="alias-team" %}</div>
-      <label>Controller number <input type="number" name="external_number" class="form-control form-control-sm" min="0" max="{{ max_number }}"></label>
-      <label>Controller name <input type="text" name="external_name" class="form-control form-control-sm" maxlength="120"></label>
-      <button type="submit" class="btn btn-sm btn-primary">Add</button>
-    </div>
-  </form>
 </div>
 
 <div class="panel mb-3">
@@ -112,24 +105,25 @@
     <table class="table table-sm table-borderless stack" aria-label="Final results waiting">
       <thead><tr><th>Match</th><th>Result sent</th><th>Why it waits</th><th style="text-align:right">Actions</th></tr></thead>
       <tbody>
-        {% for item in staged %}
+        {% for row in staged %}{% with item=row.item %}
           <tr>
             <td class="stack-title">
               {{ item.match.code }}
               <div class="small">{{ item.match.home_team.name|default:"?" }} vs {{ item.match.away_team.name|default:"?" }}</div>
-              {% if item.teams_text %}<div class="small text-muted">Controller's teams: {{ item.teams_text }}</div>{% endif %}
+              {% if row.played %}<div class="small text-muted">Played by {{ row.played }}, says the controller</div>{% endif %}
             </td>
             <td data-label="Result sent">{{ item.summary }}</td>
             <td data-label="Why it waits">{{ item.final_note }}</td>
             <td class="stack-actions" style="text-align:right">
-              {% if item.match %}
+              {% for turned, home, away in row.choices %}
               <form method="post" class="d-inline">{% csrf_token %}
                 <input type="hidden" name="action" value="confirm">
                 <input type="hidden" name="item" value="{{ item.pk }}">
                 <input type="hidden" name="token" value="{{ item.decision_token }}">
-                <button type="submit" class="btn btn-sm btn-primary">Confirm result</button>
+                <input type="hidden" name="turned" value="{{ turned|yesno:"1,0" }}">
+                <button type="submit" class="btn btn-sm btn-primary">{% if row.played %}Save as {{ item.match.home_team.name|default:"?" }} {{ home }}–{{ away }} {{ item.match.away_team.name|default:"?" }}{% else %}Confirm result{% endif %}</button>
               </form>
-              {% endif %}
+              {% endfor %}
               <form method="post" class="d-inline">{% csrf_token %}
                 <input type="hidden" name="action" value="dismiss">
                 <input type="hidden" name="item" value="{{ item.pk }}">
@@ -138,51 +132,10 @@
               </form>
             </td>
           </tr>
+        {% endwith %}
         {% empty %}
           <tr><td colspan="4" class="text-muted">Nothing waits.</td></tr>
         {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">Live updates not matched</div></div>
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Live updates not matched">
-      <thead><tr><th>Sent</th><th>From</th><th>Says</th><th style="text-align:right">Actions</th></tr></thead>
-      <tbody>
-        {% timezone tournament.timezone %}
-        {% for item in unmatched %}
-          <tr>
-            <td data-label="Sent">{{ item.sent_at|date:"j M, H:i:s T" }}</td>
-            <td data-label="From">{{ item.token.label }} · {{ item.source }}</td>
-            <td data-label="Says"><div class="stack-cell">
-              Match{% if item.subject.field %} on {{ item.subject.field }}{% endif %}:
-              {{ item.teams_text }}
-              {{ item.summary }}{% if item.payload.final %} · final{% endif %}
-            </div></td>
-            <td class="stack-actions" style="text-align:right">
-              <form method="post" class="d-inline">{% csrf_token %}
-                <input type="hidden" name="action" value="assign">
-                <input type="hidden" name="item" value="{{ item.pk }}">
-                <input type="hidden" name="token" value="{{ item.decision_token }}">
-                <input type="text" name="code" class="form-control form-control-sm d-inline" style="width:8rem" placeholder="Code" aria-label="Match code" required>
-                <label class="small"><input type="checkbox" name="swapped" value="1"> Home and away are swapped</label>
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Assign</button>
-              </form>
-              <form method="post" class="d-inline">{% csrf_token %}
-                <input type="hidden" name="action" value="dismiss">
-                <input type="hidden" name="item" value="{{ item.pk }}">
-                <input type="hidden" name="token" value="{{ item.decision_token }}">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button>
-              </form>
-            </td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="4" class="text-muted">Every live update found its match.</td></tr>
-        {% endfor %}
-        {% endtimezone %}
       </tbody>
     </table>
   </div>
@@ -199,7 +152,7 @@
           <tr>
             <td data-label="Received">{{ item.received_at|date:"j M, H:i:s T" }}</td>
             <td data-label="From">{{ item.token.label }}</td>
-            <td data-label="Match">{% if item.match %}{{ item.match.code }}{% else %}<span class="text-muted">Not matched</span>{% endif %}</td>
+            <td data-label="Match">{% if item.match %}{{ item.match.code }}{% else %}<span class="text-muted">Deleted</span>{% endif %}</td>
             <td data-label="State">{{ item.summary }}{% if item.is_final %} · final{% endif %}</td>
             <td data-label="Outcome">{{ item.get_status_display }}{% if item.final_state %} · {{ item.get_final_state_display }}{% endif %}</td>
           </tr>

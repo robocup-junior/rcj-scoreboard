@@ -2,6 +2,8 @@
 
 A game controller (or any program that runs a match) loads its match from the scoreboard and sends its state while the match runs. Public pages, venue screens and stream overlays show it live. The final result waits on the tournament's Live feed page until an organizer confirms it.
 
+The scoreboard has the only list of teams and matches. A controller always loads its match before it reports it, and names teams by the scoreboard's ids. What a controller program calls a team is stored on the scoreboard too, so every machine gets it from there.
+
 The referee app has its own way in (`/api/v1/soccer/match/`), with a link for one match. Both fill the same live score and the same event log. If a referee phone reports a match, the phone's score counts and the controller's is not shown.
 
 ## Access
@@ -14,28 +16,71 @@ Authorization: Bearer <token>
 
 Browser tools can call the API from any origin.
 
-## 1. Load a match
+## 1. Load the matches and teams
 
-`GET /api/v1/live/matches/` lists the matches that can be loaded, the next one first. These are the published matches that the token may report, with both teams known and no result yet.
+`GET /api/v1/live/matches/?controller=ssl-game-controller`
+
+`controller` is the name of the program, the same on every machine and in every version. It is also the `source` of the updates.
 
 ```json
 {
   "ok": true,
   "tournament": "RoboCup 2027",
+  "teams": [
+    {"id": 31, "league": "SSL", "name": "ER-Force", "controller_team": null},
+    {"id": 44, "league": "SSL", "name": "TIGERs Mannheim",
+     "controller_team": {"name": "TIGERs", "number": 8, "extra": {}}}
+  ],
   "matches": [
     {
       "id": 4711, "code": "SSL#1:07", "league": "SSL", "stage": "Group A",
       "field": "Field 2", "start": "2027-07-02T10:15:00+02:00",
-      "home": {"id": 31, "name": "ER-Force", "number": 5, "controller_name": null},
-      "away": {"id": 44, "name": "TIGERs Mannheim", "number": null, "controller_name": "TIGERs"}
+      "home": {"id": 31, "name": "ER-Force"},
+      "away": {"id": 44, "name": "TIGERs Mannheim"}
     }
   ]
 }
 ```
 
-`number` and `controller_name` are the team's number and name in the controller, if an organizer entered them on the Live feed page. Keep the match `id` and take over the team names. The code can change when a league is renamed; the id does not.
+- `teams` has every team of the leagues that the token may report, also teams without a match. `controller_team` is what this program calls the team, or `null` if no machine has said so yet.
+- `matches` has the matches that can be loaded, the next one first. These are the published matches that the token may report, with both teams known and no result yet.
+- Keep the ids. A team can be renamed and a match can get another code, but its id stays.
 
-## 2. Send the state
+The list changes during a tournament: matches are added, moved or cancelled, and knockout matches get their teams. Ask again every 30 seconds while the program runs, and send the `ETag` of the last answer as `If-None-Match`. If nothing changed, the answer is `304` without a body. Without a connection, go on with the last list. Keep it in a file, so that a restart without a connection works too.
+
+If the loaded match changes or leaves the list, show that to the operator, except after the controller has sent its final state: a match with a confirmed result always leaves the list. Before the start of the match, the operator can load it again. After the start, a controller never changes the match or its teams by itself.
+
+An organizer can change the teams of a match while it runs. The controller then shows the operator the old and the new team, with one button to take the change over. Until he presses it, the controller goes on with the old ids. Afterwards it sends the new ids. Score, clock, period and cards stay, and nothing starts again. If the program cannot exchange the team that is playing, it says so next to the button and what to do instead.
+
+## 2. Say what the program calls a team
+
+`PUT /api/v1/live/teams/44/`
+
+```json
+{"controller": "ssl-game-controller", "name": "TIGERs", "number": 8, "extra": {}, "replace": false}
+```
+
+| Field | Meaning |
+|---|---|
+| `controller` | as above |
+| `name`, `number` | what this program calls the team: a name of up to 120 characters, a whole number from 0, or both |
+| `extra` | optional: what else the program needs for the team on another machine, such as a short name, a network address or jersey colours. An object of up to 20 keys and 2 KiB. A key has 1 to 40 of the characters `a-z`, `0-9` and `_`. A value is a text, a number, `true`, `false`, `null`, or a list of these. Organizers see it as plain text; do not send secrets. |
+| `replace` | `true` only if the operator said that the new value is right for every machine |
+
+The scoreboard compares only the fields that are sent, and adds those that it does not have yet. If one of them differs from the stored value, or another team of the league already has that name or number, it answers `409` and changes nothing. With `replace`, it takes the new values and removes them from the other team. So two machines cannot overwrite each other in turns.
+
+A controller finds its own team for a scoreboard team in this order:
+
+1. The operator's answer on this machine, if the scoreboard's `controller_team` has not changed since.
+2. The scoreboard's `controller_team`, if this machine has a team with that name or number.
+3. A team with the same name on this machine. Upper and lower case do not matter.
+4. Ask the operator, once.
+
+If the scoreboard has no `controller_team` for the team yet, the controller sends it at two moments only: right after the operator's answer, and when a match is loaded whose team it found by the same name. It repeats a request that got no answer. If the scoreboard has one that does not exist on this machine, the operator's answer stays on this machine, unless the operator chooses to change it for all.
+
+An organizer can remove a wrong `controller_team` on the Live feed page. It is `null` in the next list then. The controller forgets its own answer for the team too, does not send the old value again, and asks the operator when it needs the team.
+
+## 3. Send the state
 
 `POST /api/v1/live/events/` with the whole state of the match, whenever something changes. If nothing changes, send the state again every 10 seconds, with the next `seq`. An update with the `seq` of the one before counts as a duplicate.
 
@@ -46,11 +91,7 @@ Browser tools can call the API from any origin.
   "event_id": "ssl-game-controller-7f3a-42",
   "seq": 42,
   "sent_at": "2027-07-02T08:21:03.120Z",
-  "subject": {
-    "kind": "match",
-    "match_id": 4711,
-    "teams": [{"side": "home", "name": "ER-Force"}, {"side": "away", "name": "TIGERs Mannheim"}]
-  },
+  "subject": {"match_id": 4711, "home": 31, "away": 44},
   "state": "running",
   "period": "first_half",
   "clock": {"elapsed_s": 312, "remaining_s": 288},
@@ -62,33 +103,46 @@ Browser tools can call the API from any origin.
 
 | Field | Meaning |
 |---|---|
+| `source` | the name of the program, as `controller` above |
 | `event_id` | `<session>-<seq>`. The session is any text that is new each time the controller starts, for example its name and a random part. |
 | `seq` | goes up with every update of the session |
 | `sent_at` | the controller's time at the moment it read the match clock, ISO 8601 with milliseconds, not before the year 2000. Set the computer's clock before the match: when a controller restarts or a second one goes on with a match, the scoreboard keeps the update with the later time. |
 | `subject.match_id` | the `id` of the loaded match |
-| `subject.teams` | who plays on the controller's home and away side. The scoreboard turns the score round if the sides are swapped. If the match got other teams meanwhile, the update waits on the Live feed page until an organizer assigns it. |
+| `subject.home`, `subject.away` | the ids of the teams on the controller's home and away side. If they are the other way round than on the scoreboard, also because an organizer has swapped them since, the scoreboard turns the score round. |
 | `state` | `pre`, `running`, `paused`, `half_time` or `finished` |
 | `period` | free text. Words such as `second`, `extra`, `overtime`, `shootout` and `penalty` decide which period the pages show. |
 | `clock` | seconds, with fractions if the controller has them; either value may be missing. Round a whole `elapsed_s` down and a whole `remaining_s` up. With whole seconds, send an update when the clock starts: the scoreboard then counts from that moment and stays within 100 ms. |
-| `score` | the goals without a penalty shoot-out |
+| `score` | the goals without a penalty shoot-out, on the controller's sides |
 | `final` | `true` when the match is decided. Organizers see it once, also if the controller goes on sending the same final state. |
 | `detail` | anything else, stored as sent. Shoot-out goals go into `detail.shootout`: `{"home": 3, "away": 2}`. |
 
 No separate events are needed for goals or the clock. The scoreboard compares each state with the one before and logs what changed: goals, removed goals, clock starts and stops, changes of period and the end of the match. If an update is lost, the next one makes up for it. So a controller only has to send its newest state again after a failure, not the ones it missed. After a restart in a match, it sends nothing until it has the score back, because a score of 0:0 counts as goals removed. The exception is the `final` update: send it again until it is answered.
 
-For the next match, load it and send its `match_id`. After a match has a result, updates no longer change its live score.
+For the next match, load it and send its `match_id`.
 
-A controller that cannot load a match may leave out `match_id` and send `match_code`, or `field` and `teams`. The scoreboard then looks for the next open match of the two teams and stays with it for the rest of the session. If the same teams play again, start a new session or send the `match_id`. If it finds no match, the update waits on the Live feed page until an organizer assigns it. That also happens with a `match_code` that does not exist, and with a `field` that the scoreboard does not know when the two teams have more than one open match.
+If the match got other teams after the controller loaded it, the `status` is `other_teams`. The scoreboard goes on showing the score, with the mark "teams changed, not confirmed yet", until the ids of the new teams arrive. A team that stayed keeps its goals. An organizer can still save a final result, but has to say which team gets which goals.
+
+An organizer can enter or correct the result by hand at any time. From then on, updates no longer change what the scoreboard shows, and every answer has the result: `"result": {"home": 2, "away": 1}`, on the controller's sides; the goals are `null` for a forfeit without goals. Show it to the operator. If the organizer opens the match again, the next update counts again.
 
 ## Answers
 
 | HTTP | Body | What to do |
 |---|---|---|
-| 202 | `{"ok": true, "subject": "<match code or null>", "status": "applied"}`; a final also has `"final": "staged"` | nothing. Other values of `status`: `duplicate`, `stale` (older than the last one) and `stored_unmatched` (no match found). |
-| 400 | `{"ok": false, "errors": {"<field>": ["..."]}}` | correct the update; do not repeat it |
+| 200 | `{"ok": true, ...}` | the list, or the stored `controller_team` |
+| 202 | `{"ok": true, "subject": "<match code>", "status": "applied"}`; a final also has `"final": "staged"`, and a match with a result `"result": {...}` | nothing. Other values of `status`: `duplicate`, `stale` (older than the last one) and `other_teams`. |
+| 304 | none | the list is unchanged |
+| 400 | `{"ok": false, "errors": {"<field>": ["..."]}}` | correct the request; do not repeat it |
 | 401 | `{"ok": false, "reason": "unauthorized"}` | the token is wrong, expired or revoked |
-| 403 | `{"ok": false, "errors": {"subject": ["..."]}}` | the match is outside the token's league or field. With `__all__` instead of `subject`, the token has stored its last update (3,000 sessions and final results), and an organizer has to create a new one. |
+| 403 | `{"ok": false, "errors": {"subject": ["..."]}}` | the match or team is outside the token's league or field. With `__all__` instead of `subject`, the token has stored its last update (3,000 sessions and final results), and an organizer has to create a new one. |
+| 404 | `{"ok": false, "errors": {"subject": ["..."]}}` | the match or team is not in this tournament (any more) |
+| 409 | `{"ok": false, "reason": "differs", "controller_team": {...}}` or `{"ok": false, "reason": "taken", "team": {"id": 31, "name": "ER-Force"}}` | show it to the operator; send it again with `replace` only if the operator says so |
 | 423 | `{"ok": false, "reason": "archived"}` | the tournament is archived |
 | 429 | `{"ok": false, "reason": "rate_limited"}` with `Retry-After` | wait that many seconds |
 
-The limit is 120 requests a minute for each session, and 1,200 for all sessions of a token together. A body may have up to 64 KiB.
+The limit is 120 updates a minute for each session, and 1,200 for all sessions of a token together. Lists and team names have a limit of their own, 120 requests a minute for each token. A body may have up to 64 KiB.
+
+## The option --scoreboard
+
+A game controller that is also used without this scoreboard does all of this only when it is started with `--scoreboard https://<address of the scoreboard>`. Without the option, it makes no request, shows nothing new, writes no file and logs nothing about it.
+
+The token comes from the environment variable `SCOREBOARD_FEED_TOKEN`, because other users of the computer can read a command line. `SCOREBOARD_MATCH_ID` can name the match to load for a start without an operator. Neither variable has an effect without the option. If the option is there and the token is missing, the program says so and does not start.
