@@ -5,6 +5,7 @@
 ### Added
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
 - **Fields** Add fields also takes a list of full names, one per line, and names each field as typed.
+- **Match page** The Teams card has a list of all teams: drag one onto Home or Away, or drag one side onto the other to swap them, then press Change teams.
 
 ### Changed
 - **Leagues** The catalogue offers Soccer SuperTeam Vision and Soccer SuperTeam Infrared in place of one Soccer SuperTeam.
@@ -12,10 +13,14 @@
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
 - **People** Add person no longer suggests an External id; the box starts empty and says what the id is for.
 - **People** Adding a person whose name someone in the tournament already has asks for a confirmation first, with a link to that person.
+- **Match page** A score typed while the status is still "Scheduled" is no longer dropped: the page asks what to do. Saving names the teams and score and returns to the stage's Progress page. Goal boxes and forfeit choices name the teams.
+- **Enter results** The question about a score at the goal cap says that it means the difference: "11:1 is a difference of 10 goals, exactly the cap."
+- **Match page** The red warning in the Teams card appears once a team is changed, not when the page opens, and Change teams always asks before it saves.
 
 ### Fixed
 - **Fixtures** After teams are swapped in the pairings preview, screen readers name the team now shown.
 - **Fixtures** Swapping two teams in a round-robin pairings preview now shows the swap in all their matches, and Generate saves the pairings as shown.
+- **Match page** After "Set the match to Completed and save", a page shown again with a question or an error shows the status Completed.
 
 ### Fixed
 - **Setup wizard** Saving a league or the leagues inside the wizard now says what was saved and which step the wizard went on to.

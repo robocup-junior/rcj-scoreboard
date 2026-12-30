@@ -3,9 +3,10 @@
 Refused: a match no longer to play (Reopen a played one first), a bye, a Swiss round that is
 not paired yet (the pairing fills its rows), the same team on both sides, a team that is not an
 active team of the stage (of the match's group, in a group stage), and a stale version.
-Asked first ("Change anyway"): a new team busy at that time (another match, a Rescue run, or a
-calendar item such as its interview), a Swiss rematch, and a knockout side that stops following
-its feeder. The change waits for Publish like every other edit, and so does a result the new
+Every change is asked first ("Change anyway"). The question also names what the change breaks:
+a new team busy at that time (another match, a Rescue run, or a calendar item such as its
+interview), a Swiss rematch, and a knockout side that stops following its feeder. The change
+waits for Publish like every other edit, and so does a result the new
 teams play before then (``soccer.publish.snapshot.published_view``); the referees it gives a
 conflict of interest are unassigned, and changing the teams back does not reassign them.
 """
@@ -33,7 +34,8 @@ class TeamChangeError(Exception):
 
 
 class TeamChangeNeedsConfirmation(Exception):
-    """The change goes through after "Change anyway"; ``warnings`` say what it breaks."""
+    """The change goes through after "Change anyway"; ``warnings`` say what it breaks (none
+    when it breaks nothing in particular)."""
 
     def __init__(self, warnings: list[str]):
         super().__init__(" ".join(warnings))
@@ -122,7 +124,7 @@ def _warnings(match, picks: dict) -> list[str]:
 def change_teams(match, home, away, *, version, confirmed=False) -> list | None:
     """Put ``home`` and ``away`` (``Team`` or None for a side still waiting) on ``match``.
 
-    Raises ``TeamChangeError`` for a refusal and ``TeamChangeNeedsConfirmation`` for warnings
+    Raises ``TeamChangeError`` for a refusal and ``TeamChangeNeedsConfirmation`` for a change
     not ``confirmed``. Returns the referee assignments removed for a new conflict of interest,
     or None when the match has these teams already.
     """
@@ -146,8 +148,8 @@ def change_teams(match, home, away, *, version, confirmed=False) -> list | None:
         changed = _changed_sides(current, picks)
         if not changed:
             return None
-        if not confirmed and (warnings := _warnings(current, picks)):
-            raise TeamChangeNeedsConfirmation(warnings)
+        if not confirmed:
+            raise TeamChangeNeedsConfirmation(_warnings(current, picks))
         newcomers = [team.pk for team in _newcomers(current, picks)]
         for side in changed:
             setattr(current, f"{side}_team", picks[side])

@@ -285,17 +285,40 @@ class MatchEditView(MatchEditAccessMixin, View):
             messages.success(request, f"Kept the existing result for {match.code}.")
             return self.dashboard()
         if resolution == "keep_mine":
-            if not form.is_valid():
-                return self._render_conflict(request, match, _raw_user_submission(request.POST))
             # "Keep mine" keeps my submission's clock (the lost press), not this click's.
-            return self._commit(
-                request, match, form, request.POST.get("my_device_submitted_at", "")
-            )
+            device_time_raw = request.POST.get("my_device_submitted_at", "")
+            if not form.is_valid():
+                if "typed_score" in request.POST:
+                    # An answer comes from the edit form, not the conflict page: back to it,
+                    # where the missing goal can be typed.
+                    return self._render_question(request, match, form, device_time_raw, status=400)
+                return self._render_conflict(request, match, _raw_user_submission(request.POST))
+            if form.typed_score_unanswered:
+                return self._render_question(
+                    request, match, form, device_time_raw, typed_score_question=True
+                )
+            return self._commit(request, match, form, device_time_raw)
         if form.stale:
             return self._render_conflict(request, match, _raw_user_submission(request.POST))
         if not form.is_valid():
             return self._render_form(request, match, form)
+        if form.typed_score_unanswered:
+            return self._render_question(request, match, form, typed_score_question=True)
         return self._commit(request, match, form)
+
+    def _render_question(
+        self, request, match, form, device_time_raw=None, *, status=200, **question
+    ):
+        """Re-render with nothing saved, asking something the resend answers (or, with 400,
+        showing the errors of an answer), still on the way it will be saved ("Keep mine")."""
+        context = self.get_context_data(
+            match=match,
+            form=form,
+            resolution=request.POST.get("resolution", "manual"),
+            my_device_submitted_at=device_time_raw or "",
+            **question,
+        )
+        return render(request, "soccer/match_edit.html", context, status=status)
 
     def _render_form(self, request, match, form):
         """Re-render a rejected result (form or shadow-validation errors) with 400."""
@@ -342,15 +365,14 @@ class MatchEditView(MatchEditAccessMixin, View):
             )
         if unconfirmed(warnings, request.POST.getlist("confirm")):
             # Soft checks (#433): show them with a tick box each; the resend carries the ticks.
-            context = self.get_context_data(
-                match=match,
-                form=form,
+            return self._render_question(
+                request,
+                match,
+                form,
+                device_time_raw,
                 pending_warnings=warnings,
                 confirmed_warnings=request.POST.getlist("confirm"),
-                resolution=request.POST.get("resolution", "manual"),
-                my_device_submitted_at=device_time_raw or "",
             )
-            return render(request, "soccer/match_edit.html", context)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
         blocks = KIND.block(match) if completing else []
         if device_time_raw is None:
@@ -382,7 +404,15 @@ class MatchEditView(MatchEditAccessMixin, View):
                 else f"Result saved, but the tournament was archived just now, so the "
                 f"bracket after {match.code} was not updated. Ask an organizer to unarchive it."
             )
-        messages.success(request, f"Result saved for {match.code}.")
+        if match.home_goals is None or match.away_goals is None:
+            status = match.get_status_display()
+            messages.success(request, f"Saved {match.code} without a result (status {status}).")
+        else:
+            messages.success(
+                request,
+                f"Saved: {match.home_label} {match.home_goals}:{match.away_goals} "
+                f"{match.away_label} ({match.code}).",
+            )
         if blocks:
             messages.warning(request, f"Inspection: {block_message(blocks)}")
         paired = auto_pair_next_round(match, actor=request.user)
@@ -397,6 +427,12 @@ class MatchEditView(MatchEditAccessMixin, View):
             messages.info(
                 request,
                 f"Round {paired.index} was paired automatically. Schedule and publish its matches.",
+            )
+        league = match.stage.league
+        # The same check as the Progress page; an assigned referee does not pass it.
+        if Cap.SCHEDULE_VIEW in self.staff.caps(league):
+            return redirect(
+                self.url("soccer:stage_progress", abbrev=league.abbrev, pk=match.stage_id)
             )
         return self.dashboard()
 
@@ -572,8 +608,8 @@ class MatchRefereePinView(_RefereeAssignmentView):
 
 
 class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
-    """POST: change the teams of a match still to play (the Teams card). Warnings render the
-    red "Change anyway" step, which posts the same picks back with ``confirm=1``."""
+    """POST: change the teams of a match still to play (the Teams card). A change renders the
+    red "Change anyway" step first, which posts the same picks back with ``confirm=1``."""
 
     match_select_related = ("stage__league__tournament", "home_team", "away_team")
     required_caps = Cap.SCHEDULE_EDIT
