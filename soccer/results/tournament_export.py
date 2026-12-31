@@ -125,9 +125,15 @@ def assignments(tournament):
 
 
 def _points(title, rows):
+    # Buchholz only when the league's tiebreak order uses it (the rows then carry a value).
+    with_buchholz = bool(rows) and rows[0].buchholz is not None
     return (
         title,
-        ["Place", "Team", "Played", "Won", "Drawn", "Lost", "Goals for", "Goals against", "Points"],
+        [
+            *("Place", "Team", "Played", "Won", "Drawn", "Lost", "Goals for", "Goals against"),
+            *(["Buchholz"] if with_buchholz else []),
+            "Points",
+        ],
         [
             (
                 r.place,
@@ -138,6 +144,7 @@ def _points(title, rows):
                 r.lost,
                 r.goals_for,
                 r.goals_against,
+                *([r.buchholz] if with_buchholz else []),
                 r.points,
             )
             for r in rows

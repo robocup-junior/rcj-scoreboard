@@ -15,6 +15,7 @@ from core.tests.factories import (
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from soccer.fixtures import generate_single_elim
 from soccer.models import Match
+from soccer.results.tournament_export import tables as export_tables
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.standings_views_helpers import completed, entered_teams, leaf_url
 from soccer.views.standings import pdf_tables
@@ -143,6 +144,8 @@ def facet_buchholz_in_the_order_ranks_level_teams_and_shows_its_column(
     assert "Teams are ordered by points, Buchholz (opponents&#x27; points), then goal" in html
     (table,) = pdf_tables(stage.league, stage, frozenset(), overall=False)
     assert table.headers[-2:] == ["BH", "Pts"] and table.rows[0][-2:] == ["3", "3"]
+    ((_title, headers, rows),) = dict(export_tables(stage.league))[stage]
+    assert headers[-2:] == ["Buchholz", "Points"] and rows[0][-2:] == (3, 3)
 
 
 def facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage(
