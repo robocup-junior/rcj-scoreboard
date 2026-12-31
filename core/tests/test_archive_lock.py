@@ -291,6 +291,7 @@ LOCKED = frozenset(
         "tournament:setup_breaks_add",
         "inspection:setup",
         "tournament:notification_reminders",
+        "tournament:todo_settings",
         "tournament:join_link_action",
         "tournament:join_link_create",
         "tournament:setup_reminders",

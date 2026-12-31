@@ -15,6 +15,7 @@ from core.setup.todo_rules import (
     rows_of,
     save_rule,
 )
+from core.web.widgets import PickList
 
 _MINUTE_UNITS = (("minutes", 1), ("hours", 60), ("days", 1440))
 _SECOND_UNITS = (("seconds", 1), ("minutes", 60), ("hours", 3600), ("days", 86400))
@@ -78,13 +79,14 @@ class TodoSettingsForm(forms.Form):
                     label=f"Unit of {kind.label}",
                     initial=unit,
                     choices=[(name, name) for name, _ in units],
+                    widget=PickList(single=True, label=f"Unit of {kind.label}"),
                 )
         self.fields["token"].initial = self._token()
         for field in self.fields.values():
-            css = {"CheckboxInput": "form-check-input", "Select": "form-select"}
-            field.widget.attrs["class"] = css.get(type(field.widget).__name__, "form-control")
-            if not isinstance(field.widget, forms.CheckboxInput):
-                field.widget.attrs["style"] = "width: 7rem"
+            if isinstance(field, forms.BooleanField):
+                field.widget.attrs["class"] = "form-check-input"
+            elif isinstance(field, forms.IntegerField):
+                field.widget.attrs |= {"class": "form-control", "style": "width: 7rem"}
 
     def _token(self) -> str:
         return snapshot_token(
