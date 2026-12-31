@@ -161,7 +161,7 @@ def test_an_accepted_volunteer_without_a_group_stays_with_the_committees_of_thei
 
 def test_a_standard_event_has_no_loc_and_an_organizer_checks_everyone_first(event, host):
     loc, rescue = loc_member(event), chair(event)
-    event.approval_mode = ApprovalMode.REGULAR
+    event.approval_mode, event.committees_accept = ApprovalMode.REGULAR, True
     event.save()
     person = applicant(event, event.rescue, region="australia")
     assert (seat(loc, event, person), seat(rescue, event, person)) == ("", "")
@@ -169,6 +169,25 @@ def test_a_standard_event_has_no_loc_and_an_organizer_checks_everyone_first(even
     assert seat(rescue, event, person) == LEAGUE
     post(rescue, event, person, "approve")
     assert (person.status, mails(person)) == (S.APPROVED, [Purpose.ACCEPTED])
+
+
+def test_without_the_committees_step_the_organizers_accept(event, host, client):
+    event.approval_mode = ApprovalMode.REGULAR
+    event.save()
+    one, general = applicant(event, event.rescue), applicant(event, GENERAL)
+    client.force_login(host)
+    page = client.get(reverse("tournament:applications", kwargs={"slug": event.slug}))
+    assert page.context["bulk"] == "approve"
+    assert "committee" not in [tab["key"] for tab in page.context["tabs"]]
+    bulk(host, event, [one], "league")
+    assert one.group_league is None
+    bulk(host, event, [one, general], "approve")
+    assert (one.status, one.group_league, mails(one)) == (
+        S.APPROVED,
+        event.rescue,
+        [Purpose.ACCEPTED],
+    )
+    assert (general.status, general.general_volunteer) == (S.APPROVED, True)
 
 
 def test_the_execs_hear_only_of_what_no_committee_decides(event, host):

@@ -27,6 +27,7 @@ class ApplicationRulesForm(ModelForm):
         model = Tournament
         fields = (
             "approval_mode",
+            "committees_accept",
             "draft_reminder_days",
             "visa_letters_by",
             "volunteer_chat_url",
@@ -42,6 +43,8 @@ class ApplicationRulesForm(ModelForm):
         super().__init__(*args, **kwargs)
         if self.instance.approval_mode != ApprovalMode.INTERNATIONAL:
             del self.fields["visa_letters_by"]  # only international tournaments ask
+        else:
+            del self.fields["committees_accept"]  # their committees always choose
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs["class"] = "form-check-input d-block"
@@ -64,6 +67,28 @@ class ApplicationRulesForm(ModelForm):
                 )
             )
         return mode
+
+    def clean(self):
+        """An application that is with a league committee would be on no list without that step."""
+        cleaned = super().clean()
+        if not cleaned.get("approval_mode"):
+            return cleaned  # it has its own error
+        stays = cleaned["approval_mode"] == ApprovalMode.INTERNATIONAL or cleaned.get(
+            "committees_accept", self.instance.committees_accept
+        )
+        sent = self.instance.people.filter(
+            status=Person.Status.APPLIED, group_league__isnull=False, chosen_at__isnull=True
+        )
+        if not stays and sent.exists():
+            page = reverse("tournament:applications_committee", kwargs={"slug": self.instance.slug})
+            raise forms.ValidationError(
+                format_html(
+                    'Some applications are <a href="{}">with a league committee</a>. Wait until '
+                    "it has decided them, or decide them yourself first.",
+                    page,
+                )
+            )
+        return cleaned
 
     def save(self, commit=True):
         tournament = super().save(commit=commit)

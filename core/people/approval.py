@@ -2,7 +2,8 @@
 
 Nothing happens because time ran out. An organizer (at an international tournament also the LOC,
 for its own region) vets every application first, and accepts it or sends it to a league committee.
-At a standard tournament the committee's approval accepts. At an international one whoever accepts
+A standard tournament has the committees' step only when its organizers turn it on
+(``Tournament.committees_accept``), and there the committee's approval accepts. At an international one whoever accepts
 only *chooses* the application (``Person.chosen_at``), and the last step is the acceptance email,
 sent by an exec or the LOC, which accepts. :func:`plan` is the whole table
 of steps as a pure function: it gives the next state of an application, or raises
@@ -29,7 +30,7 @@ from django.utils.crypto import salted_hmac
 from core.activity.audit import audit_context
 from core.models import PendingToast
 from core.people.approval_models import ApplicationDecision
-from core.people.group_sport import international, join_group_sport
+from core.people.group_sport import committees_accept, international, join_group_sport
 from core.people.models import REFEREE_WISH, Person, Role
 from core.people.referee_answers import answered_leagues, keep_decided
 from core.people.role_rules import role_warnings
@@ -233,6 +234,8 @@ def plan(person, action, *, seat) -> Move:
         raise Refused("Accept the application first: the acceptance email is the last step.")
     if action == A.CHOOSE and not international(person):
         raise Refused("One approval accepts at this tournament.")
+    if action == A.LEAGUE and not committees_accept(person.tournament):
+        raise Refused("The organizers accept volunteers themselves at this tournament.")
     if action == A.CHOOSE and person.chosen_at:
         raise Refused(DECIDED)
     if action == A.ANSWER and not person.info_asked_at:
