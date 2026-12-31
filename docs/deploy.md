@@ -20,8 +20,7 @@ House style matches `rcj-slot-manager`.
    Optional `EMAIL_TIMEOUT` (seconds, default 10) bounds each SMTP
    connect/send, and `MAIL_BATCH_SECONDS` (default 90) bounds a whole bulk
    mail request: teams not reached in time are listed for a resend instead
-   of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
-   `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
+   of the request holding one of the worker's threads for the whole batch.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
    values (dev SECRET_KEY, a `change-me` placeholder left in
    `DJANGO_SECRET_KEY`, the `DATABASE_URL` password or
@@ -74,6 +73,21 @@ House style matches `rcj-slot-manager`.
      `USE_X_FORWARDED_PROTO` on, settings refuse to boot when
      `TRUSTED_PROXY_HOPS` is 0, because every client would then share the
      proxy's one rate-limit bucket.
+   - Pass WebSockets through on `/live/`, for the live scores on public
+     pages. Traefik and Caddy do it by default; nginx needs the block
+     below. Without it the scores still arrive, but only about every
+     20 s, and each open page costs a request each time.
+   - Set `X-Forwarded-For` on both WebSockets too. Each web process keeps
+     at most 5,000 pages and 200 phones connected, and of these at most
+     1,000 pages and 50 phones from one address, so that one address
+     cannot take every place. Without the header every visitor counts as
+     the proxy's address. A page or phone that gets no place still works:
+     the page asks for the scores about every 20 s, and the app sends
+     its events over HTTPS.
+   - Pass WebSockets through on `/api/v1/soccer/match/live/` too, for the
+     live events from referees' phones. nginx needs the second block below,
+     with the forwarded headers: rate limits and the HTTPS check apply to
+     these messages as well. Without it the app sends the events over HTTPS.
    - Accounts created by login requests are capped site-wide:
      `LOGIN_EMAILS_PER_HOUR` (default 500). Past it, an address with no
      account gets no account and no mail, and the "link sent" page tells every
@@ -128,6 +142,22 @@ House style matches `rcj-slot-manager`.
          client_max_body_size 25m;       # robot and team photos: 20 MB limit in the app
          proxy_pass http://127.0.0.1:8000;
      }
+     location = /live/ {                  # live scores
+         proxy_pass http://127.0.0.1:8000;
+         proxy_http_version 1.1;
+         proxy_set_header Upgrade $http_upgrade;
+         proxy_set_header Connection "upgrade";
+         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+     }
+     location = /api/v1/soccer/match/live/ {   # referees' phones
+         proxy_pass http://127.0.0.1:8000;
+         proxy_http_version 1.1;
+         proxy_set_header Upgrade $http_upgrade;
+         proxy_set_header Connection "upgrade";
+         proxy_set_header Host $host;
+         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+         proxy_set_header X-Forwarded-Proto $scheme;
+     }
      location / {
          proxy_pass http://127.0.0.1:8000;
      }
@@ -153,7 +183,7 @@ House style matches `rcj-slot-manager`.
      Leave nginx request buffering on (the default,
      `proxy_request_buffering on`): the proxy receives the whole upload
      before forwarding it, so a slow 500 MB upload does not hold one of
-     the sync gunicorn workers (`--timeout 120`) for its full duration.
+     the web workers' threads for its full duration.
 5. **Create the first site admin.** No account is granted admin rights
    automatically. Once the stack is up, open a console on the `web`
    container (Portainer → *Containers* → `web` → *Console*) and run
@@ -175,7 +205,9 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 - The `scheduler` container (same image, `scripts/run-scheduler.sh`) is recreated with
-  `web`. Until `web` has migrated, its commands fail and the next round tries again. Its
+  `web`. It runs `manage.py check` once: if that fails, the container stops with the error in
+  its log and Docker restarts it. Its commands and its healthcheck then pass `--skip-checks`.
+  Until `web` has migrated, the commands fail and the next round tries again. The
   healthcheck is `send_due_notifications --check` (see Operational notes, Notifications).
 
 Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
@@ -227,6 +259,30 @@ the database, so code that does not know them can still add tournaments and role
   Redeploying restores access to the surviving bookings, not to the erased proofs.
 - **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
   config (see the upload size table above).
+
+## Notes for the volunteer form release (#841, #842, #843, #852; migration core 0023_volunteer_form)
+
+- **Deploy:** adds the answers of the new form to `core_person`, and moves `arrival_at` and
+  `departure_at` there from `core_accommodationrequest` with the stored times. A database trigger
+  clears the travel answers and `other_limitations` when a tournament is archived, for volunteers
+  without "Retain my data", unless the site keeps data at the archive.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+  adds one core migration that undoes `0023`; `0023` and `core/migrations/_archive_guards.py` stay
+  as they are. `makemigrations core` on the restored models writes the schema part. By hand, put
+  these in order: drop the `core_archive_application` trigger and its function first (what `remove`
+  in `0023` does), because archiving a tournament would fail if the function outlived the columns
+  it names; add `arrival_at` and `departure_at` to `core_accommodationrequest` again; copy the
+  times back (what `to_request` in `0023` does); delete the bed requests in the state `asked` of
+  people who are not accepted, with their audit entries, because the old code lists every request
+  among the beds to confirm; then drop the new columns of `core_person`. Put
+  `_archive_guards.suspend` before the changes of the tables and `_archive_guards.restore` after
+  them, as `0023` does. The `migrate` at container start applies it before gunicorn starts. The
+  times of volunteers without a bed request, and all new answers, are lost.
+- The built-in privacy notice names the other limitations now. A site that kept the earlier text
+  shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
+- The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/`
+  redirect to the matching section of `/volunteer/`; the accommodation address still takes the
+  uploads, so the upload limit above stays.
 
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
@@ -643,6 +699,65 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
 
+## Notes for the visa letters release (#851, migration core 0028_visa_letters)
+
+- The Cvent file has a 16th, last column, "Visa Invitation Letter" (Yes or No). International
+  tournaments start with Cvent as the sender, so volunteers who asked only for a visa letter are now
+  on the Cvent registration page and in that file.
+- **Going back:** the migration that reverts this one deletes the uploaded letters' rows. Their files
+  stay in `visa-letters/` under `MEDIA_ROOT` and can hold passport details: delete that folder too.
+  If you go back to the old app but keep the schema, deleting a volunteer keeps their letter, and
+  deleting a tournament deletes the rows of its letters but not the files: then delete the files in
+  that folder that no row of `core_visaletter` names.
+
+## Notes for the volunteer form settings release (#853, migration core 0029_volunteer_form_settings)
+
+- **After the deploy of #841 to #853:** the built-in privacy notice says more than before: bed and
+  proof of travel, Cvent, visa letters, the contact page, applications sent without signing in, the
+  profile, and what stays after the archive. A site that kept the earlier text shows the new one
+  only once a site admin saves it in the Django admin. Do that after the last of these releases. A
+  tournament with its own notice needs the same additions.
+- Adds the table `core_formtext` and `on_volunteer_form` on `core_role`, which starts ticked for
+  every role.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds a
+  core migration that drops both; `makemigrations core` on the restored models writes it. The old code
+  offers every role again and shows the built-in texts, and the organizers' own texts are lost.
+
+## Notes for the waiting lists release (#845, #846; migration core 0024_waiting_lists)
+
+- **Going back:** the old code does not know the status and the bed request state `waitlist`: those
+  people would be on no tab, and its accommodation page fails on such a request. The migration that
+  reverts this one starts with a `RunPython` step that moves everyone on the waiting list back to
+  Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
+  and `decided_at`, and writes the audit entries.
+
+## Notes for applying without signing in (#849, migration core 0027_unconfirmed_application)
+
+- **Going back:** the migration that reverts this one deletes the applications whose address is not
+  confirmed yet. Their links stop working, and those people have to apply again.
+- `LOGIN_EMAILS_PER_HOUR` also counts applications sent by addresses that have no account.
+
+## Notes for the profile and past tournaments release (#848, #850; migration core 0026_profile_and_past_tournaments)
+
+- Past RoboCup tournaments are one list for the whole site now. The migration adds 59 of them; site
+  admins change the list under Past tournaments.
+- Each tournament's own list goes. What volunteers had ticked stays in their details as "Volunteer",
+  under the name and year it had, even when the site's list spells that tournament differently.
+  Two ticks of the same year whose names differ only in upper and lower case become one.
+- An import preview of volunteers that was open during the upgrade asks for the file again.
+- **Going back:** the migration that reverts this one deletes every volunteer profile and the
+  region of every application, and brings back the old tables empty. The answers about past
+  tournaments, with the ticks moved by it, are lost.
+
+## Notes for the contact page release (#847, migration core 0025_enquiry_without_tournament)
+
+- **Going back:** the old code shows questions without a tournament nowhere, and leaves them
+  alone. The migration that reverts this one makes `Enquiry.tournament` required again and fails
+  while such questions exist: hand them to a tournament or delete them on Questions first, while
+  this release still runs, because the old code has no Questions page. It also sets enquiries of
+  the category `visa` to `general`, and ends with the `set_delete_actions` step of 0025, because
+  altering the foreign key drops its cascade in the database.
+
 ## Notes for the volunteer to-dos release (#723, migration core 0012)
 
 - **Deploy:** core `0012_volunteer_todo` adds response times, skip notes and timestamps for changes and
@@ -724,6 +839,32 @@ the check-in, food voucher and dietary question switches, every volunteer's diet
 and notes, and all check-in points, check-ins and voucher records. Neither going back nor
 unarchiving restores cleared answers.
 
+## Notes for the live scores release (#909, migration soccer 0004)
+
+- **Going back:** roll forward, as AGENTS.md § Migrations says. The revert PR's migration drops
+  the two new tables, and the log of live events with them. While the tables are there, the old
+  code cannot delete a match that was scored live, because their rows point at it.
+
+  ```sql
+  DROP TABLE soccer_livestate, soccer_liveevent;
+  ```
+
+## Notes for the game controllers release (#912, migration soccer 0005)
+
+- **Going back:** roll forward, as AGENTS.md § Migrations says. The code before this release
+  cannot save a live score while the new columns of `soccer_livestate` are there, and it cannot read what some
+  controllers wrote. So the revert PR's migration removes both, and the three new tables with the
+  controllers' tokens, updates and team names. Saved results stay.
+
+  ```sql
+  DELETE FROM soccer_livestate WHERE source = 'controller';
+  DELETE FROM soccer_liveevent WHERE key LIKE 'gc:%';
+  DROP TABLE soccer_controllerupdate, soccer_livefeedtoken, soccer_controllerteam;
+  ALTER TABLE soccer_livestate DROP COLUMN source, DROP COLUMN turned, DROP COLUMN follows_plan,
+    ALTER COLUMN remaining_ms SET NOT NULL;
+  ALTER TABLE soccer_liveevent ALTER COLUMN remaining_ms SET NOT NULL;
+  ```
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the
@@ -752,7 +893,8 @@ only to `/metrics/`. Invalid credentials return HTTP 401. Leave the variable
 empty to allow only staff sessions. To revoke a token, clear or replace the
 variable and redeploy.
 
-Gunicorn loads `gunicorn.conf.py` from the project root. Each master creates
+Gunicorn loads `gunicorn.conf.py` from the project root. It holds every Gunicorn option (port,
+worker class, workers, timeouts), for `scripts/start-web.sh` and the image's own command. Each master creates
 a fresh temporary directory for its workers' metrics. A scrape combines all
 workers in that container. Scrape each replica separately. Restarting the
 master resets the counters.
@@ -776,7 +918,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   compiler. `REFEREE_SOLVER_ENABLED=0` hides the planner; it also hides itself, with
   the reason, if the library fails to import. A run plans one day or one stage (at most
   200 matches) and is capped by the plan setting's time limit, model build included, so it
-  ends well inside gunicorn's 30 s worker timeout. Under load the same input can return a
+  does not hold a web thread for long. Under load the same input can return a
   different, equally good plan, because the search stops on the clock. Whole-event planning
   waits for the background worker (#184).
 - **Uploaded files** (robot photos, Cabinet, document
@@ -916,12 +1058,20 @@ In addition to Django request counts and latencies, use these PromQL queries.
   five-minute copies during tournaments. The stack mounts `backup_data` at `/backups`.
   The encrypted rclone job copies dumps and uploads together to Google Drive or Nextcloud.
   Direct S3 uploads cover only dumps. Test a restore every quarter.
-- **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
-  single-tournament host; raise it on bigger machines.
-- **Deviation from issue #37**: the web service runs plain gunicorn
-  WSGI workers, not gunicorn+uvicorn — the app is WSGI
-  (`rcj_scoreboard.wsgi`), has no async views, and the sibling
-  projects deploy the same way. Revisit if/when something needs ASGI.
+- **Scaling**: `GUNICORN_WORKERS` (default 2) times `WEB_THREADS` (default 4)
+  pages can be built at the same time, plus 2 requests from referees' phones
+  per worker, which never wait for pages. The default held 500 pages open on
+  live scores in a load test, with 20 matches running and 5 page views a
+  second. Raise the workers on a machine with more cores. PostgreSQL needs up
+  to 8 connections per worker with the defaults.
+- **Web server**: gunicorn runs `rcj_scoreboard.asgi` with uvicorn workers.
+  Only the WebSockets at `/live/` and `/api/v1/soccer/match/live/` are async;
+  every other request, and each message from a phone, runs the same Django as
+  `rcj_scoreboard.wsgi`, in a thread. gunicorn's `timeout` therefore
+  does not end a request that takes too long. A request whose body stops
+  arriving for 60 seconds, or arrives slower than 10 kB a second, is given up.
+  Live scores reach the open pages through PostgreSQL's `LISTEN`/`NOTIFY`, so
+  `DATABASE_URL` must be a direct connection, not PgBouncer in transaction mode.
 - **Sentry** remains an opt-in item for Phase 2.
 
 - **iCal export** (issue #411). Team, referee, league and event calendars are served from

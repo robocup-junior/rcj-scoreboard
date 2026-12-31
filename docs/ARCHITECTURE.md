@@ -61,6 +61,7 @@ that many domains build on sits at the top level.
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
 | `standings_pdf/` | Standings downloads and venue signs share the PDF artwork and placement editor. |
 | `ical/` | Calendar export links and feeds. |
+| `i18n/` | Languages: which pages are translated, the language a visitor chose, the translation files and the check that finds unmarked texts. How to translate: `docs/TRANSLATING.md`. |
 | `web/` | Page chrome and view helpers: navigation, crumbs, widgets, CRUD bases. |
 | `forms/`, `views/`, `templatetags/` | Django forms, views and template tags, one module per area. |
 
@@ -96,8 +97,8 @@ The same rule as in `core`.
 | `fixtures/` | Generating fixtures: round robin, Swiss, single elimination. |
 | `refplan/` | The referee planner and its solver. |
 | `catigoal/` | Importing a tournament from Catigoal. |
-| `services/` | Writes several pages share: match writes, advancing, auto-seeding, Swiss pairing. |
-| `api/` | The token-authenticated referee app API. |
+| `services/` | Writes several pages share: match writes, advancing, auto-seeding, Swiss pairing. Live scores too: `live_events` (what the phones send), `live_feed` (what the game controllers send, and its confirmation by an organizer), `live_timeline` (the goals and periods of a match on its page), `live_push` (what the public may see of it), `live_socket` (the pages' WebSocket). |
+| `api/` | The token-authenticated APIs: the referee app's, over HTTP and WebSocket, and the game controllers' (`/api/v1/live/`). |
 | `models/`, `views/`, `templatetags/` | Django models, views and template tags. |
 
 At the top level: `importance.py` (how important a match is, read by the

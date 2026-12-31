@@ -305,6 +305,7 @@ class TestCatigoal:
 
 # Every project management command, with what it does to an archived tournament.
 COMMANDS = {
+    "translations": "allowed: works on the files in locale/, no database rows",
     "backup_nightly": "allowed: pg_dump reads all tournaments without changing any rows",
     "check_media": (
         "allowed: only reads stored file names and checks storage, no rows change "
@@ -413,8 +414,8 @@ class TestRefereeApiArchiveLock:
         _token, raw, _scorer = mint_scorer_token(match)
         authenticated, real_auth = threading.Event(), api_views.authenticate_capability_token
 
-        def signalling_auth(request):
-            token = real_auth(request)
+        def signalling_auth(request, **kwargs):
+            token = real_auth(request, **kwargs)
             authenticated.set()
             return token
 

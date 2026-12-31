@@ -185,6 +185,50 @@ def only_what_the_caller_may_see(queryset, staff, leagues):
     return queryset.exclude(visibility=Visibility.INTERNAL, stage__league_id__in=hidden)
 
 
+def swapped(match, home_id, away_id) -> bool:
+    """Whether the published teams are not the ones that play. A published placeholder ("Winner
+    of SF1") resolved to the team that played is no swap."""
+    return any(
+        shown is not None and shown != played
+        for shown, played in ((home_id, match.home_team_id), (away_id, match.away_team_id))
+    )
+
+
+def another_team_played(match) -> bool:
+    """A published match whose score belongs to teams the public does not see in it."""
+    snap = match.published_snapshot
+    return snap is not None and swapped(match, snap.get("home_team"), snap.get("away_team"))
+
+
+def public_teams(match) -> tuple:
+    """The ids of the teams the public sees in ``match``, home first. A published placeholder
+    whose team is known by now counts as that team."""
+    snap = match.published_snapshot or {}
+    return (
+        snap.get("home_team") or match.home_team_id,
+        snap.get("away_team") or match.away_team_id,
+    )
+
+
+def turned(one, other) -> bool:
+    """Whether two pairs of teams (home, away) share a team that is on the other side."""
+    return any(a is not None and a == b for a, b in zip(one, reversed(other), strict=True))
+
+
+def cancelled_in_public(match) -> bool:
+    """Whether the public sees the match as cancelled: a change waits for Publish."""
+    snap = match.published_snapshot
+    if snap is None:
+        return match.status == match.Status.CANCELLED
+    return bool(snap.get("cancelled"))
+
+
+def field_in_public(match) -> int | None:
+    """The pk of the field the public sees the match on: a change waits for Publish."""
+    snap = match.published_snapshot
+    return match.field_id if snap is None else snap.get("field")
+
+
 def published_view(matches) -> list:
     """Copies of ``matches`` as teams and the public see them.
 
@@ -224,12 +268,8 @@ def published_view(matches) -> list:
         view.home_placeholder = snap.get("home_placeholder", "")
         view.away_placeholder = snap.get("away_placeholder", "")
         view.hide_placeholders = bool(snap.get("hide_placeholders"))
-        # A published placeholder ("Winner of SF1") resolved to the team that played is no swap.
-        published = (view.home_team_id, view.away_team_id)
-        played_by = (match.home_team_id, match.away_team_id)
-        if view.status in match.REPORTED_STATUSES and any(
-            shown is not None and shown != played
-            for shown, played in zip(published, played_by, strict=True)
+        if view.status in match.REPORTED_STATUSES and swapped(
+            match, view.home_team_id, view.away_team_id
         ):
             view.status = match.Status.SCHEDULED
             for name in match._RESULT_FIELDS:

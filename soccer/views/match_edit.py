@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import re
-from urllib.parse import quote
+from datetime import timedelta
 
 from auditlog.models import LogEntry
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import HttpResponsePermanentRedirect
 from django.shortcuts import get_object_or_404, redirect, render
@@ -21,17 +22,22 @@ from django.views.generic import View
 
 from core.activity.audit import log_change
 from core.archive import lock_tournament
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    RoleRequiredMixin,
+    TournamentLockedPostMixin,
+    role_denied_message,
+)
 from core.models import League
 from core.roles import Cap, Sport
-from inspection.gate_views import confirm_conditions_post
-from inspection.notices import notices_for_league
+from core.views.join import draw_qr_svg
+from inspection.checklists import notices_for_league
+from inspection.occasions import confirm_conditions_post
 from inspection.rules import block_message
 from soccer.forms import MatchResultForm, MatchTeamsForm
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
-from soccer.permissions import can_edit_match
+from soccer.permissions import can_edit_match, is_match_referee
 from soccer.publish import matches as publishing
 from soccer.referees.assignments import (
     AssignmentError,
@@ -50,6 +56,8 @@ from soccer.referees.assignments import (
 from soccer.results.scoring import result_warnings, unconfirmed
 from soccer.results.team_notes import referee_notes
 from soccer.schedule import warnings as registry
+from soccer.services import live_push, live_teams
+from soccer.services.live_timeline import timeline
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_teams import (
     TeamChangeError,
@@ -70,7 +78,7 @@ from soccer.services.match_writes import (
     shadow_validate_match_payload,
 )
 from soccer.services.swiss_auto_pair import auto_pair_next_round
-from soccer.views.referee_app import no_store
+from soccer.views.referee_app import app_deeplink, no_store
 
 logger = logging.getLogger(__name__)
 
@@ -93,18 +101,28 @@ def _raw_user_submission(post):
 
 
 class MatchMixin:
-    """``get_match()`` for the ``code`` URL kwarg, scoped to ``self.tournament``."""
+    """``get_match()`` for the ``number`` URL kwarg, scoped to ``self.tournament``.
+
+    The role check of every match page reads the match, so the lookup is where a caller with
+    no seat in the tournament is refused: they get the same 403 for a match and for a number
+    that names none. Everyone else gets a 404 for a missing match.
+    """
 
     match_select_related = ("stage__league__tournament",)
 
     def get_match(self) -> Match:
         if not hasattr(self, "_match_cache"):
-            self._match_cache = get_object_or_404(
-                Match.objects.select_related(*self.match_select_related),
-                stage__league__tournament=self.tournament,
-                number=self.kwargs["number"],
-            )
+            if not self.has_staff_role:
+                raise PermissionDenied(role_denied_message("staff and referees", self.tournament))
+            self._match_cache = self.load_match()
         return self._match_cache
+
+    def load_match(self) -> Match:
+        return get_object_or_404(
+            Match.objects.select_related(*self.match_select_related),
+            stage__league__tournament=self.tournament,
+            number=self.kwargs["number"],
+        )
 
     def edit_url(self, match):
         return self.url("soccer:match_edit", number=match.number)
@@ -135,14 +153,12 @@ class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
 
     allow_when_archived = True  # writes nothing; the page it leads to refuses
 
-    def get_match(self) -> Match:
-        if not hasattr(self, "_match_cache"):
-            self._match_cache = get_object_or_404(
-                Match.objects.select_related(*self.match_select_related).exclude(number=None),
-                stage__league__tournament=self.tournament,
-                code=self.kwargs["code"],
-            )
-        return self._match_cache
+    def load_match(self) -> Match:
+        return get_object_or_404(
+            Match.objects.select_related(*self.match_select_related).exclude(number=None),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()
@@ -169,13 +185,16 @@ class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
     post = get
 
 
+def _revocable_tokens(match):
+    """The match's referee-app links that still do something: results, replays or live events."""
+    return match.capability_tokens.filter(
+        MatchCapabilityToken.takes_events(match.stage.league.tournament), revoked_at__isnull=True
+    )
+
+
 def _revocable_tokens_text(match) -> str:
     """Plain-language count and owners of the referee-app links a revoke would cut off."""
-    rows = list(
-        match.capability_tokens.filter(revoked_at__isnull=True, expires_at__gt=timezone.now())
-        .select_related("created_by")
-        .order_by("created_at")
-    )
+    rows = list(_revocable_tokens(match).select_related("created_by").order_by("created_at"))
     names = []
     for token in rows:
         who = token.created_by.get_full_name() or token.created_by.get_username()
@@ -197,11 +216,10 @@ class MatchEditView(MatchEditAccessMixin, View):
         match = context["match"]
         # Consumed tokens count: they can still serve same-key replays, which revoking cuts off.
         context["has_revocable_app_tokens"] = SimpleLazyObject(
-            lambda: match.capability_tokens.filter(
-                revoked_at__isnull=True, expires_at__gt=timezone.now()
-            ).exists()
+            lambda: _revocable_tokens(match).exists()
         )
         context.update(KIND.panel(match, context["caps"], next_url=self.edit_url(match)))
+        context["timeline"] = SimpleLazyObject(lambda: timeline(match))
         context["referee_notes"] = referee_notes(match)
         context["inspection_notices"] = (
             notices_for_league(match.stage.league) if match.status == Match.Status.SCHEDULED else []
@@ -272,17 +290,40 @@ class MatchEditView(MatchEditAccessMixin, View):
             messages.success(request, f"Kept the existing result for {match.code}.")
             return self.dashboard()
         if resolution == "keep_mine":
-            if not form.is_valid():
-                return self._render_conflict(request, match, _raw_user_submission(request.POST))
             # "Keep mine" keeps my submission's clock (the lost press), not this click's.
-            return self._commit(
-                request, match, form, request.POST.get("my_device_submitted_at", "")
-            )
+            device_time_raw = request.POST.get("my_device_submitted_at", "")
+            if not form.is_valid():
+                if "typed_score" in request.POST:
+                    # An answer comes from the edit form, not the conflict page: back to it,
+                    # where the missing goal can be typed.
+                    return self._render_question(request, match, form, device_time_raw, status=400)
+                return self._render_conflict(request, match, _raw_user_submission(request.POST))
+            if form.typed_score_unanswered:
+                return self._render_question(
+                    request, match, form, device_time_raw, typed_score_question=True
+                )
+            return self._commit(request, match, form, device_time_raw)
         if form.stale:
             return self._render_conflict(request, match, _raw_user_submission(request.POST))
         if not form.is_valid():
             return self._render_form(request, match, form)
+        if form.typed_score_unanswered:
+            return self._render_question(request, match, form, typed_score_question=True)
         return self._commit(request, match, form)
+
+    def _render_question(
+        self, request, match, form, device_time_raw=None, *, status=200, **question
+    ):
+        """Re-render with nothing saved, asking something the resend answers (or, with 400,
+        showing the errors of an answer), still on the way it will be saved ("Keep mine")."""
+        context = self.get_context_data(
+            match=match,
+            form=form,
+            resolution=request.POST.get("resolution", "manual"),
+            my_device_submitted_at=device_time_raw or "",
+            **question,
+        )
+        return render(request, "soccer/match_edit.html", context, status=status)
 
     def _render_form(self, request, match, form):
         """Re-render a rejected result (form or shadow-validation errors) with 400."""
@@ -302,7 +343,9 @@ class MatchEditView(MatchEditAccessMixin, View):
         form.initial.update({k: v for k, v in user_submission.items() if k != form.token_field})
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
         # The clock of the press that lost the race goes along with "Keep mine" only.
-        device_time = parse_device_time(request.POST.get("device_submitted_at"))
+        device_time = parse_device_time(
+            request.POST.get("device_submitted_at") or request.POST.get("my_device_submitted_at")
+        )
         context = self.get_context_data(
             match=current,
             form=form,
@@ -327,15 +370,14 @@ class MatchEditView(MatchEditAccessMixin, View):
             )
         if unconfirmed(warnings, request.POST.getlist("confirm")):
             # Soft checks (#433): show them with a tick box each; the resend carries the ticks.
-            context = self.get_context_data(
-                match=match,
-                form=form,
+            return self._render_question(
+                request,
+                match,
+                form,
+                device_time_raw,
                 pending_warnings=warnings,
                 confirmed_warnings=request.POST.getlist("confirm"),
-                resolution=request.POST.get("resolution", "manual"),
-                my_device_submitted_at=device_time_raw or "",
             )
-            return render(request, "soccer/match_edit.html", context)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
         blocks = KIND.block(match) if completing else []
         if device_time_raw is None:
@@ -367,7 +409,15 @@ class MatchEditView(MatchEditAccessMixin, View):
                 else f"Result saved, but the tournament was archived just now, so the "
                 f"bracket after {match.code} was not updated. Ask an organizer to unarchive it."
             )
-        messages.success(request, f"Result saved for {match.code}.")
+        if match.home_goals is None or match.away_goals is None:
+            status = match.get_status_display()
+            messages.success(request, f"Saved {match.code} without a result (status {status}).")
+        else:
+            messages.success(
+                request,
+                f"Saved: {match.home_label} {match.home_goals}:{match.away_goals} "
+                f"{match.away_label} ({match.code}).",
+            )
         if blocks:
             messages.warning(request, f"Inspection: {block_message(blocks)}")
         paired = auto_pair_next_round(match, actor=request.user)
@@ -382,6 +432,12 @@ class MatchEditView(MatchEditAccessMixin, View):
             messages.info(
                 request,
                 f"Round {paired.index} was paired automatically. Schedule and publish its matches.",
+            )
+        league = match.stage.league
+        # The same check as the Progress page; an assigned referee does not pass it.
+        if Cap.SCHEDULE_VIEW in self.staff.caps(league):
+            return redirect(
+                self.url("soccer:stage_progress", abbrev=league.abbrev, pk=match.stage_id)
             )
         return self.dashboard()
 
@@ -516,11 +572,6 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
             )
         except ConflictNeedsConfirmation as exc:
             return self.render_confirm(request, match, exc, role)
-        except PlayedNeedsConfirmation:
-            raise  # the red step is rendered by post()
-        except AssignmentError as exc:
-            messages.error(request, str(exc))
-            return None
         messages.success(request, f"Assigned {referee} to {match.code}.")
         for warning in assignment_warnings(match, referee):
             messages.warning(request, warning)
@@ -562,8 +613,8 @@ class MatchRefereePinView(_RefereeAssignmentView):
 
 
 class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
-    """POST: change the teams of a match still to play (the Teams card). Warnings render the
-    red "Change anyway" step, which posts the same picks back with ``confirm=1``."""
+    """POST: change the teams of a match still to play (the Teams card). A change renders the
+    red "Change anyway" step first, which posts the same picks back with ``confirm=1``."""
 
     match_select_related = ("stage__league__tournament", "home_team", "away_team")
     required_caps = Cap.SCHEDULE_EDIT
@@ -584,8 +635,16 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
                 match, home, away, version=version, confirmed=request.POST.get("confirm") == "1"
             )
         except TeamChangeNeedsConfirmation as exc:
+            live = live_push.followed().filter(match=match).first()
             context = self.get_context_data(
-                match=match, warnings=exc.warnings, home=home, away=away, version=version
+                match=match,
+                warnings=exc.warnings,
+                home=home,
+                away=away,
+                version=version,
+                # Somebody reports the match now, with other teams than it is about to have.
+                asks_live=live is not None
+                and set(live.teams) != {home and home.pk, away and away.pk},
             )
             return render(request, "soccer/match_teams_confirm.html", context)
         except TeamChangeError as exc:
@@ -594,6 +653,9 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
         if removed is None:
             messages.info(request, f"{match.code} already has these teams.")
             return redirect(self.edit_url(match))
+        if "show_live" in request.POST:
+            match.refresh_from_db()
+            live_teams.follow_plan(match, host=request.user)
         wait = " Publish it to tell the teams." if match.is_published else ""
         messages.success(request, f"Teams of {match.code} changed.{wait}")
         if removed:
@@ -686,6 +748,25 @@ def _lock_league_for_tokens(match):
     League.objects.select_for_update().get(pk=match.stage.league_id)
 
 
+def _mint_token(request, match):
+    """``(token, raw)`` for this user and match, logged. Call under ``_lock_league_for_tokens``."""
+    token, raw = MatchCapabilityToken.mint(
+        match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
+    )
+    # The token model is not auditlog-registered. Log what the link is for, never its
+    # selector or secret (``raw`` and ``verifier_hash`` stay out of the entry).
+    log_change(
+        token,
+        action=LogEntry.Action.CREATE,
+        actor=request.user,
+        changes={
+            "match": ["None", str(match.pk)],
+            "expires_at": ["None", str(token.expires_at)],
+        },
+    )
+    return token, raw
+
+
 class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
     """POST-only: mint a per-match referee-app token and render the hand-off page."""
 
@@ -696,20 +777,7 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
             return redirect(self.edit_url(match))
         with transaction.atomic():
             _lock_league_for_tokens(match)
-            token, raw = MatchCapabilityToken.mint(
-                match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
-            )
-            # The token model is not auditlog-registered. Log what the link is for, never its
-            # selector or secret (``raw`` and ``verifier_hash`` stay out of the entry).
-            log_change(
-                token,
-                action=LogEntry.Action.CREATE,
-                actor=request.user,
-                changes={
-                    "match": ["None", str(match.pk)],
-                    "expires_at": ["None", str(token.expires_at)],
-                },
-            )
+            _token, raw = _mint_token(request, match)
         # The referee who opens a match in the app is assigned to it (D-W-3), through the normal
         # assignment write path. A conflict of interest never blocks: they are added, flagged,
         # and told the committee will resolve it.
@@ -727,19 +795,66 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
-        # iOS suppresses Universal Links tapped from the same domain, so the primary
-        # button uses the custom scheme (accepted trade-off: schemes are not domain-verified).
-        app_deeplink = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(raw, safe='')}"
-        context = {"app_link": app_link, "app_deeplink": app_deeplink, "match": match}
+        context = {
+            "app_link": app_link,
+            "app_deeplink": app_deeplink(request, raw),
+            # Phone cameras do not open custom schemes; the https page has the button instead.
+            "app_qr": draw_qr_svg(app_link, title=f"QR code to open {match.code} in the app"),
+            "match": match,
+        }
         return no_store(render(request, "soccer/referee_app_handoff.html", context))
 
 
+class MatchRefereeAppOpenView(MatchMixin, RoleRequiredMixin, View):
+    """GET: on to this match's app link, for its own referees; My schedule links here.
+
+    Safe to reload or prefetch: it hands out the referee's own token again while that is good
+    for a whole match, and unlike the POST above it assigns nobody. Result staff who are not
+    assigned use that POST.
+    """
+
+    required_role = "this match's referees"
+    http_method_names = ["get", "head", "options"]
+    # A token this close to its end could run out during the match, so a new one is made then.
+    # The old one stays valid for a phone that already has it.
+    min_time_left = timedelta(hours=1)
+
+    def has_required_role(self, user, tournament) -> bool:
+        return is_match_referee(user, self.get_match())
+
+    def get(self, request, *args, **kwargs):
+        match = self.get_match()
+        refusal = ""
+        if self.tournament.is_archived:
+            refusal = "This tournament is archived, so its matches cannot be opened in the app."
+        elif match.status != Match.Status.SCHEDULED:
+            refusal = "Only scheduled matches can be opened in the referee app."
+        if refusal:
+            messages.error(request, refusal)
+            return no_store(redirect(self.url("tournament:my_matches")))
+        with transaction.atomic():
+            _lock_league_for_tokens(match)
+            raw = self.token_in_use(match) or _mint_token(request, match)[1]
+        return no_store(redirect("referee_app_link", token=raw))
+
+    def token_in_use(self, match) -> str | None:
+        # A consumed token already carried a result: the API refuses a second one from it.
+        tokens = MatchCapabilityToken.objects.filter(
+            match=match,
+            created_by=self.request.user,
+            revoked_at=None,
+            consumed_at=None,
+            expires_at__gt=timezone.now() + self.min_time_left,
+        ).order_by("-expires_at")
+        return next((raw for token in tokens if (raw := token.raw_token())), None)
+
+
 class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
-    """POST-only: revoke every unexpired referee-app token of this match (idempotent).
+    """POST-only: revoke every referee-app token of this match still in use (idempotent).
 
     All-or-nothing because the raw token is shown once and never listed, so no single token
-    can be picked. Consumed tokens are swept too (they still serve same-key replays); expired
-    ones are inert and skipped, keeping the count and audit trail truthful.
+    can be picked. Consumed tokens are swept too (they still serve same-key replays), and
+    expired ones until their day ends (they still take live events); older ones are skipped, keeping the count and audit trail truthful.
     """
 
     def post(self, request, *args, **kwargs):
@@ -749,11 +864,7 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
             _lock_league_for_tokens(match)
             # Row locks serialise with the result API: a submission that authenticated
             # earlier re-reads revoked_at under the same lock and is refused.
-            tokens = list(
-                MatchCapabilityToken.objects.select_for_update().filter(
-                    match=match, revoked_at__isnull=True, expires_at__gt=now
-                )
-            )
+            tokens = list(_revocable_tokens(match).select_for_update())
             MatchCapabilityToken.objects.filter(pk__in=[t.pk for t in tokens]).update(
                 revoked_at=now
             )

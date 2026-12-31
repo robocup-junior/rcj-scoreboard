@@ -1,3 +1,4 @@
+import re
 import smtplib
 import time
 import types
@@ -13,6 +14,7 @@ from django.db import IntegrityError
 from django.test import Client, override_settings
 from django.urls import reverse
 
+from core import login_code
 from core.tests.auth_views_helpers import LOGIN_URL, _challenge, _verify
 from core.tests.factories import UserFactory
 from core.views.auth import SESSION_NEXT_KEY
@@ -200,7 +202,9 @@ def test_link_sent_before_deactivation_no_longer_signs_in(client, requested):
 @pytest.mark.sweep
 def test_login_form_carries_a_safe_next(client):
     assert b'name="next" value="/t/x/"' in client.get(f"{LOGIN_URL}?next=/t/x/").content
-    assert b'name="next"' not in client.get(f"{LOGIN_URL}?next=https://evil.test/").content
+    page = client.get(f"{LOGIN_URL}?next=https://evil.test/").content
+    assert page.count(b'name="next"') == 1  # the language menu's: back to this page
+    assert b'value="https://evil.test/"' not in page
 
 
 def test_verify_returns_to_next_once(client):
@@ -238,6 +242,164 @@ def test_later_request_without_next_clears_a_stale_one(client):
 def test_next_is_not_stored_when_no_link_was_sent(client):
     client.post(LOGIN_URL, {"email": "not-an-email", "next": "/t/x/"})
     assert SESSION_NEXT_KEY not in client.session
+
+
+def _mailed_code():
+    """The code, on a line of its own in the last mail."""
+    return re.search(r"^[A-Z2-9]{8}$", mail.outbox[-1].body, re.MULTILINE).group()
+
+
+def _type_code(client, code):
+    return client.post(SENT_URL, {"code": code})
+
+
+def _signed_in(client):
+    return "_auth_user_id" in client.session
+
+
+def _page(response):
+    """The page without its CSRF tokens and nonces, which differ on every request."""
+    return re.sub(
+        rb'(name="csrf(?:middlewaretoken" value|-token" content)|nonce)="[^"]*"',
+        b"",
+        response.content,
+    )
+
+
+@pytest.mark.parametrize(
+    "spell", [str, lambda code: f" {code[:4]}-{code[4:]} ".lower()], ids=["as mailed", "loose"]
+)
+def test_code_signs_in_and_goes_to_next(client, spell):
+    user = UserFactory()
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "de"
+    client.post(LOGIN_URL, {"email": user.email, "next": "/join/ABCD2345/"})
+    code = _mailed_code()
+    assert code not in str(dict(client.session))
+    response = _type_code(client, spell(code))
+    assert response["Location"] == "/join/ABCD2345/"
+    assert int(client.session["_auth_user_id"]) == user.pk
+    assert not {"login_challenge", "login_code", "login_next"} & set(client.session.keys())
+    user.refresh_from_db()
+    assert user.language == "de"  # kept on the account, as with the link
+
+
+def test_five_wrong_codes_void_the_code_even_with_the_old_session_put_back(client, requested):
+    user, challenge = requested
+    code = _mailed_code()
+    before = dict(client.session)
+    wrong = "2" * 8 if code != "2" * 8 else "3" * 8
+    _type_code(client, "no code")  # cannot be a code, so it costs no try
+    for _ in range(login_code.MAX_TRIES):
+        assert b"That code did not work" in _type_code(client, wrong).content
+    session = client.session
+    session.update(before)  # what a parallel or replayed request would write back
+    session.save()
+    _type_code(client, code)
+    assert not _signed_in(client)
+    assert _verify(client, user, challenge).status_code == 302  # the link still works
+
+
+def test_the_last_try_may_still_be_right(client, requested):
+    for _ in range(login_code.MAX_TRIES - 1):
+        _type_code(client, "22222222")
+    _type_code(client, _mailed_code())
+    assert _signed_in(client)
+
+
+def test_code_expires(client, requested, monkeypatch):
+    later = time.time() + login_code.VALID_SECONDS + 1
+    monkeypatch.setattr(login_code, "time", types.SimpleNamespace(time=lambda: later))
+    _type_code(client, _mailed_code())
+    assert not _signed_in(client)
+
+
+def test_code_works_only_in_the_session_that_asked_for_it(requested):
+    code = _mailed_code()
+    stranger, other = Client(), Client()
+    _post(other, "someone.else@example.test")  # with a code of its own
+    for client in (stranger, other):
+        _type_code(client, code)
+        assert not _signed_in(client)
+
+
+def test_code_dies_with_the_account_or_another_sign_in(client, requested):
+    user, _ = requested
+    code = _mailed_code()
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    _type_code(client, code)
+    assert not _signed_in(client)
+    user.is_active = True
+    user.save(update_fields=["is_active"])
+    Client().force_login(user)  # moves last_login, which voids the link too
+    _type_code(client, code)
+    assert not _signed_in(client)
+
+
+@pytest.mark.parametrize("first", ["code", "link"])
+@pytest.mark.parametrize("second", ["code", "link"])
+def test_link_and_code_together_sign_in_once(client, requested, first, second):
+    """Also for a second request that still has the session as it was before the first."""
+    user, challenge = requested
+    code = _mailed_code()
+    before = dict(client.session)
+    use = {
+        "code": lambda c: _type_code(c, code),
+        "link": lambda c: _verify(c, user, challenge),
+    }
+    last_login = user.last_login
+    use[first](client)
+    assert _signed_in(client)
+    with unlogged_writes("test data: both requests read the account before either signed in"):
+        User.objects.filter(pk=user.pk).update(last_login=last_login)
+    replay = Client()
+    session = replay.session
+    session.update(before)
+    session.save()
+    replay.cookies[settings.SESSION_COOKIE_NAME] = session.session_key
+    use[second](replay)
+    assert not _signed_in(replay)
+
+
+def test_an_address_without_a_mail_looks_the_same_on_the_code_page():
+    UserFactory(email="known@example.test")
+    UserFactory(email="gone@example.test", is_active=False)
+    seen = []
+    for email in ("known@example.test", "gone@example.test", "not-an-address"):
+        client = Client()
+        sent = _post(client, email)
+        pages = [client.get(SENT_URL), *(_type_code(client, "22222222") for _ in range(7))]
+        seen.append(
+            (sent["Location"], sorted(sent.cookies), [(p.status_code, _page(p)) for p in pages])
+        )
+    assert len(mail.outbox) == 1
+    assert seen[0] == seen[1] == seen[2]
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+def test_wrong_codes_of_a_stranger_do_not_block_the_owner():
+    user = UserFactory()
+    for _ in range(4):
+        stranger = Client()
+        _post(stranger, user.email)
+        for _ in range(10):
+            _type_code(stranger, "22222222")
+    owner = Client()
+    _post(owner, user.email)
+    _type_code(owner, _mailed_code())
+    assert _signed_in(owner)
+
+
+@pytest.mark.parametrize("email", ["known@example.test", "not-an-address"])
+def test_asking_again_keeps_where_the_person_was_going(client, email):
+    UserFactory(email="known@example.test")
+    sent = client.post(LOGIN_URL, {"email": email, "next": "/app/"})
+    assert sent["Location"] == f"{SENT_URL}?next=%2Fapp%2F"
+    pages = client.get(sent["Location"]), client.post(SENT_URL, {"code": "2", "next": "/app/"})
+    for page in pages:
+        assert f'href="{LOGIN_URL}?next=%2Fapp%2F"' in page.content.decode()
+    outside = client.post(LOGIN_URL, {"email": email, "next": "https://evil.example/"})
+    assert outside["Location"] == SENT_URL
 
 
 def _post_via_proxy(client, email, forwarded_for):

@@ -13,16 +13,10 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
+from core.ids import parse_pk
 from core.league_catalog import BY_KEY, CATALOG
-from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView
-from core.web.saved_filters import (
-    FilterSpec,
-    clean_text,
-    filter_bar_context,
-    multi_cleaner,
-    resolve_filters,
-)
+from core.mixins import SiteAdminRequiredMixin
+from core.web.library_copy import LibraryCopyView, SiteLibraryListMixin
 from documents.graphs import bundled, library
 from documents.graphs.library import library_rows
 from documents.graphs.tab import ScoringEditorMixin
@@ -37,12 +31,6 @@ CATALOG_CHOICES = [(e.key, e.name) for e in CATALOG if e.selectable]
 def league_name(kind: str) -> str:
     entry = BY_KEY.get(kind)
     return entry.name if entry else kind
-
-
-def posted_pk(request) -> int:
-    """The posted ``graph`` id; 0 (no such row, so a 404) for anything that is not a number."""
-    value = request.POST.get("graph", "")
-    return int(value) if value.isascii() and value.isdigit() else 0
 
 
 def create_graph(request) -> ScoringGraph | None:
@@ -71,24 +59,26 @@ def create_graph(request) -> ScoringGraph | None:
     return row
 
 
-class SiteGraphsView(SiteAdminRequiredMixin, TemplateView):
+class SiteGraphsView(SiteLibraryListMixin, TemplateView):
     """New graph, load the bundled ones, open one to edit, copy, delete."""
 
     template_name = "documents/scoring_graphs.html"
+    list_key = SITE_SCORING_GRAPHS_LIST
+    noun = "scoring graph"
+    category_param = "catalog"
+    category_label = "League"
+    category_field = "league_kind"
+    category_multi = True
+
+    def category_choices(self):
+        return dict(CATALOG_CHOICES)
+
+    def site_rows(self):
+        return library_rows()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        spec = FilterSpec(
-            key=SITE_SCORING_GRAPHS_LIST,
-            fields={"q": clean_text, "catalog": multi_cleaner({k for k, _ in CATALOG_CHOICES})},
-            multi=frozenset({"catalog"}),
-        )
-        state = resolve_filters(self.request, None, spec)
-        shown = library_rows()
-        if "q" in state.values:
-            shown = shown.filter(name__icontains=state.values["q"])
-        if "catalog" in state.values:
-            shown = shown.filter(league_kind__in=state.values["catalog"])
+        everything, shown, spec, state = self.resolve_site_list()
         rows = list(shown.annotate(copy_count=Count("copies", distinct=True)))
         ctx.update(
             rows=[
@@ -102,14 +92,7 @@ class SiteGraphsView(SiteAdminRequiredMixin, TemplateView):
             catalog_choices=CATALOG_CHOICES,
             selected_catalog=state.values.get("catalog", []),
             new_catalog=CATALOG_CHOICES[0][0],
-            **filter_bar_context(
-                spec,
-                state,
-                shown=len(rows),
-                total=library_rows().count(),
-                noun="scoring graph",
-                choices=(("catalog", "League", dict(CATALOG_CHOICES)),),
-            ),
+            **self.site_bar_context(spec, state, shown=len(rows), total=everything.count()),
         )
         return ctx
 
@@ -123,7 +106,7 @@ class SiteGraphsView(SiteAdminRequiredMixin, TemplateView):
             written = library.load_bundled()
             messages.success(request, f"Loaded the bundled graphs ({written} added or updated).")
         elif action == "delete":
-            row = get_object_or_404(library_rows(), pk=posted_pk(request))
+            row = get_object_or_404(library_rows(), pk=parse_pk(request.POST.get("graph")) or 0)
             copies = library.delete_row(row)
             messages.success(
                 request,
@@ -142,12 +125,8 @@ class SiteGraphsView(SiteAdminRequiredMixin, TemplateView):
 
 class LibraryCopyGraphView(LibraryCopyView):
     edit_route = "documents:scoring_library_edit"
-
-    def rows(self):
-        return library_rows()
-
-    def copy(self, row):
-        return library.copy_in_library(row)
+    rows_fn = staticmethod(library_rows)
+    copy_fn = staticmethod(library.copy_in_library)
 
 
 class ScoringLibraryEditView(SiteAdminRequiredMixin, ScoringEditorMixin, TemplateView):

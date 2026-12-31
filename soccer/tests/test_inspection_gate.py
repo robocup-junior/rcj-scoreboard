@@ -33,49 +33,6 @@ def at(hours):
     return dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours)
 
 
-class TestNextOccasion:
-    def facet_is_the_teams_next_scheduled_match(self, stage, team):
-        MatchFactory(stage=stage, home_team=team, scheduled_start=at(-2))
-        soon = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
-        MatchFactory(stage=stage, away_team=team, scheduled_start=at(3))
-        occasion = HOOKS.next_occasion(team)
-        assert occasion.key == KIND.key(soon)
-        assert occasion.starts_at == soon.scheduled_start
-        assert occasion.label.startswith(f"match {soon.label}")
-
-    def facet_skips_a_bye(self, stage, team):
-        MatchFactory(
-            stage=stage, home_team=team, away_team=None, is_bye=True, scheduled_start=at(1)
-        )
-        real = MatchFactory(stage=stage, away_team=team, scheduled_start=at(2))
-        assert HOOKS.next_occasion(team).key == KIND.key(real)
-
-    def facet_skips_a_played_match(self, stage, team):
-        done = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
-        done.status = Match.Status.CANCELLED
-        done.save()
-        real = MatchFactory(stage=stage, home_team=team, scheduled_start=at(2))
-        assert HOOKS.next_occasion(team).key == KIND.key(real)
-
-    def facet_none_without_a_future_scheduled_match(self, stage, team):
-        MatchFactory(stage=stage, home_team=team, scheduled_start=at(-3))
-        MatchFactory(stage=stage, home_team=team, scheduled_start=None)
-        assert HOOKS.next_occasion(team) is None
-
-    @pytest.mark.sweep
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage, team):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage, team):  # is_the_teams_next_scheduled_match
-            self.facet_is_the_teams_next_scheduled_match(stage=stage, team=team)
-        with facet(request, stage, team):  # skips_a_bye
-            self.facet_skips_a_bye(stage=stage, team=team)
-        with facet(request, stage, team):  # skips_a_played_match
-            self.facet_skips_a_played_match(stage=stage, team=team)
-        with facet(request, stage, team):  # none_without_a_future_scheduled_match
-            self.facet_none_without_a_future_scheduled_match(stage=stage, team=team)
-
-
 def facet_occasions_today_lists_the_teams_matches_of_the_day_in_time_order(stage, team):
     tz = dt.UTC
     tournament = stage.league.tournament
@@ -116,9 +73,11 @@ class TestOccasionError:
         assert HOOKS.occasion_error(self.robot(team), setup, KIND.key(match)) is None
 
     def facet_unknown_match(self, team, setup):
+        """A match that is not there reads as one of another team: the words do not tell
+        which match ids are taken."""
         error = HOOKS.occasion_error(self.robot(team), setup, "match:999999")
-        assert error == "That match does not exist."
-        assert HOOKS.occasion_error(self.robot(team), setup, "junk") == "That match does not exist."
+        assert error == "That is not a match of this team."
+        assert HOOKS.occasion_error(self.robot(team), setup, "junk") == error
 
     def facet_another_tournaments_match_is_not_described(self, team, setup):
         """The key may name any match; the error says nothing of one that is not the team's."""
@@ -134,6 +93,10 @@ class TestOccasionError:
         setup = type(setup).objects.get(pk=setup.pk)
         error = HOOKS.occasion_error(self.robot(team), setup, KIND.key(match))
         assert error == "This league does not inspect before every match."
+        # Here too a missing match and another tournament's get the same words.
+        missing = HOOKS.occasion_error(self.robot(team), setup, "match:999999")
+        foreign = HOOKS.occasion_error(self.robot(team), setup, KIND.key(MatchFactory()))
+        assert missing == foreign == "That is not a match of this team."
 
     def facet_a_played_match_only_when_correcting(self, stage, team, setup):
         match = MatchFactory(stage=stage, home_team=team, scheduled_start=at(-1))

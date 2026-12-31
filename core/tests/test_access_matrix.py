@@ -281,7 +281,7 @@ def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, 
     ["soccer:robot_module_register", "soccer:robot_module_attach"],
 )
 def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, settings, tmp_path):
-    from soccer.module_forms import ModuleForm
+    from soccer.forms import ModuleForm
 
     settings.MEDIA_ROOT = tmp_path
     world = build_world(True)
@@ -399,6 +399,9 @@ def _global_kwargs(route: Route, world: World) -> dict:
             "rescue_elements:library_copy": world.site_element.pk,
             "documents:scoring_library_edit": world.site_scoring_graph.pk,
             "documents:scoring_library_copy": world.site_scoring_graph.pk,
+            "core:question_detail": world.site_question.pk,
+            "core:past_tournament_edit": world.past_tournament.pk,
+            "core:past_tournament_delete": world.past_tournament.pk,
         }.get(route.name, world.shortlink.pk),
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern
@@ -414,6 +417,8 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "league": "line",  # the league of a new site element type
         "slug": "no-such-region",
         "uid": "00000000-0000-0000-0000-000000000000",  # no election has it
+        "language": "de",  # script_catalog
+        "version": "1",
     }
     values["team_pk"] = world.team[SOCCER].pk
     if route.name == "core:ical_feed":
@@ -443,14 +448,14 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
     if kind == G_BALLOT_BOX:
         taken = "post" if route.name == "regional:ballot_cast" else "get"
         return Outcome.NOT_FOUND if method == taken else Outcome.ALLOW  # the other is a 405
+    if kind == G_JOIN_CODE:
+        return Outcome.ALLOW  # the world's own code: the form, or a redirect for a referee
     if caller.anonymous:
         return Outcome.LOGIN
     if kind == G_SIGNED_IN:
         return Outcome.ALLOW
     if kind in (G_REQUEST_DECIDER, G_REGION_PEOPLE):
         return Outcome.NOT_FOUND
-    if kind == G_JOIN_CODE:
-        return Outcome.ALLOW  # the world's own code: the form, or a redirect for a referee
     if kind == G_REGION_ADMIN:
         return Outcome.ALLOW if caller.any_region_admin else Outcome.FORBIDDEN
     assert kind == G_SITE_ADMIN, kind
@@ -511,8 +516,10 @@ def test_the_referee_api_ignores_the_session(kind, settings, tmp_path):
     for route in GLOBAL_ROUTES:
         if _global_kind(route) != G_API_TOKEN:
             continue
-        url = url_for(route, {})
-        allowed = "get" if route.name.endswith("match_detail") else "post"
-        refused = "post" if allowed == "get" else "get"
+        is_team = route.name == "live_api:team"
+        url = url_for(route, {"pk": 1} if is_team else {})
+        reads = route.name.endswith(("match_detail", "matches"))
+        allowed = "put" if is_team else "get" if reads else "post"
+        refused = "post" if reads else "get"
         assert send(client, allowed, url).status_code == 401, (kind, route.label)
         assert send(client, refused, url).status_code == 405, (kind, route.label)

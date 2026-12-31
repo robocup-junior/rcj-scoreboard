@@ -7,7 +7,7 @@ from contextlib import suppress
 from itertools import groupby
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, ProtectedError
 from django.http import Http404, HttpResponse
@@ -71,15 +71,13 @@ def _map_has_locked_runs(map_):
 
 
 def _unique_map_name(stage, base_name, exclude_pk=None):
-    def _taken(candidate):
-        qs = RescueMap.objects.filter(stage=stage, name=candidate)
-        if exclude_pk is not None:
-            qs = qs.exclude(pk=exclude_pk)
-        return qs.exists()
-
+    qs = RescueMap.objects.filter(stage=stage)
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    taken = set(qs.values_list("name", flat=True))
     candidate = base_name
     suffix = 2
-    while _taken(candidate):
+    while candidate in taken:
         candidate = f"{base_name} {suffix}"
         suffix += 1
     return candidate
@@ -89,7 +87,8 @@ def _eligible_save_as_stages(user, rescue_type):
     """Stages that may receive a "Save As" copy.
 
     The caller must have edit rights on the owning tournament
-    (``scopes.tournaments_editable_by``), the stage must be a Rescue
+    (``scopes.tournaments_editable_by``), which must not be archived
+    (an archived tournament is read-only), the stage must be a Rescue
     run-stage of the *same* rescue_type as the source map (a Line map may
     only land on a Line stage), and the stage must not have started
     running yet -- ``_map_has_locked_runs`` applied stage-wide instead of
@@ -103,6 +102,7 @@ def _eligible_save_as_stages(user, rescue_type):
     return (
         Stage.objects.filter(
             league__tournament__in=tournaments_editable_by(user),
+            league__tournament__is_archived=False,
             league_app=RESCUE_APP_LABEL,
             stage_type=rescue_type,
         )
@@ -196,26 +196,27 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         form = RescueMazeMapEditorForm if _is_maze_stage(stage) else RescueMapEditorForm
         return form(*args, **kwargs)
 
-    def _template_name(self, stage):
-        return f"rescue/{'maze' if _is_maze_stage(stage) else 'line'}_map_editor.html"
-
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = self._get_map(stage)
         form = self._form(stage, instance=map_)
-        return render(request, self._template_name(stage), self._context(stage, map_, form))
+        return render(request, "rescue/map_editor.html", self._context(stage, map_, form))
 
-    @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
+        if request.POST.get("action") == "elements_preview":
+            # Read-only builder cards for the definition on screen: no tournament lock or write.
+            self._get_map(stage)
+            return self._elements_cards(request, stage)
+        return self._locked_post(request, stage, **kwargs)
+
+    @transaction.atomic
+    def _locked_post(self, request, stage, **kwargs):
         lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
         map_ = get_object_or_404(
             RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
         )
         back_to_editor = redirect(_editor_url(self.tournament, stage, map_))
-        if request.POST.get("action") == "elements_preview":
-            # The builder's cards for the definition on screen: nothing is stored.
-            return self._elements_cards(request, stage)
         if _map_has_locked_runs(map_):
             if request.POST.get("action") == "duplicate":  # the saved map, never what is on screen
                 return self._duplicate(request, stage, map_)
@@ -230,7 +231,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             return back_to_editor
         return render(
             request,
-            self._template_name(stage),
+            "rescue/map_editor.html",
             self._context(stage, map_, form),
             status=form.invalid_status,
         )
@@ -448,47 +449,43 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
         if not new_name:
             messages.error(request, "Enter a name for the new map.")
             return back_to_editor
+        # Looked up among the tournaments the caller can edit, independent of
+        # eligibility (which would also reject a locked/wrong-type stage the
+        # caller *can* edit): a stage of any other tournament gets the answer
+        # a missing one gets, so the caller never learns whether it exists.
         try:
             target_stage = Stage.objects.select_related("league", "league__tournament").get(
-                pk=request.POST.get("target_stage")
+                pk=request.POST.get("target_stage"),
+                league__tournament__in=tournaments_editable_by(request.user),
             )
         except Stage.DoesNotExist, ValueError, TypeError:
             messages.error(request, "Choose a target tournament/league/stage.")
             return back_to_editor
-        # Permission check first (403), independent of eligibility (which
-        # would also reject a locked/wrong-type stage the caller *can*
-        # edit) -- callers without any edit right on the target tournament
-        # must never learn whether that stage exists or is eligible.
-        if (
-            not tournaments_editable_by(request.user)
-            .filter(pk=target_stage.league.tournament_id)
-            .exists()
-        ):
-            raise PermissionDenied(
-                "Only hosts of the target tournament, its region admins "
-                "and site admins can save maps there."
+        with transaction.atomic():
+            # Dispatch checked the archive of the source tournament only; an
+            # archived target answers 423 like any other write to it (#213).
+            lock_tournament(target_stage.league.tournament_id)
+            if (
+                not _eligible_save_as_stages(request.user, stage.stage_type)
+                .filter(pk=target_stage.pk)
+                .exists()
+            ):
+                messages.error(
+                    request,
+                    "That stage can't receive a copy right now "
+                    "(wrong map type, or it already has runs).",
+                )
+                return back_to_editor
+            new_map = RescueMap.objects.create(
+                stage=target_stage,
+                name=_unique_map_name(target_stage, new_name),
+                width=map_.width,
+                length=map_.length,
+                height=map_.height,
+                live_victims=map_.live_victims,
+                dead_victims=map_.dead_victims,
+                definition=copy.deepcopy(map_.definition),
             )
-        if (
-            not _eligible_save_as_stages(request.user, stage.stage_type)
-            .filter(pk=target_stage.pk)
-            .exists()
-        ):
-            messages.error(
-                request,
-                "That stage can't receive a copy right now "
-                "(wrong map type, or it already has runs).",
-            )
-            return back_to_editor
-        new_map = RescueMap.objects.create(
-            stage=target_stage,
-            name=_unique_map_name(target_stage, new_name),
-            width=map_.width,
-            length=map_.length,
-            height=map_.height,
-            live_victims=map_.live_victims,
-            dead_victims=map_.dead_victims,
-            definition=copy.deepcopy(map_.definition),
-        )
         messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
         return redirect(
             "rescue:stage_map_editor",
@@ -547,5 +544,25 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         response = HttpResponse(maps_pdf.render(pages, paper), content_type="application/pdf")
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"{league.abbrev}-{stage.name}-maps.pdf"
+        )
+        return response
+
+
+class RescueMapTargetsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """Download the map's cognitive targets, each printed 5 cm across with its state under it."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def get(self, request, *args, **kwargs):
+        from rescue.maps import targets_pdf
+
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
+        response = HttpResponse(
+            targets_pdf.render(targets_pdf.targets_of(map_model.load(map_))),
+            content_type="application/pdf",
+        )
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{map_.name}-cognitive-targets.pdf"
         )
         return response

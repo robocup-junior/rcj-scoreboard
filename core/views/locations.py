@@ -13,7 +13,8 @@ types, soccer and rescue alike.
 
 "+ Add fields" is its own page (``fields/add/``, ``FieldsAddView``): what to add (with the edit
 card's More options for every new field), and the venue calendar of the chosen day with the new
-columns drawn next to their group's. A calendar item's "Set up “X”…" opens it in a new tab for
+columns drawn next to their group's; the fields are numbered from a name start, or named by a list of
+full names, one per line. A calendar item's "Set up “X”…" opens it in a new tab for
 one room named exactly as typed (``?from=item&name=X``); its Save hands the room back to the
 item's tab and closes this one (``locations/saved.html``).
 
@@ -35,15 +36,21 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import app_page_context
 from core.calendar.hours import TournamentHours
 from core.calendar.page import build_calendar_data, venue_only
 from core.concurrency import page_submitted
 from core.fields import types as field_types
-from core.fields.setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields, derive_short_name
+from core.fields.setup import (
+    DEFAULT_PREFIX,
+    MAX_BULK,
+    NamesError,
+    add_fields,
+    derive_short_name,
+    quoted,
+)
 from core.forms.field import ANY_LEAGUE, LISTED_LEAGUES, FieldForm
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import Field, League
 from core.roles import Cap
 from core.views.calendar import grid_size, may_write_field
@@ -237,6 +244,32 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         page["page_state"]["show"] = preset
         return {**page, "venue": True, "show": preset, "data": data}
 
+    def _field_picker_context(self):
+        leagues = list(self.tournament.leagues.order_by("order", "name"))
+        offered, writable = {}, {}
+        for group in Field.TYPED_GROUPS:
+            mine = [lg for lg in leagues if Field.group_for(lg) == group]
+            offered[group] = [(lg.pk, f"{lg.name} ({lg.abbrev})") for lg in mine]
+            pool = self.writable_leagues(group)
+            writable[group] = [lg.pk for lg in (mine if pool is None else pool)]
+        types = {group: field_types.choices(self.tournament, group) for group in Field.TYPED_GROUPS}
+        shared_ctx = {
+            "type_choices": list(types.items()),
+            "soccer_leagues": offered[Field.Group.SOCCER],
+            "rescue_leagues": offered[Field.Group.RESCUE],
+        }
+        # A soccer field's type ticks the leagues set to that type (LF-05).
+        shared_data = {
+            "types": types,
+            "leagueTypes": {
+                lg.pk: lg.table_type
+                for lg in leagues
+                if Field.group_for(lg) == Field.Group.SOCCER and lg.table_type
+            },
+            "writableLeagues": writable,
+        }
+        return leagues, shared_ctx, shared_data
+
     def get_context_data(self, panel=None, **kwargs):
         ctx = super().get_context_data(**kwargs)
         show = self.show()
@@ -266,40 +299,20 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             }
             for f in fields
         ]
-        leagues = list(self.tournament.leagues.order_by("order", "name"))
-        offered = {}
-        for group in Field.TYPED_GROUPS:
-            writable = self.writable_leagues(group)
-            mine = [lg for lg in leagues if Field.group_for(lg) == group]
-            offered[group] = [(lg.pk, f"{lg.name} ({lg.abbrev})") for lg in mine]
-            offered[f"{group}_writable"] = (
-                [lg.pk for lg in mine] if writable is None else [lg.pk for lg in writable]
-            )
+        leagues, picker_ctx, picker_data = self._field_picker_context()
         show_groups, show_picked = self.show_list(leagues, show)
         page["page_state"]["showPicks"] = show_picked
         add_url = reverse("tournament:locations_add", kwargs={"slug": self.tournament.slug})
-        types = {group: field_types.choices(self.tournament, group) for group in Field.TYPED_GROUPS}
         ctx.update(page)
         ctx.update(
-            type_choices=list(types.items()),
+            **picker_ctx,
             show_groups=show_groups,
             show_picked=show_picked,
             add_url=f"{add_url}?sport={show}" if show else add_url,
             add_groups=[] if locked else self.add_groups(),
-            soccer_leagues=offered[Field.Group.SOCCER],
-            rescue_leagues=offered[Field.Group.RESCUE],
             panel_data={
                 "locations": locations,
-                "types": types,
-                # A soccer field's type ticks the leagues set to that type (LF-05).
-                "leagueTypes": {
-                    lg.pk: lg.table_type
-                    for lg in leagues
-                    if Field.group_for(lg) == Field.Group.SOCCER and lg.table_type
-                },
-                "writableLeagues": {
-                    group: offered[f"{group}_writable"] for group in Field.TYPED_GROUPS
-                },
+                **picker_data,
                 "panel": panel,
                 "selected": self.request.GET.get("location", ""),
             },
@@ -406,8 +419,8 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
 
 
 class FieldsAddView(LocationsView):
-    """``fields/add/``: add several numbered fields or rooms of one group. A card with what to
-    add (group, type, name start, how many, leagues) and under it the venue calendar of the
+    """``fields/add/``: add several fields or rooms of one group, numbered or named in full. A card
+    with what to add (group, type, name start and how many, or full names, leagues) and under it the venue calendar of the
     chosen day with the new columns drawn, dashed, next to their group's (``locations_add.js``).
     Save adds them and goes back to Fields & rooms (on the same ``?sport=``); Cancel goes back."""
 
@@ -450,23 +463,14 @@ class FieldsAddView(LocationsView):
         if state.get("group") not in allowed:
             start = self.PRESET_GROUP.get(preset)
             state["group"] = start if start in allowed else allowed[0]
-        leagues = list(self.tournament.leagues.order_by("order", "name"))
-        offered, writable = {}, {}
-        for group in Field.TYPED_GROUPS:
-            mine = [lg for lg in leagues if Field.group_for(lg) == group]
-            offered[group] = [(lg.pk, f"{lg.name} ({lg.abbrev})") for lg in mine]
-            pool = self.writable_leagues(group)
-            writable[group] = [lg.pk for lg in (mine if pool is None else pool)]
-        types = {group: field_types.choices(self.tournament, group) for group in Field.TYPED_GROUPS}
+        _leagues, picker_ctx, picker_data = self._field_picker_context()
         ctx.update(self.calendar_context(preset), add_preview=True)
         ctx.update(
+            **picker_ctx,
             values=state,
             error=error,
             add_groups=groups,
             group_choices=[(g["group"], f"{g['label']}s") for g in groups],
-            type_choices=list(types.items()),
-            soccer_leagues=offered[Field.Group.SOCCER],
-            rescue_leagues=offered[Field.Group.RESCUE],
             cancel_url=self.page_url(self.request.GET),
             from_item=self.from_item(),
             next_url=safe_next_url(self.request) or "",
@@ -474,14 +478,7 @@ class FieldsAddView(LocationsView):
                 "exact": self.from_item(),
                 "groups": groups,
                 "values": state,
-                "types": types,
-                # A soccer field's type ticks the leagues set to that type (LF-05).
-                "leagueTypes": {
-                    lg.pk: lg.table_type
-                    for lg in leagues
-                    if Field.group_for(lg) == Field.Group.SOCCER and lg.table_type
-                },
-                "writableLeagues": writable,
+                **picker_data,
                 "groupLabels": dict(Field.Group.choices),
                 "usedNames": list(self.tournament.fields.values_list("name", flat=True)),
                 "maxBulk": MAX_BULK,
@@ -502,6 +499,7 @@ class FieldsAddView(LocationsView):
             "table_type": post.get("table_type", ""),
             "prefix": " ".join(post.get("prefix", "").split()),
             "count": post.get("count", "").strip(),
+            "names": "" if self.from_item() else post.get("names", ""),
             "leagues": post.getlist("leagues"),
             # The edit card's More options, for every new field: as there, a test field is a
             # soccer or rescue field and a feature field a soccer one.
@@ -511,7 +509,10 @@ class FieldsAddView(LocationsView):
         group = state["group"]
         state["is_test"] &= group in Field.TYPED_GROUPS
         state["feature_table"] &= group == Field.Group.SOCCER
-        error, chosen = self._check_add(state)
+        names = [n for line in state["names"].splitlines() if (n := " ".join(line.split()))]
+        error, chosen = self._check_add(state, names)
+        if self.from_item():
+            names = [state["prefix"]]
         made = []
         if not error:
             try:
@@ -519,18 +520,18 @@ class FieldsAddView(LocationsView):
                     made = add_fields(
                         self.tournament,
                         prefix=state["prefix"],
-                        count=int(state["count"]),
+                        count=0 if names else int(state["count"]),
                         table_type=state["table_type"],
                         leagues=chosen,
                         group=state["group"],
                         is_test=state["is_test"],
                         feature_table=state["feature_table"],
-                        exact=self.from_item(),
+                        names=names or None,
                     )
             except NamesError as exc:
                 error = str(exc)
             except IntegrityError:
-                hint = "name" if self.from_item() else "name start"
+                hint = "name" if names else "name start"
                 error = f"A name is already in use in this tournament. Try another {hint}."
         if error:
             response = self.render_to_response(self.get_context_data(values=state, error=error))
@@ -561,21 +562,34 @@ class FieldsAddView(LocationsView):
         messages.success(request, f"Added {len(made)} {noun}{pluralize(len(made))} ({names}).")
         return redirect(self.page_url(post))
 
-    def _check_add(self, state) -> tuple[str, list[League]]:
-        groups = {g["group"] for g in self.add_groups()}
-        group = state["group"]
-        if group not in groups:
-            return "Choose what to add: a soccer field, a rescue field or a room.", []
+    def _check_numbering(self, state) -> str:
+        """Name start and How many (from a calendar item: the one name)."""
         if not state["prefix"]:
             if self.from_item():
-                return "Enter a name.", []
-            return "Enter a name start, like “Field”.", []
+                return "Enter a name."
+            return "Enter a name start, like “Field”."
         try:
             count = int(state["count"])
         except ValueError:
             count = 0
         if not 1 <= count <= MAX_BULK:
-            return f"How many: enter a number from 1 to {MAX_BULK}.", []
+            return f"How many: enter a number from 1 to {MAX_BULK}."
+        if self.from_item() and count != 1:
+            return "Only one location is set up at a time from a calendar item."
+        return ""
+
+    def _check_add(self, state, names: list[str]) -> tuple[str, list[League]]:
+        groups = {g["group"] for g in self.add_groups()}
+        group = state["group"]
+        if group not in groups:
+            return "Choose what to add: a soccer field, a rescue field or a room.", []
+        if len(names) > MAX_BULK:
+            over = quoted(names[MAX_BULK:])
+            error = f"Enter at most {MAX_BULK} names. Over the limit: {over}."
+        else:
+            error = "" if names else self._check_numbering(state)
+        if error:
+            return error, []
         if group == Field.Group.ROOM:
             state["table_type"] = ""
             return "", []

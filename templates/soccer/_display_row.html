@@ -1,11 +1,12 @@
-{# One match row: the field pill in the now-playing list, else the league abbrev when tournament-wide. #}
+{% load i18n live_scores %}{# One match row: the field pill in the now-playing list, else the league abbrev when tournament-wide. #}
 <span class="upnext-time">{{ m.scheduled_start|date:"H:i T" }}</span>
 <span class="upnext-match">
   <span class="upnext-team">{{ m.public_home_label }}</span>
-  <span class="upnext-vs">v</span>
+  <span class="upnext-vs">{% translate "v" %}</span>
   <span class="upnext-team">{{ m.public_away_label }}</span>
 </span>
 <span class="upnext-meta">
+  {% live_match m.pk %}
   {% if field_pill %}
     {% if m.field %}<span class="upnext-field">{{ m.field.short_name|default:m.field.name }}</span>{% endif %}
   {% elif not league %}

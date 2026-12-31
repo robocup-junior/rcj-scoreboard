@@ -36,6 +36,5 @@ print(json.load(urllib.request.urlopen(req, timeout=5)).get('GitConfig', {}).get
 " 2>/dev/null || true)"
 fi
 
-# --no-control-socket: its default path under /app is not writable by `app`.
-exec gunicorn --bind :8000 --workers "${GUNICORN_WORKERS:-2}" --timeout 120 \
-  --no-control-socket rcj_scoreboard.wsgi
+# Options: gunicorn.conf.py.
+exec gunicorn rcj_scoreboard.asgi

@@ -69,6 +69,7 @@ class ScreenConfig(models.Model):
         default=Setting.standings_top,
     )
     qr = models.BooleanField("Show the QR code", default=True)
+    language = models.CharField(max_length=20, blank=True, default="", db_default="")
     public = models.BooleanField(
         "Show on the public tournament page",
         default=True,
@@ -136,6 +137,8 @@ class Screen(models.Model):
     configs = models.ManyToManyField(
         ScreenConfig, blank=True, related_name="screens", verbose_name="displays"
     )
+    #: When the TV last loaded its link, not to the second (``SavedScreenView``).
+    last_seen_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["name", "id"]

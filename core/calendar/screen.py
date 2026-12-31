@@ -7,6 +7,8 @@ from itertools import zip_longest
 
 from django.template.defaultfilters import floatformat
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.calendar.feed import minutes
 from core.calendar.page import hhmm, list_days
@@ -15,6 +17,7 @@ from core.calendar.screen_setting import COMBINED, INTERVIEWS, NEXT, RESULTS, ST
 from core.models import League, TeamEvent, tournament_tz
 from core.team_events.display import public_events
 from core.teams.schedule import published_runs
+from soccer.services.live_push import playing_now
 
 LIST, SOCCER, RANKING, RESCUE = "list", "soccer", "ranking", "rescue"
 
@@ -110,7 +113,7 @@ def _name_leagues(days, leagues):
                 row["league"] = " ".join(lg.abbrev for lg in leagues if lg.pk in touches)
 
 
-def _line(row, *, now=False, score="", after=""):
+def _line(row, *, now=False, score="", after="", live=None):
     return {
         "time": hhmm(row["start"]),
         "now": now,
@@ -118,15 +121,23 @@ def _line(row, *, now=False, score="", after=""):
         "title": row["title"] if row["kind"] == "event" else row["detail"],
         "score": score,
         "after": after,
+        "live": live,
         "where": row["where"],
     }
 
 
-def _upcoming(days, now, setting, interviews):
+def _match_of(row):
+    return row["data"]["id"] if row["data"]["kind"] == "match" else None
+
+
+def _upcoming(days, now, setting, interviews, playing):
     """Per location (an item without one shares one group), the slot playing now and the next
     ones, ``per_location`` in all, of the next day with slots; by time. An item held in several
-    locations counts in each of them and shows while one of them has room. ``(day, lines)``."""
+    locations counts in each of them and shows while one of them has room. A match of
+    ``playing`` (match to field, whatever its league) always shows, and holds its location beyond its slot.
+    ``(day, lines)``."""
     today, clock = now.date().isoformat(), minutes(now)
+    held = set(playing.values()) - {None}
     for day in days:
         date = day["day"]["date"]
         if date < today:
@@ -136,16 +147,28 @@ def _upcoming(days, now, setting, interviews):
             item = row["data"]
             if (item["kind"] == TeamEvent.Kind.INTERVIEW) != interviews or item.get("result"):
                 continue
-            if date == today and row["end"] <= clock:
+            is_played = _match_of(row) in playing
+            if date == today and row["end"] <= clock and not is_played:
                 continue
             places = item.get("locations") or [item.get("table") or row["where"]]
-            if any(count[place] < setting.per_location for place in places):
+            if is_played or any(count[place] < setting.per_location for place in places):
                 kept.append(row)
                 count.update(places)
         rows = sorted(kept, key=lambda r: r["start"])
         if rows:
-            playing = setting.now_mark and date == today
-            lines = [_line(r, now=playing and r["start"] <= clock) for r in rows]
+            marked = setting.now_mark and date == today
+            lines = [
+                _line(
+                    r,
+                    now=marked
+                    and (
+                        _match_of(r) in playing
+                        or (r["start"] <= clock and r["data"].get("table") not in held)
+                    ),
+                    live=_match_of(r),
+                )
+                for r in rows
+            ]
             return day["day"]["short"], lines
     return "", []
 
@@ -208,11 +231,16 @@ def _run_results(leagues, tz) -> dict:
                     continue
                 start = timezone.localtime(run.start_time, tz)
                 if run.status == RescueRun.Status.NO_SHOW:
-                    score = "No show"
+                    score = _("No show")
                 elif normalized:
                     score = floatformat(shown[run.pk], 3)
                 else:
-                    score = f"{floatformat(shown[run.pk], -2)} points"
+                    points = shown[run.pk]
+                    score = ngettext(
+                        "%(points)s point",
+                        "%(points)s points",
+                        int(points) if points == int(points) else 2,
+                    ) % {"points": floatformat(points, -2)}
                 end = minutes(start) + int(run.length.total_seconds() // 60)
                 rows.append(
                     (
@@ -240,7 +268,7 @@ def _latest(results, per_location):
             at.append((when, line))
     return [
         line
-        for _, line in sorted(
+        for _when, line in sorted(
             (r for at in kept.values() for r in at), reverse=True, key=lambda r: r[0]
         )
     ]
@@ -257,7 +285,7 @@ def _standings(leagues, top) -> dict:
     soccer = [lg for lg in leagues if lg.league_type == League.Type.SOCCER]
     stages = shown_stages(soccer) if soccer else {}
     for league in leagues:
-        title = f"Standings · {league.name}"
+        title = _("Standings · %(league)s") % {"league": league.name}
         if league.league_type == League.Type.SOCCER and stages.get(league.pk):
             stage = stages[league.pk][-1]
             context = _standings_context(league, stage)
@@ -299,7 +327,7 @@ def _standings(leagues, top) -> dict:
             out[league.pk] = {
                 "kind": RESCUE,
                 "title": title,
-                "detail": "Overall",
+                "detail": _("Overall"),
                 "rows": [
                     {
                         "place": "" if row.rank is None else row.rank,
@@ -313,19 +341,21 @@ def _standings(leagues, top) -> dict:
     return {pk: section for pk, section in out.items() if section["rows"]}
 
 
-def _sections(setting, days, now, leagues, runs, standings) -> list:
+def _sections(setting, days, now, leagues, runs, standings, playing) -> list:
     """The panels of ``leagues`` as sections, in the order of ``PANELS``; empty ones left out."""
     out = []
     for panel in setting.panels:
         if panel in (NEXT, INTERVIEWS):
-            day, lines = _upcoming(days, now, setting, panel == INTERVIEWS)
+            day, lines = _upcoming(days, now, setting, panel == INTERVIEWS, playing)
             if lines:
-                title = "Interviews" if panel == INTERVIEWS else "Up next"
+                title = _("Interviews") if panel == INTERVIEWS else _("Up next")
                 out.append({"kind": LIST, "title": title, "detail": day, "rows": lines})
         elif panel == RESULTS:
             results = _match_results(days) + [r for lg in leagues for r in runs.get(lg.pk, ())]
             if lines := _latest(results, setting.results_per_location):
-                out.append({"kind": LIST, "title": "Results", "detail": "Latest", "rows": lines})
+                out.append(
+                    {"kind": LIST, "title": _("Results"), "detail": _("Latest"), "rows": lines}
+                )
         elif panel == STANDINGS:
             out += [standings[lg.pk] for lg in leagues if lg.pk in standings]
     return out
@@ -378,36 +408,47 @@ def _pack(sections, shape) -> list[list]:
     return pages
 
 
-def pages(tournament, setting, shape, now=None) -> list[Page]:
-    """The pages ``setting`` shows in ``shape``, never none. Rotate: each league's own pages,
-    the leagues taking turns (one with nothing to show is skipped); combined: one list, each
-    row naming its league."""
+def league_turns(tournament, setting, now) -> list[tuple[League | None, list]]:
+    """What ``setting`` shows, before it is cut into pages: ``(league, sections)`` per turn.
+    Rotate: one turn per league; combined: one turn for all, each row naming its league. The
+    screen's shape plays no part, so a TV group reads this once for all of its shapes."""
     tz = tournament_tz(tournament)
-    now = timezone.localtime(now or timezone.now(), tz)
+    now = timezone.localtime(now, tz)
     leagues = list(setting.leagues)
-    data = public_items(tournament, leagues=leagues)
-    days = list_days(data)
-    _interview_details(data, days)
+    days = []
+    if set(setting.panels) - {STANDINGS}:  # standings alone need no schedule
+        data = public_items(tournament, leagues=leagues)
+        days = list_days(data)
+        _interview_details(data, days)
     runs = _run_results(leagues, tz) if RESULTS in setting.panels else {}
     standings = _standings(leagues, setting.standings_top) if STANDINGS in setting.panels else {}
+    playing = playing_now(tournament) if NEXT in setting.panels else {}
     if setting.mode == COMBINED or len(leagues) < 2:
         if len(leagues) > 1:
             _name_leagues(days, leagues)
         league = leagues[0] if len(leagues) == 1 else None
-        found = [
-            Page(setting, league, sections)
-            for sections in _pack(_sections(setting, days, now, leagues, runs, standings), shape)
-        ]
-    else:
-        turns = [
-            [
-                Page(setting, league, sections)
-                for sections in _pack(
-                    _sections(setting, _of_league(days, league), now, [league], runs, standings),
-                    shape,
-                )
-            ]
-            for league in leagues
-        ]
-        found = [page for turn in zip_longest(*turns) for page in turn if page]
+        return [(league, _sections(setting, days, now, leagues, runs, standings, playing))]
+    return [
+        (
+            league,
+            _sections(setting, _of_league(days, league), now, [league], runs, standings, playing),
+        )
+        for league in leagues
+    ]
+
+
+def paginate(setting, turns, shape) -> list[Page]:
+    """``turns`` (``league_turns``) as the pages of ``shape``, never none: each league's own
+    pages, the leagues taking turns (one with nothing to show is skipped). Reads no data and
+    leaves ``turns`` as it was, so the same turns serve every shape."""
+    by_league = [
+        [Page(setting, league, sections) for sections in _pack(shown, shape)]
+        for league, shown in turns
+    ]
+    found = [page for turn in zip_longest(*by_league) for page in turn if page]
     return found or [Page(setting, None, [])]
+
+
+def pages(tournament, setting, shape, now=None) -> list[Page]:
+    """The pages ``setting`` shows in ``shape``, never none."""
+    return paginate(setting, league_turns(tournament, setting, now or timezone.now()), shape)

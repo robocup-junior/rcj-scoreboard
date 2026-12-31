@@ -8,8 +8,10 @@ from itertools import groupby
 from operator import attrgetter
 from urllib.parse import urlencode
 
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.template.context_processors import csrf
+from django.template.loader import render_to_string
 from django.utils import timezone
 from django.views.generic import View
 
@@ -355,18 +357,16 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
     capability_sport = Sport.SOCCER
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
 
-    def get_match(self):
+    def load_match(self):
         """The match for whatever was typed: a number, or an old stage-local code."""
-        if not hasattr(self, "_match_cache"):
-            match = find_match(
-                self.tournament,
-                self.kwargs["ref"],
-                Match.objects.select_related(*self.match_select_related),
-            )
-            if match is None or match.number is None:
-                raise Http404("No such match.")
-            self._match_cache = match
-        return self._match_cache
+        match = find_match(
+            self.tournament,
+            self.kwargs["ref"],
+            Match.objects.select_related(*self.match_select_related),
+        )
+        if match is None or match.number is None:
+            raise Http404("No such match.")
+        return match
 
     def capability_league(self):
         return self.get_match().stage.league
@@ -379,4 +379,8 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
             match.row_state = "readonly"
             match.status_display = "Archived \u00b7 read-only"
         context = self.get_context_data(m=match, display_tz=tz, refapp_prefix="popup-refapp-")
-        return render(request, "soccer/_match_entry_popup.html", context)
+        # Of the context processors the row needs only the CSRF token of its forms; the others
+        # would load the whole page shell.
+        return HttpResponse(
+            render_to_string("soccer/_match_entry_popup.html", {**context, **csrf(request)})
+        )

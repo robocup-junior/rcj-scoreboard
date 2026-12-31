@@ -63,6 +63,11 @@ LEFT_OUT = {
     "soccer.ScheduleTemplate": PLANNING,
     "soccer.MatchCapabilityToken": TOKEN,
     "soccer.ResultSubmission": "referee app request log behind a secret match link",
+    "soccer.LiveEvent": "what phones and controllers reported during a match; the result is exported",
+    "soccer.ControllerUpdate": "raw controller updates; a confirmed final is exported as the result",
+    "soccer.LiveFeedToken": "controller credentials (secret hashes); minted again for a tournament",
+    "soccer.ControllerTeam": "what the controllers call the teams; they send it again",
+    "soccer.LiveState": "the live clock and score while a match is played; the result is exported",
     "soccer.RefereePlanDraft": PLANNING,
     "soccer.Module": "MAC address of a robot's hardware module (device identifier)",
     "soccer.RefereeTeamConflict": "a referee's conflict of interest and its reason: personal data",
@@ -143,8 +148,8 @@ def _points(title, rows):
     )
 
 
-def tables(league):
-    overall = award_ranking(league)
+def tables(league, evaluation=None):
+    overall = award_ranking(league, evaluation)
     yield (
         None,
         [

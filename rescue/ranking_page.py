@@ -13,6 +13,7 @@ from django.views.generic import TemplateView
 from core.concurrency import FORM_STALE, posted_token_matches
 from core.models import League
 from core.roles import Sport
+from documents.graphs import overall
 from documents.graphs.tab import ScoringGraphEditMixin, ScoringGraphListMixin
 from documents.ranking_page import DocumentsTabMixin, RankingPageMixin
 from interviews.ranking_page import InterviewsTabMixin
@@ -61,14 +62,15 @@ class OverallView(_RescueRanking):
         ctx = super().get_context_data(**kwargs)
         cards = []
         for league in self.filtered(ctx):
-            ranking = compute_overall(league)
+            evaluation = overall.evaluate(league)
+            ranking = compute_overall(league, evaluation)
             overrides = place_overrides.overall_overrides(league)
             place_overrides.with_tokens(place_overrides.apply(ranking.rows, overrides), overrides)
             cards.append(
                 {
                     "league": league,
                     "overall": ranking,
-                    "summary": self.overall_summary(league, ranking.error),
+                    "summary": self.overall_summary(league, evaluation),
                     "published": overall_published(league),
                 }
             )

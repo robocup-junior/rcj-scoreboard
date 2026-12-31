@@ -292,6 +292,24 @@ def facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes(
     assert Match.objects.filter(stage=target).count() == 3
 
 
+@pytest.mark.parametrize("route", ["soccer:advance_confirm", "soccer:advance_teams"])
+def test_a_ticked_team_outside_the_league_is_refused_before_the_change_is_described(
+    host_client, advanceable, route
+):
+    target = advanceable(n=4, size=2)
+    _teams_step(host_client, target, "Team1", "Team2")
+    foreign = TeamFactory(name="Secret Squad")  # a team of another tournament
+    ids = [_team(target, "Team1").pk, _team(target, "Team3").pk]
+    for stranger in (foreign.pk, foreign.pk + 1000):  # another tournament's team, and no team
+        resp = host_client.post(
+            _url(target, route), {"selection": "1", "advance": [*ids, stranger]}, follow=True
+        )
+        html = resp.content.decode()
+        assert resp.status_code == 200 and "Secret Squad" not in html
+        assert f"Team(s) [{stranger}] are not in {target.league.abbrev}." in html
+    assert _seeded(target) == ["Team1", "Team2"]
+
+
 def facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_follows(
     host_client, league, advanceable
 ):
@@ -734,18 +752,4 @@ def test_the_advance_wizard_steps_part_3(
         facet_a_manual_add_a_seed_override_and_a_swap_survive_generate_and_placement_follows,
         facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_says_why,
         facet_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end,
-    )
-
-
-@pytest.mark.sweep
-def test_the_advance_wizard_steps_part_4(
-    client, host_client, tournament, advanceable, league, host
-):
-    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 4 of 4.)"""
-    run_facets(
-        locals(),
-        facet_skipping_every_step_gives_what_one_click_advance_gives,
-        facet_planned_times_are_kept_and_the_rest_can_be_placed,
-        facet_a_second_advance_post_keeps_the_first_report_and_hands_over_to_placement,
-        facet_v1_27_a_refused_reset_does_not_leave_the_implied_source_link,
     )

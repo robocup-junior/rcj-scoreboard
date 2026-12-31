@@ -6,17 +6,17 @@ another. The page shown follows the clock, not the TV: every TV of a group shows
 display at the same moment, and a TV reloads when its page ends.
 """
 
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import CreateView, TemplateView, UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.ready_displays import (
     NEXT_MATCHES,
     ROOM_DOORS,
@@ -24,18 +24,29 @@ from core.calendar.ready_displays import (
     public_displays,
     ready_displays,
 )
-from core.calendar.screen import pages
+from core.calendar.screen import league_turns, paginate
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
-from core.mixins import CapabilityRequiredMixin
-from core.models import HiddenReadyDisplay, League, Screen, ScreenConfig, ScreenGroup, tournament_tz
+from core.i18n import choice
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
+from core.models import (
+    Field,
+    HiddenReadyDisplay,
+    Screen,
+    ScreenConfig,
+    ScreenGroup,
+    tournament_tz,
+)
+from core.numbering import natural_name_key
 from core.roles import Cap
-from core.scopes import leagues_for
+from core.scopes import ScreenScope, leagues_for
 from core.views.venue_screen import ScreenVisibleMixin, screen_context
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 
 # How often a screen with nothing to show looks again.
 EMPTY_REFRESH_SECONDS = 60
+# How often a TV's loads are written down (``core.calendar.screen_todo`` reads them).
+SEEN_EVERY = timedelta(seconds=30)
 
 
 def clock_page(page_list, now) -> tuple[int, int]:
@@ -62,6 +73,16 @@ class SavedScreenView(ScreenVisibleMixin, TemplateView):
         tournament = self.tournament
         screen = get_object_or_404(Screen, tournament=tournament, code=self.kwargs["code"])
         now = timezone.localtime(timezone.now(), tournament_tz(tournament))
+        # Only a page that reloads itself is a TV: not a link someone tries once (no ``tv`` yet),
+        # nor the Displays page's Open (``tv=0``). Anyone with the link can keep a dark TV off the
+        # to-dos that way; nothing else depends on this time.
+        query = request.GET.copy()
+        query.setdefault("tv", "1")
+        next_url = f"{request.path}?{query.urlencode()}"
+        if request.GET.get("tv") == "1" and not tournament.is_archived:
+            Screen.objects.filter(pk=screen.pk).filter(
+                Q(last_seen_at__isnull=True) | Q(last_seen_at__lt=now - SEEN_EVERY)
+            ).update(last_seen_at=now)
         shape = screen.shape()
         # A grouped screen keeps each configuration on for as many pages as the group's
         # largest page count for it, so a shape that needs fewer pages cannot run ahead.
@@ -74,9 +95,12 @@ class SavedScreenView(ScreenVisibleMixin, TemplateView):
             # A configuration whose leagues were all deleted shows nothing, never every league.
             if not setting.leagues:
                 continue
-            own = pages(tournament, setting, shape, now)
-            others = (len(pages(tournament, setting, other, now)) for other in shapes - {shape})
-            slots = max(len(own), max(others, default=0))
+            # The texts are made here, in this display's language: the TVs of a group share them.
+            with translation.override(setting.language or translation.get_language()):
+                turns = league_turns(tournament, setting, now)
+                by_shape = {each: paginate(setting, turns, each) for each in shapes}
+            own = by_shape[shape]
+            slots = max(map(len, by_shape.values()))
             page_list.extend(own[slot % len(own)] for slot in range(slots))
         if not page_list:
             return render(
@@ -86,9 +110,11 @@ class SavedScreenView(ScreenVisibleMixin, TemplateView):
                     "tournament": tournament,
                     "screen": screen,
                     "refresh_seconds": EMPTY_REFRESH_SECONDS,
+                    "next_url": next_url,
                 },
             )
         index, seconds_left = clock_page(page_list, now)
+        choice.fix(request, page_list[index].setting.language)
         context = screen_context(
             request,
             tournament,
@@ -96,33 +122,17 @@ class SavedScreenView(ScreenVisibleMixin, TemplateView):
             page_list,
             index,
             refresh_seconds=seconds_left,
-            next_url=request.get_full_path(),
+            next_url=next_url,
         )
+        # The page counter is a link for people: the address without the TV's mark.
+        if query["tv"] == "1":
+            del query["tv"]
+        context["turn_url"] = f"{request.path}?{query.urlencode()}"
         return self.render_to_response(self.get_context_data(screen=screen, **context))
 
 
 def _shape_key(shape: Shape) -> str:
     return f"{shape.size}:{shape.orientation}"
-
-
-class ScreenScope:
-    """The rows a caller may manage: the displays whose leagues are all leagues the caller sets
-    up screens for (hosts: every league), then the TV groups and TVs that show only those. A
-    form saved by the caller can then never drop a row hidden from them."""
-
-    def __init__(self, tournament, leagues):
-        self.leagues = leagues
-        foreign = tournament.screen_configs.filter(
-            leagues__in=League.objects.filter(tournament=tournament).exclude(pk__in=leagues)
-        )
-        self.configs = tournament.screen_configs.exclude(pk__in=foreign)
-        self.groups = tournament.screen_groups.exclude(configs__in=foreign)
-        self.screens = tournament.screens.exclude(configs__in=foreign).exclude(
-            group__in=tournament.screen_groups.exclude(pk__in=self.groups)
-        )
-
-    def rows(self, model):
-        return {ScreenConfig: self.configs, ScreenGroup: self.groups, Screen: self.screens}[model]
 
 
 class _ScopedMixin(CapabilityRequiredMixin):
@@ -148,7 +158,9 @@ class ScreensView(_ScopedMixin, TemplateView):
         tournament = self.tournament
         preview = "" if tournament.is_public else "&preview=1"
         configs = list(scope.configs.prefetch_related("leagues"))
+        languages = dict(choice.options())
         for config in configs:
+            config.language_name = languages.get(config.language, "")
             config.open_url = display_path(tournament.slug, config) + preview
         screens = list(
             scope.screens.select_related("group").prefetch_related("configs", "group__configs")
@@ -156,9 +168,11 @@ class ScreensView(_ScopedMixin, TemplateView):
         for screen in screens:
             screen.path = self.url("tournament:saved_screen", code=screen.code)
             screen.link = self.request.build_absolute_uri(screen.path)
-            screen.open_url = screen.path + ("" if tournament.is_public else "?preview=1")
+            # ``tv=0``: an organizer who looks is not taken for the TV.
+            screen.open_url = f"{screen.path}?tv=0{preview}"
         managed = {lg.pk for lg in scope.leagues}
-        ready = ready_displays(tournament)
+        language = choice.supported(self.request.GET.get("lang"))
+        ready = ready_displays(tournament, language)
         for row in ready:
             row.link = self.request.build_absolute_uri(row.path)
             # Next matches has no preview; a room door is a venue screen.
@@ -166,10 +180,15 @@ class ScreensView(_ScopedMixin, TemplateView):
                 "&preview=1" if row.group == ROOM_DOORS and not tournament.is_public else ""
             )
             row.can_tick = row.league_pks <= managed
+        overlays = sorted(tournament.fields.filter(group=Field.Group.SOCCER), key=natural_name_key)
+        for field in overlays:
+            field.overlay_path = self.url("soccer:field_overlay", pk=field.pk)
+            field.overlay_link = self.request.build_absolute_uri(field.overlay_path)
         return super().get_context_data(
             configs=configs,
             screens=screens,
             groups=scope.groups.prefetch_related("screens", "configs"),
+            overlays=overlays,
             ready=ready,
             ready_groups=[
                 (
@@ -185,6 +204,8 @@ class ScreensView(_ScopedMixin, TemplateView):
                     "A room door shows on the public tournament page only once its room has a public interview.",
                 ),
             ],
+            ready_languages=[("", "The browser's"), *choice.options()] if languages else [],
+            ready_language=language,
             open_groups=self.request.GET.get("open") == "groups",
             public_count=len(public_displays(tournament, ready)),
             ready_tickable=any(r.can_tick for r in ready),

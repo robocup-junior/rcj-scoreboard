@@ -341,6 +341,10 @@ def tournament_todo(
 
         for item in volunteer_todo.items(ctx):
             shared.setdefault(item.key, item)
+        from core.calendar import screen_todo
+
+        for item in screen_todo.items(ctx):
+            shared.setdefault(item.key, item)
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
     return grouped
@@ -514,7 +518,9 @@ def _due_text(item: TodoItem, now: datetime) -> str:
     if local.date() < today:
         return f"overdue since {local:%a} {local.day} {local:%b}"
     if local.date() == today:
-        if local.time() != time.min and local < now.astimezone(item.tz):
+        if local.time() == time.min:
+            return "overdue since today" if local < now.astimezone(item.tz) else "due today"
+        if local < now.astimezone(item.tz):
             return f"overdue since today {local:%H:%M %Z}"
         return f"due today {local:%H:%M %Z}"
     if local.time() == time.min:

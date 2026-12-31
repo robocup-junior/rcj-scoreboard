@@ -5,6 +5,8 @@ so the cards read the document alone; the types a page offers are the stage's ow
 import copy
 
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop, ngettext
 
 from rescue.elements import embed
 from rescue.elements.library import site_rows, types_for_stage
@@ -16,7 +18,7 @@ from rescue.maps.checks import RULES_TODO, check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
 from rescue.maps.path_checks import maze_path_problems
 from rescue.maps.taps import judge_taps
-from rescue.maps.tile_library import connections, palette, stage_tiles
+from rescue.maps.tile_library import palette, stage_tiles
 from rescue.rules.layout import model as layout_model
 from rescue.rules.layout.check import MUST, NOTE, TODO
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
@@ -62,7 +64,12 @@ def _cards(stage, taps, problems, maximum=None):
         "taps": taps,
         "problems": problems,
         "maximum": maximum,
-        "summary": f"Checks: {counts[MUST]} must fix, {counts[TODO]} to do, {counts[NOTE]} note{'' if counts[NOTE] == 1 else 's'}.",
+        "summary": ngettext(
+            "Checks: %(must)s must fix, %(todo)s to do, %(notes)s note.",
+            "Checks: %(must)s must fix, %(todo)s to do, %(notes)s notes.",
+            counts[NOTE],
+        )
+        % {"must": counts[MUST], "todo": counts[TODO], "notes": counts[NOTE]},
         "rules_todo": RULES_TODO,
         "public": stage is None,
         "rules_url": ""
@@ -133,6 +140,11 @@ def _grouped(groups: list[dict], league: str) -> dict:
     return {"defaults": [t for g in groups for t in g["types"]], "library": groups}
 
 
+#: The groups this site names itself; every other group name is text of the type's author.
+_BUILT_IN = gettext_noop("Built in")
+_OTHER = gettext_noop("Other")
+
+
 def palette_groups(document: dict, library: dict) -> list[str]:
     """The group names the palette lists, in the order it lists them: the map's own types first, then
     the library's that the map does not hold, each under its group or ``Built in`` (the floor change)
@@ -142,7 +154,7 @@ def palette_groups(document: dict, library: dict) -> list[str]:
     have = {t["id"] for t in document["types"]}
     library_types = (t for g in library["library"] for t in g["types"] if t["id"] not in have)
     names = (
-        t.get("group") or ("Built in" if t["id"] == FLOOR_CHANGE else "Other")
+        t.get("group") or (_BUILT_IN if t["id"] == FLOOR_CHANGE else _OTHER)
         for t in (*document["types"], *library_types)
     )
     return list(dict.fromkeys(names))
@@ -151,7 +163,8 @@ def palette_groups(document: dict, library: dict) -> list[str]:
 def _group_picker(document: dict, library: dict) -> dict:
     """The context of the palette's group pick list: its choices and, ticked by default, all of them."""
     names = palette_groups(document, library)
-    return {"palette_group_choices": [(g, g) for g in names], "palette_groups": names}
+    choices = [(name, _(name) if name in (_BUILT_IN, _OTHER) else name) for name in names]
+    return {"palette_group_choices": choices, "palette_groups": names}
 
 
 def _fresh(doc: dict) -> bool:
@@ -161,12 +174,12 @@ def _fresh(doc: dict) -> bool:
 
 def with_routes(doc: dict) -> dict:
     """The document for the page: a Line design also carries the ``routes`` the browser walks (the
-    ways through the tile, worked out from its shapes); the server derives them again on every read."""
+    ways through the tile), always taken from its shapes, never from the file."""
     if doc["league"] != LINE:
         return doc
     out = copy.deepcopy(doc)
     for design in out["tile_set"]["designs"].values():
-        design["routes"] = connections.design_routes(connections.document_design(design))
+        design["routes"] = palette.routes_of(design)
     return out
 
 
@@ -252,7 +265,7 @@ def _palette_entry(d: dict) -> dict:
         **{k: d[k] for k in ("id", "name", "kind", "role", "shapes", "edges", "links")},
         "paths": d["paths"],
         "labels": d["labels"],
-        "routes": connections.design_routes(connections.document_design(d)),
+        "routes": d["routes"],
     }
 
 

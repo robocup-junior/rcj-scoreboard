@@ -4,8 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.mail.models import OutboundEmail
-from core.people.consent import current_notice, record_answers, save_notice
-from core.people.notice_mail import notice_mail_recipients
+from core.people.consent import current_notice, notice_mail_recipients, record_answers, save_notice
 from core.tests.factories import PersonFactory
 from core.tests.volunteer_form_helpers import confirmed
 
@@ -27,7 +26,7 @@ def test_only_volunteers_on_an_older_text_get_it_once_and_only_when_sent(
     current = confirmed(public_tournament)
     assert not OutboundEmail.objects.exists()
 
-    page = host_client.get(_url(public_tournament, "applications_settings"))
+    page = host_client.get(_url(public_tournament, "applications_form"))
     assert page.context["notice_mail_count"] == 1
     assert "E-mail 1 volunteer" in page.content.decode()
 
@@ -39,9 +38,7 @@ def test_only_volunteers_on_an_older_text_get_it_once_and_only_when_sent(
     assert "Hi Ada" in mail.html_body
     assert _url(public_tournament, "volunteer_data") in mail.html_body
     assert (
-        host_client.get(_url(public_tournament, "applications_settings")).context[
-            "notice_mail_count"
-        ]
+        host_client.get(_url(public_tournament, "applications_form")).context["notice_mail_count"]
         == 0
     )
 

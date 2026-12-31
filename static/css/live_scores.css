@@ -1,0 +1,16 @@
+/* Live scores: one match ([data-live]) and the page's indicator ([data-live-feed]), filled by
+   static/js/live_scores.js. The dot pulses only when something arrives. */
+.live-match { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .5em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-match[hidden], .live-feed[hidden] { display: none; }
+.live-dot { flex: none; width: .55em; height: .55em; border-radius: 50%; background: currentColor; color: var(--ok); }
+.is-quiet > .live-dot { color: var(--mute); }
+.live-match.is-final > .live-dot { display: none; }
+.live-score { font-weight: 700; }
+.live-tag { color: var(--ink-2); font-size: .85em; }
+/* On its own line, without making the whole wider. */
+.live-note { width: 0; min-width: 100%; white-space: normal; color: var(--ink-2); font-size: .85em; }
+.live-note:empty, .live-clock:empty { display: none; }
+.live-feed { display: inline-flex; align-items: center; gap: .5em; font-weight: 400; }
+.display-updated .live-feed { margin-right: 1em; }
+/* The table's "Scheduled" makes way for the live score. */
+.has-live > .status-pill { display: none; }

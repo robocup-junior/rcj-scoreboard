@@ -6,11 +6,11 @@ from functools import cached_property
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic.edit import UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
 from core.people.consent import consent_record
 from core.people.models import Person, Role
@@ -20,6 +20,7 @@ from core.people.role_rules import role_warnings
 from core.people.role_shortfalls import decides_on
 from core.people.updates import (
     application_rows,
+    change_line,
     note_unread,
     read_note,
     settle_application,
@@ -48,9 +49,12 @@ class _PersonPageMixin(CapabilityRequiredMixin):
         return self.person
 
     def has_required_role(self, user, tournament) -> bool:
-        return super().has_required_role(user, tournament) and person_in_scope(
-            self.staff, self.person
-        )
+        if not super().has_required_role(user, tournament):
+            return False
+        if not person_in_scope(self.staff, self.person):
+            # Like a missing person: the answer does not say another sport has them.
+            raise Http404
+        return True
 
     @cached_property
     def is_organizer(self) -> bool:
@@ -165,6 +169,7 @@ class PersonUpdateView(
             shown = shown_state(person)
         ctx.update(
             person=person,
+            change_line=change_line(person, referee_reader=may_see_answers(self.staff)),
             update_rows={row.key: row for row in rows},
             update_count=len(rows) + unread,
             first_update=rows[0] if rows else None,

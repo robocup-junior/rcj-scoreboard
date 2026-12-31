@@ -2,7 +2,7 @@
  *
  * The Type pick list and the leagues pick list follow the group; a soccer type ticks the leagues set
  * to it until the user ticks leagues themselves (LF-05). The names are numbered on from the
- * highest number in use, as the server does, and drawn as dashed columns ("Line 3 (new)") on the
+ * highest number in use, as the server does, or taken from the full names typed one per line, and drawn as dashed columns ("Line 3 (new)") on the
  * venue calendar below, after the existing ones of their group (RCJCalendar.setProposedColumns).
  */
 (() => {
@@ -13,7 +13,7 @@
   const $ = (s) => form.querySelector(s);
   const el = {
     group: $('[data-loc-group]'), typeRow: $('[data-loc-type-row]'),
-    prefix: $('[data-loc-prefix]'), count: $('[data-loc-count]'), preview: $('[data-loc-preview]'), day: $('[data-loc-day]'),
+    prefix: $('[data-loc-prefix]'), count: $('[data-loc-count]'), names: $('[data-loc-names]'), preview: $('[data-loc-preview]'), day: $('[data-loc-day]'),
   };
   const TYPED = ['soccer', 'rescue'];
   const cal = () => window.RCJCalendar;
@@ -36,48 +36,22 @@
 
   function setLeagues(fs, ticked) {
     ticking = true;
-    for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.checked = ticked.includes(box.value);
-    const list = fs.querySelector('[data-picklist]');
-    if (list && list.picklist) list.picklist.set(ticked);
-    window.RCJLocLeagues.sync(fs.querySelector('[data-loc-leagues-drop]'));
+    window.RCJLocLeagues.setLeagues(fs, ticked);
     ticking = false;
   }
 
   function setGroup(group, type, leagues) {
-    const typed = TYPED.includes(group);
-    el.typeRow.hidden = !typed;
-    for (const box of form.querySelectorAll('[data-loc-type]')) {
-      const mine = box.dataset.locType === group;
-      const radios = [...box.querySelectorAll('input[type="radio"]')];
-      box.hidden = !mine;
-      for (const r of radios) r.disabled = !mine;
-      if (!mine || !radios.length) continue;
-      const want = type && radios.some((r) => r.value === type) ? type : radios[0].value;
-      for (const r of radios) r.checked = r.value === want;
-      const list = box.querySelector('[data-picklist]');
-      if (list && list.picklist) list.picklist.refresh();
-    }
-    for (const fs of form.querySelectorAll('[data-loc-leagues]')) {
-      const mine = fs.dataset.locLeagues === group;
-      fs.disabled = !mine; // a disabled fieldset is neither shown nor sent
-      fs.hidden = !mine;
-      if (!mine) continue;
-      const allowed = new Set((DATA.writableLeagues[group] || []).map(String));
-      for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.disabled = !allowed.has(box.value);
-      setLeagues(fs, (leagues || []).map(String));
-    }
-    // The More options as on the edit card: Test field for typed fields, Feature field for soccer.
-    for (const n of form.querySelectorAll('[data-loc-typed-only]')) n.hidden = !typed;
-    for (const n of form.querySelectorAll('[data-loc-soccer-only]')) n.hidden = group !== 'soccer';
-    form.querySelector('[data-loc-more]').hidden = !typed;
+    window.RCJLocLeagues.setGroup({
+      root: form, typeRow: el.typeRow, group, type, picked: leagues,
+      writableLeagues: DATA.writableLeagues, typedGroups: TYPED, hideLeagues: true, onSetLeagues: setLeagues,
+    });
+    form.querySelector('[data-loc-more]').hidden = !TYPED.includes(group);
   }
 
   /* The leagues set to the chosen soccer type ("Other" ticks none). */
   function tickTypeLeagues() {
     if (groupValue() !== 'soccer' || leaguesTouched) return;
-    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === typeValue()).map(([pk]) => pk);
-    const fs = fieldset('soccer');
-    setLeagues(fs, [...fs.querySelectorAll('input[name="leagues"]')].filter((b) => !b.disabled && want.includes(b.value)).map((b) => b.value));
+    window.RCJLocLeagues.tickSoccerLeagues(fieldset('soccer'), DATA.leagueTypes, typeValue(), setLeagues);
   }
 
   function defaultPrefix() {
@@ -86,9 +60,17 @@
     return g ? g.prefix : 'Field';
   }
 
-  /* The new names, numbered on from the highest number in use; from a calendar item (exact) the
-     one name as typed. */
+  /* The full names typed, one per line (none from a calendar item: there is no box). */
+  function typedNames() {
+    if (!el.names) return [];
+    return el.names.value.split('\n').map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  }
+
+  /* The new names: the full names typed, else numbered on from the highest number in use; from a
+     calendar item (exact) the one name as typed. */
   function names() {
+    const lines = typedNames();
+    if (lines.length) return lines.length <= DATA.maxBulk ? lines : null;
     const prefix = el.prefix.value.trim().replace(/\s+/g, ' ');
     if (DATA.exact) return prefix ? [prefix] : null;
     const n = parseInt(el.count.value, 10);
@@ -99,16 +81,25 @@
     return Array.from({ length: n }, (_, i) => prefix + ' ' + (start + i));
   }
 
+  /* A refused save shows the page again with what was typed: nothing was added, so the line does
+     not say "Creates" until something is changed. */
+  let refused = !!form.querySelector('[data-loc-error]');
+  form.addEventListener('input', () => { refused = false; }, true); // before the fields' own
+  form.addEventListener('change', () => { refused = false; }, true);
+
   function preview() {
     const list = names();
     const group = groupValue();
     if (!list) {
-      el.preview.textContent = DATA.exact ? 'Enter a name.' : 'Enter a name start and how many (1 to ' + DATA.maxBulk + ').';
+      el.preview.textContent = DATA.exact ? 'Enter a name.'
+        : typedNames().length ? 'Enter at most ' + DATA.maxBulk + ' names.'
+        : 'Enter a name start and how many (1 to ' + DATA.maxBulk + ').';
       if (cal()) cal().setProposedColumns(group, []);
       return;
     }
     const shown = list.length > 6 ? list.slice(0, 5).concat(['…', list[list.length - 1]]) : list;
-    el.preview.textContent = 'Creates ' + shown.join(', ') + '.';
+    el.preview.textContent = refused ? 'Nothing was added: see the message above.'
+      : 'Creates ' + shown.join(', ') + '.';
     if (!cal()) return;
     const typed = TYPED.includes(group);
     const typeLine = typed ? typeText() : '';
@@ -159,6 +150,7 @@
   }
   el.prefix.addEventListener('input', () => { prefixTouched = true; preview(); });
   el.count.addEventListener('input', preview);
+  if (el.names) el.names.addEventListener('input', preview);
   form.addEventListener('submit', () => { el.day.value = new URLSearchParams(location.search).get('day') || el.day.value; });
   const cancel = document.querySelector('[data-loc-cancel]');
   if (cancel) cancel.addEventListener('click', () => { // back on the day shown here now

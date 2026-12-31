@@ -55,7 +55,8 @@ from core.models import (
     TeamEvent,
 )
 from core.people.accommodation_models import AccommodationBlock
-from core.people.consent import own_text, save_notice
+from core.people.consent import own_notice, save_notice
+from core.people.form_text_models import FormText
 from core.people.onsite_models import CheckinPoint
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
@@ -66,8 +67,7 @@ from inspection.models import (
     LeagueInspection,
 )
 from interviews.models import Interview, InterviewTemplate
-from interviews.rubric import sync_interview_rubric
-from interviews.templates_lib import rubric_payload
+from interviews.templates_lib import rubric_payload, sync_interview_rubric
 from rescue.league_provisioning import ADDABLE_STAGES, provision_rescue_league
 from rescue.models import (
     RescueLeagueConfig,
@@ -133,11 +133,20 @@ def copy_setup(source, target) -> CopyReport:
 
     # The tournament's own settings.
     target.day_starts_at, target.day_ends_at = source.day_starts_at, source.day_ends_at
+    # The copied texts are written in the source's main language, whatever the form chose.
+    target.other_languages = [
+        code
+        for code in dict.fromkeys([*source.other_languages, *target.other_languages])
+        if code != source.main_language
+    ]
+    target.main_language = source.main_language
     target.setup_template = f"copy:{source.slug}"
     target.save(
         update_fields=[
             "day_starts_at",
             "day_ends_at",
+            "main_language",
+            "other_languages",
             "setup_template",
             "updated_at",
         ]
@@ -165,6 +174,7 @@ def copy_setup(source, target) -> CopyReport:
     _copy_interviews(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
     _copy_privacy_notice(source, target, report)
+    _copy_form_texts(source, target, report)
     _copy_checkin_points(source, target, shift, report)
     roles = _copy_roles(source, target, leagues, report)
     _copy_accommodation(source, target, roles, report)
@@ -495,9 +505,16 @@ def _copy_privacy_notice(source, target, report) -> None:
     """The source's own privacy notice text (its latest), saved as the target's own text, which
     its organizers can change. None while the source shows the site's notice: then so does the
     target. Earlier texts and who confirmed them stay with the source."""
-    text = own_text(source)
-    if text and save_notice(target, text, by=None):
+    own = own_notice(source)
+    if own.body and save_notice(target, own.body, by=None, translations=own.translations):
         report.add("privacy notice")
+
+
+def _copy_form_texts(source, target, report) -> None:
+    """The texts of the volunteer form that the source's organizers changed."""
+    for text in source.form_texts.all():
+        FormText.objects.create(**_values(text, tournament_id=target.pk))
+        report.add("volunteer form text")
 
 
 def _copy_checkin_points(source, target, shift, report) -> None:
@@ -544,6 +561,8 @@ def _copy_badge_kinds(source, target, report) -> None:
             _copy_artwork_file(kind.artwork, copy.artwork, "artwork")
             and _copy_artwork_file(kind.artwork_original, copy.artwork_original, "original")
         ):
+            if copy.artwork:
+                copy.artwork.delete(save=False)
             copy.artwork = copy.artwork_original = copy.artwork_name = ""
             report.dropped.append(f"the artwork of the badge kind {kind.name} (file missing)")
         copies.append(copy)
@@ -594,6 +613,8 @@ def _copy_standings_template(source, target, report) -> None:
         _copy_artwork_file(saved.background, copy.background, "artwork")
         and _copy_artwork_file(saved.original, copy.original, "original")
     ):
+        if copy.background:
+            copy.background.delete(save=False)
         report.dropped.append("the standings template (file missing)")
         return
     copy.save()
@@ -605,7 +626,7 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
     made with the tournament) keeps the target's default choice, made on the create form. A
     built-in role is the target's role carrying the same permission set, or its general
     referee role, whatever either is named; it takes the source role's description and its
-    beds_loc_only. Returns each source role's pk -> the target's role."""
+    beds_loc_only and whether the volunteer form offers it. Returns each source role's pk -> the target's role."""
     defaults = set(source.default_roles.values_list("pk", flat=True))
     roles = {}
     for role in source.roles.order_by("pk"):
@@ -617,8 +638,20 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
         if builtin is not None:
             if role.description:
                 builtin.description = role.description
+            # The name stays the target's, so a translation of another name does not fit it.
+            builtin.translations = {
+                language: {
+                    field: deepcopy(entry)
+                    for field, entry in texts.items()
+                    if field != "name" or builtin.name == role.name
+                }
+                for language, texts in role.translations.items()
+            }
             builtin.beds_loc_only = role.beds_loc_only
-            builtin.save(update_fields=["description", "beds_loc_only"])
+            builtin.on_volunteer_form = role.on_volunteer_form
+            builtin.save(
+                update_fields=["description", "translations", "beds_loc_only", "on_volunteer_form"]
+            )
             roles[role.pk] = builtin
             continue
         copy, created = Role.objects.get_or_create(
@@ -631,7 +664,9 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 "permission": role.permission,
                 "is_referee": role.is_referee,
                 "description": role.description,
+                "translations": deepcopy(role.translations),
                 "beds_loc_only": role.beds_loc_only,
+                "on_volunteer_form": role.on_volunteer_form,
             },
         )
         roles[role.pk] = copy
@@ -649,7 +684,11 @@ def _copy_accommodation(source, target, roles, report) -> None:
     source_blocks = list(AccommodationBlock.objects.filter(tournament=source).order_by("pk"))
     for block in source_blocks:
         blocks[block.pk] = AccommodationBlock.objects.create(
-            tournament=target, name=block.name, beds=block.beds, is_default=block.is_default
+            tournament=target,
+            name=block.name,
+            translations=deepcopy(block.translations),
+            beds=block.beds,
+            is_default=block.is_default,
         )
     if not blocks:
         return
@@ -658,7 +697,7 @@ def _copy_accommodation(source, target, roles, report) -> None:
             copy = blocks[block.pk]
             copy.parent = blocks[block.parent_id]
             copy.save(update_fields=["parent"])
-    report.add("accommodation blocks")
+    report.add("accommodation blocks", len(blocks))
     for role in source.roles.filter(accommodation_block__isnull=False).order_by("pk"):
         copy = roles.get(role.pk)
         if copy is not None and copy.accommodation_block_id is None:
@@ -683,6 +722,7 @@ def _copy_qualifications(source, target, roles, report) -> None:
             tournament=target,
             name=qualification.name,
             defaults={
+                "translations": deepcopy(qualification.translations),
                 "kind": qualification.kind,
                 "levels": list(qualification.levels),
                 "position": qualification.position,

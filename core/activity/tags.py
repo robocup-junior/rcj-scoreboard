@@ -34,14 +34,17 @@ from django.utils.module_loading import import_string
 TAG_VERSION = 2
 
 GAMEPLAY, SETUP, ACCESS = "gameplay", "setup", "access"
-CATEGORIES = (GAMEPLAY, SETUP, ACCESS)
+#: What happens during a match without changing its score. The Activity page leaves it out
+#: unless it is ticked (user, 2026-12-29).
+GAME_STATE = "game_state"
+CATEGORIES = (GAMEPLAY, SETUP, ACCESS, GAME_STATE)
 #: The context of an action, for the models whose category depends on it (``Tags.contextual``).
 CONTEXTS = (GAMEPLAY, SETUP)
 
 #: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
 #: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
 #: sets it yet.
-SOURCES = ("web", "referee_app", "import", "cli", "portal", "system", "ical")
+SOURCES = ("web", "referee_app", "import", "cli", "portal", "system", "ical", "live_feed")
 
 #: Named events. A marker may name one (``match_reopen`` does); otherwise ``classify``
 #: derives it from the entry's changes.
@@ -62,6 +65,7 @@ EVENTS = (
     "role_revoked",
     "link_issued",
     "link_revoked",
+    "game_state",
 )
 #: Events that make an entry an access entry, whatever its model's category.
 ACCESS_EVENTS = frozenset(
@@ -174,6 +178,8 @@ TAGS: dict[str, Tags] = {
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
     # Rotating or revoking a team link concerns that team; the whole-event link has neither.
     "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
+    "soccer.LiveFeedToken": Tags(ACCESS, leagues=("league_id",), fields=("field_id",)),
+    "soccer.ControllerTeam": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
         leagues=("leagues__id",),
@@ -229,11 +235,11 @@ TAGS: dict[str, Tags] = {
     "core.AccommodationBlock": _none(SETUP, "a block of beds is tournament-wide"),
     "core.AccommodationRequest": Tags(SETUP, referees=("person__referee__pk",)),
     "core.ProofFile": Tags(SETUP, referees=("request__person__referee__pk",)),
+    "core.VisaLetter": Tags(SETUP, referees=("person__referee__pk",)),
     "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
     "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
     "core.PersonQualification": _none(SETUP, "people are tournament-wide"),
     "core.RoleRequirement": Tags(SETUP, leagues=("role__league_id",)),
-    "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
     "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
     "core.ApplicationDecision": _none(SETUP, "a decision on one application"),
@@ -241,6 +247,7 @@ TAGS: dict[str, Tags] = {
     "core.ApplicationDraft": _none(SETUP, "a partly filled application"),
     "core.ApprovalGroup": _none(ACCESS, "an approver or junior execs group is tournament-wide"),
     "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver or junior execs group"),
+    "core.FormText": _none(SETUP, "a text of the volunteer form is for the whole tournament"),
     "core.PrivacyNotice": _none(SETUP, "a privacy notice text is for the whole tournament"),
     "core.Enquiry": _none(SETUP, "a question to the tournament"),
     "core.EnquiryMessage": _none(SETUP, "a message of one enquiry"),
@@ -271,6 +278,7 @@ TAGS: dict[str, Tags] = {
         fields=("match__field_id",),
     ),
     "soccer.MatchCapabilityToken": Tags(ACCESS, **_MATCH),
+    "soccer.LiveEvent": Tags(GAMEPLAY, **_MATCH),
     "soccer.ScheduleTemplate": _none(SETUP, "tournament-wide schedule defaults"),
     "soccer.LeagueScheduleOverrides": Tags(SETUP, leagues=("league_id",)),
     "inspection.LeagueInspection": Tags(SETUP, leagues=("league_id",)),
@@ -567,10 +575,19 @@ def _token_event(action: int, changes: Mapping, state: Mapping) -> str | None:
     return None
 
 
+def _live_event(action, changes, state):
+    """The clock, the periods and the robots of a match; not its goals."""
+    if state.get("type") in ("goal", "goal_removed", "goals_confirmed", "takeover"):
+        return None
+    return "game_state"
+
+
 _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.Match": _match_event,
     "soccer.MatchReferee": _on_create_delete("referee_assigned", "referee_removed"),
     "soccer.MatchCapabilityToken": _token_event,
+    "soccer.LiveFeedToken": _token_event,
+    "soccer.LiveEvent": _live_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
     "core.RoleAssignment": _on_create_delete("role_granted", "role_revoked"),
@@ -603,6 +620,8 @@ def classify(
         event = rule(action, pairs, state)
     if event in ACCESS_EVENTS:
         category = ACCESS
+    elif event == "game_state":
+        category = GAME_STATE
     return category, event
 
 

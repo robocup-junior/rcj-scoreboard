@@ -1,7 +1,8 @@
 {% extends "tournament/_base_confirm.html" %}
 {% comment %}
-  Second step of a team change (soccer.views.match_edit.MatchTeamsView): lists what the
-  change breaks and posts the same picks back with confirm=1.
+  Second step of every team change (soccer.views.match_edit.MatchTeamsView): says what a
+  change after pairing affects, lists what this one breaks and posts the same picks back
+  with confirm=1.
 {% endcomment %}
 
 {% block title %}Change the teams of {{ match.code }}? · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
@@ -12,8 +13,11 @@
   <p>{{ match.home_label }} vs {{ match.away_label }} becomes {% if home %}{{ home.name }}{% else %}{{ match.home_label }}{% endif %} vs {% if away %}{{ away.name }}{% else %}{{ match.away_label }}{% endif %}.</p>
 {% endblock %}
 
+{% block confirm_warning_class %}alert-danger{% endblock %}
+
 {% block confirm_warning %}
-  <ul class="mb-0">{% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+  <p{% if not warnings %} class="mb-0"{% endif %}>{% include "soccer/_match_teams_warning.html" %}</p>
+  {% if warnings %}<ul class="mb-0">{% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}</ul>{% endif %}
 {% endblock %}
 
 {% block confirm_form_extra %}
@@ -21,6 +25,13 @@
   <input type="hidden" name="away_team" value="{{ away.pk|default:'' }}">
   <input type="hidden" name="version" value="{{ version }}">
   <input type="hidden" name="confirm" value="1">
+  {% if asks_live %}
+    <div class="form-check my-3">
+      <input class="form-check-input" type="checkbox" name="show_live" value="1" id="show-live" checked>
+      <label class="form-check-label" for="show-live">Also show {{ home.name|default:match.home_label }} vs {{ away.name|default:match.away_label }} in the live score, once the change is published</label>
+      <div class="form-text">The match is being reported live now. The goals so far stay: a new team takes over those of the team it replaces.</div>
+    </div>
+  {% endif %}
 {% endblock %}
 
 {% block confirm_submit %}

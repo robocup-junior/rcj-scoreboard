@@ -17,7 +17,7 @@ from core.activity.audit import (
     site_entries,
     site_models,
 )
-from core.models import RegionAdmin, User
+from core.models import CheckinPoint, RegionAdmin, User
 from core.tests import factories
 from inspection.tests import factories as isf
 from rescue.tests import factories as rescue_factories
@@ -42,10 +42,13 @@ def test_site_scope_is_only_the_allowlist():
         == {
             "core.User",
             "core.RegionAdmin",
+            "core.VolunteerProfile",  # #848: a volunteer's own answers, masked
+            "core.PastTournament",  # #850: the site's list, changed by site admins
             "core.OrganizerRequest",
             "core.ShortLink",  # user OK 2026-11-07, ML-09 b
             "core.BackupRun",  # #769, needs the user's OK before merge
             "core.SiteSettings",  # the owner's request 2026-12-20 (#753): log admin setting changes
+            "core.UnconfirmedApplication",  # #849: hidden from organizers until it is confirmed
         }
     )
 
@@ -66,6 +69,12 @@ UNAUDITED = {
         "scoped but not registered: revokes are logged by hand and the secret hash must "
         "never reach the log"
     ),
+    "soccer.LiveEvent": "logged by hand, each event once; heartbeats are none (user, 2026-12-29)",
+    "soccer.ControllerUpdate": (
+        "raw controller updates; each change of the game is logged as a LiveEvent"
+        " (user, 2026-12-29)"
+    ),
+    "soccer.LiveState": "the live clock and score, rewritten every few seconds; never a result",
     "soccer.RefereePlanDraft": "a proposal of the referee planner, not tournament data",
     "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
     "rescue.RescueLeagueConfig": "waits for the Rescue people (NB-28): per-league Rescue settings",
@@ -108,6 +117,9 @@ UNAUDITED_KEYS = (
     "core.NotifiedItemState",
     "core.NotifierStatus",
     "soccer.MatchCapabilityToken",
+    "soccer.LiveEvent",
+    "soccer.ControllerUpdate",
+    "soccer.LiveState",
     "soccer.RefereePlanDraft",
     "soccer.ResultSubmission",
     "rescue.RescueLeagueConfig",
@@ -167,7 +179,6 @@ STAMPED = [
     (factories.FieldFactory, lambda o: o.tournament, "name"),
     (factories.TournamentMembershipFactory, lambda o: o.tournament, None),
     (factories.RoleFactory, lambda o: o.tournament, "name"),
-    (factories.VolunteerEventFactory, lambda o: o.tournament, "name"),
     (factories.PersonFactory, lambda o: o.tournament, "first_name"),
     (factories.RoleAssignmentFactory, lambda o: o.person.tournament, None),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
@@ -310,6 +321,11 @@ def test_an_entry_in_the_wrong_scope_is_refused_and_a_right_one_is_not(tournamen
     team.league = elsewhere
     with pytest.raises(AuditScopeError):
         team.save()
+    # So is taking a row of the site for one tournament.
+    point = CheckinPoint.objects.create(name="Front desk")
+    point.tournament = tournament
+    with pytest.raises(AuditScopeError):
+        point.save()
     assert LogEntry.objects.count() == before
 
     LogEntry.objects.create(**kwargs, additional_data=own)  # its own tournament is fine
@@ -511,6 +527,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
             "gender",
             "age",
             "country",
+            "region",
             "english_proficiency",
             "notes",
             "preferences",

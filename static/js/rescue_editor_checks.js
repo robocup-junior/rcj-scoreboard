@@ -21,12 +21,7 @@
   const DELAY = 400;
   const FIXABLE = ["victim-no-wall", "victim-forbidden", "cognitive-rings", "design-unavailable", "input-removed", "entry-refused"];
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => { if (attrs[k] !== false && attrs[k] !== undefined) node.setAttribute(k, attrs[k] === true ? "" : attrs[k]); });
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = (...a) => root.rcj.el(...a);
 
   // What each fixable problem does to a document; returns whether it did something.
   const FIXES = {
@@ -114,7 +109,7 @@
     }
 
     function fixOne(p) {
-      ed.edit("fix", (d) => { if (!FIXES[p.code](d, p, ed.env)) throw new D.PlacementError("There is nothing to fix there."); });
+      ed.edit("fix", (d) => { if (!FIXES[p.code](d, p, ed.env)) throw new D.PlacementError(gettext("There is nothing to fix there.")); });
     }
 
     function fixAll() {
@@ -123,7 +118,7 @@
       ed.edit("fix all", (d) => {
         list.forEach((p) => { if (FIXES[p.code](d, p, ed.env)) n += 1; });
       });
-      ed.say(n ? "Fixed " + n + (n === 1 ? " problem." : " problems.") : "Nothing could be fixed by itself.");
+      ed.say(n ? interpolate(ngettext("Fixed %(count)s problem.", "Fixed %(count)s problems.", n), { count: n }, true) : gettext("Nothing could be fixed by itself."));
     }
 
     function wire() {
@@ -135,7 +130,7 @@
         const select$ = p.li.querySelector("[data-select-tile]");
         if (select$) select$.addEventListener("click", () => select(p));
         if (FIXES[p.code] && !ed.locked) {
-          const b = el("button", { type: "button", class: "btn btn-sm", "data-fix": p.code }, "Fix");
+          const b = el("button", { type: "button", class: "btn btn-sm", "data-fix": p.code }, gettext("Fix"));
           b.addEventListener("click", () => fixOne(p));
           p.li.appendChild(b);
         }
@@ -143,7 +138,7 @@
       const fixable = problems.filter((p) => FIXES[p.code] && !ed.locked);
       const head = cards.querySelector("#map-checks-title");
       if (head && fixable.length > 1) {
-        const all = el("button", { type: "button", class: "btn btn-sm ms-3", "data-fix-all": "" }, "Fix all (" + fixable.length + ")");
+        const all = el("button", { type: "button", class: "btn btn-sm ms-3", "data-fix-all": "" }, interpolate(gettext("Fix all (%(count)s)"), { count: fixable.length }, true));
         all.addEventListener("click", fixAll);
         head.appendChild(all);
       }
@@ -165,13 +160,13 @@
       const body = new FormData();
       body.append("csrfmiddlewaretoken", form.querySelector("[name=csrfmiddlewaretoken]").value);
       body.append("action", "elements_preview");
-      body.append("definition_json", JSON.stringify(ed.doc));
+      body.append("definition_json", JSON.stringify(ed.snapshot ? ed.snapshot() : ed.doc));
       fetch(form.getAttribute("action") || root.location.href, { method: "POST", body, credentials: "same-origin" })
         .then((r) => r.text().then((text) => ({ ok: r.ok, text })))
         .then((res) => {
           if (mine !== serial) return;
           if (!res.ok) {
-            cards.replaceChildren(el("p", { class: "muted", role: "status" }, "The checks can't be worked out: " + res.text));
+            cards.replaceChildren(el("p", { class: "muted", role: "status" }, interpolate(gettext("The checks can't be worked out: %(reason)s"), { reason: res.text }, true)));
             problems = [];
             ed.setMarks({ elements: new Set(), tiles: new Set(), problems });
             return;

@@ -11,6 +11,24 @@ from django.db.models.functions import Lower
 from core.regions import region_choices
 
 
+@models.EmailField.register_lookup
+class SameEmail(models.Lookup):
+    """``email__iexact`` that ignores case and nothing else."""
+
+    lookup_name = "iexact"
+
+    def get_prep_lookup(self):
+        value = super().get_prep_lookup()
+        return value.lower() if isinstance(value, str) else value
+
+    def as_sql(self, compiler, connection):
+        lhs, lhs_params = self.process_lhs(compiler, connection)
+        rhs, rhs_params = self.process_rhs(compiler, connection)
+        if not self.rhs_is_direct_value():
+            rhs = f"LOWER({rhs})"
+        return f"LOWER({lhs}) = {rhs}", (*lhs_params, *rhs_params)
+
+
 class UserManager(BaseUserManager):
     @classmethod
     def normalize_email(cls, email):
@@ -72,6 +90,10 @@ class User(AbstractUser):
     # Sport keys (League.Type values) in the order this user dragged the sidebar's sport
     # groups into; see core.sports.ordered_sports. Sports missing here keep their default slot.
     nav_sport_order = models.JSONField(default=list, blank=True)
+
+    # The language chosen in the language menu; empty until they choose one (core/i18n/choice.py).
+    # db_default: the previous release can still add accounts while a deploy runs.
+    language = models.CharField(max_length=20, blank=True, default="", db_default="")
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []

@@ -1,1 +1,1 @@
-If you retract your application or don't show up, the organizers of this tournament keep your name, e-mail, the date and the reason you gave.
+{% load i18n %}{% translate "If you retract your application or don't show up, the organizers of this tournament keep your name, e-mail, the date and the reason you gave." context "consent" %}

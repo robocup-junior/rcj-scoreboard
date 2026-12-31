@@ -2,7 +2,7 @@
 {% load static picklist_tags %}
 {% comment %}
   Add fields (core.views.locations.FieldsAddView): one column of cards. What to add (group, type,
-  name start, how many, leagues, and the edit card's More options, applied to every new field),
+  name start and how many or the full names, leagues, and the edit card's More options, applied to every new field),
   then the venue calendar of the chosen day with the new columns drawn dashed next to their
   group's (static/js/locations_add.js). One action row at the bottom left. From a calendar item
   (from_item, a new tab): one room, named exactly as typed; Cancel closes the tab.
@@ -11,7 +11,6 @@
 {% block tournament_heading %}Add fields{% endblock %}
 
 {% block tournament_content %}
-<link rel="stylesheet" href="{% static 'css/locations.css' %}">
 <div class="item-page loc-add" data-loc-add>
   <div class="item-main">
     <section class="panel item-card" aria-labelledby="card-add">
@@ -50,6 +49,13 @@
               <input class="form-control" id="loc-count" name="count" type="number" min="1" max="{{ max_bulk }}" value="{{ values.count|default:'1' }}" data-loc-count>
             </div>{% endif %}
           </div>
+          {% if not from_item %}
+          <div class="mb-2">
+            <label class="form-label" for="loc-names">Or type the full names, one per line</label>
+            <textarea class="form-control" id="loc-names" name="names" rows="4" aria-describedby="loc-names-help" data-loc-names>{{ values.names|default:'' }}</textarea>
+            <div class="form-text" id="loc-names-help">Each line becomes one field, named as typed. Name start and How many are then ignored.</div>
+          </div>
+          {% endif %}
           {% include "locations/_leagues.html" with sport="soccer" choices=soccer_leagues id="loc-leagues-soccer" note="Choosing a type ticks the leagues set to it." only %}
           {% include "locations/_leagues.html" with sport="rescue" choices=rescue_leagues id="loc-leagues-rescue" only %}
           <details class="mb-2" data-loc-more{% if values.is_test or values.feature_table %} open{% endif %}>

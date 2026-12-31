@@ -1,6 +1,7 @@
 {# Home / tournament / the sidebar-shaped trail (core.web.crumbs). Pages append what lies below, #}
 {# or pass it as ``current`` for a single unlinked last crumb. #}
-<a href="/">Home</a>
+{% load i18n %}
+<a href="/">{% translate "Home" %}</a>
 <span class="sep">/</span>
 {# sees_tournament is False only on a record holder's own pages (OwnRecordVisibleMixin) when the dashboard is closed to them. #}
 {% if sees_tournament is False %}<span>{{ tournament.name }}</span>{% else %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.name }}</a>{% endif %}

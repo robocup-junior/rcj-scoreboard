@@ -4,6 +4,7 @@ from django import forms
 
 from core.calendar.screen_setting import DEFAULT_PANELS, PANELS
 from core.concurrency import ModelForm
+from core.i18n import choice
 from core.models import Screen, ScreenConfig, ScreenGroup
 from core.web.widgets import PickGroup, PickList
 
@@ -25,7 +26,7 @@ def _sport_group(league) -> PickGroup:
 class _TournamentForm(ModelForm):
     """Pins the row to ``tournament`` and refuses a name another row of it already has. Its
     choices are the leagues, displays and TV groups of ``scope``
-    (``core.views.screens.ScreenScope``): those the caller may manage."""
+    (``core.scopes.ScreenScope``): those the caller may manage."""
 
     def __init__(self, *args, tournament, scope, **kwargs):
         super().__init__(*args, **kwargs)
@@ -55,6 +56,13 @@ class ScreenConfigForm(_TournamentForm):
         widget=forms.CheckboxSelectMultiple,
         error_messages={"required": "Tick at least one panel."},
     )
+    language = forms.ChoiceField(
+        label="Language",
+        required=False,
+        choices=lambda: [("", "The browser's language"), *choice.options()],
+        widget=PickList(single=True),
+        help_text="Pick one to show this display in it on every TV and to every visitor.",
+    )
 
     class Meta:
         model = ScreenConfig
@@ -69,6 +77,7 @@ class ScreenConfigForm(_TournamentForm):
             "standings_top",
             "now_mark",
             "qr",
+            "language",
             "public",
         ]
         widgets = {
@@ -90,6 +99,8 @@ class ScreenConfigForm(_TournamentForm):
         leagues = self.fields["leagues"]
         leagues.queryset = self.scope.leagues.order_by("order", "name")
         leagues.error_messages["required"] = "Tick at least one league."
+        if not choice.options():
+            del self.fields["language"]
 
     def clean_panels(self):
         picked = self.cleaned_data["panels"]

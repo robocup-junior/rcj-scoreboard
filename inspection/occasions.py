@@ -437,10 +437,13 @@ class OccasionKind:
         return self.heading(obj)
 
     def occasion_error(self, robot, setup, key: str, *, correcting: bool = False) -> str | None:
-        """Why an inspection cannot be recorded for the occasion ``key`` (None when it can)."""
+        """Why an inspection cannot be recorded for the occasion ``key`` (None when it can).
+
+        The key may name any row of the site: one that is gone and one of other teams (another
+        tournament's too) get the same words, so the answer does not tell which ids exist."""
         obj = self.get(key)
-        if obj is None:
-            return f"That {self.noun} does not exist."
+        if obj is None or robot.team_id not in self.team_ids(obj):
+            return f"That is not a {self.noun} of this team."
         return self.error(robot, setup, obj, correcting=correcting)
 
     def occasion_starts(self, keys) -> dict[str, datetime.datetime | None]:
@@ -476,3 +479,22 @@ class OccasionKind:
             weak=False,
             dispatch_uid=f"inspection_{self.noun}_takes_its_inspections",
         )
+
+
+def confirm_conditions_post(request, kind, obj) -> None:
+    """Confirm ticked ``condition`` ids of ``obj`` (a match or run) and flash the result."""
+    from django.contrib import messages
+
+    from core.ids import parse_pk
+
+    ids = [pk for raw in request.POST.getlist("condition") if (pk := parse_pk(raw)) is not None]
+    if not kind.is_open(obj):
+        messages.error(
+            request, f"Conditions can only be confirmed before the {kind.noun} is played."
+        )
+    elif not ids:
+        messages.error(request, "Tick the conditions that have been met.")
+    else:
+        confirmed = kind.confirm_conditions(obj, ids, user=request.user, via="web")
+        noun = "condition" if confirmed == 1 else "conditions"
+        messages.success(request, f"Confirmed {confirmed} {noun}.")

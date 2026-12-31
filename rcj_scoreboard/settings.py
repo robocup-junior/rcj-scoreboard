@@ -67,6 +67,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     # After AuthenticationMiddleware so audit entries carry the actor.
     "auditlog.middleware.AuditlogMiddleware",
+    # After AuthenticationMiddleware: the language is saved on the account.
+    "core.i18n.choice.LanguageMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Answers ``core.sign_in.SignInRequired`` with the sign-in page (or a 401 for fetch).
@@ -77,6 +79,7 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = "rcj_scoreboard.urls"
+CSRF_FAILURE_VIEW = "core.views.errors.csrf_failure"
 
 TEMPLATES = [
     {
@@ -89,6 +92,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "core.web.context_processors.nav",
+                "core.i18n.choice.languages",
                 "core.web.context_processors.pending_toasts",
                 "core.web.context_processors.deployment_metadata",
                 "core.web.context_processors.mail_test_mode",
@@ -156,6 +160,12 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.local")
 
 TIME_ZONE = "UTC"
+# English is what the source is written in. To add a language: name it here (in its own words),
+# run `manage.py translations update` and give it date formats in rcj_scoreboard/formats/.
+# Which pages are translated is listed in core/i18n/pages.py.
+LANGUAGE_CODE = "en"
+LANGUAGES = [("en", "English")]
+LOCALE_PATHS = [BASE_DIR / "locale"]
 FORMAT_MODULE_PATH = "rcj_scoreboard.formats"
 
 # Fixture loads save with raw=True; don't audit them (the scope hook would walk FKs
@@ -236,8 +246,7 @@ EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 # Seconds before a blocking SMTP connect/send gives up.
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 # Wall-clock budget for one bulk mail request; teams not reached in time are
-# reported for a resend. Keep MAIL_BATCH_SECONDS + EMAIL_TIMEOUT below the
-# gunicorn worker timeout (120 s in scripts/start-web.sh).
+# reported for a resend. The request holds one of the few web threads until then.
 MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 # The mailboxes `manage.py fetch_enquiry_mail` reads for enquiries (#690), as JSON keyed by
 # address: {"help@example.org": {"tournament_ids": [42], "host": "imap.example.org",
@@ -282,10 +291,8 @@ REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
 )
 REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjrefmate")
-
-# Absolute site URL without a trailing slash (also read by #184's mails). iCal export UIDs use
-# its host.
-PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
+# The server the app uses when its link names none. Links made on any other address name it.
+REFEREE_APP_DEFAULT_SERVER = "https://scoreboard.junior.robocup.org"
 
 # Where volunteers apply for a tournament whose people come from the slot manager. Empty: the
 # pages say so without a link (no slot manager API is called yet).
@@ -355,12 +362,10 @@ if not DEBUG:
         "NOTIFY_EMAILS_PER_HOUR",
         "NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR",
         "FOLLOW_EMAILS_PER_HOUR",
+        "ICAL_EXPORT_MAX_EVENTS",
     ):
         if globals()[_name] < 1:
             raise ImproperlyConfigured(f"{_name} must be at least 1.")
-    for _ical_name in ("ICAL_EXPORT_MAX_EVENTS",):
-        if globals()[_ical_name] < 1:
-            raise ImproperlyConfigured(f"{_ical_name} must be at least 1.")
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
     # Default on only behind a trusted proxy; otherwise is_secure() is always False and

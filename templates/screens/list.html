@@ -6,6 +6,7 @@
   doors), which need no setup. Each step has its own primary button: Create display, Create TV,
   and Save, which saves the Public ticks of every ready-made display at once (a tick alone never
   submits, WCAG 3.2.2). Step 3's ticks belong to the form under its table (form="ready-public").
+  Below the steps: the link of each soccer field's livestream overlay (soccer:field_overlay).
 {% endcomment %}
 
 {% block page_title %}Displays · {% endblock %}
@@ -35,7 +36,7 @@
       <tbody>
         {% for config in configs %}
           <tr>
-            <td class="stack-title" data-label="Display">{{ config.name }}</td>
+            <td class="stack-title" data-label="Display">{{ config.name }}{% if config.language_name %}<span class="cell-sub">in {{ config.language_name }}</span>{% endif %}</td>
             <td data-label="Leagues">{% for league in config.leagues.all %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
             <td data-label="Panels">{{ config.panel_labels|join:", " }}</td>
             <td data-label="Public">{% if config.public %}<span class="pill ok text-nowrap">Public</span>{% else %}<span class="pill mute text-nowrap">Not public</span>{% endif %}</td>
@@ -65,7 +66,7 @@
       <tbody>
         {% for screen in screens %}
           <tr id="screen-{{ screen.code }}">
-            <td class="stack-title" data-label="TV">{{ screen.name }}<span class="cell-sub mono">…/screen/{{ screen.code }}/</span></td>
+            <td class="stack-title" data-label="TV">{{ screen.name }}<span class="cell-sub mono">…/screen/{{ screen.code }}/</span>{% if screen.last_seen_at %}<span class="cell-sub">Last seen {{ screen.last_seen_at|timesince }} ago</span>{% endif %}</td>
             <td data-label="Shows"><span class="stack-cell">
               {% for config in screen.shown_configs %}{{ config.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="pill warn text-nowrap">Shows nothing</span>{% endfor %}
               {% if screen.group %}<span class="cell-sub">from TV group {{ screen.group.name }}</span>{% endif %}
@@ -134,6 +135,12 @@
     No setup needed: copy a link and open it on a TV at the venue.{% if can_edit %} Tick Public to list a display for visitors on the tournament page{% if ready_tickable %}, then press Save{% endif %}.{% endif %}
     {% if can_edit and ready_locked %}A row without a tick also shows leagues you do not set up; the organizers tick it.{% endif %}
   </p>
+  {% if ready_languages %}
+  <nav class="card-intro d-flex flex-wrap align-items-center gap-2" aria-label="Language of the links">
+    <span class="small">Language of the links</span>
+    {% for code, name in ready_languages %}<a class="btn btn-sm btn-outline-secondary{% if code == ready_language %} active{% endif %}" href="?lang={{ code }}#step-ready"{% if code == ready_language %} aria-current="true"{% endif %}{% if code %} lang="{{ code }}"{% endif %}>{{ name }}</a>{% endfor %}
+  </nav>
+  {% endif %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Ready-made displays">
       <thead><tr><th scope="col">Display</th><th scope="col">Shows</th><th scope="col">Public</th><th scope="col" class="text-end">Actions</th></tr></thead>
@@ -174,4 +181,31 @@
     {% card_empty "No ready-made display: they come with Soccer leagues (Next matches) and with rooms (room doors)." %}
   {% endif %}
 {% endcard %}
+
+{% if overlays and can_edit %}
+{% card id="overlays" heading=2 title="Livestream overlays (OBS)" count=overlays|length flush=True %}
+  <p class="card-intro text-muted">
+    For the video of a field: the teams, the live score and the clock of the match being played there, on a transparent background. In OBS, add a source of the type Browser, paste the field's link as its URL and set 1920 × 1080. The link stays the same all day; between matches it shows nothing.
+    {% if not tournament.is_public %}While the tournament is private, OBS gets the sign-in page instead. Refresh the source in OBS once the tournament is public.{% endif %}
+  </p>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Livestream overlays">
+      <thead><tr><th scope="col">Field</th><th scope="col" class="text-end">Actions</th></tr></thead>
+      <tbody>
+        {% for field in overlays %}
+          <tr>
+            <td class="stack-title" data-label="Field">{{ field.name }}</td>
+            <td class="text-end stack-actions text-nowrap" data-label=""><div class="row-actions">
+              <span class="row-actions row-actions-pair">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ field.overlay_link }}" aria-label="Copy overlay link of {{ field.name }}">Copy link</button>
+                <a class="btn btn-sm btn-outline-secondary" href="{{ field.overlay_path }}" target="_blank" rel="noopener" aria-label="Open overlay of {{ field.name }}">Open</a>
+              </span>
+            </div></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}
+{% endif %}
 {% endblock %}

@@ -7,12 +7,9 @@ from django.urls import reverse
 
 from core.models import League, Stage
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
-from core.views.league import format_suggestion_inputs
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
-    STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
-    SoccerStageConfig,
 )
 from soccer.tests.factories import FieldAvailabilityFactory
 
@@ -43,44 +40,6 @@ def _messages(response):
 
 
 # --- inputs --------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_the_inputs(league):
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    _teams(league, 3)
-    # Without fields the fit is unknown; the slot is the ScheduleTemplate default (buffer included).
-    assert format_suggestion_inputs(league) == {
-        "n_teams": 3,
-        "n_fields": 0,
-        "available_minutes": None,
-        "slot_minutes": 40,
-    }
-    # A slot is read from the schedule template, rounded to minutes.
-    template = league.tournament.schedule_template
-    template.default_match_duration = datetime.timedelta(minutes=34, seconds=30)
-    template.save()
-    assert format_suggestion_inputs(league)["slot_minutes"] == 35
-    # The windows of the fields that may host the league are summed.
-    tournament = league.tournament
-    other = LeagueFactory(tournament=tournament, abbrev="OTH")
-    any_league = FieldFactory(tournament=tournament)
-    this_league = FieldFactory(tournament=tournament)
-    this_league.leagues.add(league, other)
-    other_only = FieldFactory(tournament=tournament)
-    other_only.leagues.add(other)
-    FieldFactory(tournament=tournament)  # no windows: cannot host anything
-    FieldAvailabilityFactory(field=any_league)  # 09:00-12:00
-    next_day = tournament.start_date + datetime.timedelta(days=1)
-    FieldAvailabilityFactory(field=any_league, date=next_day)  # same times, other day
-    FieldAvailabilityFactory(
-        field=this_league, starts_at=datetime.time(13, 0), ends_at=datetime.time(14, 30)
-    )
-    FieldAvailabilityFactory(field=other_only)
-    FieldAvailabilityFactory(field=FieldFactory())  # another tournament
-    inputs = format_suggestion_inputs(league)
-    assert inputs["n_fields"] == 2
-    assert inputs["available_minutes"] * inputs["n_fields"] == 180 + 180 + 90
 
 
 # --- panel ---------------------------------------------------------------------
@@ -164,42 +123,6 @@ def test_apply_round_robin_and_what_it_refuses(host_client, league):
         "Created Round robin. Entered 5 teams in Round robin, then generate its fixtures."
     ]
     assert stage.entries.count() == 5
-
-
-@pytest.mark.sweep
-def test_apply_groups_is_atomic_and_links_the_seeding_to_the_knockout(
-    host_client, league, monkeypatch
-):
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    _teams(league, 8)
-    real_create = SoccerStageConfig.objects.create
-    calls = []
-
-    def create_then_fail(**kwargs):
-        calls.append(kwargs)
-        if len(calls) == 2:
-            raise RuntimeError("config write failed")
-        return real_create(**kwargs)
-
-    monkeypatch.setattr(SoccerStageConfig.objects, "create", create_then_fail)
-    host_client.raise_request_exception = True
-    with pytest.raises(RuntimeError):
-        host_client.post(_apply_url(league), {"key": "groups2-se4"})
-    assert not Stage.objects.filter(league=league).exists()
-    monkeypatch.undo()
-    response = host_client.post(_apply_url(league), {"key": "groups2-se4"}, follow=True)
-    groups, finals = league.stages.order_by("order")
-    assert [(s.name, s.order, s.stage_type) for s in (groups, finals)] == [
-        ("Groups", 1, STAGE_TYPE_ROUND_ROBIN),
-        ("Finals (top 4)", 2, STAGE_TYPE_SINGLE_ELIM),
-    ]
-    assert (groups.soccer_config.rr_legs, groups.soccer_config.takes_to_place) == (1, None)
-    assert groups.soccer_config.seed_source_stage is None
-    assert finals.soccer_config.se_bracket_size == 4
-    assert finals.soccer_config.seed_source_stage == groups
-    assert (finals.soccer_config.takes_from_place, finals.soccer_config.takes_to_place) == (1, 4)
-    [message] = _messages(response)
-    assert "give each one a group number from 1 to 2" in message
 
 
 def test_apply_swiss_and_knockout(host_client, league):

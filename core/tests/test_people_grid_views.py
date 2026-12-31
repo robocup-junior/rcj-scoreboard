@@ -1,6 +1,8 @@
 """The Everyone grid and the Roles page: inline saves and the roles a committee may or may not give
 (``people_inline_assign``, ``role_edit``, the reviewer rows a role carries)."""
 
+import re
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -18,6 +20,7 @@ from core.tests.factories import (
 from core.tests.people_views_helpers import FETCH, _committee, _grid_save, _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
+from core.tests.person_page_helpers import person_page_data
 from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
@@ -103,6 +106,35 @@ def facet_add_person_by_email_with_roles(client, host_client, tournament, vocabu
     bea = Person.objects.get(tournament=tournament, email="bea@example.org")
     assert bea.discipline_list == ["rescue"], "added to the committee's own sport"
     assert permission_assignments(tournament, bea.user).get().granted_by == chair
+
+
+def facet_add_person_asks_before_adding_a_second_person_of_a_name(host_client, tournament):
+    url = _url("person_create", tournament)
+    assert host_client.get(url).context["form"]["external_id"].value() in (None, "")
+    first = PersonFactory(tournament=tournament, first_name="Sample", last_name="Helper")
+    PersonFactory(first_name="Other", last_name="Tournament")  # elsewhere: never asked about
+
+    def names():
+        return sorted(tournament.people.values_list("first_name", "last_name"))
+
+    before = names()
+    twin = {"first_name": " sample ", "last_name": "HELPER"}
+    held = host_client.post(url, twin)
+    assert held.status_code == 400 and names() == before
+    error = str(held.context["form"].errors["confirm_same_name"])
+    assert _url("person_edit", tournament, pk=first.pk) in error and 'target="_blank"' in error
+
+    assert host_client.post(url, {**twin, "confirm_same_name": "on"}).status_code == 302
+    assert names() == sorted([*before, ("sample", "HELPER")])
+    for other in ({"first_name": "Sample", "last_name": "Else"}, twin | {"first_name": "Other"}):
+        assert host_client.post(url, other).status_code == 302  # another name saves directly
+    assert len(names()) == len(before) + 3
+
+    # Editing never asks, not even a person whose name another one has.
+    data = {**person_page_data(first), "notes": "seen"}
+    assert host_client.post(_url("person_edit", tournament, pk=first.pk), data).status_code == 302
+    first.refresh_from_db()
+    assert first.notes == "seen"
 
 
 def facet_a_committee_cannot_add_a_person_with_a_role_it_cannot_give(
@@ -270,6 +302,26 @@ def facet_the_list_posts_back_the_staff_roles_each_row_shows(host_client, tourna
     for params in ({}, {"view": "grid"}):
         body = host_client.get(_url("people", tournament), params).content.decode()
         assert f'name="shown_{judge.pk}" value="rescue.judge"' in body
+
+
+def facet_a_table_row_carries_the_roles_held_and_the_page_lists_the_others_once(
+    host_client, tournament, vocabulary
+):
+    """However many roles and people there are; people.js fills a picker when it opens."""
+    maze = str(vocabulary["maze"].pk)
+    judge = PersonFactory(tournament=tournament, staff_roles=["rescue.judge"])
+    RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
+    PersonFactory(tournament=tournament)
+
+    response = host_client.get(_url("people", tournament))
+
+    rows, choices = response.content.decode().split("<template data-role-choices>")
+    boxes = re.findall(r'value="([^"]*)" data-role-type="[^"]*"([^>]*)>', rows)
+    assert {value for value, _ in boxes} == {"rescue.judge", maze}
+    assert all(f'name="row_roles_{judge.pk}"' in rest and "checked" in rest for _, rest in boxes)
+    offered = re.findall(r'value="([^"]*)" data-role-type', choices)
+    assert offered == [option.token for option in response.context["role_options"]]
+    assert maze in offered and "name=" not in choices.split("</template>")[0]
 
 
 def facet_deleting_a_custom_role_drops_its_assignments(host_client, tournament, vocabulary):
@@ -563,15 +615,15 @@ def facet_picker_offers_the_referee_role_to_a_soccer_committee_only(client, tour
 
 
 def facet_the_inline_save_takes_the_tournament_lock(host_client, tournament, monkeypatch):
-    import core.archive_views as archive_views
+    import core.mixins as core_mixins
 
     locked = []
-    real = archive_views.lock_tournament
+    real = core_mixins.lock_tournament
     person = PersonFactory(tournament=tournament)
 
     with monkeypatch.context() as patch:
         patch.setattr(
-            archive_views, "lock_tournament", lambda pk, **kw: locked.append(pk) or real(pk, **kw)
+            core_mixins, "lock_tournament", lambda pk, **kw: locked.append(pk) or real(pk, **kw)
         )
         host_client.post(_url("people_inline_assign", tournament), {"row": [person.pk]})
 
@@ -600,6 +652,7 @@ def test_the_people_grid_and_roles_page(
         locals(),
         facet_grid_post_by_committee_for_committee_role_is_forbidden,
         facet_add_person_by_email_with_roles,
+        facet_add_person_asks_before_adding_a_second_person_of_a_name,
         facet_a_committee_cannot_add_a_person_with_a_role_it_cannot_give,
         facet_the_grid_sends_no_sign_in_mail_for_the_referee_role,
         facet_the_grid_lays_out_filtered_rows_against_the_roles_that_matter,
@@ -607,6 +660,7 @@ def test_the_people_grid_and_roles_page(
         facet_autosave_refuses_a_row_it_cannot_save,
         facet_inline_save_ignores_foreign_rows_and_roles,
         facet_the_list_posts_back_the_staff_roles_each_row_shows,
+        facet_a_table_row_carries_the_roles_held_and_the_page_lists_the_others_once,
         facet_deleting_a_custom_role_drops_its_assignments,
         facet_a_role_only_autosave_hands_back_refreshed_statistics,
         facet_creating_a_role_across_leagues_returns_to_setup,

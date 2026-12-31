@@ -31,6 +31,7 @@ urlpatterns = [
     path("metrics/", metrics, name="metrics"),
     path("admin/", admin.site.urls),
     path("api/v1/soccer/", include("soccer.urls_api")),
+    path("api/v1/live/", include("soccer.urls_live_api")),
     path("accounts/", include("core.auth_urls")),
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
@@ -60,6 +61,7 @@ urlpatterns = [
 ]
 
 handler403 = "core.views.errors.permission_denied"
+handler404 = "core.views.errors.not_found"
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
