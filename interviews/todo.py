@@ -58,7 +58,11 @@ SCORE_MISSING = "interview_score_missing"
 #: the kinds reads them there.
 KINDS: tuple[TodoKind, ...] = (
     TodoKind(
-        "interview_interviewers", "No interviewers for a sport", INTERVIEWS, due="the first day"
+        "interview_interviewers",
+        "No interviewers for a sport",
+        INTERVIEWS,
+        whole=True,
+        due="the first day",
     ),
     TodoKind("interview_rubric", "An interview has no rubric", INTERVIEWS, due="the first day"),
     TodoKind(

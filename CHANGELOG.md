@@ -3,7 +3,7 @@
 ## 2026-12-31
 
 ### Added
-- **To-do list** Hosts can set for every kind of to-do whether it shows, when it appears and when it moves to Now (To-do settings, linked from Notification settings and from each to-do). Site admins set the defaults for every tournament.
+- **To-do list** Hosts can set when most kinds of to-do appear and move to Now, and switch most of them off (To-do settings, linked from Notification settings and from each open to-do). Under "Where" they can choose one sport or one league. Site admins set the defaults for every tournament.
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
 ## 2026-12-30
