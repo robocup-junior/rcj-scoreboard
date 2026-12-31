@@ -22,7 +22,6 @@ from soccer.models import (
     Referee,
     RefereeTeamConflict,
     ScheduleTemplate,
-    SoccerStageConfig,
 )
 from soccer.models.referee import conflict_of_interest_label, has_covering_availability
 from soccer.referees.conflicts import conflict_map
@@ -446,13 +445,9 @@ def required_referees(stage) -> int:
     The stage's own ``SoccerStageConfig.referees_per_match`` (#376) wins, so a stage set
     to 0 never needs one; else the schedule template's count (1 without one).
     """
-    own = (
-        SoccerStageConfig.objects.filter(stage=stage)
-        .values_list("referees_per_match", flat=True)
-        .first()
-    )
-    if own is not None:
-        return own
+    config = getattr(stage, "soccer_config", None)
+    if config is not None and config.referees_per_match is not None:
+        return config.referees_per_match
     try:
         return stage.league.tournament.schedule_template.referees_per_match
     except ScheduleTemplate.DoesNotExist:

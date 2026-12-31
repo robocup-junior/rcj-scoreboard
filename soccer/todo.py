@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from itertools import pairwise
 from urllib.parse import urlencode
 
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q, prefetch_related_objects
 from django.urls import reverse
 from django.utils import timezone
 
@@ -36,13 +36,22 @@ from soccer.models import (
 )
 from soccer.referees.conflict_alerts import open_conflicts
 from soccer.results.team_notes import pending_reviews
-from soccer.results.todo import double_goal_items, late_goal_items, live_mismatch_items
+from soccer.results.todo import (
+    changed_qualifier_items,
+    controller_final_items,
+    double_goal_items,
+    late_goal_items,
+    live_mismatch_items,
+)
+from soccer.schedule import todo as schedule_todo
 from soccer.schedule import warnings as registry
 from soccer.schedule.clash_notices import clash_notices
-from soccer.schedule.problems import outside_hours
+from soccer.schedule.problems import matches_to_play, outside_hours
 from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services.advance import advance_state
 from soccer.services.live_events import late_goals, possible_double_goals, result_mismatches
+from soccer.services.live_feed import finals_to_decide
+from soccer.services.stage_source import changed_qualifiers
 from soccer.stages import series
 from soccer.stages.withdrawals import open_matches_of
 
@@ -75,6 +84,12 @@ class SoccerData:
     late_goals: list = field(default_factory=list)
     #: ``(earlier, later)`` goals of one team that may be one goal counted twice.
     double_goals: list = field(default_factory=list)
+    #: Referees, calendar items and missing teams of the matches still to play.
+    match_problems: schedule_todo.MatchProblems = field(default_factory=schedule_todo.MatchProblems)
+    #: Final scores of game controllers that an organizer has to decide on.
+    controller_finals: list = field(default_factory=list)
+    #: Stages whose teams no longer are the ones that qualified, after a corrected result.
+    changed_qualifiers: list = field(default_factory=list)
     #: Referee conflicts of interest standing after a change (D-V1-14).
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
@@ -226,6 +241,14 @@ def load(ctx: TodoContext) -> SoccerData:
         and not ctx.tournament.is_archived
         and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="soccer"))
     )
+    # Only people with a role read the unpublished-changes count (V8-20).
+    summaries = fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role)
+    to_play = matches_to_play(ctx.tournament)
+    # These are never a stage's next step, so pages that only pick one skip them.
+    watches = setup and not ctx.tournament.is_archived
+    if watches:
+        prefetch_related_objects(to_play, "match_referees")
+    decides_finals = watches and (ctx.staff is None or Cap.TOURNAMENT_SETTINGS in ctx.staff.caps())
     return SoccerData(
         next_rounds=next_rounds_to_publish(soccer_stages),
         # Published, and no place changed by hand since (a change reopens the item).
@@ -237,8 +260,20 @@ def load(ctx: TodoContext) -> SoccerData:
         live_mismatches=result_mismatches(ctx.tournament) if reviews_results else [],
         late_goals=late_goals(ctx.tournament) if reviews_results else [],
         double_goals=possible_double_goals(ctx.tournament) if reviews_results else [],
-        clash_notices=clash_notices(ctx.tournament),
-        closed_hours=outside_hours(ctx.tournament),
+        match_problems=(
+            schedule_todo.load(ctx.tournament, to_play, now=ctx.now, tz=ctx.tz)
+            if watches
+            else schedule_todo.MatchProblems()
+        ),
+        controller_finals=finals_to_decide(ctx.tournament, ctx.now) if decides_finals else [],
+        # Without fixtures, Advance still asks for the teams; once all is played it is too late.
+        changed_qualifiers=changed_qualifiers(
+            [s for s in stages if (summary := summaries.get(s.pk)) and not summary.is_complete]
+        )
+        if watches
+        else [],
+        clash_notices=clash_notices(ctx.tournament, to_play),
+        closed_hours=outside_hours(ctx.tournament, to_play),
         # Optional items only: never a next step, so pages that only pick one skip it.
         rest_predictions=predicted_rest_problems(ctx.tournament, stages) if setup else [],
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
@@ -254,8 +289,7 @@ def load(ctx: TodoContext) -> SoccerData:
         )
         if setup
         else [],
-        # Only people with a role read the unpublished-changes count (V8-20).
-        summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
+        summaries=summaries,
         entry_counts={stage_id: n for stage_id, n, _ in counts},
         entered_groups={stage_id: groups for stage_id, _, groups in counts if groups},
         referees_ready=any(referee_flags),
@@ -475,6 +509,9 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(live_mismatch_items(league, ctx, data.live_mismatches))
     out.extend(late_goal_items(league, ctx, data.late_goals))
     out.extend(double_goal_items(league, ctx, data.double_goals))
+    out.extend(controller_final_items(league, ctx, data.controller_finals))
+    out.extend(changed_qualifier_items(league, ctx, data.changed_qualifiers))
+    out.extend(schedule_todo.items(league, ctx, data.match_problems))
 
     for match in data.note_reviews:
         if match.stage.league_id == league.pk:

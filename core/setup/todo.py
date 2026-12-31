@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from enum import IntEnum
+from functools import cached_property
 from zoneinfo import ZoneInfo
 
 from django.db.models import Count
@@ -80,6 +81,9 @@ class TodoItem:
     #: What a not-ready item waits for, as the end of "held back until ...": "Swiss is over".
     waits_for: str = ""
     dismissed: bool = False
+    #: Who dismissed it last (empty when the account is gone), and when.
+    dismissed_by: str = field(default="", compare=False, repr=False)
+    dismissed_at: datetime | None = field(default=None, compare=False, repr=False)
     #: When set, the item's dismissal is stored under these keys instead of ``key``, and the item
     #: is dismissed while every one of them is. A clash notice has one per clash, so it stays
     #: dismissed when one of its clashes goes away, and comes back with a new one.
@@ -192,7 +196,7 @@ class TodoContext:
     leagues: list[League]
     stages_by_league: dict[int, list[Stage]]
     team_counts: dict[int, int]
-    dismissed: frozenset[str]
+    dismissed: dict[str, TodoDismissal]
     tz: tzinfo
     #: False: stage steps only (Progress's Next), so the setup rows are not even read.
     setup: bool = True
@@ -241,9 +245,7 @@ class TodoContext:
             leagues=leagues,
             stages_by_league=stages_by_league,
             team_counts=team_counts,
-            dismissed=frozenset(
-                TodoDismissal.objects.filter(tournament=tournament).values_list("key", flat=True)
-            ),
+            dismissed={row.key: row for row in TodoDismissal.objects.filter(tournament=tournament)},
             tz=_zone(tournament),
             setup=setup,
             user=user,
@@ -273,16 +275,21 @@ class TodoContext:
         """A :class:`TodoItem` in this tournament's zone, dismissed if its key is, or, for an item
         with ``covers``, if every one of those keys is."""
         done = kwargs.get("done", False)
-        covers = kwargs.get("covers", ())
-        return TodoItem(
-            tz=self.tz,
-            # A setup step is never dismissed: the banner and the badge count it (V5-12).
-            dismissed=(
-                self.dismissed.issuperset(covers) if covers else kwargs["key"] in self.dismissed
-            )
-            and not done
-            and not kwargs["key"].startswith("wizard:"),
-            **kwargs,
+        rows = [self.dismissed.get(key) for key in kwargs.get("covers") or (kwargs["key"],)]
+        # A setup step is never dismissed: the banner and the badge count it (V5-12).
+        dismissed = all(rows) and not done and not kwargs["key"].startswith("wizard:")
+        if dismissed:
+            last = max(rows, key=lambda row: row.dismissed_at)
+            kwargs["dismissed_by"] = self._account_names.get(last.dismissed_by_id, "")
+            kwargs["dismissed_at"] = last.dismissed_at
+        return TodoItem(tz=self.tz, dismissed=dismissed, **kwargs)
+
+    @cached_property
+    def _account_names(self) -> dict[int, str]:
+        from core.people.seats import user_names
+
+        return user_names(
+            self.tournament, {row.dismissed_by_id for row in self.dismissed.values()} - {None}
         )
 
 
