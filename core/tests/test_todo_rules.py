@@ -19,7 +19,7 @@ KINDS = (
         "t_referees", "Too few referees", before=240, lowest=15, unit="the match", urgent=True
     ),
     TodoKind("t_contact", "A team has no contact"),
-    TodoKind("t_mail", "Mail refused", limit=5, lowest=2, highest=50, unit="attempts", site=True),
+    TodoKind("t_mail", "Mail refused", limit=5, lowest=0, highest=50, unit="attempts", site=True),
 )
 
 
@@ -109,11 +109,11 @@ def test_hosts_change_their_tournaments_numbers(tournament, host_client, host):
 
 def test_site_admins_change_the_defaults(tournament, admin_client):
     url = reverse("core:todo_settings")
-    data = _posted(admin_client.get(url)) | {"n_t_mail": "3", "n_t_silent": "2"}
+    data = _posted(admin_client.get(url)) | {"n_t_mail": "0", "n_t_silent": "2"}
     data["u_t_silent"] = "minutes"
     assert admin_client.post(url, data).status_code == 302
     rules = TodoRules.load(tournament)
-    assert rules.limit("t_mail") == 3
+    assert rules.limit("t_mail") == 0
     assert rules.after("t_silent") == timedelta(minutes=2)
     entries = LogEntry.objects.get_for_model(ReminderRule)
     assert {e.additional_data["scope"] for e in entries} == {"site"} and entries.count() == 2
