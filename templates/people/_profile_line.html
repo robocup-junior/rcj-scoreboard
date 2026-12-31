@@ -1,0 +1,12 @@
+{% load i18n %}
+{# What the application takes from the volunteer's profile instead of asking (``rows``: core.forms.join.VolunteerForm.profile_rows), with the way to change it. #}
+<div class="border rounded p-2 mb-3 d-flex flex-wrap gap-2 align-items-center justify-content-between" data-profile-line>
+  <div>
+    <strong>{{ user.get_full_name }}</strong>
+    <div class="form-text m-0">{% translate "Your name and the details on your profile are sent with this application. They are not asked again." %}</div>
+    {% if rows %}<details class="mt-1"><summary class="small">{% translate "Check your saved details" %}</summary>
+      <dl class="kv small mb-0 mt-2">{% for question, answer in rows %}<dt>{{ question }}</dt><dd>{{ answer|linebreaksbr }}</dd>{% endfor %}</dl>
+    </details>{% endif %}
+  </div>
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'core:profile' %}?next={{ request.path|urlencode }}">{% translate "Check or edit your profile" %}</a>
+</div>

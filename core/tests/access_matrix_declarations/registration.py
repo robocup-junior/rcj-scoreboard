@@ -28,10 +28,9 @@ EXCEPTIONS = {
     ),
     "tournament:visa_letters": Rule(
         lambda c, w: (
-            w.tournament.approval_mode == ApprovalMode.INTERNATIONAL
-            and holds(c, Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
+            w.tournament.visa_letters_offered and holds(c, Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
         ),
-        "those who manage all volunteers of an international tournament (test_visa_letters.py)",
+        "those who manage all volunteers, where visa letters are offered (test_visa_letters.py)",
     ),
     "tournament:visa_letter_file": Rule(
         lambda c, w: False,

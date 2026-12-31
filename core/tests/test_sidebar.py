@@ -10,6 +10,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.sidebar_helpers import sidebar_html
+from core.tests.volunteer_form_helpers import with_profile
 from core.web.context_processors import nav
 from tests.helpers import give_permission
 
@@ -53,7 +54,7 @@ def test_the_app_shell_has_a_sidebar_and_drawer_only_when_signed_in(client):
         assert marker in html
     start = html.index('<aside class="sidebar"')
     aside = html[start : html.index("</aside>", start)]
-    assert "Marek Šuppa · site admin" in aside
+    assert "site admin" not in aside, "the name or email address alone"
     assert f'action="{reverse("accounts:logout")}"' in aside
     assert 'method="post"' in aside
     assert "csrfmiddlewaretoken" in aside
@@ -146,3 +147,10 @@ SPORT_ORDER = reverse("core:sport_order")
 
 def _post_order(client, keys):
     return client.post(SPORT_ORDER, {"ordered_ids": keys}, content_type="application/json")
+
+
+def test_the_sidebar_names_a_person_only_once_they_keep_a_profile():
+    user = UserFactory(first_name="Una", last_name="Voss", email="u@example.test")
+    assert nav_for(user)["display_name"] == "u@example.test"
+    with_profile(user)
+    assert nav_for(user)["display_name"] == "Una Voss"

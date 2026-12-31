@@ -1,0 +1,36 @@
+{% extends "accounts/_auth_page.html" %}
+{# The start of volunteering for someone signed out (core.views.apply_start). #}
+{% load i18n %}
+
+{% block title %}{% translate "Volunteer" context "page title" %} · {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{{ join_tournament.name }}</span>{% endblock %}
+{% block auth_heading %}{% translate "Apply to volunteer" %}{% endblock %}
+{% block auth_sub %}{{ join_tournament.name }} · {{ join_tournament.start_date|date:"DATE_FORMAT" }} – {{ join_tournament.end_date|date:"DATE_FORMAT" }}{% endblock %}
+
+{% block auth_body %}
+{% if introduction %}<div class="text-break mb-3">{{ introduction|urlize|linebreaks }}</div>{% endif %}
+{% if past_closing %}
+<div class="alert alert-warning" role="status">{% blocktranslate trimmed with date=join_tournament.volunteer_applications_close_on|date:"SHORT_DATE_FORMAT" %}
+  Applications closed on {{ date }}.
+  You can still send your application: it goes on the waiting list.
+{% endblocktranslate %}</div>
+{% endif %}
+<p>{% translate "Enter your email to log in. We send you a link, so you need no password." %}</p>
+<ol class="ps-3">
+  <li>{% translate "Fill in your profile once: your name and the details that stay the same." %}</li>
+  <li>{% translate "Tell this tournament how and when you can help." %}</li>
+</ol>
+<p class="form-text">{% translate "Next time your details are already there. You can also see and change your application." %}</p>
+<form method="post" action="{% url 'accounts:login' %}" data-start-account>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+  <div class="mb-3">
+    <label for="email" class="form-label">{% translate "Email" %}</label>
+    <input id="email" name="email" type="email" class="form-control" autocomplete="email" required>
+  </div>
+  <button type="submit" class="btn btn-primary w-100 justify-content-center">{% translate "Continue" context "button" %}</button>
+</form>
+<hr>
+<p class="mb-1"><a href="{{ form_first_url }}" data-form-first>{% translate "Fill in the form first" %}</a></p>
+<p class="form-text mb-0">{% translate "We ask everything on one page and send you the link afterwards. Your answers are saved in your profile too." %}</p>
+{% endblock %}

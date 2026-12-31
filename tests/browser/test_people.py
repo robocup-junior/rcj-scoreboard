@@ -15,8 +15,10 @@ from core.tests.factories import (
     RoleFactory,
     UserFactory,
 )
+from core.tests.volunteer_form_helpers import with_profile
 from soccer.tests.factories import RefereeFactory
 from tests.browser.conftest import open_picklist, sign_in
+from tests.browser.picklist import pick
 
 
 def _sign_in(context, live_server, user):
@@ -46,7 +48,7 @@ def _confirm_dialog(page):
 
 @pytest.mark.ledger("VA-02", "WORD-1", "FU2-Q1", "FU2-Q2")
 def test_ck_vol_52_apply_ranked_then_accept_and_send_to_a_league(page, context, live_server, smoke):
-    """The JS of the flow: ranking wishes, the closed pick
+    """The JS of the flow: the roles following the leagues, ranking wishes, the closed pick
     lists of the referee card and of the league dialog. What the server decides is in
     core/tests/test_volunteer_approval.py and core/tests/test_volunteer_groups.py."""
     tournament = smoke.tournament
@@ -54,12 +56,16 @@ def test_ck_vol_52_apply_ranked_then_accept_and_send_to_a_league(page, context, 
     tournament.save(update_fields=["committees_accept"])
     _open_for_applications(tournament)
     RoleFactory(tournament=tournament, league=None, name="Runner")
-    applicant = UserFactory()
+    applicant = with_profile(UserFactory(first_name="Vera", last_name="Newcomer"))
 
     _sign_in(context, live_server, applicant)
     page.goto(_url("volunteer_form", tournament))
-    page.get_by_label("First name", exact=True).fill("Vera")
-    page.get_by_label("Last name", exact=True).fill("Newcomer")
+    # Only the roles of the leagues picked first are offered.
+    expect(page.get_by_role("button", name="Add Runner", exact=True)).to_be_hidden()
+    leagues = page.locator("#id_preferred_groups")
+    pick(leagues, "Smoke League")
+    pick(leagues, "General Volunteers")
+    page.keyboard.press("Escape")
     page.get_by_role("button", name="Add Runner", exact=True).click()
     page.get_by_role("button", name="Add Soccer: Referee", exact=True).click()
     page.get_by_role("button", name="Move Soccer: Referee up", exact=True).click()
@@ -67,10 +73,7 @@ def test_ck_vol_52_apply_ranked_then_accept_and_send_to_a_league(page, context, 
     open_picklist(page, 'input[name="leagues"]')
     page.locator('input[name="leagues"]').check()
     page.keyboard.press("Escape")
-    open_picklist(page, page.get_by_label("English", exact=True))
-    page.get_by_label("English", exact=True).check()
-    page.get_by_label("German", exact=True).check()
-    page.keyboard.press("Escape")  # close the list: it covers the Send button
+    page.locator('[name="motivation"]').fill("To give something back.")
     page.get_by_label("I have read and accept the privacy notice", exact=True).check()
     page.get_by_role("button", name="Send application", exact=True).click()
     expect(page.locator("[data-waiting]")).to_be_visible()

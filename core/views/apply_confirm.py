@@ -9,6 +9,9 @@ sent by posting the kept form to the page it came from, so that page checks it a
 other. Only an application that is there afterwards uses the link up: one that was refused or shown
 again with errors can be opened again.
 
+Without an account for the address, opening the link makes one, and the answers start the
+person's profile (``core.people.profile``).
+
 No reply says whether an address has an account.
 """
 

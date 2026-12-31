@@ -11,9 +11,11 @@ from django.views.generic.edit import FormView
 from core.forms.consent import ConsentForm
 from core.forms.profile import ProfileForm
 from core.people.consent import consent_record
-from core.people.profile import VolunteerProfile, lock_account, save_profile
+from core.people.history import earlier_tournaments, forget
+from core.people.profile import lock_account, save_profile
 from core.people.retract import retraction_refusal
 from core.scopes import tournaments_visible_to
+from core.web.nav import safe_next_url
 
 
 def data_sections(request, posted=None) -> list[dict]:
@@ -66,19 +68,25 @@ class ProfileView(LoginRequiredMixin, FormView):
         return ProfileForm.initial_for(self.request.user)
 
     def get_context_data(self, posted=None, **kwargs):
-        return super().get_context_data(
-            sections=data_sections(self.request, posted),
-            has_profile=VolunteerProfile.objects.filter(user=self.request.user).exists(),
-            **kwargs,
-        )
+        next_url = safe_next_url(self.request)
+        # On the way to an application the page is the profile alone, and leads back to it.
+        sections = [] if next_url else data_sections(self.request, posted)
+        context = super().get_context_data(sections=sections, next_url=next_url, **kwargs)
+        # Without a profile the form starts with the names alone.
+        user = self.request.user
+        return {
+            **context,
+            "has_profile": "region" in context["form"].initial,
+            "earlier": earlier_tournaments([user.pk]).get(user.pk, []),
+        }
 
     def post(self, request, *args, **kwargs):
         if "delete" not in request.POST:
             return super().post(request, *args, **kwargs)
         return self._write(
             self.get_form(),
-            lambda user: VolunteerProfile.objects.filter(user=user).delete(),
-            _("Your profile answers are deleted."),
+            forget,
+            _("Your profile is deleted."),
         )
 
     def form_valid(self, form):
@@ -96,4 +104,4 @@ class ProfileView(LoginRequiredMixin, FormView):
                 return self.render_to_response(self.get_context_data(form=form), status=409)
             write(user)
         messages.success(self.request, done)
-        return redirect("core:profile")
+        return redirect(safe_next_url(self.request) or "core:profile")

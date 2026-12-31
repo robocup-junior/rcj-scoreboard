@@ -46,7 +46,11 @@ SESSION_NEXT_KEY = "login_next"
 _CHALLENGE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
-_GENERIC_SENT_MESSAGE = gettext_noop("If that email is registered, a sign-in link has been sent.")
+_SENT_MESSAGE = gettext_noop(
+    "We've sent a sign-in link to your email. Open it in this browser within 1 hour."
+)
+# The same while the new-account ceiling is spent, when some addresses get no link.
+_BUSY_MESSAGE = gettext_noop("If that email is registered, a sign-in link has been sent.")
 
 
 def _normalise_email(raw):
@@ -199,10 +203,14 @@ def login_sent(request):
     # Shown to every visitor while the ceiling is spent, whether or not they have an
     # account, so it says nothing about any one address.
     busy = _new_account_ceiling_reached(request, count=False)
+    message = _BUSY_MESSAGE if busy else _SENT_MESSAGE
     return render(
         request,
         "accounts/login_sent.html",
-        {"message": gettext(_GENERIC_SENT_MESSAGE), "new_accounts_busy": busy},
+        {
+            "message": gettext(message),
+            "new_accounts_busy": busy,
+        },
     )
 
 

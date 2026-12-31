@@ -7,7 +7,7 @@
   <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
   <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
   {% if bulk == "league" %}
-    {% picklist "group" bulk_leagues single=True submit=False label="League" empty="Their first choice" id="bulk-league" %}
+    {% picklist "group" bulk_leagues single=True submit=False label="League" empty="The league they chose" id="bulk-league" %}
     <button type="submit" name="decision" value="league" class="btn btn-field btn-primary" data-submit-once>{% if tab == "committee" %}Send to league{% else %}Accept &amp; send to league{% endif %}</button>
   {% elif tab == "emails" %}
     <button type="button" class="btn btn-field btn-primary" data-open-dialog="acceptance-emails">Check and send the emails</button>

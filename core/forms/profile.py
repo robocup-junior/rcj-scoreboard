@@ -2,14 +2,17 @@
 profile's own form (``core.people.profile``)."""
 
 from django import forms
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
 from core.concurrency import posted_token_matches, snapshot_token
+from core.forms.dietary import clean_dietary, dietary_fields, fill_dietary_text
 from core.forms.past_tournaments import PastTournamentsField
 from core.forms.spoken import SpokenLanguagesField
 from core.people.models import EnglishLevel, Person
 from core.people.profile import ANSWERS, NAMES, profile_answers
+from core.regions import home_region_choices
 from core.web.widgets import PickList
 
 #: The English levels in the volunteer's words; staff read the short names (``EnglishLevel``).
@@ -61,18 +64,54 @@ class AboutYouFields(forms.Form):
         help_text=_("Every language you speak besides English."),
     )
     past_tournaments = PastTournamentsField()
+    about = forms.CharField(
+        label=_("Your robotics history"),
+        max_length=2000,
+        widget=forms.Textarea(attrs={"rows": 5}),
+        help_text=_(
+            "Tell us about your history with robotics, for example as a competitor, mentor or "
+            "volunteer. Each application asks why you want to volunteer there."
+        ),
+        error_messages={"required": _("Tell us about your history with robotics.")},
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        region = self.fields["region"]
+        region.choices = home_region_choices(region.choices)
 
 
 class ProfileForm(AboutYouFields):
     field_order = (*NAMES, *ANSWERS)
     token = forms.CharField(required=False, widget=forms.HiddenInput)
+    birth_year = forms.IntegerField(
+        label=_("Year of birth"),
+        required=False,
+        widget=forms.NumberInput(attrs={"data-field-short": "", "autocomplete": "bday-year"}),
+        help_text=_("Applications work out your age from it, and ask you to check it."),
+    )
+    age = None  # asked by each application, for its first day
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["age"].help_text = _(
-            "Each application asks you to check it for the first day of that tournament."
-        )
+        self.fields.update(dietary_fields(own=True))
+        self.initial = dict(self.initial)
+        fill_dietary_text(self)
+        self.fields["region"].required = True
+        self.order_fields(self.field_order)
         self.fields["languages"].offer_stored(self.initial.get("languages", ""))
+
+    def clean(self):
+        cleaned = super().clean()
+        clean_dietary(self, cleaned)
+        return cleaned
+
+    def clean_birth_year(self):
+        """The ages an application takes: 10 to 120."""
+        year, now = self.cleaned_data["birth_year"], timezone.localdate().year
+        if year is not None and not now - 120 <= year <= now - 10:
+            raise forms.ValidationError(_("Enter the year you were born, with four digits."))
+        return year
 
     @staticmethod
     def initial_for(user) -> dict:

@@ -10,7 +10,7 @@ from core.models import JoinLink, Tournament
 from core.people.join_links import ensure_default_join_links
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from core.tests.volunteer_form_helpers import TICK
+from core.tests.volunteer_form_helpers import TICK, with_profile
 from tests.helpers import roles
 
 pytestmark = pytest.mark.django_db
@@ -170,8 +170,9 @@ def test_a_code_answers_a_notice_and_adds_nobody_and_the_switch_never_touches_a_
     client.post(_join(auto.code), {"first_name": "Ada", "last_name": "Lovelace", **TICK})
     assert not tournament.people.filter(user=user).exists()
     # Only the slot manager tournament is inert.
+    with_profile(user)
     page = client.get(_join(working.code))
-    assert page.status_code == 200 and b'name="first_name"' in page.content
+    assert page.status_code == 200 and b'name="application_note"' in page.content
     client.post(_join(working.code), {"first_name": "Ada", "last_name": "Lovelace", **TICK})
     assert other.people.filter(user=user).exists()
     assert not tournament.people.filter(user=user).exists()
@@ -180,7 +181,7 @@ def test_a_code_answers_a_notice_and_adds_nobody_and_the_switch_never_touches_a_
     _standalone(tournament)
     assert (_state(link), _state(off)) == before
     page = client.get(_join(link.code))
-    assert page.status_code == 200 and b'name="first_name"' in page.content
+    assert page.status_code == 200 and b'name="application_note"' in page.content
     assert client.get(_join(off.code)).status_code == 404  # still off
     client.post(_join(link.code), {"first_name": "Ada", "last_name": "Lovelace", **TICK})
     assert tournament.people.filter(user=user).exists()

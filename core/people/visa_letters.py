@@ -1,7 +1,7 @@
 """Visa invitation letters that the organizers send: who asked for one, and the letter they get.
 
-A tournament that offers the RoboCup registration questions (``core.people.registration.offered``)
-asks its volunteers whether they need a visa letter. With ``Tournament.visa_letters_by`` "The
+A tournament where an admin turned visa letters on (``Tournament.visa_letters_offered``) asks its
+volunteers whether they need one. With ``Tournament.visa_letters_by`` "The
 organizers", the organizers upload a letter for each accepted volunteer who asked
 (:func:`upload`): the volunteer gets the saved text "Visa letter" and downloads the letter from
 their volunteer page. The e-mail carries no attachment, so the letter lies in one place only.
@@ -23,21 +23,17 @@ from django.db.models import F, Q
 from core.concurrency import snapshot_token
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import address, claim, send_claimed, volunteer_mail
-from core.people.approval_models import ApprovalMode
 from core.people.models import Person
-from core.people.registration import NOT_SENT
+from core.people.registration import NOT_SENT, cvent_sends
 from core.people.service import link_account
-from core.people.visa_models import VisaLetter, VisaLettersBy
+from core.people.visa_models import VisaLetter
 
 MAX_FILE_MB = 10
 
 
 def organizers_send(tournament) -> bool:
     """Whether ``tournament``'s organizers upload the visa letters themselves."""
-    return (
-        tournament.approval_mode == ApprovalMode.INTERNATIONAL
-        and tournament.visa_letters_by == VisaLettersBy.ORGANIZERS
-    )
+    return tournament.visa_letters_offered and not cvent_sends(tournament)
 
 
 def letter_of(person) -> VisaLetter | None:

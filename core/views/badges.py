@@ -10,6 +10,7 @@ from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, render
 from core.forms.badges import BadgeLayoutForm
 from core.models import BadgeLayout, League, TeamContact
+from core.people.groups import group_label
 from core.roles import ROLES
 from core.teams import contact_kinds
 
@@ -132,11 +133,12 @@ def _committee(tokens, sport) -> bool:
 
 
 def people_badges(people, sport):
-    """Use only the roles shown on this list, including on a sport committee's page. Someone on a
+    """Use only the roles shown on this list, including on a sport committee's page. The line under
+    the name is the person's group (``core.people.groups``), else their sports. Someone on a
     committee of the page's sport (of any sport, tournament-wide) is a Committee member."""
     for person in people:
         sports = [sport] if sport else person.discipline_list
-        group = " · ".join(League.Type(key).label for key in sports)
+        group = group_label(person) or " · ".join(League.Type(key).label for key in sports)
         yield Badge(
             person.full_name.strip(),
             " · ".join(person.role_summary),

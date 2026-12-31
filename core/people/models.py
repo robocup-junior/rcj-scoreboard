@@ -29,7 +29,7 @@ from django_countries.fields import CountryField
 
 from core.people import past_tournaments as past
 from core.people.spoken import language_names
-from core.regions import region_choices
+from core.regions import GLOBAL, NOT_LISTED, REGIONS, region_choices
 from core.roles import ROLES, Sport
 
 
@@ -476,6 +476,10 @@ class Person(models.Model):
         "core.League", on_delete=models.SET_NULL, null=True, blank=True, related_name="volunteers"
     )
     general_volunteer = models.BooleanField(default=False, db_default=False)
+    #: Where they said they would like to help: the ids of leagues, and "general" for General
+    #: Volunteers, as strings (``core.people.groups``); empty: not asked. The roles they wish for
+    #: (``preferred_roles``) are a second, optional answer.
+    preferred_groups = models.JSONField(default=list, db_default=[], blank=True)
     applied_at = models.DateTimeField(null=True, blank=True)
     retraction_requested_at = models.DateTimeField(
         null=True,
@@ -594,6 +598,28 @@ class Person(models.Model):
         help_text="International tournaments: when someone accepted the application. The "
         "volunteer is told once the acceptance email is sent.",
     )
+    motivation = models.TextField(
+        "Why do you wish to be a volunteer for RoboCup?",
+        blank=True,
+        default="",
+        db_default="",
+        max_length=2000,
+        validators=[MaxLengthValidator(2000)],
+    )
+    about = models.TextField(
+        "About you",
+        blank=True,
+        default="",
+        db_default="",
+        max_length=2000,
+        validators=[MaxLengthValidator(2000)],
+        help_text="The statement from their profile when they applied.",
+    )
+    accommodation_support = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They ticked that they would like accommodation support.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -649,6 +675,12 @@ class Person(models.Model):
         self.league_type = keys[0] if keys else ""
         self.disciplines = ",".join(keys) if len(keys) > 1 else ""
 
+    def get_region_display(self) -> str:
+        """The home region as staff read it; Global stands for a country in none of the regions."""
+        if self.region == GLOBAL:
+            return NOT_LISTED
+        return REGIONS[self.region].name if self.region in REGIONS else self.region
+
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}"
@@ -678,9 +710,16 @@ class Person(models.Model):
         return {league.name.casefold(): league for league in self.tournament.leagues.all()}
 
     @property
+    def chosen_leagues(self) -> list:
+        """The leagues they would like to help with, from the shared lookup."""
+        if not self.preferred_groups:
+            return []
+        return [lg for lg in self.leagues_by_name.values() if str(lg.pk) in self.preferred_groups]
+
+    @property
     def wishes_general_only(self) -> bool:
         """With no :meth:`wished_sports`: no league committee decides (Ruling AM)."""
-        return bool(self.preferred_roles)
+        return bool(self.preferred_roles or self.preferred_groups)
 
     def wish_leagues(self, role_name: str | None = None, *, wishes=None) -> list:
         """The tournament's leagues their wishes name, best ranked first (only the wishes for
@@ -713,14 +752,17 @@ class Person(models.Model):
         return self.role_sports.get(wish["role_name"].casefold()) or ""
 
     def wished_sports(self, *, wishes=None) -> set[str]:
-        """The sports their application is for: those of the leagues their wishes name, of the
+        """The sports their application is for: those of the leagues they prefer (not with
+        ``wishes``, an earlier copy), those of the leagues their wishes name, of the
         roles of no league their wishes name (a Referee wish: soccer) and of their join link's
         disciplines. Empty when it names none: then any sport's committee decides it if it has
         no wishes, the organizers alone if it wishes only for roles of no sport (Ruling AM).
         ``wishes`` as in :meth:`wish_leagues`."""
+        chosen = self.chosen_leagues if wishes is None else []
         if wishes is None:
             wishes = self.preferred_roles
         sports = {league.league_type for league in self.wish_leagues(wishes=wishes)}
+        sports.update(league.league_type for league in chosen)
         for wish in wishes or []:
             if wish["league"]:
                 continue

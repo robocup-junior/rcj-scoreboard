@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+from django.utils.translation import gettext_lazy as _
+
 
 @dataclass(frozen=True)
 class Region:
@@ -21,8 +23,9 @@ class Region:
 
 
 # "Global" is for international events such as the RoboCup world championship.
+GLOBAL = "global"
 RCJ_REGIONS = (
-    Region("global", "Global"),
+    Region(GLOBAL, "Global"),
     Region("argentina", "Argentina", ("AR",)),
     Region("australia", "Australia", ("AU",)),
     Region("austria", "Austria", ("AT",)),
@@ -73,6 +76,24 @@ def region_for_country(code) -> str | None:
 def region_choices():
     # A callable, so model fields reference it and editing the list needs no migration.
     return [(region.slug, region.name) for region in RCJ_REGIONS]
+
+
+#: What a person picks whose country is in none of the regions, stored as Global.
+OWN_NOT_LISTED = _("My country is not listed")
+#: What staff read for a person whose home region is Global (:func:`home_region_choices`).
+NOT_LISTED = "Country not listed"
+
+
+def home_region_choices(choices, *, not_listed=OWN_NOT_LISTED):
+    """``choices`` of a region field for the region a person belongs to. Global, the region of
+    international tournaments, stands for a country in none of the regions: it comes last, worded
+    ``not_listed``. The blank choice stays."""
+    return [*regions_with_countries(choices), (GLOBAL, not_listed)]
+
+
+def regions_with_countries(choices):
+    """``choices`` of a region field without Global: nobody decides for "not listed"."""
+    return [(slug, name) for slug, name in choices if slug != GLOBAL]
 
 
 def timezone_regions(slugs):

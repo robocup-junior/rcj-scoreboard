@@ -42,12 +42,6 @@ SHORT = {TITLE: 120, LABEL: 300}
 CARDS = (
     ("your_email", _("Your email address"), ("email",)),
     (
-        "availability",
-        _("When you can help"),
-        ("availability_note", "travelling_with_team", "team_name", "staying_with_team"),
-    ),
-    ("tshirt", _("T-shirt"), ("tshirt_size",)),
-    (
         "about_you",
         _("About you"),
         (
@@ -58,22 +52,29 @@ CARDS = (
             "english_proficiency",
             "languages",
             "past_tournaments",
+            "tshirt_size",
             "dietary",
             "dietary_note",
             "other_limitations",
+            "about",
         ),
     ),
+    ("league", _("Where you would like to help"), ("preferred_groups",)),
     ("roles", _("Roles you would like"), ("wish_roles",)),
     ("referee_card", _("Refereeing"), CARD_FIELDS),
     ("review_counts", _("Documents you can review"), ()),
-    ("accommodation", _("Accommodation"), ("wants_bed", "bed_note")),
-    ("travel_times", _("Arrival and departure"), TRAVEL_TIMES),
     (
-        "registration",
-        _("Registration and visa"),
-        ("registration_support", "symposium_attending", "visa_letter"),
+        "availability",
+        _("When you can help"),
+        ("availability_note", "travelling_with_team", "team_name"),
     ),
-    ("anything_else", _("Anything else"), ("application_note",)),
+    ("travel_times", _("Travel plans"), (*TRAVEL_TIMES, "symposium_attending")),
+    (
+        "support",
+        _("Accommodation and visa support"),
+        ("accommodation_support", "visa_letter"),
+    ),
+    ("motivation", _("Why you volunteer"), ("motivation", "application_note")),
     ("your_data", _("Your data"), ()),
 )
 #: The page shows no label for these: the card's title says it.

@@ -27,9 +27,8 @@ from core.people.applications import OPEN, UNDECIDED, decidable_count
 from core.people.approval_models import ApprovalMode
 from core.people.approvers import loc_regions
 from core.people.models import Person
-from core.people.names import shown_role_name
+from core.people.profile import profile_of
 from core.people.role_edit import opens_roles_page
-from core.people.role_tokens import role_names
 from core.people.seats import JUDGE
 from core.people.visa_letters import to_send_count
 from core.people.visa_models import VisaLetter, VisaLettersBy
@@ -60,7 +59,6 @@ _EMPTY_NAV = {
     "nav_tournaments": [],
     "can_create_tournament": False,
     "display_name": None,
-    "role_label": None,
     "nav_tournament_leagues": [],
     # Called by the sidebar, for a site admin outside a tournament only.
     "nav_question_count": site_waiting_count,
@@ -139,15 +137,19 @@ def scoped_slug(request):
     return None
 
 
+def sidebar_name(user) -> str:
+    """The person's name when they keep a profile, else the email address they sign in with."""
+    name = user.get_full_name()
+    return name if name and profile_of(user) else user.email
+
+
 def _account_context(user, is_region_admin, request):
-    role_label = "site admin" if user.is_superuser else "region admin" if is_region_admin else None
     return {
         "nav_tournaments": list(
             tournaments_visible_to(user, request).order_by("-start_date", "name", "id")[:10]
         ),
         "can_create_tournament": user.is_superuser or is_region_admin,
-        "display_name": user.get_full_name() or user.email,
-        "role_label": role_label,
+        "display_name": sidebar_name(user),
     }
 
 
@@ -315,6 +317,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             "people_source",
             "approval_mode",
             "accommodation_enabled",
+            "visa_letters_offered",
             "visa_letters_by",
             "letters_left",
             "checkin_enabled",
@@ -331,6 +334,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         people_source,
         approval_mode,
         accommodation,
+        letters_offered,
         letters_by,
         letters_left,
         *on_site,
@@ -398,7 +402,8 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         application_count = decidable_count(user, slug, snapshot)
     letters_to_send = None
     if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps():
-        if international and letters_by == VisaLettersBy.ORGANIZERS:
+        # Only an international event has Cvent to send them.
+        if letters_offered and not (international and letters_by == VisaLettersBy.CVENT):
             letters_to_send = to_send_count(slug)
         elif letters_left:
             letters_to_send = 0  # letters from when the organizers sent them, to remove
@@ -474,18 +479,6 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         ctx["nav_low_role"] or ctx["nav_has_soccer"]
     )
     ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
-    if membership_role is not None:
-        ctx["role_label"] = membership_role  # tournament role outranks site/region labels
-    elif labels := snapshot.role_labels(
-        # Each role by the name it has here (organizers may rename the built-in ones).
-        role_names(slug) if snapshot.grants or snapshot.reviewed_sports else None
-    ):
-        # A referee who also holds a staff role is named as a referee too (W-25): the banner
-        # says "referee", so the account chip must not say only the staff role.
-        labels = ["Referee", *labels] if is_referee else labels
-        ctx["role_label"] = ", ".join(shown_role_name(label) for label in labels)
-    elif is_referee and not ctx.get("role_label"):
-        ctx["role_label"] = shown_role_name("Referee")
     return ctx, current_league, section
 
 

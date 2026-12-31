@@ -26,7 +26,7 @@ from core.people.names import shown_role
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.qualification_helpers import level_rows
-from core.tests.volunteer_form_helpers import sent, volunteer_url
+from core.tests.volunteer_form_helpers import sent, volunteer_url, with_profile
 from tests.helpers import unchanged_post
 
 pytestmark = pytest.mark.django_db
@@ -247,7 +247,9 @@ def test_a_volunteer_reads_german_and_the_stored_answers_do_not_change(client, w
         levels=["One", "Two"],
         translations=_de(**{"name": ("Lizenz", "Licence"), "level:Two": ("Zwei", "Two")}),
     )
-    client.force_login(UserFactory(first_name="Grace", last_name="Hopper", language="de"))
+    client.force_login(
+        with_profile(UserFactory(first_name="Grace", last_name="Hopper", language="de"))
+    )
 
     page = client.get(volunteer_url(written)).content.decode()
 

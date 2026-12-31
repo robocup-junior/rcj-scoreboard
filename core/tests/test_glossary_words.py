@@ -65,6 +65,9 @@ ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
     (r"^Deny$", ("templates/people/_approval_actions.html",)): (
         "the volunteer lead's word for the execs' decision, next to Accept"
     ),
+    (r"Enter your email to log in", ("templates/accounts/apply_start.html",)): (
+        "the volunteer lead's words for the first line a volunteer reads"
+    ),
 }
 
 USER_ATTRS = {

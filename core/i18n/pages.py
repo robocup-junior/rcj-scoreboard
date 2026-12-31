@@ -74,6 +74,8 @@ TEMPLATES = (
     "accounts/apply_confirm.html",
     "accounts/apply_invalid.html",
     "accounts/apply_sent.html",
+    "accounts/apply_start.html",
+    "people/_profile_line.html",
     "403.html",
     "403_csrf.html",
     "404.html",

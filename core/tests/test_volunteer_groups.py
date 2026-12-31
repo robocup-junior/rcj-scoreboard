@@ -5,11 +5,13 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.models import RoleAssignment
+from core.models import JoinLink, RoleAssignment
 from core.people.approval_models import ApprovalMode
 from core.people.groups import GENERAL, NONE, suggested_group
 from core.people.models import Person
-from core.people.service import permission_role
+from core.people.profile import VolunteerProfile
+from core.people.service import permission_role, referee_role
+from core.people.wish_groups import preferred_leagues
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -18,6 +20,8 @@ from core.tests.factories import (
     loc_member,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import SAID, TICK, volunteer_url, wishes
+from core.tests.volunteer_form_helpers import volunteer as volunteer
 from tests.helpers import decide_data, give_permission, make_caller
 
 S = Person.Status
@@ -92,6 +96,56 @@ def test_the_suggested_group_follows_the_best_wish_that_names_one(tournament, le
     leagues.append(LeagueFactory(tournament=tournament, name="Rescue Maze", league_type="rescue"))
     assert suggested(("Rescue helper", None)) == ""
     assert suggested(("Rescue helper", None), ("First aid", None)) == GENERAL
+
+
+@pytest.mark.django_db
+def test_the_leagues_are_asked_first_and_kept_and_roles_are_optional(
+    client, volunteer, public_tournament
+):
+    line = LeagueFactory(tournament=public_tournament, name="Rescue Line", league_type="rescue")
+    desk = RoleFactory(tournament=public_tournament, name="Registration desk")
+    judge = permission_role(public_tournament, "rescue.judge")
+    url, names = (
+        volunteer_url(public_tournament),
+        {**SAID, "first_name": "Grace", "last_name": "Hopper"},
+    )
+
+    page = client.get(url)
+    groups = page.context["form"].fields["wish_roles"].widget.groups
+    assert (groups[str(desk.pk)], groups[str(judge.pk)]) == (GENERAL, str(line.pk))
+
+    refused = client.post(url, {**names, **TICK, **wishes(judge)})
+    assert "preferred_groups" in refused.context["form"].errors, "a role does not stand in for it"
+
+    assert client.post(url, {**names, **TICK, "preferred_groups": line.pk}).status_code == 302
+    person = Person.objects.get(user=volunteer)
+    assert (person.preferred_groups, person.preferred_roles) == ([str(line.pk)], [])
+    assert person.wished_sports() == {"rescue"}, "the league alone sends it to its committee"
+    assert suggested_group(person, [line]) == str(line.pk)
+
+    def again(*groups):
+        token = client.get(url).context["form"]["token"].value()
+        data = {**names, **TICK, "token": token, "preferred_groups": groups}
+        assert client.post(url, data).status_code == 302
+
+    again(GENERAL)
+    person = Person.objects.get(user=volunteer)
+    assert person.preferred_groups == [GENERAL]
+    assert person.wished_sports() == set() and person.wishes_general_only
+
+    # Several may be chosen: every committee sees it, and the approver picks the group.
+    ball = LeagueFactory(tournament=public_tournament, name="Soccer Open", league_type="soccer")
+    again(line.pk, ball.pk, GENERAL)
+    person = Person.objects.get(user=volunteer)
+    assert person.wished_sports() == {"rescue", "soccer"}
+    assert preferred_leagues(person) == ["Rescue Line", "Soccer Open", "General Volunteers"]
+    assert suggested_group(person, [line, ball]) == ""
+
+    # A join link does not require the question, so there the answer can be taken back.
+    person.join_link = JoinLink.create_for(public_tournament, label="Helpers")
+    person.save()
+    again()
+    assert Person.objects.get(user=volunteer).preferred_groups == []
 
 
 @pytest.mark.django_db
@@ -299,3 +353,21 @@ def test_an_approver_reads_the_league_first_and_the_role_where_roles_are_given(t
         assert "Line judge" in full, url
         asked = full.partition("Asked for:")[2].partition("</div>")[0]
         assert ("Line judge" in asked) == (url != dashboard)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("scores", ["rescue.judge", "referee"])
+def test_only_a_role_used_signed_in_makes_an_account_for_someone_without_one(
+    host_client, tournament, league, line, scores
+):
+    group = league if scores == "referee" else line
+    person = _accepted(tournament, group_league=group, user=None, email="gus@example.test")
+    desk = RoleFactory(tournament=tournament, name="Desk")
+    _save(host_client, tournament, group.pk, person, roles=[desk.pk])
+    person.refresh_from_db()
+    assert _roles(person) == {"Desk"} and person.user is None
+    role = referee_role(tournament) if scores == "referee" else permission_role(tournament, scores)
+    _save(host_client, tournament, group.pk, person, roles=[desk.pk, role.pk])
+    person.refresh_from_db()
+    assert role.name in _roles(person) and person.user.email == "gus@example.test"
+    assert not VolunteerProfile.objects.exists()

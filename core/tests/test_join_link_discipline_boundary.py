@@ -8,7 +8,7 @@ from core.people.join_links import ensure_default_join_links
 from core.people.models import Person, in_discipline
 from core.people.service import referee_role
 from core.tests.join_link_discipline_boundary_helpers import setup_link
-from core.tests.volunteer_form_helpers import TICK
+from core.tests.volunteer_form_helpers import TICK, with_profile
 from soccer.models import Referee
 from tests.helpers import decide_data, held_keys, link_keys
 
@@ -50,6 +50,7 @@ def _follow_the_rendered_form(client, discipline, auto_approve, *, check_form=Fa
     tournament, league, host, link, user = setup_link(client, discipline, auto_approve)
     url = reverse("core:join_code", args=[link.code])
     if check_form:
+        with_profile(user)
         response = client.get(url)
         assert response.status_code == 200
         fields = response.context["form"].fields

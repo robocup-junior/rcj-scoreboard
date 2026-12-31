@@ -8,12 +8,18 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink, PrivacyNotice
-from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
+from core.people.consent import (
+    BUILT_IN_NOTICE,
+    confirmed_current,
+    current_notice,
+    record_answers,
+    save_notice,
+)
 from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
-from core.tests.volunteer_form_helpers import NEW_WORDS, TICK, sent, volunteer_url, wishes
+from core.tests.volunteer_form_helpers import NEW_WORDS, SAID, TICK, sent, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 
@@ -149,7 +155,7 @@ class TestLater:
             url, extra = reverse("core:join_code", args=[link.code]), {}
         else:
             url, extra = volunteer_url(public_tournament), wishes(runner)
-        names = {"first_name": "Grace", "last_name": "Hopper", **extra}
+        names = {**SAID, "first_name": "Grace", "last_name": "Hopper", **extra}
 
         refused = client.post(url, names)
         assert refused.status_code == 200
@@ -186,6 +192,16 @@ class TestNoticeText:
         # The site's saved text replaces the built-in one.
         save_notice(None, "The site's own words.", by=None)
         assert _form(client, public_tournament).notice.body == "The site's own words."
+
+    def test_a_new_built_in_text_replaces_the_one_someone_confirmed(self, tournament):
+        old = PrivacyNotice.objects.create(body="The built-in words before.", built_in=True)
+        person = make_applicant(tournament=tournament)
+        record_answers(person, notice=old)
+        assert current_notice(tournament).body == BUILT_IN_NOTICE
+        assert not confirmed_current(person, current_notice(tournament))
+        record_answers(person, notice=current_notice(tournament))
+        assert confirmed_current(person, current_notice(tournament))
+        assert PrivacyNotice.objects.filter(body=old.body).exists()
 
     @pytest.mark.sweep
     def test_the_built_in_text_kept_after_an_admins_text_does_not_replace_it(self, tournament):

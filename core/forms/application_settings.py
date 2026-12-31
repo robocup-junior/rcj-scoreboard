@@ -1,6 +1,7 @@
-"""Volunteer application settings: the kind of event, draft reminders, visa letters, the chat link
-and the On site switches (check-in, food vouchers).
+"""Volunteer application settings: the kind of event, draft reminders, visa letters, the
+Symposium, the chat link and the On site switches (check-in, food vouchers).
 
+Whether visa letters are offered at all is the admins' to say; who sends them is the organizers'.
 A draft reminder waits at least a day. Turning check-in on gives a tournament without check-in
 points a copy of the site's default points. The form's token (``core.concurrency.ModelForm``)
 keeps an older settings page from overwriting another organizer's change to these fields.
@@ -29,7 +30,9 @@ class ApplicationRulesForm(ModelForm):
             "approval_mode",
             "committees_accept",
             "draft_reminder_days",
+            "visa_letters_offered",
             "visa_letters_by",
+            "symposium_enabled",
             "volunteer_chat_url",
             "checkin_enabled",
             "vouchers_enabled",
@@ -39,10 +42,12 @@ class ApplicationRulesForm(ModelForm):
             "visa_letters_by": PickList(single=True, label="Who sends visa letters?"),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, admin: bool, **kwargs):
         super().__init__(*args, **kwargs)
+        if not admin:
+            del self.fields["visa_letters_offered"]
         if self.instance.approval_mode != ApprovalMode.INTERNATIONAL:
-            del self.fields["visa_letters_by"]  # only international tournaments ask
+            del self.fields["visa_letters_by"]  # only there can Cvent send them
         else:
             del self.fields["committees_accept"]  # their committees always choose
         for field in self.fields.values():

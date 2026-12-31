@@ -106,6 +106,19 @@ def test_team_badges_follow_the_filter_and_the_readers_contact_access(
     assert b"Private Name" not in response.content
 
 
+def test_a_volunteers_badge_names_their_group(host_client, tournament, league):
+    """Their league or General Volunteers; someone without a group has their sport."""
+    common = {"tournament": tournament, "first_name": "Ada", "league_type": "soccer"}
+    PersonFactory(**common, last_name="A", group_league=league)
+    PersonFactory(**common, last_name="B", general_volunteer=True)
+    PersonFactory(**common, last_name="C")
+    url = reverse("tournament:people", kwargs={"slug": tournament.slug})
+    shown = {
+        name: group for name, _role, group, _kind in faces(host_client.get(url, {"badges": 1}))
+    }
+    assert shown == {"Ada A": league.name, "Ada B": "General Volunteers", "Ada C": "Soccer"}
+
+
 def test_old_team_without_contacts_gets_a_mentor_or_write_in_badge(host_client, tournament, league):
     rename_kind(tournament.contact_kinds.get(key="mentor"), "Coach")
     TeamFactory(league=league, name="A", mentor_name="Jo")

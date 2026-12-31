@@ -88,14 +88,14 @@ def facet_a_tournament_without_t_shirts_has_no_t_shirt_step(client, volunteer, p
 def facet_another_tournaments_application_does_not_count(client, volunteer, public_tournament):
     make_applicant(user=volunteer, status="approved")  # a different tournament
     assert checklist(public_tournament, volunteer)[0]["state"] == "todo"
-    assert _checklist(client, public_tournament).context.get("rows") is None
+    assert _checklist(client, public_tournament).context.get("done") is None
 
 
 def facet_a_declined_applicant_has_no_checklist(client, volunteer, public_tournament):
     make_applicant(tournament=public_tournament, user=volunteer, status="declined")
     rows = {row["step"].key: row["state"] for row in checklist(public_tournament, volunteer)}
     assert rows["accepted"] == "closed"
-    assert _checklist(client, public_tournament).context.get("rows") is None
+    assert _checklist(client, public_tournament).context.get("done") is None
 
 
 def test_the_volunteer_checklist_follows_the_application(client, volunteer, public_tournament):

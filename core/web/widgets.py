@@ -351,6 +351,8 @@ class RankedPicker(forms.SelectMultiple):
         self.available_label = available_label
         self.picked_label = picked_label
         self.hints = {}
+        #: ``{value: "group group"}``: what a page script lists each choice for (blank: always).
+        self.groups = {}
 
     def value_from_datadict(self, data, files, name):
         prefix = f"{name}_"
@@ -378,6 +380,7 @@ class RankedPicker(forms.SelectMultiple):
                     "value": key,
                     "label": label,
                     "hint": self.hints.get(key, ""),
+                    "groups": self.groups.get(key, ""),
                     "id": f"{base_id}_{key}",
                     "order": len(items),
                 }

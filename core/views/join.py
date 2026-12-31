@@ -22,7 +22,7 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.dietary import DIETARY_FIELDS
-from core.forms.join import REGISTRATION_FIELDS, TRAVEL_FIELDS, JoinLinkForm, VolunteerForm
+from core.forms.join import SUPPORT_FIELDS, TRAVEL_FIELDS, JoinLinkForm, VolunteerForm
 from core.forms.qualification_fields import initial_values
 from core.forms.travel import TRAVEL_TIMES
 from core.i18n import content
@@ -35,7 +35,6 @@ from core.models import (
     TournamentMembership,
     normalize_join_code,
 )
-from core.people.accommodation import record_bed_request
 from core.people.applications import UNDECIDED, applicant_person, record_application
 from core.people.approval import Rejected
 from core.people.consent import earlier_answers, record_answers
@@ -50,13 +49,14 @@ from core.people.default_roles import (
 from core.people.join_links import forget_default
 from core.people.models import Person
 from core.people.names import shown_role_label
-from core.people.profile import keep_answers, profile_answers
+from core.people.profile import application_start, keep_answers, profile_with_names
 from core.people.service import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.people.slot_manager import NoJoinLinksMixin, slot_manager_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap, Sport
-from core.views.apply_confirm import hold_for_confirmation
-from core.web.nav import safe_next_url
+from core.views.apply_confirm import form_url, hold_for_confirmation
+from core.views.apply_start import start_page
+from core.web.nav import append_next, safe_next_url
 from soccer.models import Referee
 
 MISS_RATE = "20/h"
@@ -117,7 +117,10 @@ def stored_answers(person) -> dict:
     accepted volunteer's unticked box is saved as no."""
     names = (
         *DIETARY_FIELDS,
-        *REGISTRATION_FIELDS,
+        *SUPPORT_FIELDS,
+        "symposium_attending",
+        "about",
+        "motivation",
         *TRAVEL_FIELDS,
         *TRAVEL_TIMES,
         "region",
@@ -204,6 +207,12 @@ class JoinView(FormView):
                     "waitlisted": pending.status == Person.Status.WAITLISTED,
                 },
             )
+        if request.method == "GET" and not request.user.is_authenticated:
+            if "form" not in request.GET:
+                return start_page(request, self.tournament, join_link=self.link)
+        elif request.method == "GET" and self.own_person is None and not self.profile:
+            here = form_url(self.tournament, self.link)
+            return redirect(append_next(reverse("core:profile"), here))
         return super().dispatch(request, *args, **kwargs)
 
     def _is_limited(self, *, increment):
@@ -266,7 +275,7 @@ class JoinView(FormView):
     @cached_property
     def profile(self) -> dict:
         """The answers of the caller's profile, which a new application starts with."""
-        return profile_answers(self.request.user)
+        return application_start(self.request.user, self.tournament)
 
     def _my_matches(self):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
@@ -300,6 +309,9 @@ class JoinView(FormView):
             "join_link": self.link,
             "person": self.own_person,
             "signed_out": signed_out,
+            "profile": None
+            if self.own_person
+            else profile_with_names(self.request.user, self.profile),
         }
 
     def get_context_data(self, **kwargs):
@@ -327,10 +339,10 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
-                if tournament.people.filter(user=user, status__in=UNDECIDED).exists():
-                    # An application waits (a double submit, or one sent or held since the page
-                    # checked): it stays with its deciders, and not even an auto-approve link
-                    # accepts it past a hold. The page says it is waiting.
+                if (person := applicant_person(tournament, user)) and person.status in UNDECIDED:
+                    # An application waits (a double submit, or one sent since the page checked):
+                    # it stays with its deciders, and not even an auto-approve link accepts it.
+                    # The page says it is waiting.
                     return redirect("core:join_code", code=link.code)
                 if not form.check_application(tournament, user):
                     return self.render_to_response(self.get_context_data(form=form), status=409)
@@ -418,11 +430,11 @@ class JoinView(FormView):
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
             qualifications=form.qualification_values(),
+            preference=form.preference(),
         )
         record_answers(person, **form.consent_answers())
         if self.own_person is None:
-            keep_answers(self.request.user, form.cleaned_data)
-        record_bed_request(person, form.bed_request())
+            keep_answers(self.request.user, form.cleaned_data, day=self.tournament.start_date)
         self.availability_kept = getattr(person, "availability_kept", [])
         return person
 
@@ -456,8 +468,7 @@ class JoinView(FormView):
         )
         record_answers(person, **form.consent_answers())
         if self.own_person is None:
-            keep_answers(self.request.user, form.cleaned_data)
-        record_bed_request(person, form.bed_request())
+            keep_answers(self.request.user, form.cleaned_data, day=self.tournament.start_date)
         self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None
 

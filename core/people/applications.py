@@ -350,7 +350,7 @@ def add_group_picks(tournament, staff, people) -> list[Person]:
     """Give each of ``people`` (with their ``viewer``) what the Accept dialog needs:
     ``group_picks`` and ``group_pick``, the groups to pick from (:func:`group_options`) and the
     suggested one (``core.people.groups``); ``league_picks`` and ``league_pick``, the leagues an
-    organizer or the LOC can send the application to and the first one the person chose; ``role_warnings``, what the wished roles ask that the person falls short
+    organizer or the LOC can send the application to and the one the person chose (of several, the first in the list); ``role_warnings``, what the wished roles ask that the person falls short
     of; and ``block_picks``, the accommodation blocks to pick from."""
     leagues = list(tournament.leagues.all())
     options = cache(lambda seat: group_options(tournament, staff, seat, leagues))
@@ -385,18 +385,19 @@ DETAILS = (
     "dietary",
     "dietary_note",
     "other_limitations",
-    "registration_support",
     "symposium_attending",
     "visa_letter",
     "availability_note",
     "travelling_with_team",
     "team_name",
-    "staying_with_team",
     "arrival_at",
     "arrival_unknown",
     "departure_at",
     "departure_unknown",
     "application_note",
+    "about",
+    "motivation",
+    "accommodation_support",
 )
 #: The details an accepted volunteer clears by sending them empty; another empty one keeps what
 #: is stored.
@@ -407,7 +408,6 @@ CLEARED_WHEN_EMPTY = frozenset(
         "other_limitations",
         "availability_note",
         "team_name",
-        "staying_with_team",
         "arrival_at",
         "departure_at",
         "past_tournaments",
@@ -449,9 +449,12 @@ def record_application(
     referee_answers=None,
     availability=None,
     qualifications=None,
+    preference=None,
 ) -> Person:
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
+    ``preference`` is where they would like to help (``Person.preferred_groups``;
+    None: not asked, and what is stored stays).
     Found by account, then as an unlinked person with their e-mail (linked now), else created.
     ``wishes`` are the roles they wish for, best first (:func:`role_wish`: a wish of the referee
     role is the offer to referee). ``leagues`` are the leagues a join link that enlists referees
@@ -483,6 +486,7 @@ def record_application(
     committee.
     The caller holds the tournament lock.
     """
+    from core.people.accommodation import withdraw as withdraw_bed  # it imports this module
     from documents.review_offers import save_offers
 
     listed = False  # put on the waiting list now
@@ -507,6 +511,8 @@ def record_application(
                 "tournament, so it can't be sent again. Contact the organizers."
             )
         )
+    if preference is not None:
+        person.preferred_groups = list(preference)
     if person.status == Person.Status.APPROVED:
         before, note = _application_state(person), person.application_note
         if not person.application_decided:
@@ -562,6 +568,9 @@ def record_application(
     if join_link is not None or person.status != Person.Status.APPROVED:
         person.join_link = join_link  # an approved person's link stays when none is passed
     person.save()
+    if person.status != Person.Status.APPROVED and details.get("accommodation_support") is False:
+        # Asked for with an application of an earlier release; now they want none.
+        withdraw_bed(person)
     if listed:
         ApplicationDecision.objects.create(
             person=person, action=ApplicationDecision.Action.WAITLIST

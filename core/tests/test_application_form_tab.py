@@ -172,12 +172,12 @@ def test_changing_only_the_main_text_keeps_the_built_in_translation(organizer, t
     _save_text(organizer, tour, "card.about_you", tr_de_text="")
     assert "Who are you?" in german_preview()
     _save_text(organizer, tour, "card.about_you", text="You")  # an emptied box stays empty
-    assert "Über dich" not in german_preview()
+    assert "Über dich</h" not in german_preview()
 
     tour.form_texts.all().delete()
     _save_text(organizer, tour, "card.about_you", tr_de_text="")  # also under the built-in text
     _save_text(organizer, tour, "card.about_you", text="You")
-    assert "Über dich" not in german_preview()
+    assert "Über dich</h" not in german_preview()
 
 
 def test_a_text_the_database_cannot_store_is_refused(organizer, tour):
@@ -275,7 +275,7 @@ def test_an_unticked_role_is_not_offered_but_a_wish_for_it_stays(
     runner.refresh_from_db()
     keeper.refresh_from_db()
     assert (runner.on_volunteer_form, keeper.on_volunteer_form) == (False, True)
-    page = Client().get(volunteer_url(tour))
+    page = Client().get(volunteer_url(tour), {"form": "1"})
     names = re.sub(r"\s+", " ", str(page.context["form"]["wish_roles"]))
     assert "Timekeeper" in names and "Runner" not in names
     client.force_login(UserFactory())

@@ -25,7 +25,7 @@ from core.tests.factories import (
     UserFactory,
     make_applicant,
 )
-from core.tests.volunteer_form_helpers import TICK, wishes
+from core.tests.volunteer_form_helpers import TICK, wishes, with_profile
 from core.views import join as join_views
 from core.views.join import JoinView
 from soccer.models import Referee
@@ -71,7 +71,7 @@ def request_code(tournament):
 
 @pytest.fixture
 def joiner(client):
-    user = UserFactory(first_name="Grace", last_name="Hopper")
+    user = with_profile(UserFactory(first_name="Grace", last_name="Hopper"))
     client.force_login(user)
     return user
 
@@ -100,8 +100,8 @@ class TestEntryPage:
 
 class TestJoinPage:
     def test_the_page_opens_with_a_live_code_only(self, client, joiner, tournament, code):
-        """One scenario of the entry gates: a signed-out visitor gets the form with a sign-in link
-        (which carries the login hint), a lower-case code is made canonical, and a code that is
+        """One scenario of the entry gates: a signed-out visitor signs in first and comes back
+        (the login page carries a hint), a lower-case code is made canonical, and a code that is
         unknown, malformed, archived or switched off is a 404."""
         client.logout()
         hint = b"Sign in or register to join a tournament as a referee."
@@ -109,7 +109,7 @@ class TestJoinPage:
         sign_in = f"{reverse('accounts:login')}?next={quote(url)}"
         response = client.get(url)
         assert response.status_code == 200
-        assert f'href="{sign_in}"' in response.content.decode()
+        assert f'name="next" value="{url}"' in response.content.decode()
         assert hint in client.get(sign_in).content
         assert client.get(_join_url("ZZZZZZZZ")).status_code == 404
         assert hint not in client.get(reverse("accounts:login"), {"next": "/t/x/"}).content
@@ -180,7 +180,7 @@ class TestJoinPage:
         give_permission(UserFactory(), tournament, "soccer.inspector")
         html = client.get(_join_url(code)).content.decode()
         assert tournament.name in html
-        assert 'value="Grace"' in html and 'value="Hopper"' in html
+        assert "Grace Hopper" in html and 'name="first_name"' not in html  # from the profile
         # The checkbox says just the league; the heading already names the tournament.
         assert '<label class="form-check-label" for="id_leagues_0">Infrared</label>' in html
         # /join/ is not a tournament page: no nav counts or links that only members get.

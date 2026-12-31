@@ -64,7 +64,7 @@ def test_login_form_and_sent_page_render(client):
     form = client.get(LOGIN_URL).content
     assert b'name="email"' in form
     assert b"csrfmiddlewaretoken" in form
-    assert b"a sign-in link has been sent" in client.get(SENT_URL).content
+    assert b"sent a sign-in link to your email" in client.get(SENT_URL).content
 
 
 @pytest.mark.sweep

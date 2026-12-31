@@ -667,15 +667,6 @@ def save_request(
     return request, reopened
 
 
-def record_bed_request(person, asked: dict | None) -> None:
-    """What an application says about a bed: ``asked`` holds the nights and the note, is empty
-    for no bed, and None when the form did not ask (nothing changes)."""
-    if asked:
-        save_request(person, **asked)
-    elif asked is not None:
-        withdraw(person)
-
-
 def withdraw(person) -> bool:
     """``person`` needs no bed: their request and its proof are deleted. False: nothing to
     withdraw."""

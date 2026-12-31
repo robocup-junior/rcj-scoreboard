@@ -15,6 +15,7 @@ from core.people.retract import RetractRefused, request_retraction
 from core.tests.factories import UserFactory, make_applicant
 from core.tests.retract_helpers import make_volunteer, signed_in, soccer_match
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
+from core.tests.volunteer_form_helpers import with_profile
 from soccer.models import Match
 from tests.helpers import decide_data, make_caller
 
@@ -83,7 +84,7 @@ def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):
         request_retraction(person, "")
 
     # a person without an application has nothing to retract, and the form says what is kept
-    newcomer = UserFactory()
+    newcomer = with_profile(UserFactory())
     stranger = signed_in(newcomer)
     assert NOTICE in _html(_page(stranger, tour))
     assert stranger.post(_url(tour), {"reason": ""}).status_code == 302

@@ -7,7 +7,7 @@
 {% if sends %}
 <p class="small mb-2">Accepted volunteers who asked for a visa invitation letter. This page is here because the <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}#applications-rules">setting "Who sends visa letters?"</a> says that the organizers send them. {{ to_send }} to send.</p>
 {% else %}
-<p class="small mb-2">{% if international %}The organizers do not send the visa letters of this tournament. To send them here, choose "The organizers" under <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}#applications-rules">"Who sends visa letters?"</a>.{% else %}Only an international tournament sends visa letters.{% endif %}{% if rows %} These volunteers still have a letter uploaded before.{% endif %}</p>
+<p class="small mb-2">{% if offered %}The organizers do not send the visa letters of this tournament. To send them here, choose "The organizers" under <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}#applications-rules">"Who sends visa letters?"</a>.{% else %}Visa letters are switched off for this tournament.{% endif %}{% if rows %} These volunteers still have a letter uploaded before.{% endif %}</p>
 {% endif %}
 
 {% if rows %}

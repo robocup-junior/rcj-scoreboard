@@ -25,7 +25,6 @@ from core.i18n.content import other_languages
 from core.mail.volunteer_texts import Purpose, acceptance_mails, address, editable_text
 from core.mixins import RoleRequiredMixin
 from core.models import League
-from core.people.accommodation import night_words, request_of
 from core.people.applications import (
     APPLICATION_TABS,
     APPLICATIONS_LIST,
@@ -54,7 +53,7 @@ from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.todo import open_count
 from core.people.updates import change_line
 from core.people.wish_groups import preferred_leagues, wish_groups
-from core.regions import region_choices
+from core.regions import NOT_LISTED, home_region_choices, region_choices
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.scopes import staff_snapshot
 from core.views.application_decide import _ApplicationDeciderMixin
@@ -125,7 +124,10 @@ def is_international(tournament) -> bool:
 
 
 NOT_GIVEN = "none"
-REGION_CHOICES = {**dict(region_choices()), NOT_GIVEN: "Not given"}
+REGION_CHOICES = {
+    **dict(home_region_choices(region_choices(), not_listed=NOT_LISTED)),
+    NOT_GIVEN: "Not given",
+}
 AGE_GROUPS = {
     "under-18": "Under 18",
     "18-29": "18 to 29",
@@ -307,8 +309,6 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
             person.change_line = change_line(person, referee_reader=self.sees_referee_answers)
             person.review_offers_shown = offers.get(person.pk, [])
             person.preferred_leagues = preferred_leagues(person)
-            bed = request_of(person)
-            person.bed_nights = night_words(bed.nights, long=True) if bed else ""
             person.availability_lines = availability_lines(person.day_picks)
             person.referee_card = (
                 describe(person, answer_lookup)
@@ -359,6 +359,7 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
             international=is_international(self.tournament),
             committees_accept=committees_accept(self.tournament),
             **self._several(people),
+            sees_diet=organizer or on_loc(self.request.user, self.tournament),
             manages_volunteers=organizer,
             opens_groups=GroupRights(self.request.user, self.tournament, self.staff).opens,
             question_count=sum(person.open_enquiry is not None for person in people),

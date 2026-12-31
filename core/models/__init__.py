@@ -421,16 +421,20 @@ audit_register_site(
     mask_fields=[
         "gender",
         "region",
-        "age",
+        "birth_year",
         "english_proficiency",
         "languages",
         "past_tournaments",
         "tshirt_size",
+        "dietary",
+        "dietary_note",
+        "other_limitations",
+        "about",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )
 # A person's personal data (contact address, gender, region, age, country, English level, languages,
-# T-shirt size, dietary requirements, other limitations, the ID in the source system, the past tournaments they
+# T-shirt size, dietary and special requirements, the ID in the source system, the past tournaments they
 # have been to) and what they wrote (notes, preferences, wishes, application note, the referee
 # card's answers and the copies the deciders last decided on) is masked like a referee's notes:
 # the trail says it was set, changed or cleared, never what it says (#692). So the log keeps
@@ -442,6 +446,7 @@ audit_register(
         "email",
         "tshirt_size",
         "preferred_roles",
+        "preferred_groups",
         "past_tournaments",
         "gender",
         "age",
@@ -453,6 +458,8 @@ audit_register(
         "external_id",
         "languages",
         "application_note",
+        "motivation",
+        "about",
         "referee_answers",
         "referee_answers_decided",
         "application_decided",
@@ -465,6 +472,7 @@ audit_register(
         "travelling_with_team",
         "team_name",
         "visa_letter",
+        "accommodation_support",
         "staying_with_team",
         "arrival_at",
         "departure_at",

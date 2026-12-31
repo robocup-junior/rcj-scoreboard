@@ -1,22 +1,29 @@
 """The profile page (issue #848): what new applications start with, when an application writes
 back to it, and the filters by region and age."""
 
+import datetime
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from django.db import connection, transaction
+from django.test import Client
 from django.urls import reverse
 
-from core.models import Person
-from core.people.profile import VolunteerProfile, keep_answers, profile_answers
+from core.forms.referee_card import card_initial
+from core.models import JoinLink, Person
+from core.people.approvers import deciding_regions, loc_regions
+from core.people.drafts import save_draft
+from core.people.profile import VolunteerProfile, keep_answers, profile_answers, save_profile
 from core.tests.factories import (
+    LeagueFactory,
+    PersonFactory,
     RoleFactory,
     TournamentFactory,
     UserFactory,
     make_applicant,
 )
+from core.tests.volunteer_form_helpers import TICK, sent, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
-from core.tests.volunteer_form_helpers import sent, volunteer_url
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 
 pytestmark = pytest.mark.django_db
@@ -37,7 +44,7 @@ def test_someone_added_by_hand_is_pointed_to_their_profile(
 
 
 PAGE = "/profile/"
-ABOUT = {"gender": "female", "region": "austria", "age": "31", "languages": ["de"]}
+ABOUT = {"about": "I coach a team.", "gender": "female", "region": "austria", "languages": ["de"]}
 
 
 def _applications(client, tournament, **query):
@@ -48,9 +55,10 @@ def _applications(client, tournament, **query):
 
 
 def test_the_profile_is_saved_and_deleted(client, volunteer):
+    VolunteerProfile.objects.all().delete()
     assert not client.get(PAGE).context["has_profile"]
     names = {"first_name": "Ada", "last_name": "Lovelace"}
-    client.post(PAGE, {**names, **ABOUT, "email": "other@example.test"})
+    client.post(PAGE, {**names, **ABOUT, "birth_year": "1995", "email": "other@example.test"})
     email = volunteer.email
     volunteer.refresh_from_db()
     assert (volunteer.first_name, volunteer.last_name, volunteer.email) == (
@@ -59,17 +67,55 @@ def test_the_profile_is_saved_and_deleted(client, volunteer):
         email,
     )
     assert profile_answers(volunteer)["region"] == "austria"
-    assert profile_answers(volunteer)["age"] == 31
+    assert profile_answers(volunteer)["birth_year"] == 1995
     page = client.get(PAGE)
     assert page.context["has_profile"] and page.context["form"]["languages"].value() == ["de"]
 
-    client.post(PAGE, {**names, "age": "4"})  # too young to be an age: nothing is saved
-    assert profile_answers(volunteer)["age"] == 31
+    client.post(PAGE, {**names, "birth_year": "95"})  # not a year: nothing is saved
+    assert profile_answers(volunteer)["birth_year"] == 1995
 
     client.post(PAGE, {"delete": "1"})
     volunteer.refresh_from_db()
     assert not VolunteerProfile.objects.exists()
     assert volunteer.first_name == "Ada"
+
+
+def test_a_country_in_no_region_is_an_answer_that_no_loc_decides_for(client, volunteer):
+    """Stored as Global, which is also the region of international tournaments."""
+    event = TournamentFactory(
+        approval_mode="international", accept_volunteer_requests=True, is_public=True
+    )
+    group = event.approval_groups.create(name="LOC", region="global")  # from before
+    member = PersonFactory(tournament=event, user=UserFactory(), status="approved").user
+    group.members.create(user=member)
+    client.post(PAGE, {**ABOUT, "first_name": "Ada", "last_name": "Byron", "region": "global"})
+    form = client.get(volunteer_url(event)).context["form"]
+    rows = {str(question): answer for question, answer in form.profile_rows}
+    assert rows["Region"] == "My country is not listed"
+    assert rows["What other languages do you speak?"] == "German", "names, not codes"
+    person = make_applicant(tournament=event, user=volunteer, region="global")
+    assert person.get_region_display() == "Country not listed"
+    assert deciding_regions(event) == loc_regions(member, event) == frozenset()
+    card = card_initial(Person(referee_answers={"regions": ["global", "france"]}))
+    assert (card["home_region"], card["other_regions"]) == ("global", ["france"])
+
+
+@pytest.mark.parametrize("answer", ["", "vegan"])
+def test_the_dietary_questions_are_asked_until_they_were_answered_once(
+    client, volunteer, public_tournament, answer
+):
+    """A profile from before they were asked, or made where they are not, says nothing of them."""
+    public_tournament.asks_dietary = True
+    public_tournament.save()
+    role = RoleFactory(tournament=public_tournament, name="Runner")
+    url = volunteer_url(public_tournament)
+    asked = {"dietary", "dietary_note", "other_limitations"}
+    assert asked <= set(client.get(url).context["form"].fields)
+    typed = {**TICK, **wishes(role), "dietary": [answer] if answer else [], "dietary_note": ""}
+    assert client.post(url, typed).status_code == 302
+    Person.objects.all().delete()
+    assert not asked & set(client.get(url).context["form"].fields)
+    assert profile_answers(volunteer)["dietary"] == ([answer] if answer else [])
 
 
 @pytest.mark.parametrize("action", [{}, {"delete": "1"}])
@@ -106,34 +152,66 @@ def test_two_first_applications_at_once_both_keep_their_answers():
     assert profile_answers(user)["region"] == "france"
 
 
-@pytest.mark.parametrize("has_profile", [True, False])
-@pytest.mark.parametrize("retain", [True, False])
-def test_a_new_application_writes_back_when_it_may(
-    client, volunteer, public_tournament, has_profile, retain
+def _on_day(tournament, birth_year):
+    return tournament.start_date.year - birth_year
+
+
+@pytest.mark.parametrize("through_link", [False, True])
+def test_the_profile_comes_first_and_the_application_asks_only_the_rest(
+    client, volunteer, public_tournament, through_link
 ):
     role = RoleFactory(tournament=public_tournament, name="Runner")
-    if has_profile:
-        VolunteerProfile.objects.create(user=volunteer, region="germany", tshirt_size="m")
-    page = client.get(volunteer_url(public_tournament))
-    assert page.context["form"]["region"].value() == ("germany" if has_profile else "")
-    assert page.context["starts_profile"] is not has_profile
-    client.post(
-        volunteer_url(public_tournament),
-        sent(role, **ABOUT, **({"retain_data": "on"} if retain else {})),
-    )
-    assert Person.objects.get(user=volunteer).region == "austria"
-    kept = profile_answers(volunteer).get("region")
-    assert kept == ("austria" if has_profile or retain else None)
+    VolunteerProfile.objects.all().delete()
+    url = volunteer_url(public_tournament)
+    if through_link:
+        link = JoinLink.create_for(public_tournament, label="Helpers", roles=[role])
+        url = reverse("core:join_code", args=[link.code])
+    first = client.get(url)
+    assert first.status_code == 302 and first.url.startswith(PAGE)
+    page = client.get(first.url)
+    assert page.context["next_url"] == url and "your-data" not in page.content.decode()
+    names = {"first_name": "Ada", "last_name": "Byron"}
+    saved = client.post(PAGE, {**names, **ABOUT, "birth_year": "1995", "next": url})
+    assert saved.url == url
 
-    # Changing the sent application is about this tournament only, and so is the profile.
-    token = client.get(volunteer_url(public_tournament)).context["form"]["token"].value()
-    changed = {**ABOUT, "region": "france", "token": token}
+    form = client.get(url).context["form"]
+    assert not {"first_name", "last_name", "gender", "region", "languages"} & set(form.fields)
+    # The profile left these open: still asked, so the organizers get every answer they ask for.
+    assert {"english_proficiency", "tshirt_size", "dietary"} & set(form.fields) >= {
+        "english_proficiency",
+        "tshirt_size",
+    }
+    assert form["age"].value() == _on_day(public_tournament, 1995)
+
+    answers = {**TICK, **wishes(role), "age": "31", "tshirt_size": "m"}
+    response = client.post(url, answers)
+    assert response.status_code == 302, response.context["form"].errors
+    person = Person.objects.get(user=volunteer)
+    assert (person.first_name, person.region, person.languages) == ("Ada", "austria", "de")
+    assert (person.age, person.tshirt_size) == (31, "m")
+    # What was still open is kept for the next time; the year of birth is not corrected.
+    kept = profile_answers(volunteer)
+    assert (kept["tshirt_size"], kept["birth_year"], kept["region"]) == ("m", 1995, "austria")
+
+
+def test_a_sent_application_and_the_profile_do_not_change_each_other(
+    client, volunteer, public_tournament
+):
+    role = RoleFactory(tournament=public_tournament, name="Runner")
+    profile = VolunteerProfile.objects.get(user=volunteer)
+    profile.region = "austria"
+    profile.save()
+    client.post(volunteer_url(public_tournament), {**TICK, **wishes(role)})
+    form = client.get(volunteer_url(public_tournament)).context["form"]
+    assert form["region"].value() == "austria"  # the application's own copy, all of it
+    changed = {**ABOUT, "region": "france", "token": form["token"].value()}
     client.post(volunteer_url(public_tournament), sent(role, **changed))
     assert Person.objects.get(user=volunteer).region == "france"
-    assert profile_answers(volunteer).get("region") == kept
-    if kept:
-        client.post(PAGE, {"first_name": "Grace", "last_name": "Hopper", "region": "italy"})
-        assert Person.objects.get(user=volunteer).region == "france"
+    assert profile_answers(volunteer)["region"] == "austria"
+    client.post(
+        PAGE, {"first_name": "Grace", "last_name": "Hopper", "region": "italy", "about": "Me"}
+    )
+    assert Person.objects.get(user=volunteer).region == "france"
 
 
 def test_every_tournament_has_its_card_and_the_old_page_leads_to_it(
@@ -178,3 +256,53 @@ def test_the_applications_are_filtered_by_region_and_by_age(admin_client, public
     assert shown(age="under-18") == ["Annika"]
     assert shown(age="30-49") == ["Gisela"]
     assert shown(age="none") == ["Nobuko"]
+
+
+def test_a_draft_from_before_the_profile_takes_what_it_left_open(
+    client, volunteer, public_tournament
+):
+    """And a question left blank in a new application keeps its answer in the profile."""
+    role = RoleFactory(tournament=public_tournament, name="Runner")
+    save_draft(public_tournament, volunteer, {"region": "", "tshirt_size": "m"})
+    save_profile(volunteer, {"region": "austria", "languages": ["de"]})
+    form = client.get(volunteer_url(public_tournament)).context["form"]
+    assert "region" not in form.fields and form["tshirt_size"].value() == "m"
+    client.post(volunteer_url(public_tournament), {**TICK, **wishes(role), "region": ""})
+    assert Person.objects.get(user=volunteer).status == "applied"
+    assert profile_answers(volunteer)["region"] == "austria"
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_earlier_tournaments_follow_the_profile(
+    volunteer, tournament, host_client, client_for, deleted
+):
+    """Whoever reads the application sees the public ones, as long as the volunteer keeps their
+    profile; the volunteer sees all."""
+    before = tournament.start_date - datetime.timedelta(days=400)
+    dates = {"start_date": before, "end_date": before}
+    VolunteerProfile.objects.get_or_create(user=volunteer)
+    dates["is_public"] = True
+    helped, missed = TournamentFactory(name="Helped", **dates), TournamentFactory(**dates)
+    PersonFactory(tournament=helped, user=volunteer)
+    PersonFactory(tournament=missed, user=volunteer, status=Person.Status.WITHDRAWN)
+    private = TournamentFactory(name="Private", **{**dates, "is_public": False})
+    PersonFactory(tournament=private, user=volunteer)
+    tournament.committees_accept = True
+    tournament.save()
+    league = LeagueFactory(tournament=tournament, league_type="rescue")
+    make_applicant(tournament=tournament, user=volunteer, group_league=league)
+    own = Client()
+    own.force_login(volunteer)
+    page = own.get(PAGE)
+    assert [row.tournament for row in page.context["earlier"]] == [helped, private]
+    if deleted:
+        own.post(PAGE, {"delete": "1", "token": page.context["form"].initial["token"]})
+
+    def read(reader, tab):
+        url = reverse(f"tournament:{tab}", kwargs={"slug": tournament.slug})
+        [person] = reader.get(url).context["people"]
+        return [row.tournament for row in person.earlier_tournaments]
+
+    known = [] if deleted else [helped]
+    assert read(host_client, "applications_committee") == known
+    assert read(client_for("rescue.committee"), "applications") == known

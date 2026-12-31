@@ -1,11 +1,10 @@
-{# Sidebar account row: display_name / role_label from core.web.context_processors.nav. #}
+{% comment %}
+Sidebar account row: display_name from core.web.context_processors.nav (their name, or their email
+address without a saved profile). It opens the profile page.
+{% endcomment %}
 {% load i18n %}
-<div class="side-item">
-  <span class="icon">◉</span>
-  <span>{{ display_name }}{% if role_label %} · {{ role_label }}{% endif %}</span>
-</div>
 <a class="side-item{% if request.resolver_match.view_name == 'core:profile' %} active{% endif %}" href="{% url 'core:profile' %}">
-  <span class="icon" aria-hidden="true">◉</span><span>{% translate "Profile" %}</span>
+  <span class="icon" aria-hidden="true">◉</span><span>{{ display_name }}<span class="visually-hidden">, {% translate "Profile" %}</span></span>
 </a>
 <form method="post" action="{% url 'accounts:logout' %}" class="side-item side-logout-form">
   {% csrf_token %}

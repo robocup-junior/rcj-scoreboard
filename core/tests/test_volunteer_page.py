@@ -18,7 +18,7 @@ from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
 from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
-from core.tests.volunteer_form_helpers import sent, volunteer_url
+from core.tests.volunteer_form_helpers import confirmed, sent, volunteer_url
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 
 pytestmark = pytest.mark.django_db
@@ -40,8 +40,10 @@ def _url(tour, name, **kwargs):
 
 def _change(client, tour, *roles, **answers):
     """Send the page again as it is shown, with ``answers`` changed."""
-    token = client.get(volunteer_url(tour)).context["form"]["token"].value()
-    return client.post(volunteer_url(tour), sent(*roles, token=token, **answers))
+    form = client.get(volunteer_url(tour)).context["form"]
+    if shown := form.initial.get("preferred_groups"):
+        answers.setdefault("preferred_groups", shown)
+    return client.post(volunteer_url(tour), sent(*roles, token=form["token"].value(), **answers))
 
 
 def test_a_waiting_application_can_be_changed_and_keeps_its_place(
@@ -203,9 +205,9 @@ def test_a_stay_can_be_read_but_not_changed_after_the_archive(client, volunteer,
 
 
 def test_a_section_with_something_to_do_or_an_error_starts_open(client, volunteer, tour, runner):
-    make_applicant(tournament=tour, user=volunteer, status="applied", tshirt_size="")
+    confirmed(tour, volunteer, status="applied", tshirt_size="m")
     opened = client.get(volunteer_url(tour)).context["open_sections"]
-    assert "tshirt" in opened and "about-you" not in opened and "retract" not in opened
+    assert "about-you" not in opened and "retract" not in opened
 
     refused = _change(client, tour, runner, tshirt_size="l", first_name="")
     assert "about-you" in refused.context["open_sections"]

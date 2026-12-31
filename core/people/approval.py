@@ -35,6 +35,7 @@ from core.people.models import REFEREE_WISH, Person, Role
 from core.people.referee_answers import answered_leagues, keep_decided
 from core.people.role_rules import role_warnings
 from core.people.service import (
+    account_for_role,
     ensure_referee,
     give_role,
     referee_role,
@@ -108,6 +109,7 @@ def _sent(person) -> dict:
     return {
         **snapshot(person),
         "name": [person.first_name, person.last_name],
+        "preference": person.preferred_groups,
         "details": [getattr(person, name) for name in DETAILS],
         "referee": person.referee_answers or {},
         "join_link": _link(person.join_link),
@@ -431,6 +433,7 @@ def give_picked_roles(person, roles, *, by) -> list[Role]:
         return []
     newly = []
     for role in roles:
+        account_for_role(person, role)
         if role.is_referee and not role.league_id:
             # Every refereeing wish is a league they want (the ranks say no "can only"); a
             # Referee wish naming no league: every soccer league, as on Everyone.

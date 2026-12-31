@@ -597,7 +597,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
 | `!`  | Role requirement not met (`.role-mark`) |
 
 Two icons are drawn as inline SVG in the text colour, because their characters show as coloured
-emoji on some systems: the bed (asks for a bed) and the passport (needs a visa
+emoji on some systems: the bed (would like accommodation support) and the passport (needs a visa
 invitation letter), both `.support-icon` in `templates/people/_application_row.html`.
 
 ---

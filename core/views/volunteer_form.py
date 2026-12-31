@@ -36,7 +36,7 @@ from core.i18n import content
 from core.mail.volunteer_texts import received_mail, send_now
 from core.mixins import LoginRequiredVisibleMixin, refusing_late_archive
 from core.models import PendingToast
-from core.people.accommodation import may_ask, night_words, record_bed_request, request_of
+from core.people.accommodation import may_ask, request_of
 from core.people.applications import (
     DETAILS,
     UNDECIDED,
@@ -61,12 +61,14 @@ from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.groups import group_value, only_league, set_group
 from core.people.models import REFEREE_WISH, Person
 from core.people.names import shown_role, shown_role_name
-from core.people.profile import keep_answers, profile_answers
+from core.people.profile import application_start, keep_answers, profile_with_names
 from core.people.retract import can_retract, helped, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
 from core.people.updates import application_parts, record_change
-from core.views.apply_confirm import hold_for_confirmation
+from core.people.wish_groups import preferred_leagues
+from core.views.apply_confirm import form_url, hold_for_confirmation
+from core.views.apply_start import start_page
 from core.views.join import notify_hosts, qr_svg, stored_answers, warn_kept_days
 from core.views.volunteer_page import (
     bed_context,
@@ -74,6 +76,7 @@ from core.views.volunteer_page import (
     open_sections,
     section_facts,
 )
+from core.web.nav import append_next
 from documents.review_offers import offer_counts
 
 #: An application that can be changed: it waits, or it was accepted.
@@ -112,6 +115,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if not request.user.is_authenticated:
             if not self.tournament.accepts_volunteer_requests:
                 return self._render(status=404, closed=True)
+            if request.method == "GET" and "form" not in request.GET:
+                return start_page(request, self.tournament)
             # Past the sign-in gate of the mixins: anybody may fill the form in.
             return refusing_late_archive(request, partial(View.dispatch, self), *args, **kwargs)
         return super().dispatch(request, *args, **kwargs)
@@ -126,7 +131,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     @cached_property
     def profile(self) -> dict:
         """The answers of the caller's profile, which a new application starts with."""
-        return profile_answers(self.request.user)
+        return application_start(self.request.user, self.tournament)
 
     @cached_property
     def applicant(self) -> Person | None:
@@ -210,7 +215,20 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         return response
 
     def get(self, request, *args, **kwargs):
-        return self.show()
+        response = self._status_response()
+        if response is None and self._profile_comes_first():
+            response = redirect(append_next(reverse("core:profile"), form_url(self.tournament)))
+        return response or self.render_to_response(self.get_context_data())
+
+    def _profile_comes_first(self) -> bool:
+        """A new applicant fills in their profile once, then this form (which is why it is not
+        asked of someone with a draft from before they had one)."""
+        return (
+            self.request.user.is_authenticated
+            and self.applicant is None  # one an organizer added has answers here already
+            and not self.profile
+            and draft_for(self.tournament, self.request.user) is None
+        )
 
     def post(self, request, *args, **kwargs):
         response = self._status_response()
@@ -290,7 +308,23 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     def get_form_kwargs(self):
         kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
         signed_out = not self.request.user.is_authenticated
-        return {**kwargs, "person": self.applicant, "signed_out": signed_out}
+        return {
+            **kwargs,
+            "person": self.applicant,
+            "signed_out": signed_out,
+            "profile": self._profile_to_take(),
+        }
+
+    def _profile_to_take(self) -> dict | None:
+        """What a new application takes from the profile without asking: not what their draft
+        already answers, and nothing once they applied (the application keeps its own copy)."""
+        if self.applicant is not None or not self.profile:
+            return None
+        draft = draft_for(self.tournament, self.request.user)
+        # A question the draft left blank is no answer: the profile may have one by now.
+        typed = {name for name, value in draft.data.items() if value} if draft is not None else ()
+        answers = profile_with_names(self.request.user, self.profile)
+        return {name: value for name, value in answers.items() if name not in typed}
 
     def get_context_data(self, **kwargs):
         person = self.person
@@ -315,6 +349,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         )
         if kwargs.get("volunteer_request") is not None:
             kwargs["wishes"] = _wishes(kwargs["volunteer_request"])
+            kwargs["preferred_leagues"] = preferred_leagues(kwargs["volunteer_request"])
         if shown is not None and shown.status not in UNDECIDED:
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
@@ -339,7 +374,6 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         accepted), Retract; and that the form's sections fold (:meth:`render_to_response`
         says which start open, once the context has the form)."""
         rows = checklist(self.tournament, self.request.user)
-        bed = request_of(person)
         return {
             "sent_request": person,
             "waiting_request": person if person.status in UNDECIDED else None,
@@ -347,7 +381,6 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             "done": sum(row["state"] == DONE for row in rows),
             "folds": True,
             "said": section_facts(person, _wishes(person)),
-            "asked_nights": night_words(bed.nights, long=True) if bed else "",
             "bed_section": bed_context(self.tournament, person, self.bed_form),
             "retract_form": self.retract_form or RetractRequestForm(),
         }
@@ -383,9 +416,9 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             referee_answers=form.referee_answers(),
             availability=form.availability_picks(),
             qualifications=form.qualification_values(),
+            preference=form.preference(),
         )
         record_answers(person, **form.consent_answers())
-        record_bed_request(person, form.bed_request())
         return person
 
     def _says_the_same(self, form, earlier) -> bool:
@@ -430,7 +463,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 before = application_parts(earlier) if changing else None
                 person = self._record(form)
                 if earlier is None:
-                    keep_answers(user, form.cleaned_data)
+                    keep_answers(user, form.cleaned_data, day=tournament.start_date)
                 delete_draft(tournament, user)
                 if changing:
                     if record_change(person, before) and person.info_asked_at:
