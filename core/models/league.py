@@ -44,6 +44,8 @@ TIEBREAK_CRITERIA = {
     "goal_difference": gettext_noop("goal difference"),
     "goals_scored": gettext_noop("goals scored"),
     "head_to_head": gettext_noop("head-to-head"),
+    # The opponents' points added up (soccer.results.buchholz); in no default order.
+    "buchholz": gettext_noop("Buchholz (opponents' points)"),
 }
 TIEBREAK_ORDER_DEFAULT = ["goal_difference", "head_to_head"]
 

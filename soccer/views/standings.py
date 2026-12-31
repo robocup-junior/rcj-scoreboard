@@ -154,6 +154,10 @@ def _place(row):
 
 def _points_table(title, rows, qualifying=None):
     headers = ["Rank", "Team", "P", "W", "D", "L", "GF", "GA", "GD", "Pts"]
+    # Buchholz only when the league's tiebreak order uses it, as on the page.
+    with_buchholz = bool(rows) and rows[0].buchholz is not None
+    if with_buchholz:
+        headers.insert(-1, "BH")
     if qualifying is not None:
         headers.append("Qualified")
     body = []
@@ -168,6 +172,7 @@ def _points_table(title, rows, qualifying=None):
             str(row.goals_for),
             str(row.goals_against),
             str(row.goal_diff),
+            *([str(row.buchholz)] if with_buchholz else []),
             str(row.points),
         ]
         if qualifying is not None:

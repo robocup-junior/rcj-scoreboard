@@ -1,5 +1,10 @@
 # What changed
 
+## 2026-12-31
+
+### Added
+- **Standings** Buchholz is a new tiebreak criterion: the points of the opponents a team has played so far, added up. Drag it into a league's tiebreak order to use it; no league has it by default. The standings then show it in a BH column. A bye counts as an opponent with the team's own points, a forfeit counts like a played match, and a withdrawn opponent counts with its points plus a draw for each Swiss round played after its last match.
+
 ## 2026-12-30
 
 ### Added

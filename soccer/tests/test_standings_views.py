@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -118,6 +120,29 @@ def facet_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line(
     assert html.count('data-qualifies="true"') == 2
     assert html.count('data-qualifies="false"') == 3
     assert html.count('data-cut="true"') == 1
+
+
+def facet_buchholz_in_the_order_ranks_level_teams_and_shows_its_column(
+    linked, public_tournament, stage
+):
+    alpha, bravo, charlie, delta = entered_teams(stage, "Alpha", "Bravo", "Charlie", "Delta")
+    completed(stage, alpha, charlie, 1, 0)
+    completed(stage, bravo, delta, 5, 0)
+    completed(stage, charlie, delta, 1, 0)
+    # Three teams on 3 points. By goal difference Bravo (+5) leads Alpha (+1) and Charlie (0).
+    html = body(linked, stage)
+    assert html.index("Bravo") < html.index("Alpha") < html.index("Charlie")
+    assert "data-buchholz" not in html
+
+    # Buchholz first: Alpha and Charlie met opponents with 3 points, Bravo one with none.
+    stage.league.tiebreak_order = ["buchholz", "goal_difference"]
+    stage.league.save()
+    html = body(linked, stage)
+    assert html.index("Alpha") < html.index("Charlie") < html.index("Bravo") < html.index("Delta")
+    assert re.findall(r"<td[^>]*data-buchholz>(\d+)</td>", html) == ["3", "3", "0", "6"]
+    assert "Teams are ordered by points, Buchholz (opponents&#x27; points), then goal" in html
+    (table,) = pdf_tables(stage.league, stage, frozenset(), overall=False)
+    assert table.headers[-2:] == ["BH", "Pts"] and table.rows[0][-2:] == ["3", "3"]
 
 
 def facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage(
@@ -299,6 +324,7 @@ def test_the_stage_standings_part_2(
         facet_unknown_slug_signs_in_foreign_stage_404s_and_a_rescue_stage_is_refused,
         facet_the_full_page_says_nothing_is_published_then_shows_every_stage_table_and_each_stage_its_own,
         facet_ranked_rows_show_the_cap_note_the_tie_break_and_the_cut_line,
+        facet_buchholz_in_the_order_ranks_level_teams_and_shows_its_column,
         facet_groups_the_final_ranking_label_and_the_abbreviations_on_one_stage,
         facet_the_empty_standings_explain_themselves_for_each_state_of_the_stage,
         facet_knockout_without_results_keeps_the_empty_state,

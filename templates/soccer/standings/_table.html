@@ -1,14 +1,15 @@
-{# One ranked table. `cut` (optional CutInfo) marks qualifiers and the first row below the cut; `cut.second_after` adds a dotted line below the last place the "left out" stages take. #}
+{# One ranked table. `cut` (optional CutInfo) marks qualifiers and the first row below the cut; `cut.second_after` adds a dotted line below the last place the "left out" stages take. The BH column shows when the rows carry a Buchholz value, which is when the league's tiebreak order uses it. #}
 {% load i18n %}
 {% if rows %}
   {% translate "every tiebreak criterion" as every_criterion %}
+  {% if rows.0.buchholz is not None %}{% translate "BH" context "standings column" as bh %}{% endif %}
   <div class="table-wrap">
   <table class="table standings">
     <thead>
       <tr>
         <th style="width:48px">#</th><th>{% translate "Team" %}</th>
         <th class="num"><abbr title="{% translate "Played" %}">{% translate "P" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Won" %}">{% translate "W" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Drawn" %}">{% translate "D" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Lost" %}">{% translate "L" context "standings column" %}</abbr></th>
-        <th class="num"><abbr title="{% translate "Goals for" %}">{% translate "GF" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Goals against" %}">{% translate "GA" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Goal difference" %}">{% translate "GD" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Points" %}">{% translate "Pts" context "standings column" %}</abbr></th>
+        <th class="num"><abbr title="{% translate "Goals for" %}">{% translate "GF" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Goals against" %}">{% translate "GA" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Goal difference" %}">{% translate "GD" context "standings column" %}</abbr></th>{% if bh %}<th class="num"><abbr title="{% translate "Buchholz: the points of the team's opponents so far, added up" %}">{{ bh }}</abbr></th>{% endif %}<th class="num"><abbr title="{% translate "Points" %}">{% translate "Pts" context "standings column" %}</abbr></th>
         <th class="st-meta"></th>
       </tr>
     </thead>
@@ -31,13 +32,15 @@
           <td class="num st-stat">{{ row.goals_for }}</td>
           <td class="num st-stat">{{ row.goals_against }}</td>
           <td class="num st-stat">{{ row.goal_diff }}</td>
+          {% if bh %}<td class="num st-stat" data-buchholz>{{ row.buchholz }}</td>{% endif %}
           <td class="num st-pts" data-unit="{% translate "pts" context "after a number" %}">{{ row.points }}</td>
-          <td class="st-meta" aria-hidden="true">{% translate "P" context "standings column" %}{{ row.played }} · {{ row.won }}-{{ row.drawn }}-{{ row.lost }} · {% translate "GD" context "standings column" %} {{ row.goal_diff|stringformat:"+d" }}{% if row.resolved_by_fallback %} · {% translate "tie-break" %}{% endif %}</td>
+          <td class="st-meta" aria-hidden="true">{% translate "P" context "standings column" %}{{ row.played }} · {{ row.won }}-{{ row.drawn }}-{{ row.lost }} · {% translate "GD" context "standings column" %} {{ row.goal_diff|stringformat:"+d" }}{% if bh %} · {{ bh }} {{ row.buchholz }}{% endif %}{% if row.resolved_by_fallback %} · {% translate "tie-break" %}{% endif %}</td>
         </tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
+  {% if bh %}<p class="st-footnote text-muted small" data-buchholz-note>{% blocktranslate trimmed %}{{ bh }} is Buchholz: the points of the opponents a team has played so far, added up. A bye counts as an opponent with the team's own points.{% endblocktranslate %}</p>{% endif %}
   {% if cut and cut.decided_by %}<p class="st-footnote text-muted small" id="st-cut-note">{% blocktranslate trimmed with criterion=cut.decided_by %}Qualification line decided by {{ criterion }}.{% endblocktranslate %}</p>{% endif %}
 {% else %}
   <div class="panel-empty">{% translate "No standings to show." %}</div>

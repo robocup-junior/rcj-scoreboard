@@ -134,7 +134,7 @@ Open 2026 data is `soccer/tests/data/go2026_replay.json`; its slow test runs wit
 `RUN_SLOW_TESTS=1 uv run pytest soccer/tests/test_replay_catigoal.py`.
 
 Tiebreaks (#432): each league has an ordered `tiebreak_order` (goal difference, goals
-scored, head-to-head; default goal difference then head-to-head). CatiGoal used different
+scored, head-to-head, Buchholz; default goal difference then head-to-head). CatiGoal used different
 orders in different leagues, so a league entry in the replay JSON may carry
 `"tiebreak_order": [...]`; without it the default applies and the report lists the
 difference (German Open 1vs1 Lightweight: CatiGoal ranks the level top two by goals

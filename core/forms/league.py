@@ -300,7 +300,11 @@ class LeagueForm(ModelForm):
         help_text=(
             "How teams level on points are separated, in order. Drag criteria from the "
             "available box into the list (or remove all for points only). Teams still "
-            "level share the place."
+            "level share the place. Buchholz adds up the points of the opponents a team has "
+            "played so far in the stage. A bye counts as an opponent with the team's own "
+            "points, and a forfeit counts like a played match. A withdrawn opponent counts "
+            "with the points it has, plus a draw for each Swiss round played after its last "
+            "match."
         ),
     )
     rescue_subleague = rescue_subleague_field()
