@@ -7,7 +7,10 @@ who and when). Acknowledging a ``persistent`` item only marks it: it stays on th
 without messages, backups or disk space every tournament is affected. Any other item is hidden
 while every key in ``covers`` is acknowledged, so a new case of it (a new key) shows it again.
 Once a problem is solved its acknowledgement lapses (``lapse_solved``, run by the scheduler's
-pass), so the same problem comes back when it happens again.
+pass), so the same problem comes back when it happens again. Every key starts with the step of
+its kind (``disk_full:/backups``), so the pass asks only the providers of what is acknowledged.
+A provider may also name the keys this process cannot check (``unchecked(now)``, such as a
+disk the scheduler's container does not mount): their acknowledgements stay.
 
 Only site admins see these items: nobody else may learn about the disk, the backups or the mail
 server.
@@ -62,15 +65,24 @@ class SiteTask:
         return self.acked and not self.persistent
 
 
-def current_tasks(now: datetime) -> list[SiteTask]:
-    """Every item whose problem exists now, without acknowledgements. A provider builds no item
-    for a kind the site's rules switch off (``rules.on``)."""
+def _providers(steps=None):
+    """The provider modules; with ``steps``, only those with one of these kinds."""
+    modules = [import_module(path) for path in PROVIDERS]
+    if steps is None:
+        return modules
+    return [module for module in modules if {kind.step for kind in module.KINDS} & steps]
+
+
+def current_tasks(now: datetime, steps=None) -> list[SiteTask]:
+    """Every item whose problem exists now, without acknowledgements; with ``steps``, only from
+    the providers of those kinds. A provider builds no item for a kind the site's rules switch
+    off (``rules.on``)."""
     from core.setup.todo_rules import TodoRules
 
     site_rules = TodoRules.load(None)
     items = []
-    for path in PROVIDERS:
-        items.extend(import_module(path).tasks(now, site_rules))
+    for module in _providers(steps):
+        items.extend(module.tasks(now, site_rules))
     return items
 
 
@@ -102,7 +114,11 @@ def lapse_solved(now: datetime) -> int:
     rows = list(SiteTaskAck.objects.all())
     if not rows:
         return 0
-    open_keys = {key for item in current_tasks(now) for key in item.keys}
+    steps = {row.key.split(":", 1)[0] for row in rows}
+    open_keys = {key for item in current_tasks(now, steps) for key in item.keys}
+    for module in _providers(steps):
+        if hasattr(module, "unchecked"):
+            open_keys |= module.unchecked(now)
     solved = [row for row in rows if row.key not in open_keys]
     with audit_context(additional_data={"reason": "The problem is solved."}):
         for row in solved:

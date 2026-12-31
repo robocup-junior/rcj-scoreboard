@@ -32,7 +32,7 @@ def _only_this_provider(monkeypatch):
     todo_rules.kinds.cache_clear()
 
 
-def _task(key="disk", persistent=False, covers=()):
+def _task(key="fake:disk", persistent=False, covers=()):
     return SiteTask(
         key=key,
         title=f"Problem {key}",
@@ -45,6 +45,11 @@ def _task(key="disk", persistent=False, covers=()):
     )
 
 
+def _ack(client, item, route="core:site_task_ack"):
+    """The Acknowledge (or Undo) of ``item`` as the page shows it."""
+    return client.post(reverse(route), {"key": item.key, "case": list(item.keys)})
+
+
 def _home(client):
     # From inside the site, so the start page does not send the caller to their landing page.
     return get_home(client)
@@ -52,15 +57,15 @@ def _home(client):
 
 def test_only_site_admins_see_the_site_tasks(client, admin_client, user):
     OPEN.append(_task())
-    assert 'data-site-task="disk"' in _home(admin_client).content.decode()
+    assert 'data-site-task="fake:disk"' in _home(admin_client).content.decode()
     client.force_login(user)
-    assert 'data-site-task="disk"' not in _home(client).content.decode()
+    assert 'data-site-task="fake:disk"' not in _home(client).content.decode()
 
 
 @pytest.mark.parametrize("persistent", [True, False])
 def test_acknowledging_marks_a_persistent_task_and_hides_any_other(admin_client, persistent):
     OPEN.append(_task(persistent=persistent))
-    admin_client.post(reverse("core:site_task_ack"), {"key": "disk"})
+    _ack(admin_client, OPEN[0])
 
     (item,) = site_tasks(timezone.now())
     assert item.acked_by == "admin@example.test" and item.acked
@@ -68,30 +73,33 @@ def test_acknowledging_marks_a_persistent_task_and_hides_any_other(admin_client,
     page = _home(admin_client).content.decode()
     assert ("data-site-tasks-hidden" in page) is not persistent
 
-    admin_client.post(reverse("core:site_task_undo"), {"key": "disk"})
+    _ack(admin_client, OPEN[0], "core:site_task_undo")
     assert not SiteTaskAck.objects.exists()
 
 
-def test_a_new_case_brings_a_hidden_task_back(admin_client):
-    OPEN.append(_task("questions", covers=("question:1",)))
-    admin_client.post(reverse("core:site_task_ack"), {"key": "questions"})
+def test_a_new_case_brings_a_hidden_task_back_and_is_not_acknowledged_unseen(admin_client):
+    shown = _task("fake", covers=("fake:1",))
+    OPEN.append(shown)
+    _ack(admin_client, shown)
     assert site_tasks(timezone.now())[0].hidden
 
-    OPEN[0] = _task("questions", covers=("question:1", "question:2"))
+    OPEN[0] = _task("fake", covers=("fake:1", "fake:2"))
     assert not site_tasks(timezone.now())[0].hidden
+    _ack(admin_client, shown)  # a page loaded before the second case
+    assert not SiteTaskAck.objects.filter(key="fake:2").exists()
 
 
 def test_the_acknowledgement_of_a_solved_problem_lapses(admin_client):
-    OPEN.extend([_task("disk"), _task("mail")])
-    for key in ("disk", "mail"):
-        admin_client.post(reverse("core:site_task_ack"), {"key": key})
+    OPEN.extend([_task("fake:disk"), _task("fake:mail")])
+    for item in OPEN:
+        _ack(admin_client, item)
 
     OPEN.pop()  # the mail problem is solved
     assert lapse_solved(timezone.now()) == 1
-    assert list(SiteTaskAck.objects.values_list("key", flat=True)) == ["disk"]
+    assert list(SiteTaskAck.objects.values_list("key", flat=True)) == ["fake:disk"]
 
-    OPEN.append(_task("mail"))  # and happens again
-    assert not next(item for item in site_tasks(timezone.now()) if item.key == "mail").acked
+    OPEN.append(_task("fake:mail"))  # and happens again
+    assert not next(item for item in site_tasks(timezone.now()) if item.key == "fake:mail").acked
 
 
 def test_a_kind_switched_off_by_the_site_admins_builds_no_item():

@@ -3,13 +3,15 @@ sending is switched off while a tournament runs. See :mod:`core.site_tasks`."""
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.conf import settings
 from django.db.models import Q
 from django.db.models.functions import Coalesce
 from django.urls import reverse
 
-from core.management.commands.backup_nightly import tournament_requested
-from core.models import NotifierStatus, OutboundEmail, SiteSettings
+from core.models import NotifierStatus, OutboundEmail, SiteSettings, Tournament
+from core.models.hours import tournament_tz
 from core.notifications.models import base_url_missing_in_production
 from core.setup.todo_rules import TodoKind
 from core.site_tasks import SiteTask
@@ -47,7 +49,7 @@ def tasks(now, rules) -> list[SiteTask]:
                 level="danger",
             )
         )
-    if rules.on("mail_refused") and _mail_refused(rules.limit("mail_refused")):
+    if rules.on("mail_refused") and _mail_refused(rules.limit("mail_refused"), now):
         count = rules.limit("mail_refused")
         items.append(
             SiteTask(
@@ -83,7 +85,11 @@ def _scheduler_problem(now) -> str:
     return status.health_problem(now)
 
 
-def _mail_refused(limit: int) -> bool:
+#: How far back the mail server's answers count.
+RECENT = timedelta(days=7)
+
+
+def _mail_refused(limit: int, now) -> bool:
     """The newest ``limit`` send attempts all failed. A row records its latest attempt: claimed
     (``claimed_at``) or sent inline when it was created, and failed when it ended in error or
     waits for a retry. Its order puts a message sent since the first failure among the newest,
@@ -94,8 +100,10 @@ def _mail_refused(limit: int) -> bool:
     Status = OutboundEmail.Status
     failed = Q(status=Status.ERROR) | Q(status=Status.QUEUED, attempts__gt=0)
     sent = Q(status__in=(Status.SENT, Status.OPENED, Status.CLICKED))
+    # Only the last week's messages: no scan of the whole history, and an old refusal followed
+    # by a quiet week is no evidence that the server refuses now.
     newest = (
-        OutboundEmail.objects.filter(failed | sent)
+        OutboundEmail.objects.filter(failed | sent, created_at__gte=now - RECENT)
         .annotate(tried=Coalesce("claimed_at", "created_at"))
         .order_by("-tried", "-id")
         .values_list("status", flat=True)[:limit]
@@ -105,11 +113,28 @@ def _mail_refused(limit: int) -> bool:
 
 
 def _sending_off_while_running(now) -> bool:
-    """Sending is off for the whole site while messages wait and a tournament runs (the window
-    the backups use). A test copy sends nothing anyway, so it stays silent."""
+    """Sending is off for the whole site while messages wait and a tournament runs: today, in
+    its own zone, is one of its days. A test copy sends nothing anyway, so it stays silent."""
     return (
         not settings.MAIL_TEST_MODE
         and not SiteSettings.sends_mail()
         and OutboundEmail.objects.filter(status=OutboundEmail.Status.QUEUED).exists()
-        and tournament_requested(now)
+        and _a_tournament_runs(now)
+    )
+
+
+def _a_tournament_runs(now) -> bool:
+    """A tournament that is not archived has today as one of its days, in its own zone. The
+    query keeps the tournaments whose days are near today in any zone (a day either side)."""
+    today = now.date()
+    near = Tournament.objects.filter(
+        is_archived=False,
+        start_date__lte=today + timedelta(days=1),
+        end_date__gte=today - timedelta(days=1),
+    )
+    return any(
+        tournament.start_date
+        <= now.astimezone(tournament_tz(tournament)).date()
+        <= tournament.end_date
+        for tournament in near
     )

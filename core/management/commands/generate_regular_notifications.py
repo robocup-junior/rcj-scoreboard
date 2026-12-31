@@ -91,18 +91,28 @@ def run_timed_work(tournament_id, now) -> bool:
 
 def _count_failure(tournament_id, now, failed_step: str) -> None:
     """Count a run with a failed step into the tournament's streak, or end the streak after a run
-    where every step worked. Outside the steps' transactions, so a step's rollback keeps it."""
-    if not failed_step:
-        TimedWorkStreak.objects.filter(tournament_id=tournament_id).delete()
-        return
-    _, created = TimedWorkStreak.objects.get_or_create(
-        tournament_id=tournament_id,
-        defaults={"started_at": now, "last_failed_at": now, "last_step": failed_step},
-    )
-    if not created:
-        TimedWorkStreak.objects.filter(tournament_id=tournament_id).update(
-            failed_runs=F("failed_runs") + 1, last_failed_at=now, last_step=failed_step
-        )
+    where every step worked. Outside the steps' transactions, so a step's rollback keeps it, and
+    under the tournament's lock, so a "Run now" and the scheduler's run take turns. A failure
+    to count is logged and stops nothing."""
+    try:
+        with transaction.atomic():
+            lock_tournament(tournament_id)
+            if not failed_step:
+                for streak in TimedWorkStreak.objects.filter(tournament_id=tournament_id):
+                    streak.delete()  # its end reaches the tournament's Activity
+                return
+            _, created = TimedWorkStreak.objects.get_or_create(
+                tournament_id=tournament_id,
+                defaults={"started_at": now, "last_failed_at": now, "last_step": failed_step},
+            )
+            if not created:
+                TimedWorkStreak.objects.filter(tournament_id=tournament_id).update(
+                    failed_runs=F("failed_runs") + 1, last_failed_at=now, last_step=failed_step
+                )
+    except TournamentArchived:
+        return  # archived meanwhile: read-only, and its streak no longer counts
+    except Exception:
+        logger.exception("Counting the timed work of tournament %s failed", tournament_id)
 
 
 class Command(BaseCommand):

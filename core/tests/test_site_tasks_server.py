@@ -5,13 +5,12 @@ import shutil
 from datetime import timedelta
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from core.backups.models import BackupRun
 from core.management.commands import backup_nightly
 from core.site_tasks import server
-from tests.helpers import site_rules
+from tests.helpers import get_home, site_rules
 
 pytestmark = pytest.mark.django_db
 
@@ -40,7 +39,7 @@ def _daily(**ago):
 def test_a_daily_backup_missed_shows_on_the_start_page(admin_client, hours, shown):
     # Replaces the start page's own backup line.
     _daily(hours=hours)
-    page = admin_client.get(reverse("core:home"), HTTP_REFERER="http://testserver/")
+    page = get_home(admin_client)
     assert ('data-site-task="backups_late"' in page.content.decode()) is shown
 
 
@@ -49,6 +48,8 @@ def test_a_daily_backup_missed_shows_on_the_start_page(admin_client, hours, show
 def test_no_backup_ever_counts_only_on_the_real_server(settings, test_copy, keys):
     settings.MAIL_TEST_MODE = test_copy
     assert _keys() == keys
+    BackupRun.objects.create(kind="daily", status="error", started_at=timezone.now())
+    assert _keys() == keys  # a failed run is no backup
     _daily(hours=1)
     assert _keys() == []
 
@@ -57,9 +58,7 @@ def test_no_backup_ever_counts_only_on_the_real_server(settings, test_copy, keys
 def test_backups_switched_off_build_no_item(settings, monkeypatch):
     settings.MAIL_TEST_MODE = False
     _daily(hours=27)
-    rules = _rules()
-    del rules.kinds["backups_late"]
-    assert server.tasks(timezone.now(), rules) == []
+    assert server.tasks(timezone.now(), site_rules("backups_late")) == []
 
 
 @pytest.mark.parametrize(
@@ -84,3 +83,14 @@ def test_a_missing_backup_directory_is_skipped(settings, monkeypatch, tmp_path):
     monkeypatch.setattr(backup_nightly, "DIRECTORY", tmp_path / "missing")
     monkeypatch.setattr(shutil, "disk_usage", lambda path: shutil._ntuple_diskusage(100, 99, 1))
     assert _keys() == [f"disk_full:{tmp_path}"]
+
+
+def test_a_disk_this_process_cannot_see_keeps_its_acknowledgement(monkeypatch, tmp_path):
+    """The scheduler's container may not mount the backup directory the web pages see."""
+    from core.models import SiteTaskAck
+    from core.site_tasks import lapse_solved
+
+    missing = tmp_path / "backups"
+    monkeypatch.setattr(backup_nightly, "DIRECTORY", missing)
+    SiteTaskAck.objects.create(key=f"disk_full:{missing}")
+    assert lapse_solved(timezone.now()) == 0

@@ -58,10 +58,11 @@ def _question_item(now, rules) -> list[SiteTask]:
     waiting = with_waiting_since(awaiting_reply(without_tournament())).filter(
         waiting_since__lt=now - limit
     )
-    pks = sorted(waiting.values_list("pk", flat=True))
-    if not pks:
+    # A question that waits again (answered, then asked again) is a new case.
+    cases = sorted(waiting.values_list("pk", "waiting_since"))
+    if not cases:
         return []
-    count = len(pks)
+    count = len(cases)
     minutes = int(limit.total_seconds() // 60)
     return [
         SiteTask(
@@ -73,7 +74,7 @@ def _question_item(now, rules) -> list[SiteTask]:
             action="Answer them or hand them to a tournament.",
             url=reverse("core:question_list"),
             link_text="Questions",
-            covers=tuple(f"{QUESTION}:{pk}" for pk in pks),
+            covers=tuple(f"{QUESTION}:{pk}:{since.isoformat()}" for pk, since in cases),
         )
     ]
 

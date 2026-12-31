@@ -68,7 +68,9 @@ def test_orphan_question_after_limit(waited, shown):
     enquiry = _question()
     items = tournaments.tasks(_after(enquiry, waited), site_rules())
     if shown:
-        assert [item.covers for item in items] == [(f"orphan_question:{enquiry.pk}",)]
+        assert [item.covers for item in items] == [
+            (f"orphan_question:{enquiry.pk}:{enquiry.created_at.isoformat()}",)
+        ]
     else:
         assert items == []
 
@@ -91,7 +93,7 @@ def test_orphan_question_not_waiting(tournament, fields):
 def test_orphan_question_covers_each_question():
     first, second = _question(), _question()
     [item] = tournaments.tasks(_after(second, 7200), site_rules())
-    assert set(item.covers) == {f"orphan_question:{first.pk}", f"orphan_question:{second.pk}"}
+    assert [key.split(":")[1] for key in item.covers] == [str(first.pk), str(second.pk)]
 
 
 def test_orphan_question_switched_off():

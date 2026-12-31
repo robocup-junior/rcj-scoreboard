@@ -13,7 +13,7 @@ from pathlib import Path
 from django.conf import settings
 from django.urls import reverse
 
-from core.backups.health import current_health
+from core.backups.health import current_health, last_good_runs
 from core.management.commands import backup_nightly
 from core.setup.todo_rules import TodoKind
 from core.site_tasks import SiteTask
@@ -48,6 +48,21 @@ def tasks(now, rules):
 def _backups(now, rules):
     health = current_health(now)
     url = reverse("core:backup_status")
+    # No successful backup at all, also when some runs failed. A test copy (without
+    # RCJ_PRODUCTION=1, which is also what turns mail test mode off) has no backup cron job, so
+    # it stays silent there.
+    if rules.on("backups_never") and not settings.MAIL_TEST_MODE and not last_good_runs():
+        return [
+            SiteTask(
+                key="backups_never",
+                title="No backup has ever run on this server.",
+                action="Install the backup cron job (docs/runbook-restore.md) and run a first backup.",
+                url=url,
+                link_text="Backups",
+                persistent=True,
+                level="danger",
+            )
+        ]
     if health.level == "danger" and rules.on("backups_late"):
         return [
             SiteTask(
@@ -60,28 +75,24 @@ def _backups(now, rules):
                 level="danger",
             )
         ]
-    # "warn" is the one case of no run at all. A test copy (without RCJ_PRODUCTION=1, which is
-    # also what turns mail test mode off) has no backup cron job, so it stays silent.
-    if health.level == "warn" and rules.on("backups_never") and not settings.MAIL_TEST_MODE:
-        return [
-            SiteTask(
-                key="backups_never",
-                title="No backup has ever run on this server.",
-                action="Install the backup cron job (docs/runbook-restore.md) and run a first backup.",
-                url=url,
-                link_text="Backups",
-                persistent=True,
-                level="danger",
-            )
-        ]
     return []
+
+
+def _paths():
+    return (Path(settings.MEDIA_ROOT), backup_nightly.DIRECTORY)
+
+
+def unchecked(now) -> set[str]:
+    """The disks this process cannot see: the scheduler's container may not mount the backup
+    directory, so its pass must not take a disk alarm the web pages show for solved."""
+    return {f"disk_full:{path}" for path in _paths() if not path.exists()}
 
 
 def _disks(limit):
     """One item per disk with less than ``limit`` percent free, named by the first path on it."""
     items = []
     seen = set()
-    for path in (Path(settings.MEDIA_ROOT), backup_nightly.DIRECTORY):
+    for path in _paths():
         try:
             device = os.stat(path).st_dev
         except FileNotFoundError:

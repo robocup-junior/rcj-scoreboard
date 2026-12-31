@@ -9,6 +9,7 @@
   <form method="post" action="{% if item.acked %}{% url 'core:site_task_undo' %}{% else %}{% url 'core:site_task_ack' %}{% endif %}" class="home-task-more">
     {% csrf_token %}
     <input type="hidden" name="key" value="{{ item.key }}">
+    {% for case in item.keys %}<input type="hidden" name="case" value="{{ case }}">{% endfor %}
     {% if item.acked %}
       <button type="submit" class="btn btn-sm btn-link" title="Show it to every site admin as not yet seen">Undo</button>
     {% else %}

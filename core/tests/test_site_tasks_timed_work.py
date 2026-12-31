@@ -39,7 +39,7 @@ def test_the_item_appears_at_the_limit_of_failed_runs_in_a_row(
 ):
     start = timezone.now()
     _runs(monkeypatch, tournament, start, failed)
-    expected = [f"timed_work:{tournament.pk}:{start.isoformat()}"] if shown else []
+    expected = [f"timed_work_failing:{tournament.pk}:{start.isoformat()}"] if shown else []
     assert _keys(start + failed * RUN) == expected
 
 

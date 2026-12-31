@@ -9,12 +9,11 @@ messages page, which tries again at once.
 
 from __future__ import annotations
 
-import datetime
-
 from django.urls import reverse
 from django.utils.dateformat import format as date_format
 
 from core.models import TimedWorkStreak
+from core.models.hours import tournament_tz
 from core.setup.todo_rules import TodoKind
 from core.site_tasks import SiteTask
 
@@ -45,13 +44,13 @@ def tasks(now, rules) -> list[SiteTask]:
     url = reverse("core:mail_sending")
     return [
         SiteTask(
-            key=f"timed_work:{streak.tournament_id}:{streak.started_at.isoformat()}",
+            key=f"timed_work_failing:{streak.tournament_id}:{streak.started_at.isoformat()}",
             title=(
                 f"The timed work for {streak.tournament.name} failed {streak.failed_runs} runs "
                 f"in a row, last at the step \u201c{streak.last_step}\u201d."
             ),
             action=(
-                f"Failing since {_utc(streak.started_at)}: read the error in the server log "
+                f"Failing since {_in_zone(streak)}: read the error in the server log "
                 f"(\u201cTimed work failed for tournament {streak.tournament_id}\u201d), fix it, "
                 "then try again with Run now."
             ),
@@ -62,5 +61,7 @@ def tasks(now, rules) -> list[SiteTask]:
     ]
 
 
-def _utc(moment) -> str:
-    return f"{date_format(moment.astimezone(datetime.UTC), 'j M H:i')} UTC"
+def _in_zone(streak) -> str:
+    """When the streak started, in the tournament's zone, which it names."""
+    moment = streak.started_at.astimezone(tournament_tz(streak.tournament))
+    return date_format(moment, "D j M H:i T")
