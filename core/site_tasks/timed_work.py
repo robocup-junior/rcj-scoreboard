@@ -1,7 +1,64 @@
-"""Site tasks: see core.site_tasks."""
+"""Site tasks about the timed volunteer work (``generate_regular_notifications``): one tournament's
+runs keep failing at a step. See :mod:`core.site_tasks`.
 
-KINDS = ()
+The command counts the failed runs in a row of each tournament (``core.TimedWorkStreak``); the
+scheduler's runs and "Run now" count alike, and a run where every step worked ends the count. The
+error itself is only in the server log, so the item points there and to "Run now" on the Sending
+messages page, which tries again at once.
+"""
+
+from __future__ import annotations
+
+import datetime
+
+from django.urls import reverse
+from django.utils.dateformat import format as date_format
+
+from core.models import TimedWorkStreak
+from core.site_tasks import SiteTask
+from core.site_tasks.limits import SiteKind
+
+KINDS = (
+    SiteKind(
+        "timed_work_failing",
+        "The timed work for volunteers keeps failing",
+        limit=3,
+        lowest=1,
+        highest=20,
+        unit="runs in a row",
+    ),
+)
 
 
-def tasks(now, rules):
-    return []
+def tasks(now, rules) -> list[SiteTask]:
+    if not rules.on("timed_work_failing"):
+        return []
+    streaks = (
+        TimedWorkStreak.objects.filter(
+            failed_runs__gte=rules.limit("timed_work_failing"), tournament__is_archived=False
+        )
+        .select_related("tournament")
+        .order_by("started_at", "pk")
+    )
+    url = reverse("core:mail_sending")
+    return [
+        SiteTask(
+            key=f"timed_work:{streak.tournament_id}:{streak.started_at.isoformat()}",
+            title=(
+                f"The timed work for {streak.tournament.name} failed {streak.failed_runs} runs "
+                f"in a row, last at the step \u201c{streak.last_step}\u201d."
+            ),
+            action=(
+                f"Failing since {_utc(streak.started_at)}: read the error in the server log "
+                f"(\u201cTimed work failed for tournament {streak.tournament_id}\u201d), fix it, "
+                "then try again with Run now."
+            ),
+            url=url,
+            link_text="Sending messages",
+        )
+        for streak in streaks
+    ]
+
+
+def _utc(moment) -> str:
+    return f"{date_format(moment.astimezone(datetime.UTC), 'j M H:i')} UTC"

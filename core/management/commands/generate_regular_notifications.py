@@ -14,8 +14,10 @@ First it deletes the applications whose address nobody confirmed in time
 It sends nothing: ``send_due_notifications`` sends what it queues, so schedule both, each as its
 own job: a failure here never holds back the sending. Each step of a tournament is saved on
 its own: one that fails is logged and left for the next run, the other steps and tournaments
-still go through, and the command still ends with success. Safe to run again, and from several
-places at once: each step runs under the tournament's row lock, and each mail is queued once.
+still go through, and the command still ends with success. A tournament's failed runs in a row
+are counted (``core.TimedWorkStreak``) for the site admins' start page; a run where every step
+worked ends the count. Safe to run again, and from several places at once: each step runs under
+the tournament's row lock, and each mail is queued once.
 
     python manage.py generate_regular_notifications
 """
@@ -25,12 +27,13 @@ import logging
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
 from core.enquiries.overdue import release_overdue_assignments
 from core.mail.volunteer_texts import acceptance_mails, queue
-from core.models import NotifierStatus, Tournament
+from core.models import NotifierStatus, TimedWorkStreak, Tournament
 from core.models.hours import tournament_tz
 from core.people.accommodation_change import settle_changes
 from core.people.approval import expire_holds
@@ -72,7 +75,7 @@ def run_timed_work(tournament_id, now) -> bool:
     tournament lock, so a step that fails is rolled back alone and logged, and the others still
     run. Returns whether every step worked; an archived tournament raises
     ``TournamentArchived``."""
-    worked = True
+    failed = ""
     for name, step in STEPS:
         try:
             with transaction.atomic():
@@ -81,8 +84,25 @@ def run_timed_work(tournament_id, now) -> bool:
             raise
         except Exception:
             logger.exception("Timed work failed for tournament %s: %s", tournament_id, name)
-            worked = False
-    return worked
+            failed = name
+    _count_failure(tournament_id, now, failed)
+    return not failed
+
+
+def _count_failure(tournament_id, now, failed_step: str) -> None:
+    """Count a run with a failed step into the tournament's streak, or end the streak after a run
+    where every step worked. Outside the steps' transactions, so a step's rollback keeps it."""
+    if not failed_step:
+        TimedWorkStreak.objects.filter(tournament_id=tournament_id).delete()
+        return
+    _, created = TimedWorkStreak.objects.get_or_create(
+        tournament_id=tournament_id,
+        defaults={"started_at": now, "last_failed_at": now, "last_step": failed_step},
+    )
+    if not created:
+        TimedWorkStreak.objects.filter(tournament_id=tournament_id).update(
+            failed_runs=F("failed_runs") + 1, last_failed_at=now, last_step=failed_step
+        )
 
 
 class Command(BaseCommand):
