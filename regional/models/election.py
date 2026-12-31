@@ -6,7 +6,9 @@ from django.conf import settings
 from django.db import models
 
 from regional import leagues
-from regional.models.region import Member, Region, StandInTeam
+from regional.models.institution import StandInTeam
+from regional.models.people import Member
+from regional.models.region import Region
 
 USER = settings.AUTH_USER_MODEL
 

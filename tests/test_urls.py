@@ -12,8 +12,7 @@ from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from interviews.score_views import _ScoreMixin
-from regional.views.base import RegionMixin
-from regional.views.founding import _OpenRegionMixin
+from regional.views.base import OpenRegionMixin, RegionMixin
 from soccer.views.match_edit import MatchEditAccessMixin
 
 
@@ -45,7 +44,7 @@ GATES = (
     CventCasesGate,
     BedConfirmersGate,
     RegionMixin,
-    _OpenRegionMixin,
+    OpenRegionMixin,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -585,7 +584,7 @@ EXPECTED_GATES = {
     },
     "RegionMixin(admin)": {"regional:review", "regional:institution_confirm"},
     # Any signed-in account may ask to join a region or register an institution or a team.
-    "_OpenRegionMixin": {
+    "OpenRegionMixin": {
         "regional:join",
         "regional:institution_add",
         "regional:team_add",

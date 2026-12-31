@@ -1,0 +1,12 @@
+{# The public board panel of a region. Expects ``region`` and ``seats``. #}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Board</div>
+    <a href="{% url 'regional:committee' region.slug %}">The regional committee</a>
+  </div>
+  {% if seats %}
+    {% include "regional/_board_seats.html" with label="Board" show_contact=False can_end=False %}
+  {% else %}
+    <div class="panel-empty">Nobody sits on the board yet.</div>
+  {% endif %}
+</div>

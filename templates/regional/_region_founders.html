@@ -1,0 +1,36 @@
+{# The founders and the people who asked to join them. Expects ``region``, ``standing``, ``founders``, ``asked`` (each with a ``token``). #}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Founders</div>
+    <a href="{% url 'regional:committee' region.slug %}">The regional committee</a>
+  </div>
+  <table class="table table-sm table-borderless" aria-label="Founders">
+    <thead><tr><th scope="col">Person</th><th scope="col">Account</th><th scope="col">Founder</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {% for member in founders %}
+        <tr>
+          <td><div class="fw-semibold">{{ member.name }}</div><div class="muted">{{ member.affiliation }}</div></td>
+          <td>{{ member.user.email }}</td>
+          <td><span class="pill ok">Founder</span></td>
+          <td></td>
+        </tr>
+      {% endfor %}
+      {% for member in asked %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ member.name }}</div>
+            <div class="muted">{{ member.affiliation }}</div>
+            {% if member.bio %}<div class="small">{{ member.bio|linebreaksbr }}</div>{% endif %}
+          </td>
+          <td>{{ member.user.email }}</td>
+          <td><span class="pill warn">Asked to join</span></td>
+          <td class="text-end">
+            {% if standing.manager %}
+              <form method="post" action="{% url 'regional:founder_accept' region.slug member.pk %}" class="d-inline">{% csrf_token %}<input type="hidden" name="token" value="{{ member.token }}"><button type="submit" class="btn btn-sm btn-outline-secondary">Accept</button></form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

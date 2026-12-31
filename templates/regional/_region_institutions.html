@@ -1,0 +1,12 @@
+{# The institutions panel. Expects ``region``, ``standing``, ``institutions``; ``insider`` shows all of them. #}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">{% if insider %}Institutions{% else %}Your institutions{% endif %} <span class="muted">· {{ institutions|length }}</span></div>
+    <a href="{% url 'regional:institution_add' region.slug %}">Register an institution</a>
+  </div>
+  {% if institutions %}
+    {% include "regional/_founding_institutions.html" %}
+  {% else %}
+    <div class="panel-empty">{% if insider %}No institution is registered yet. The region needs three, each confirmed and with a letter of intent.{% else %}You have not registered an institution.{% endif %}</div>
+  {% endif %}
+</div>

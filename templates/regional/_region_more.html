@@ -1,0 +1,13 @@
+{# Links to the rest of the region and to joining its founders. Expects ``region``, ``standing``; ``insider`` adds the application. #}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">More</div></div>
+  <div class="panel-body">
+    <a href="{% url 'regional:bylaws' region.slug %}">Bylaws</a>
+    {% if insider %} · <a href="{% url 'regional:application' region.slug %}">Accreditation application</a>{% endif %}
+    {% if standing.member.founder == "asked" %}
+      · <span class="muted">You asked to join the founders.</span>
+    {% elif not standing.founder %}
+      · <a href="{% url 'regional:join' region.slug %}">Ask to join the founders</a>
+    {% endif %}
+  </div>
+</div>

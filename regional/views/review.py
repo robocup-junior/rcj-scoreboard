@@ -2,16 +2,15 @@
 
 from django.contrib import messages
 from django.db import transaction
-from django.shortcuts import get_object_or_404, redirect
-from django.views import View
+from django.shortcuts import redirect
 from django.views.generic.edit import FormView
 
 from core.concurrency import Stale, check_token, token_for
 from regional import access, founding
 from regional.forms.founding import ReviewForm
 from regional.models import Member, Region
-from regional.views.base import RegionMixin
-from regional.views.founding import answers, with_tokens, write_if_current
+from regional.views.base import RegionMixin, with_tokens
+from regional.views.founding import answers
 
 
 class ReviewView(RegionMixin, FormView):
@@ -60,17 +59,3 @@ class ReviewView(RegionMixin, FormView):
             return self.form_invalid(form)
         messages.success(self.request, f"The founders were told: {told}")
         return redirect("regional:region", slug=region.slug)
-
-
-class InstitutionConfirmView(RegionMixin, View):
-    need = access.ADMIN
-    http_method_names = ["post"]
-
-    def post(self, request, *args, **kwargs):
-        institution = get_object_or_404(self.region.institutions, pk=kwargs["pk"])
-        confirmed = write_if_current(
-            request, institution, lambda row: founding.confirm_institution(row, request.user)
-        )
-        if confirmed:
-            messages.success(request, f"Confirmed {institution.name}.")
-        return redirect("regional:review", slug=self.region.slug)

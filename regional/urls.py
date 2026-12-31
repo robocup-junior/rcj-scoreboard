@@ -1,6 +1,17 @@
 from django.urls import path
 
-from regional.views import ballots, bylaws, committee, elections, founding, keys, review
+from regional.views import (
+    application,
+    ballots,
+    bylaws,
+    committee,
+    elections,
+    founding,
+    institutions,
+    keys,
+    review,
+    teams,
+)
 
 app_name = "regional"
 
@@ -26,32 +37,38 @@ urlpatterns = [
     path("<slug:slug>/profile/", founding.ProfileView.as_view(), name="profile"),
     path(
         "<slug:slug>/institutions/add/",
-        founding.InstitutionAddView.as_view(),
+        institutions.InstitutionAddView.as_view(),
         name="institution_add",
     ),
-    path(_INSTITUTION + "letter/", founding.LetterSignView.as_view(), name="institution_letter"),
+    path(
+        _INSTITUTION + "letter/", institutions.LetterSignView.as_view(), name="institution_letter"
+    ),
     path(
         _INSTITUTION + "letter/upload/",
-        founding.LetterScanUploadView.as_view(),
+        institutions.LetterScanUploadView.as_view(),
         name="institution_scan_upload",
     ),
-    path(_INSTITUTION + "letter/scan/", founding.LetterScanView.as_view(), name="institution_scan"),
+    path(
+        _INSTITUTION + "letter/scan/",
+        institutions.LetterScanView.as_view(),
+        name="institution_scan",
+    ),
     path(
         _INSTITUTION + "confirm/",
-        review.InstitutionConfirmView.as_view(),
+        institutions.InstitutionConfirmView.as_view(),
         name="institution_confirm",
     ),
-    path("<slug:slug>/teams/add/", founding.TeamAddView.as_view(), name="team_add"),
+    path("<slug:slug>/teams/add/", teams.TeamAddView.as_view(), name="team_add"),
     path(
         "<slug:slug>/teams/<int:pk>/confirm/",
-        founding.TeamConfirmView.as_view(),
+        teams.TeamConfirmView.as_view(),
         name="team_confirm",
     ),
     path("<slug:slug>/review/", review.ReviewView.as_view(), name="review"),
     path("<slug:slug>/committee/", committee.CommitteeView.as_view(), name="committee"),
     path("<slug:slug>/committee/add/", committee.SeatAddView.as_view(), name="seat_add"),
     path("<slug:slug>/committee/<int:pk>/end/", committee.SeatEndView.as_view(), name="seat_end"),
-    path("<slug:slug>/application/", committee.ApplicationView.as_view(), name="application"),
+    path("<slug:slug>/application/", application.ApplicationView.as_view(), name="application"),
     path("<slug:slug>/bylaws/", bylaws.BylawsView.as_view(), name="bylaws"),
     path("<slug:slug>/bylaws/propose/", bylaws.ProposeView.as_view(), name="bylaws_propose"),
     path("<slug:slug>/elections/new/", elections.NewView.as_view(), name="election_new"),

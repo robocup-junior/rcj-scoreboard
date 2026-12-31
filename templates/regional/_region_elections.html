@@ -1,0 +1,40 @@
+{# The elections panel of a region: every election for its people, the closed ones for the public. Expects ``region``, ``standing``, ``elections``. #}
+{% if standing.participant %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Elections</div>
+      {% if standing.manager and region.may_hold_elections %}<a href="{% url 'regional:election_new' region.slug %}">Call an election</a>{% endif %}
+    </div>
+    {% if elections %}
+      <table class="table table-sm table-borderless" aria-label="Elections">
+        <tbody>
+          {% for election in elections %}
+            <tr>
+              <td><a href="{% url 'regional:election' region.slug election.pk %}">{{ election.title }}</a></td>
+              <td><span class="pill {% if election.is_closed %}mute{% else %}accent{% endif %}">{{ election.get_state_display }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% elif region.may_hold_elections %}
+      <div class="panel-empty">No election has been called yet.</div>
+    {% else %}
+      <div class="panel-empty">The region holds elections once a site admin has let it in.</div>
+    {% endif %}
+  </div>
+{% else %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Closed elections</div></div>
+    {% if elections %}
+      <table class="table table-sm table-borderless" aria-label="Closed elections">
+        <tbody>
+          {% for election in elections %}
+            <tr><td><a href="{% url 'regional:election' region.slug election.pk %}">{{ election.title }}</a></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="panel-empty">No election has closed yet.</div>
+    {% endif %}
+  </div>
+{% endif %}

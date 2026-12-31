@@ -1,0 +1,21 @@
+{# What the region still needs, or why it was declined. Expects ``region`` and ``missing``. #}
+{% if region.state == "declined" %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Declined by a site admin</div></div>
+    <div class="panel-body">
+      <p>{{ region.review_note|linebreaksbr }}</p>
+      <p class="mb-0 muted">Change what the note asks for; a site admin can then let the region in.</p>
+    </div>
+  </div>
+{% elif region.state == "founding" %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Before a site admin can let the region in</div></div>
+    {% if missing %}
+      <div class="panel-body">
+        <ul class="mb-0">{% for item in missing %}<li>{{ item }}</li>{% endfor %}</ul>
+      </div>
+    {% else %}
+      <div class="panel-empty">Everything is in place. A site admin reviews the proposal next; you are told here.</div>
+    {% endif %}
+  </div>
+{% endif %}
