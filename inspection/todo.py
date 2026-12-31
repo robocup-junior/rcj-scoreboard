@@ -12,10 +12,14 @@ from django.urls import reverse
 from core.models import League
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES, TodoContext, TodoItem
+from core.setup.todo_rules import TodoKind
 from core.web.saved_filters import ONCE_PARAM
 from inspection.models import InspectionPoint, LeagueInspection
 from inspection.sports import hooks_for
 from inspection.status import Row, rows
+
+#: The to-dos of this module with settings (``core.setup.todo_rules``).
+KINDS: tuple[TodoKind, ...] = ()
 
 
 def load(ctx: TodoContext) -> dict[int, list[Row]]:

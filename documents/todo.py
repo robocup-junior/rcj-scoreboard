@@ -15,7 +15,11 @@ from django.urls import reverse
 from core.models import League
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo_rules import TodoKind
 from documents.models import Document, ReviewBlock, Reviewer
+
+#: The to-dos of this module with settings (``core.setup.todo_rules``).
+KINDS: tuple[TodoKind, ...] = ()
 
 
 @dataclass

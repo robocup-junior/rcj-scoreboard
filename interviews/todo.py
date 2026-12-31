@@ -15,7 +15,11 @@ from core.models import League, Team
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo_rules import TodoKind
 from interviews.models import Interview, InterviewAssignment, InterviewBlock
+
+#: The to-dos of this module with settings (``core.setup.todo_rules``).
+KINDS: tuple[TodoKind, ...] = ()
 
 
 @dataclass
