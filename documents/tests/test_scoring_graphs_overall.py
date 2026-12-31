@@ -6,12 +6,16 @@ from decimal import Decimal
 from fractions import Fraction
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from core.models import Stage
+from core.setup.todo import TodoContext
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, make_rescue_league
+from documents import todo
 from documents.graphs import bundled, overall
 from documents.graphs.parts import parts_of
-from documents.models import RankingSettings, ReviewQuestion
+from documents.models import RankingSettings, ReviewQuestion, ScoringGraph
 from documents.tests.factories import ReviewQuestionFactory
 from documents.tests.scoring_helpers import _scored_document
 from tests.world import module_world
@@ -61,6 +65,77 @@ def test_the_graph_flags_a_new_or_removed_stage_and_names_the_node_of_each_part(
         ("Poster", "counts"),
         ("Run stage 1", "removed from the league"),  # the library graph's own name for the node
     ]
+
+
+def _scoring_todo(league):
+    """``[(step, required, key, title, hint)]`` of the league's scoring to-dos."""
+    ctx = TodoContext.load(league.tournament, staff=None)
+    return [
+        (item.step, item.required, item.key, item.title, item.hint)
+        for item in todo.items(league, ctx)
+        if item.step in (todo.SCORING_ERROR, todo.PART_NOT_COUNTED)
+    ]
+
+
+def _two_scores():
+    graph = bundled.empty_graph("Two")
+    graph["nodes"].append(bundled.node_of("result2", "result", 1, 0))
+    return graph
+
+
+@pytest.mark.parametrize(
+    "definition, hint",
+    [
+        (lambda: bundled.empty_graph("Empty"), "“Score” needs a link into “score”."),
+        (lambda: {"format": "something else"}, "The scoring graph cannot be read: "),
+        (_two_scores, "There are 2 "),
+    ],
+    ids=["nothing wired", "unreadable", "check error"],
+)
+def test_the_todo_tells_an_error_of_the_stored_graph_without_scoring(
+    graph_world, monkeypatch, definition, hint
+):
+    rescue, _graph = graph_world
+
+    def scored(*args, **kwargs):
+        raise AssertionError("the to-do list must not score")
+
+    monkeypatch.setattr(overall, "evaluate", scored)
+    monkeypatch.setattr(overall, "run", scored)
+    assert _scoring_todo(rescue) == []  # the league's own graph checks out
+    stored = RankingSettings.objects.get(league=rescue).scoring_graph
+    stored.definition = definition()
+    stored.save()
+    [(step, required, key, title, said)] = _scoring_todo(rescue)  # no line per part beside it
+    assert (step, required, key) == ("scoring_error", True, f"league:{rescue.pk}:scoring_error")
+    assert title.startswith(f"The scoring of {rescue.abbrev} has an error")
+    assert said.startswith(hint)
+
+
+def test_the_todo_names_each_part_that_does_not_count_and_makes_no_graph(graph_world):
+    rescue, _graph = graph_world
+    ctx = TodoContext.load(rescue.tournament, staff=None)
+    with CaptureQueriesContext(connection) as queries:
+        todo._load_scoring(ctx, ctx.data["documents"])
+    # One for the stored graphs of every league, the rest for this league's parts and templates.
+    assert len(queries) == 15, [q["sql"].split(" FROM ")[1][:40] for q in queries]
+
+    StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Final", order=2)
+    key = next(part.key for part in parts_of(rescue) if part.label == "Final")
+    assert _scoring_todo(rescue) == [
+        (
+            "part_not_counted",
+            False,
+            f"league:{rescue.pk}:part_not_counted:{key}",
+            f"{rescue.abbrev}: Final is missing from the graph, so it adds nothing.",
+            "Connect it on the Scoring graph tab, or dismiss this when it is left out on purpose.",
+        )
+    ]
+    # A league from before graphs came with the league: reading must not make its graph.
+    RankingSettings.objects.filter(league=rescue).update(scoring_graph=None)
+    graphs = ScoringGraph.objects.count()
+    assert _scoring_todo(rescue) == []
+    assert ScoringGraph.objects.count() == graphs
 
 
 def test_a_rubric_question_added_or_taken_out_is_flagged_and_sync_follows(graph_world):

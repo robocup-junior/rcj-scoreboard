@@ -1,8 +1,17 @@
-"""The to-do items of a league's documents: no deadline, no rubric, no reviewers.
+"""The to-do items of a league's documents: no deadline, no rubric, no reviewers; then the
+reviews (a hand-in nobody reviews, one every reviewer has a conflict with, a reviewer who asks to
+change a submitted review, reviews still missing shortly before the first day) and the league's
+scoring graph (an error, a part that does not count).
 
 The same for every sport (a document belongs to one league), so ``core.setup.todo`` calls this beside
 the sport's own provider. Missing hand-ins are not a to-do here (they are the Status page's
-"Missing" filter); how documents count is the Overall graph on the Ranking page.
+"Missing" filter).
+
+Each rule is read where its page reads it: the reviews from the Status page's rows
+(``documents.submissions.submission_rows``, without the points), the scoring from the check the
+Scoring graph tab counts (``documents.graphs.overall.graph_problems``). Nothing is scored here and
+nothing written: a league without a stored graph is left out, and an error that only shows when
+the teams' values are worked out is the Ranking page's to tell.
 """
 
 from __future__ import annotations
@@ -11,15 +20,45 @@ from dataclasses import dataclass, field
 
 from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
+from django.utils.http import urlencode
 
 from core.models import League
 from core.roles import Cap
+from core.rule_graph import model as graph_model
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
 from core.setup.todo_rules import TodoKind
 from documents.models import Document, ReviewBlock, Reviewer
 
+UNREVIEWED = "unreviewed_handin"
+#: Shared with ``interviews.todo`` (a team with too few interviewers, an interviewer who asks).
+CONFLICT_GAP = "conflict_gap"
+REOPEN_ASKED = "reopen_asked"
+REVIEWS_MISSING = "reviews_missing"
+SCORING_ERROR = "scoring_error"
+PART_NOT_COUNTED = "part_not_counted"
+
 #: The to-dos of this module with settings (``core.setup.todo_rules``).
-KINDS: tuple[TodoKind, ...] = ()
+KINDS: tuple[TodoKind, ...] = (
+    TodoKind(UNREVIEWED, "A hand-in has no reviewer"),
+    TodoKind(
+        CONFLICT_GAP,
+        "A conflict leaves a hand-in without a reviewer or a team with too few interviewers",
+    ),
+    TodoKind(REOPEN_ASKED, "A reviewer or interviewer asks to change what they submitted"),
+    TodoKind(
+        REVIEWS_MISSING,
+        "Reviews are still missing shortly before the tournament",
+        before=7 * 24 * 60,
+        lowest=24 * 60,
+        highest=30 * 24 * 60,
+        unit="the first day",
+    ),
+    TodoKind(SCORING_ERROR, "The scoring of a league has an error"),
+    TodoKind(PART_NOT_COUNTED, "A part of a league is not connected in its scoring"),
+)
+
+#: The route of a league's Scoring graph editor, by sport (``RankingPageMixin.graph_tab_url``).
+_GRAPH_EDITORS = {"rescue": "rescue:ranking_graph_edit", "soccer": "soccer:ranking_graph_edit"}
 
 
 @dataclass
@@ -31,11 +70,72 @@ class LeagueDocuments:
     #: On documents that have a rubric: reviewers are needed for them.
     reviewable: int = 0
     reviewers: int = 0
+    #: The ids of those documents.
+    with_rubric: set = field(default_factory=set)
+    # What follows is read by ``load`` only (the hub's prompts do not ask for it).
+    #: The Status page's rows of the documents with a rubric, with each reviewer's progress.
+    rows: list = field(default_factory=list)
+    #: The sentences of what stops the league's scoring graph.
+    scoring_errors: list = field(default_factory=list)
+    #: ``[(part key, note)]`` of the league's parts that add nothing to its score.
+    not_counted: list = field(default_factory=list)
 
 
 def load(ctx: TodoContext) -> dict[int, LeagueDocuments]:
     """``{league_id: LeagueDocuments}`` for the context's leagues."""
-    return load_for([league.pk for league in ctx.leagues])
+    out = load_for([league.pk for league in ctx.leagues])
+    _load_rows(ctx, out)
+    _load_scoring(ctx, out)
+    return out
+
+
+def _load_rows(ctx: TodoContext, out) -> None:
+    """The Status rows of the leagues that have a rubric and a reviewer, read once for all of
+    them and without the points (no scoring). Without a reviewer ``item_reviewers`` asks."""
+    from documents.submissions import submission_rows
+
+    leagues = [lg for lg in ctx.leagues if out[lg.pk].reviewable and out[lg.pk].reviewers]
+    if not leagues:
+        return
+    for row in submission_rows(ctx.tournament, leagues, with_reviewers=True, with_points=False):
+        data = out[row.config.league_id]
+        if row.config.pk in data.with_rubric:
+            data.rows.append(row)
+
+
+def _load_scoring(ctx: TodoContext, out) -> None:
+    """The check of each league's stored graph: its errors, and the parts that do not count.
+    A league without a stored graph or without a part is left out."""
+    from documents.graphs import adopt, library, overall
+
+    leagues = [lg for lg in ctx.leagues if lg.league_type in _GRAPH_EDITORS]
+    stored = library.stored_graphs(leagues)
+    for league in leagues:
+        own = stored.get(league.pk)
+        parts = overall.parts_of(league) if own is not None else []
+        if not parts:
+            continue
+        data = out[league.pk]
+        try:
+            graph = adopt.bind(graph_model.read(own.definition), league, parts)
+        except graph_model.GraphFormatError as error:
+            # The sentence of ``overall.graph_and_problem``, which the Ranking page shows.
+            data.scoring_errors = [f"The scoring graph cannot be read: {error}"]
+            continue
+        found, notes = overall.graph_problems(graph, league, parts)
+        data.scoring_errors = [problem.message for problem in found]
+        if not overall.result_is_wired(graph):
+            # No score at all (an error of the check): the notes would say so once per part.
+            continue
+        # ``part_problems`` has one such note for each part ``counted_keys`` lacks, in this order.
+        counted = overall.counted_keys(graph, parts)
+        data.not_counted = list(
+            zip(
+                (part.key for part in parts if part.key not in counted),
+                (note.message for note in notes if note.code == "part-not-counted"),
+                strict=True,
+            )
+        )
 
 
 def load_for(league_ids) -> dict[int, LeagueDocuments]:
@@ -54,6 +154,7 @@ def load_for(league_ids) -> dict[int, LeagueDocuments]:
             row.no_deadline += 1
         if document.has_rubric:
             row.reviewable += 1
+            row.with_rubric.add(document.pk)
         elif document.counts_toward_ranking and not document.is_unscored:
             row.no_rubric.append((document.pk, document.name))
     for league_id, count in (
@@ -114,10 +215,164 @@ def findings(league: League, data: LeagueDocuments, slug: str) -> list[dict]:
     return out
 
 
+def _count(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+def _status_url(league: League, slug: str) -> str:
+    """The Status page with the reviewers' table narrowed to ``league``."""
+    query = urlencode({"sport": league.league_type, "r_league": league.pk})
+    return f"{reverse('documents:submissions', kwargs={'slug': slug})}?{query}"
+
+
+def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> list[dict]:
+    """What the reviews of a league's hand-ins need, from the Status page's rows. A team that has
+    not handed in raises nothing: there is nothing to review yet."""
+    from documents.submissions import pending_from_rows
+
+    slug, code = ctx.tournament.slug, league.abbrev
+    prefix = f"league:{league.pk}"
+    handed_in = [row for row in data.rows if row.handed_in]
+    out = []
+
+    def add(step, title, hint, url, covers=(), *, required=True, due=ctx.event_start):
+        key = f"{prefix}:{step}" + (":documents" if step in (CONFLICT_GAP, REOPEN_ASKED) else "")
+        out.append(
+            {
+                "key": key,
+                "title": title,
+                "hint": hint,
+                "url": url,
+                "required": required,
+                "step": step,
+                "covers": tuple(covers),
+                "due": due,
+            }
+        )
+
+    def keys(step, rows):
+        return [f"{prefix}:{step}:{row.config.pk}:{row.team.pk}" for row in rows]
+
+    reviewers_url = reverse("documents:reviewers", kwargs={"slug": slug})
+    if alone := [row for row in handed_in if not row.reviewers]:
+        n = len(alone)
+        add(
+            UNREVIEWED,
+            f"{_count(n, 'hand-in')} in {code} {'has' if n == 1 else 'have'} no reviewer",
+            "Assign reviewers on the Reviewers tab.",
+            reviewers_url,
+            keys(UNREVIEWED, alone),
+        )
+    if gaps := [row for row in handed_in if row.reviewers and not row.reviewers_expected]:
+        add(
+            CONFLICT_GAP,
+            f"{_count(len(gaps), 'hand-in')} in {code}: every reviewer has a conflict",
+            "Assign another reviewer on the Reviewers tab, or confirm or clear the conflict.",
+            reviewers_url,
+            keys(CONFLICT_GAP, gaps),
+        )
+    # A request ends only when an organizer reopens the review, which takes its submission time
+    # away: the time tells one request from the next, so a dismissed one does not hide a later one.
+    asked = [
+        (row, progress)
+        for row in handed_in
+        for progress in row.reviewers
+        if progress.reopen_requested
+    ]
+    if asked:
+        n = len({progress.reviewer.pk for _row, progress in asked})
+        add(
+            REOPEN_ASKED,
+            f"{_count(n, 'reviewer')} {'asks' if n == 1 else 'ask'} to change a submitted "
+            f"review in {code}",
+            "Reopen it on the Status page; dismiss to say no.",
+            _status_url(league, slug),
+            [
+                f"{prefix}:{REOPEN_ASKED}:{row.config.pk}:{row.team.pk}:{progress.reviewer.pk}"
+                f":{int(progress.submitted_at.timestamp())}"
+                for row, progress in asked
+            ],
+            required=False,
+            due=None,
+        )
+    if ctx.now >= ctx.event_start - ctx.rules.before(REVIEWS_MISSING, league):
+        n = sum(len(owed) for owed in pending_from_rows(handed_in).values())
+        if n:
+            add(
+                REVIEWS_MISSING,
+                f"{_count(n, 'review')} in {code} {'is' if n == 1 else 'are'} still missing",
+                "Remind the reviewers from the Status page.",
+                _status_url(league, slug),
+                required=False,
+            )
+    return out
+
+
+def scoring_findings(league: League, data: LeagueDocuments, slug: str) -> list[dict]:
+    """What the check of the league's scoring graph found: one item when it has an error, and one
+    for each part that does not count (so a part left out on purpose is dismissed alone)."""
+    if not (data.scoring_errors or data.not_counted):
+        return []
+    url = reverse(_GRAPH_EDITORS[league.league_type], kwargs={"slug": slug, "league": league.pk})
+    out = []
+    if data.scoring_errors:
+        out.append(
+            {
+                "key": f"league:{league.pk}:{SCORING_ERROR}",
+                "title": (
+                    f"The scoring of {league.abbrev} has an error: the overall ranking cannot "
+                    "be worked out"
+                ),
+                "hint": data.scoring_errors[0],
+                "url": url,
+                "required": True,
+                "step": SCORING_ERROR,
+            }
+        )
+    for key, note in data.not_counted:
+        out.append(
+            {
+                "key": f"league:{league.pk}:{PART_NOT_COUNTED}:{key}",
+                "title": f"{league.abbrev}: {note}",
+                "hint": (
+                    "Connect it on the Scoring graph tab, or dismiss this when it is left out "
+                    "on purpose."
+                ),
+                "url": url,
+                "required": False,
+                "step": PART_NOT_COUNTED,
+            }
+        )
+    return out
+
+
 def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     data = ctx.data.get("documents", {}).get(league.pk)
     if data is None:
         return []
+    slug = ctx.tournament.slug
+    later = [
+        ctx.item(
+            league=league,
+            stage=None,
+            phase=PHASE_SETUP + 6,
+            cap=Cap.DOCS_CONFIGURE,
+            done=False,
+            **finding,
+        )
+        for finding in review_findings(league, data, ctx)
+    ] + [
+        ctx.item(
+            league=league,
+            stage=None,
+            phase=PHASE_SETUP + 7,
+            cap=Cap.LEAGUE_CONFIGURE,
+            due=ctx.event_start,
+            done=False,
+            **finding,
+        )
+        for finding in scoring_findings(league, data, slug)
+    ]
     return [
         ctx.item(
             league=league,
@@ -128,5 +383,5 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             done=False,
             **finding,
         )
-        for finding in findings(league, data, ctx.tournament.slug)
-    ]
+        for finding in findings(league, data, slug)
+    ] + later
