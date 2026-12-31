@@ -52,6 +52,8 @@ def test_ck_vol_52_apply_ranked_then_accept_and_send_to_a_league(page, context, 
     lists of the referee card and of the league dialog. What the server decides is in
     core/tests/test_volunteer_approval.py and core/tests/test_volunteer_groups.py."""
     tournament = smoke.tournament
+    tournament.committees_accept = True
+    tournament.save(update_fields=["committees_accept"])
     _open_for_applications(tournament)
     RoleFactory(tournament=tournament, league=None, name="Runner")
     applicant = with_profile(UserFactory(first_name="Vera", last_name="Newcomer"))
