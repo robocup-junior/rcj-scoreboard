@@ -13,6 +13,8 @@
 - **Teams** Create team now says which team was created.
 - **Schedule automatically** When no field lists the stage's league under "Leagues that play here", the page says so and links a field where you can pick the league. It used to say that field hours were missing.
 - **Standings** After "Publish final ranking", the message says that everyone who can see the tournament sees the ranking, and that visitors do not while the tournament is private. It used to say "now public".
+- **Create tournament** Region no longer starts as "None": it says "Choose a region", and a region admin of one region starts with that region picked. The same on Import from CatiGoal and on the organizer request.
+- **Fields** Add fields says before Save when a full name will be refused (a soccer field's name without a number, a name already in use, a name twice in the list, a name of more than 120 characters) and no longer previews it as created.
 
 ## 2026-12-30
 
