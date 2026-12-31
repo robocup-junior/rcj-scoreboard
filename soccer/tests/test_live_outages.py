@@ -279,7 +279,9 @@ def test_the_time_after_a_reopening_counts(tournament, match, played_live):
     ((start, end, _key),) = live_outages.played(tournament, now)[match]
     assert (end - start).total_seconds() == pytest.approx(600, abs=3)
     report_match(match, 1, 0)
-    type(match).objects.filter(pk=match.pk).update(reported_at=now - 400 * SECOND)
+    match.refresh_from_db()
+    match.reported_at = now - 400 * SECOND
+    match.save()
     ((start, end, _key),) = live_outages.played(tournament, now)[match]
     assert (end - start).total_seconds() == pytest.approx(200, abs=3)
 
