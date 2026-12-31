@@ -36,13 +36,13 @@ KINDS = (
     ),
     TodoKind("autoplace", "Schedule a stage on the calendar", SCHEDULE, due="its first match"),
     TodoKind(
-        "publish", "Matches are not published yet", SCHEDULE, due="the first match of the stage"
+        "publish", "Matches of a stage are not published yet", SCHEDULE, due="its first match"
     ),
     TodoKind(
         "publish_changes",
-        "Changes are not published yet",
+        "Changes of a stage are not published yet",
         SCHEDULE,
-        due="the first match of the stage",
+        due="its first match",
     ),
     TodoKind("publish_next_round", "Publish the next round", SCHEDULE, due="its first match"),
     TodoKind(
