@@ -245,9 +245,10 @@ def test_the_ranking_is_to_be_published_once_every_run_has_a_score(add_run, stag
         [item] = [i for i in _all(league, day(12)) if i.step == "final_ranking"]
         return item
 
+    add_run(17, team=None)  # a slot without a team
+    assert not ranking().ready
     add_run(10, status=Status.SCORED)
     later = add_run(16)
-    add_run(17, team=None)  # a spare one
     assert not ranking().ready  # a run is still to come
     _set(later, status=Status.SCORED)
     item = ranking()

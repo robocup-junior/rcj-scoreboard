@@ -33,6 +33,7 @@ from rescue.team_notes import pending_reviews
 @dataclass
 class RunStats:
     total: int = 0
+    with_team: int = 0
     unscored: int = 0
     unscored_past: int = 0
     oldest_unscored: object = None
@@ -64,6 +65,7 @@ def load(ctx: TodoContext) -> RescueData:
         .values("stage_id")
         .annotate(
             total=Count("pk"),
+            with_team=Count("pk", filter=Q(team__isnull=False)),
             unscored=Count("pk", filter=Q(status__in=RescueRun.OPEN_STATUSES, team__isnull=False)),
             unscored_past=Count(
                 "pk", filter=Q(status__in=RescueRun.OPEN_STATUSES, start_time__lt=ctx.now)
@@ -216,7 +218,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         last = run_stages[-1]
         stats = [data.runs.get(stage.pk, RunStats()) for stage in run_stages]
         # A stage nobody uses and a spare run without a team hold nothing up.
-        ready = any(s.total for s in stats) and not any(s.unscored for s in stats)
+        ready = any(s.with_team for s in stats) and not any(s.unscored for s in stats)
         published = overall_published(league)
         out.append(
             ctx.item(
