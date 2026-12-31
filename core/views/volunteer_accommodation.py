@@ -93,8 +93,8 @@ class VolunteerAccommodationView(
             said = _("Thank you. You need no bed from us.")
         elif awaits_registration(person):
             said = _(
-                "Thank you. Your registration must be complete before we can confirm your bed. We "
-                "will write to you once it is confirmed."
+                "Thank you. Your Cvent registration must be complete before we can confirm your "
+                "bed. We will write to you once it is confirmed."
             )
         else:
             said = _("Thank you. The organizers will write to you once your bed is confirmed.")

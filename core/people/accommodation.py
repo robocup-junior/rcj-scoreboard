@@ -761,8 +761,8 @@ def _registration_note(person) -> str:
     if not awaits_registration(person):
         return ""
     return _(
-        "Important: your registration for the tournament must be complete before we can confirm "
-        "your bed. It isn't complete yet."
+        "Important: your registration in Cvent, RoboCup's registration system, must be complete "
+        "before we can confirm your bed. It isn't complete yet."
     )
 
 
