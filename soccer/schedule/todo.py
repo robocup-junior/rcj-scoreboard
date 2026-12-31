@@ -192,7 +192,8 @@ def _referee_items(league, ctx, rows, league_pks) -> list:
     for day, group in by_day.items():
         first, assigned, required = group[0]
         starts = _at(first.scheduled_start, ctx.tz)
-        when = "today" if day == today else "tomorrow"
+        days = (day - today).days
+        when = ("today", "tomorrow")[days] if days < 2 else f"on {day:%A}"
         if len(group) == 1:
             has = f"{assigned} of {required} referees" if assigned else "no referee"
             title = f"{first.code} has {has}"
