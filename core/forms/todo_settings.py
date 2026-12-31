@@ -10,8 +10,8 @@ from core.setup.todo_rules import (
     BEFORE,
     TodoRules,
     Value,
-    default_value,
     editable_kinds,
+    inherited,
     rows_of,
     save_rule,
 )
@@ -53,11 +53,8 @@ class TodoSettingsForm(forms.Form):
         self.kinds = [k for k in editable_kinds(tournament) if not steps or k.step in steps]
         categories = [kind.category for kind in self.kinds]
         self.saved = list(rows_of(tournament).filter(category__in=categories).order_by("pk"))
-        rules, base = TodoRules.load(tournament), TodoRules.load(None)
-        self.inherited = {
-            k.step: default_value(k) if tournament is None else base.value(k.step)
-            for k in self.kinds
-        }
+        rules = TodoRules.load(tournament)
+        self.inherited = inherited(tournament)
         # Not on the page yet: nothing sends mail about to-dos.
         self.urgent = {}
         for kind in self.kinds:
@@ -89,7 +86,16 @@ class TodoSettingsForm(forms.Form):
 
     def _token(self) -> str:
         return snapshot_token(
-            self.tournament or ReminderRule(), [[row.pk, row.reminders] for row in self.saved]
+            self.tournament or ReminderRule(),
+            {
+                "own": [[row.pk, row.reminders] for row in self.saved],
+                # A line left alone must not pin the default the page was opened with.
+                "inherited": [
+                    [step, value.on, value.number, value.urgent]
+                    for step, value in self.inherited.items()
+                    if any(kind.step == step for kind in self.kinds)
+                ],
+            },
         )
 
     def _changed_by(self) -> str:
@@ -117,6 +123,7 @@ class TodoSettingsForm(forms.Form):
             name = f"{prefix}_{kind.step}"
             return self[name] if name in self.fields else None
 
+        own = {row.category for row in self.saved}
         return [
             {
                 "kind": kind,
@@ -124,6 +131,7 @@ class TodoSettingsForm(forms.Form):
                 "number": bound("n", kind),
                 "unit": bound("u", kind),
                 "default": self.default_text(kind),
+                "own": kind.category in own,
             }
             for kind in self.kinds
         ]
@@ -140,9 +148,13 @@ class TodoSettingsForm(forms.Form):
             raise forms.ValidationError(self._changed_by(), code="stale")
         for kind in self.kinds:
             name = f"n_{kind.step}"
-            if name not in self.fields or name in self.errors:
+            if name not in self.fields:
                 continue
-            if kind.can_be_off and not cleaned[f"on_{kind.step}"]:
+            off = kind.can_be_off and not cleaned[f"on_{kind.step}"]
+            if off or self.data.get("reset") == kind.step:
+                self.errors.pop(name, None)
+                continue
+            if name in self.errors:
                 continue
             if cleaned[name] is None:
                 self.add_error(name, "Enter a number.")
@@ -160,13 +172,12 @@ class TodoSettingsForm(forms.Form):
 
     def save(self, *, by) -> None:
         for kind in self.kinds:
-            save_rule(
-                self.tournament,
-                kind.step,
-                Value(
-                    self.cleaned_data.get(f"on_{kind.step}", True),
-                    self.cleaned_data.get(f"n_{kind.step}"),
-                    self.urgent[kind.step],
-                ),
-                by=by,
+            base = self.inherited[kind.step]
+            value = Value(
+                self.cleaned_data.get(f"on_{kind.step}", True),
+                self.cleaned_data.get(f"n_{kind.step}"),
+                self.urgent[kind.step],
             )
+            if self.data.get("reset") == kind.step:
+                value = base
+            save_rule(self.tournament, kind.step, value, by=by, base=base)

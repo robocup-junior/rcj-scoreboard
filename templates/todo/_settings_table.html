@@ -18,7 +18,7 @@
               {% for error in row.number.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
             {% else %}<span class="text-muted">As soon as it applies</span>{% endif %}
           </td>
-          <td data-label="Default" class="text-muted">{{ row.default }}</td>
+          <td data-label="Default" class="text-muted">{{ row.default }}{% if row.own %}<br><button class="btn btn-sm btn-link p-0" type="submit" name="reset" value="{{ row.kind.step }}" aria-label="Use the default: {{ row.kind.label }}">Use the default</button>{% endif %}</td>
         </tr>
       {% endfor %}
     </tbody>
