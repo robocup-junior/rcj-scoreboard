@@ -4,7 +4,7 @@
   <p class="card-intro text-muted">What the referees' phones sent. All times in <strong>{{ tournament.timezone }}</strong>.</p>
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-labelledby="timeline-title">
-      <thead><tr><th scope="col">Time</th><th scope="col" class="text-end">Game time</th><th scope="col" class="text-end">Score</th><th scope="col">Event</th></tr></thead>
+      <thead><tr><th scope="col">Time</th><th scope="col" class="text-end">Match clock</th><th scope="col" class="text-end">Score</th><th scope="col">What happened</th></tr></thead>
       <tbody>
         {% timezone tournament.timezone %}
         {% for moment in timeline %}
