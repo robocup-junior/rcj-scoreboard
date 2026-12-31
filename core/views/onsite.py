@@ -15,15 +15,18 @@ from core.forms.onsite import CheckinPointForm
 from core.ids import parse_pk as _int
 from core.mixins import RoleRequiredMixin, SiteAdminRequiredMixin, TournamentLockedPostMixin
 from core.people import no_show
+from core.people.accommodation import kept_beds
 from core.people.approvers import on_loc
 from core.people.models import Person, in_leagues
 from core.people.onsite import (
     OnsiteRefused,
     catering_counts,
     check_in,
+    checks_in,
     delete_point,
     desk_rows,
     give_voucher,
+    late_ids,
     load_bundled,
     next_position,
     no_show_ids,
@@ -53,6 +56,7 @@ SHOW = {
     "all": ("Everyone", lambda row: True),
     "expected": ("Said they help that day", lambda row: row.expected),
     "not_arrived": ("Not arrived", lambda row: not row.arrived),
+    "late": ("Should have arrived by now", lambda row: row.late),
     "arrived": ("Arrived", lambda row: row.arrived),
     "no_voucher": ("No voucher of the day", lambda row: row.voucher is None),
 }
@@ -99,6 +103,10 @@ def onsite_context(view) -> dict:
     state = resolve_filters(request, tournament, spec)
     values = state.values
     show = values.get("show", "all")
+    if show == "late":
+        late = late_ids(tournament)
+        for row in rows:
+            row.late = row.person.pk in late
     picked = {int(pk) for pk in values.get("person", ())}
     in_league = None
     if values.get("league"):
@@ -202,14 +210,20 @@ class OnsiteDeskView(_OnsiteMixin, TemplateView):
     A point with a day of its own checks in on that day; the voucher is of the picked day, and
     only for who is checked in at the registration desk.
 
-    The league committees work here too, and see everyone, as any desk checks anyone in: names,
+    The league committees and whoever has a role that checks in (``Role.checks_in``) work here too,
+    and see everyone, as any desk checks anyone in: names,
     days, check-ins and vouchers, never contact details (``core.views.volunteer_groups``)."""
 
     template_name = "people/onsite.html"
-    required_role = "the organizers, the local organizing committee and the league committees"
+    required_role = (
+        "the organizers, the local organizing committee, the league committees and those with a "
+        "role that checks volunteers in"
+    )
 
     def has_required_role(self, user, tournament) -> bool:
-        return self.runs or Cap.VOLUNTEERS_MANAGE in self.staff.caps()
+        return (
+            self.runs or Cap.VOLUNTEERS_MANAGE in self.staff.caps() or checks_in(user, tournament)
+        )
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(
@@ -354,6 +368,7 @@ class NoShowsView(_OnsiteMixin, TemplateView):
         return super().get_context_data(
             tabs=self.onsite_tabs("no_shows"),
             rows=no_shows(self.tournament).select_related("person", "by"),
+            beds=kept_beds(self.tournament).exists(),
             withdrawn=Person.Status.WITHDRAWN,
             opens_people=Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps(),
             **kwargs,

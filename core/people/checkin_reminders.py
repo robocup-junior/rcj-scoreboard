@@ -18,14 +18,12 @@ from core.mail.volunteer_texts import Purpose, queue, volunteer_mail
 from core.models.hours import tournament_tz
 from core.people.availability import day_picks, whole_day_hours
 from core.people.models import Person
-from core.people.onsite import registration_desk
+from core.people.onsite import GRACE, registration_desk
 from core.people.onsite_models import Checkin
 from core.people.registration import day_words
 
 #: No reminder of tomorrow goes out before this time.
 MORNING = datetime.time(9)
-#: How long after their own start a volunteer has to check in before the reminder of the day.
-GRACE = datetime.timedelta(minutes=30)
 
 
 def _when(tournament, times) -> str:

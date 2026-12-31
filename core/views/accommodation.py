@@ -48,6 +48,7 @@ from core.people.accommodation import (
     form_candidates,
     has_proof,
     held,
+    kept_beds,
     lacks_proof,
     move_deadline,
     needs_look,
@@ -59,6 +60,7 @@ from core.people.accommodation import (
     remind,
     roles_label,
     unanswered,
+    withdraw,
 )
 from core.people.accommodation_models import ProofFile
 from core.people.bed_decisions import (
@@ -203,6 +205,7 @@ class AccommodationView(TournamentLockedPostMixin, ConfirmerGate, TemplateView):
         why_not = not_yet(bed.person)
         nights = current_nights(bed)
         tone, label = STATE_PILLS[bed.state]
+        here = bed.person.status == bed.person.Status.APPROVED
         return {
             "request": bed,
             "token": token_for(bed),
@@ -226,11 +229,12 @@ class AccommodationView(TournamentLockedPostMixin, ConfirmerGate, TemplateView):
             and bed.due_on < today_at(self.tournament),
             "can_move_deadline": bed.state in UNANSWERED,
             "can_confirm": waits,
-            "can_change": bed.state == State.CONFIRMED,
-            "can_waitlist": may_become(bed, WAITING_LIST),
-            "can_release": may_become(bed, NONE),
+            "can_change": here and bed.state == State.CONFIRMED,
+            "can_waitlist": here and may_become(bed, WAITING_LIST),
+            "can_release": here and may_become(bed, NONE),
+            "left": "" if here else ("No-show" if hasattr(bed.person, "no_show") else "Withdrawn"),
             "past_day": deadline_passed(bed),
-            "can_reopen": bed.state in (State.CONFIRMED, State.DECLINED, State.NOT_NEEDED),
+            "can_reopen": here and bed.state in (State.CONFIRMED, State.DECLINED, State.NOT_NEEDED),
         }
 
     def get_context_data(self, **kwargs):
@@ -305,6 +309,8 @@ class AccommodationView(TournamentLockedPostMixin, ConfirmerGate, TemplateView):
             return self._confirm_many(request) or back
         if action == "move_deadlines":
             return self._move_deadlines(request) or back
+        if action == "free":
+            return self._free(request) or back
         bed = (
             open_requests(self.tournament)
             .filter(pk=parse_pk(request.POST.get("request")))
@@ -338,6 +344,19 @@ class AccommodationView(TournamentLockedPostMixin, ConfirmerGate, TemplateView):
         except Refused as exc:
             messages.error(request, str(exc))
         return back
+
+    def _free(self, request):
+        """Free the bed of someone who is no accepted volunteer any more (a no-show)."""
+        wanted = parse_pk(request.POST.get("request"))
+        bed = kept_beds(self.tournament).filter(pk=wanted).select_related("person").first()
+        if bed is None:
+            messages.error(request, "Pick a request.")
+            return None
+        if not posted_token_matches(token_for(bed), request.POST):
+            return self.render_to_response(self.get_context_data(stale=Stale(bed)), status=409)
+        withdraw(bed.person)
+        messages.success(request, f"The bed of {bed.person.full_name} is free.")
+        return None
 
     def _confirm_many(self, request):
         """Confirm the ticked requests as asked; those that need a look of their own are named.

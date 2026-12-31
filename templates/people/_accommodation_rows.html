@@ -50,12 +50,14 @@
         </div></td>
         <td data-label="Status"><div class="stack-cell">
           <span class="pill {{ row.tone }}" title="{{ row.label }}">{{ row.short }}</span>
-          {% if row.not_yet %}<div><span class="pill danger" title="Not registered yet">Not registered</span></div>
+          {% if row.left %}<div><span class="pill warn">{{ row.left }}</span></div>
+          {% elif row.not_yet %}<div><span class="pill danger" title="Not registered yet">Not registered</span></div>
           {% elif row.with_team %}<div><small class="text-muted" title="They said they come with a team. Nobody checked that the team registered them.">Registers with their team</small></div>
           {% elif bed.decided_by and bed.decided_at and bed.state != "asked" and bed.state != "form" %}{% firstof bed.decided_by.get_full_name bed.decided_by.email as decider %}<div class="text-truncate" title="{{ decider }}, {{ bed.decided_at|date:"j M" }}"><small class="text-muted">{{ bed.decided_at|date:"j M" }}, {{ decider }}</small></div>{% endif %}
         </div></td>
         <td class="text-end stack-actions" data-label=""><span class="row-actions">
           {% if row.can_confirm and row.not_yet %}<button class="btn btn-sm btn-primary" type="button" disabled title="Possible once their registration is complete" aria-describedby="not-yet-{{ bed.pk }}">Check and confirm</button><span class="visually-hidden" id="not-yet-{{ bed.pk }}">Possible once their registration is complete</span>{% elif row.can_confirm %}<a class="btn btn-sm btn-primary" href="{{ confirm_url }}">Check and confirm</a>{% endif %}
+          {% if row.left %}{% include "people/_accommodation_button.html" with action="free" label="Free the bed" tone="danger" confirm="Their bed can go to another volunteer. The request and its proof of travel are deleted, and they get no email." %}{% endif %}
           {% if row.can_change %}<a class="btn btn-sm btn-outline-primary" href="{{ confirm_url }}">Change</a>{% endif %}
           {% if row.can_move_deadline %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="deadline-{{ bed.pk }}">Change the deadline</button>{% endif %}
           {% if row.can_reopen and row.past_day %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="reopen-{{ bed.pk }}">Open again</button>{% elif row.can_reopen %}{% include "people/_accommodation_button.html" with action="reopen" label="Open again" tone="secondary" confirm="They can change their form. A confirmed bed is free until you confirm it again. They get no email about this." %}{% endif %}

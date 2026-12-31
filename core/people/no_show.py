@@ -1,10 +1,11 @@
 """An accepted volunteer did not show up. Unlike a deletion (``core.people.retract``) the
 application stays: it becomes withdrawn, so the volunteer is off every list of accepted ones, and
 a :class:`~core.people.onsite_models.NoShow` keeps when, by whom, the reason and whether they said
-so in advance. What they still held is freed as a deletion frees it: seats, roles, their bed and
-their place on the LOC.
+so in advance. Their seats, their roles and their place on the LOC are freed as a deletion frees
+them. A confirmed bed stays theirs until somebody frees it on the Accommodation page; a request
+nobody confirmed goes.
 
-:func:`undo` accepts them again and gives the roles back. Seats and the bed may be someone
+:func:`undo` accepts them again and gives the roles back. Seats may be someone
 else's by then, so they stay free, and organizers add them to the LOC again by hand. Someone who
 is no longer withdrawn (they applied again, or got a role) only loses the record.
 
@@ -15,6 +16,8 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from core.models import Role
+from core.people.accommodation import State as BedState
+from core.people.accommodation import request_of
 from core.people.accommodation import withdraw as drop_bed
 from core.people.approvers import leave_loc
 from core.people.availability import day_picks
@@ -58,7 +61,9 @@ def mark(person, *, reason: str, told_us: bool, by) -> NoShow:
             roles = [a.role for a in person.assignments.select_related("role").order_by("pk")]
             for role in roles:
                 take_role(person, role)
-            drop_bed(person)
+            bed = request_of(person)
+            if bed is not None and bed.state != BedState.CONFIRMED:
+                drop_bed(person)
             set_status(person, Person.Status.WITHDRAWN, by=by)
             leave_loc(person)
             # One from before stays when they were accepted again some other way.
