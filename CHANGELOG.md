@@ -3,7 +3,7 @@
 ## 2026-12-31
 
 ### Added
-- **To-do list** Hosts can set for every kind of to-do whether it shows, when it appears and when it moves to Now (To-do settings, linked from Notification settings and from each to-do). Site admins set the defaults for every tournament.
+- **To-do list** Hosts can set for every kind of to-do whether it shows, when it appears and when it moves to Now (To-do settings, linked from Notification settings and from each to-do). The choice "Where" sets them for one sport or one league. Site admins set the defaults for every tournament.
 - **To-do list** New to-dos for Rescue: a run that starts soon has no judge, its map is not marked ready or its stage is still a draft; a judge lost the judge role; runs clash or lie outside the hours; runs have no time or a team has no run in a round; runs were scored with older rules; a scored round is not public.
 - **To-do list** When every Rescue run of a league has a score, the to-do asks to publish the Overall ranking, and it is done once the ranking is public.
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.

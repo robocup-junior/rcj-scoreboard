@@ -1,9 +1,18 @@
-{% load static %}
+{% load static picklist_tags %}
 {# The form of todo/settings.html. #}
 {% if tournament %}{% include "_back_link.html" %}{% endif %}
 <h1 class="h4 mb-3">To-do settings</h1>
 <div class="panel mb-3"><div class="panel-body">
   <p class="card-intro">{% if tournament %}Which to-dos show in this tournament, and when. A line that you leave at the default follows the site's default.{% else %}The defaults for every tournament. Its hosts can change them for their tournament.{% if form.has_site_kinds %} A line marked “Site” is a to-do of the site admins, and only they change it.{% endif %}{% endif %} An empty number means that a to-do appears as soon as it applies, and moves to Now like all to-dos ({{ form.common_now }} before it is due).</p>
+  {% if places %}
+    {# Another place is another page: save before you change it. #}
+    <form method="get" class="todo-set-where" data-auto-submit>
+      <span class="form-label mb-0">Where</span>
+      <span>{% picklist "where" places selected=where single=True label="Where" id="todo-where" %}</span>
+      <noscript><button class="btn btn-sm" type="submit">Show</button></noscript>
+      {% if where %}<span class="text-muted">Only the to-dos of leagues have settings here. A line that you leave alone follows the wider place.</span>{% endif %}
+    </form>
+  {% endif %}
   <form method="post" novalidate data-todo-settings>
     {% csrf_token %}{{ form.token }}
     {% include "todo/_settings_enter.html" %}

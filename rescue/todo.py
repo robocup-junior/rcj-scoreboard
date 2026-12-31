@@ -31,7 +31,7 @@ from rescue.publishing import overall_published
 from rescue.team_notes import pending_reviews
 
 KINDS = (
-    TodoKind("fields", "Add the Rescue fields", RESCUE, due="the first day"),
+    TodoKind("fields", "Add the Rescue fields", RESCUE, whole=True, due="the first day"),
     TodoKind(
         "ranking_settings", "Check the ranking settings of a stage", RESCUE, due="the first day"
     ),

@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import cache
 
-from core.models import ReminderRule
+from core.models import League, ReminderRule
 from core.setup import wizard
 
 #: Modules with a ``KINDS`` tuple.
@@ -54,6 +54,7 @@ INTERVIEWS = "Interviews"
 INSPECTION = "Inspection"
 VOLUNTEERS = "Volunteers"
 DISPLAYS = "Displays"
+MESSAGES = "Messages"
 SITE = "The site"
 GROUPS = (
     GENERAL,
@@ -69,8 +70,12 @@ GROUPS = (
     INSPECTION,
     VOLUNTEERS,
     DISPLAYS,
+    MESSAGES,
     SITE,
 )
+
+#: Areas whose to-dos belong to no league.
+_WHOLE = (WIZARD, VOLUNTEERS, DISPLAYS, MESSAGES, SITE)
 
 PREFIX = "todo."
 #: Minutes to 60 days.
@@ -111,6 +116,12 @@ class TodoKind:
     help: str = ""
     #: About the whole site: only the site's row counts, and site admins change it.
     site: bool = False
+    #: Its items belong to no league, so a row of a sport or a league never counts. Known by
+    #: itself for the areas in ``_WHOLE``.
+    whole: bool = False
+    #: The sports whose leagues have it; empty: every sport. Known by itself for a module of a
+    #: sport's app.
+    sports: tuple[str, ...] = ()
     #: Default of ``mail``: e-mailed at once on the tournament's days, not with the daily digest.
     urgent: bool = False
     #: Why it cannot be switched off; "": it can.
@@ -119,6 +130,11 @@ class TodoKind:
     def __post_init__(self):
         if self.before is not None and not self.due and self.step != NOW:
             object.__setattr__(self, "due", self.unit)
+
+    def counts_in(self, sport: str) -> bool:
+        """Whether leagues of ``sport`` have settings of their own for it."""
+        whole = self.whole or self.site or self.group in _WHOLE
+        return not whole and (not self.sports or sport in self.sports)
 
     @property
     def number_key(self) -> str:
@@ -163,7 +179,7 @@ KINDS = (
         "enter_results",
         "Enter results",
         RESULTS,
-        help="As soon as a match or run is over. The number of results still missing is in one line.",
+        help="As soon as a match or run is over.",
     ),
     *(
         TodoKind(
@@ -186,6 +202,9 @@ def kinds() -> dict[str, TodoKind]:
         for kind in importlib.import_module(module).KINDS:
             if kind.step in found or len(kind.category) > 40:
                 raise ValueError(f"The to-do kind {kind.step!r} is a duplicate or too long.")
+            app = module.partition(".")[0]
+            if app in League.Type.values and not kind.sports:
+                kind = replace(kind, sports=(app,))
             found[kind.step] = kind
     order = {group: number for number, group in enumerate(GROUPS)}
     return dict(sorted(found.items(), key=lambda row: order.get(row[1].group, len(order))))
@@ -258,29 +277,34 @@ class TodoRules:
         """The rows of ``tournament`` and the site's, in one query."""
         return cls(tournament, rows_of(tournament) | rows_of(None))
 
-    def _row(self, kind: TodoKind, league) -> ReminderRule | None:
+    def row(self, kind: TodoKind, league=None, sport: str = "") -> ReminderRule | None:
+        """The row that counts for ``league`` (or for the leagues of ``sport``); None: the default
+        in the code."""
         places = [(None, None, "")]
         if self.tournament is not None and not kind.site:
             pk = self.tournament.pk
             places.insert(0, (pk, None, ""))
+            if sport := league.league_type if league is not None else sport:
+                places.insert(0, (pk, None, sport))
             if league is not None:
-                places[:0] = [(pk, league.pk, ""), (pk, None, league.league_type)]
+                places.insert(0, (pk, league.pk, ""))
         for place in places:
             row = self._rows.get((kind.category, *place))
             if row is not None:
                 return row
         return None
 
+    def at(self, kind: TodoKind, league=None, sport: str = "") -> Value:
+        """The settings of ``kind`` in force at a place."""
+        row = self.row(kind, league, sport)
+        return default_value(kind) if row is None else _value(kind, row.reminders)
+
     def value(self, step: str, league=None) -> Value:
         """The settings of ``step``'s kind; an unknown step has none and always shows."""
         key = step, league and league.pk
         if key not in self._values:
             kind = kind_of(step)
-            row = kind and self._row(kind, league)
-            if row is None:
-                self._values[key] = default_value(kind) if kind else Value()
-            else:
-                self._values[key] = _value(kind, row.reminders)
+            self._values[key] = self.at(kind, league) if kind else Value()
         return self._values[key]
 
     def on(self, step: str, league=None) -> bool:
@@ -329,37 +353,71 @@ def rows_of(tournament):
     return ReminderRule.objects.filter(tournament=tournament, category__startswith=PREFIX)
 
 
-def editable_kinds(tournament) -> list[TodoKind]:
-    """What the settings page of ``tournament`` lists; the site's page (None) lists all."""
+def editable_kinds(tournament, sport: str = "") -> list[TodoKind]:
+    """What the settings page of ``tournament`` lists, or its part for ``sport`` (and a league of
+    it); the site's page (None) lists all."""
+    if sport:
+        return [kind for kind in kinds().values() if kind.counts_in(sport)]
     return [kind for kind in kinds().values() if tournament is None or not kind.site]
 
 
-def inherited(tournament) -> dict[str, Value]:
-    """By step, the settings that count at ``tournament`` (None: the site) without a row of its
-    own. One query."""
+def inherited(tournament, league=None, sport: str = "") -> dict[str, tuple[Value, str]]:
+    """By step, the settings that count at a place without a row of its own, and where they come
+    from: "Soccer", the tournament's name, "the site", or "" for the default in the code. The place
+    is the site (``tournament`` None), a tournament, its leagues of ``sport``, or a ``league``. One
+    query."""
     if tournament is None:
-        return {step: default_value(kind) for step, kind in kinds().items()}
-    site = TodoRules.load(None)
-    return {step: site.value(step) for step in kinds()}
+        return {step: (default_value(kind), "") for step, kind in kinds().items()}
+    if league is not None:
+        rules, above = TodoRules.load(tournament), {"sport": league.league_type}
+    else:
+        rules, above = TodoRules.load(tournament if sport else None), {}
+
+    def source(row):
+        if row is None:
+            return ""
+        if row.discipline:
+            return str(League.Type(row.discipline).label)
+        return "the site" if row.tournament_id is None else str(tournament)
+
+    return {
+        step: (rules.at(kind, **above), source(rules.row(kind, **above)))
+        for step, kind in kinds().items()
+    }
 
 
-def save_rule(tournament, step: str, value: Value, *, by, base: Value | None = None) -> None:
-    """Store ``value`` for ``tournament`` (None: the site). A value equal to the inherited one
-    leaves no row, so the place follows a later change of the default. The caller holds the
-    write lock and has checked what the page had read; ``base`` is the inherited value if it has
-    that too."""
+#: ``save_rule`` reads the row itself.
+_READ = object()
+
+
+def save_rule(
+    tournament,
+    step: str,
+    value: Value,
+    *,
+    by,
+    base: Value | None = None,
+    league=None,
+    sport="",
+    row=_READ,
+) -> None:
+    """Store ``value`` for ``tournament`` (None: the site), for its leagues of ``sport``, or for
+    ``league``. A value equal to the inherited one leaves no row, so the place follows a later
+    change of the default. The caller holds the write lock and has checked what the page had read; ``base`` is the inherited value and
+    ``row`` the place's own row (or None) if it has them too."""
     kind = kinds()[step]
-    base = base or inherited(tournament)[step]
+    base = base or inherited(tournament, league, sport)[step][0]
     number = value.number
     if number is not None:
         # "0 days before": a kind without a default number may appear only when it is due.
         number = kind.clamp(number) if kind.default is not None else min(max(number, 0), LONGEST)
     value = replace(value, on=value.on or bool(kind.always), number=number)
-    row = (
-        rows_of(tournament)
-        .filter(category=kind.category, league=None, team=None, discipline="", item_key="")
-        .first()
-    )
+    if row is _READ:
+        row = (
+            rows_of(tournament)
+            .filter(category=kind.category, league=league, team=None, discipline=sport, item_key="")
+            .first()
+        )
     # A to-do that is off keeps nothing else.
     if value == base or (not value.on and not base.on):
         if row is not None:
@@ -368,7 +426,9 @@ def save_rule(tournament, step: str, value: Value, *, by, base: Value | None = N
     entry = {kind.number_key: value.number, NOW_FROM: value.now, MAIL: value.mail}
     reminders = [{k: v for k, v in entry.items() if k and v is not None}] if value.on else []
     if row is None:
-        row = ReminderRule(tournament=tournament, category=kind.category)
+        row = ReminderRule(
+            tournament=tournament, category=kind.category, league=league, discipline=sport
+        )
     elif row.reminders == reminders:
         return
     row.reminders, row.set_by = reminders, by
