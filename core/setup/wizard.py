@@ -435,15 +435,21 @@ def finish(tournament) -> None:
 COVERED_LEAGUE_TODOS = {"teams": "teams", "plan": "stages"}
 
 
-def covers_league_item(tournament, key: str) -> bool:
+def covers_league_item(ctx, key: str) -> bool:
     """Whether the league to-do ``key`` ("league:<id>:<part>") is shown by a wizard step's own
     to-do instead, so it is not listed twice. True while the tournament has a wizard and that
     step is not done: a skipped step's to-do stays open, so the job is still listed once. When
-    the step is done, the league's own item comes back if its job is still open."""
+    the step is done, or while the settings do not show its to-do yet, the league's own item
+    is listed if its job is still open."""
+    tournament = ctx.tournament
     if not enabled(tournament) or not key.startswith("league:"):
         return False
     step = COVERED_LEAGUE_TODOS.get(key.rsplit(":", 1)[-1])
-    return step is not None and status(tournament, step) != DONE
+    return (
+        step is not None
+        and status(tournament, step) != DONE
+        and ctx.rules.appears(f"wizard_{step}", None, ctx.event_start, ctx.now)
+    )
 
 
 # -- to-dos -----------------------------------------------------------------------------------

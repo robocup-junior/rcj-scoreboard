@@ -36,13 +36,13 @@ KINDS = (
     ),
     TodoKind("autoplace", "Schedule a stage on the calendar", SCHEDULE, due="its first match"),
     TodoKind(
-        "publish", "Matches are not published yet", SCHEDULE, due="the first match of the stage"
+        "publish", "Matches of a stage are not published yet", SCHEDULE, due="its first match"
     ),
     TodoKind(
         "publish_changes",
-        "Changes are not published yet",
+        "Changes of a stage are not published yet",
         SCHEDULE,
-        due="the first match of the stage",
+        due="its first match",
     ),
     TodoKind("publish_next_round", "Publish the next round", SCHEDULE, due="its first match"),
     TodoKind(
@@ -61,7 +61,7 @@ KINDS = (
         "rest_prediction",
         "A later match will leave a team too little rest",
         SCHEDULE,
-        due="the match",
+        help="As soon as the fixtures show it.",
     ),
     TodoKind(
         "outside_hours", "A match is outside the hours of its field", SCHEDULE, due="the match"
@@ -80,7 +80,9 @@ KINDS = (
         RESULTS,
         help="When the last stage is over.",
     ),
-    TodoKind("referees", "No referees with availability", REFEREES, due="the first day"),
+    TodoKind(
+        "referees", "No referees with availability", REFEREES, whole=True, due="the first day"
+    ),
     TodoKind(
         "referee_conflict",
         "A referee has a conflict of interest in a match",
