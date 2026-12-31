@@ -151,6 +151,7 @@ CAPABILITIES = {
     "tournament:setup_move": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "inspection:setup": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "tournament:todo_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -763,6 +764,7 @@ GLOBAL = {
     "core:profile": G_SIGNED_IN,
     "core:question_list": G_SITE_ADMIN,  # questions sent without a tournament
     "core:question_detail": G_SITE_ADMIN,
+    "core:todo_settings": G_SITE_ADMIN,
     "core:mail_sending": G_SITE_ADMIN,  # the scheduler's last run and "Run now"
     "core:shortlink_list": G_SITE_ADMIN,
     "core:shortlink_create": G_SITE_ADMIN,

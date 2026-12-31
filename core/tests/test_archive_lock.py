@@ -549,6 +549,7 @@ ROOT = {
     "accounts:logout": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
+    "core:todo_settings": R_NONE,
     # An archived tournament is not among the choices, and writing to one takes its lock
     # (core/enquiries/tests).
     "core:profile": R_NONE,  # your account's answers; an application keeps its own
