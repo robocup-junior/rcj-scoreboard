@@ -20,7 +20,7 @@ from soccer.services.live_timeline import clock, goal_text
 KINDS = (
     TodoKind(
         "controller_final",
-        "A final score of a game controller waits for a decision",
+        "A final score of a controller waits for a decision",
         after_s=300,
         lowest=30,
         highest=3600,
@@ -147,17 +147,17 @@ def _seconds(gap):
 
 
 def controller_final_items(league, ctx, finals) -> list:
-    """ "The game controller's final score of match 12 waits for you", one line for the league.
+    """ "The controller's final score of match 12 waits for you", one line for the league.
     ``finals`` are ``soccer.services.live_feed.finals_to_decide``."""
     mine = [event for event in finals if event.match.stage.league_id == league.pk]
     if not mine:
         return []
     codes = list(dict.fromkeys(event.match.code for event in mine))
     if len(codes) == 1:
-        title = f"A final score of match {codes[0]} from the game controller waits for you"
+        title = f"A final score of match {codes[0]} from the controller waits for you"
         hint = _final_hint(mine[0])
     else:
-        title = f"{len(codes)} final scores of {league.abbrev} from game controllers wait for you"
+        title = f"{len(codes)} final scores of {league.abbrev} from controllers wait for you"
         hint = f"{', '.join(codes[:3])}{f' and {len(codes) - 3} more' if len(codes) > 3 else ''}."
         if any(event.status == ControllerUpdate.Status.OTHER_TEAMS for event in mine):
             hint += " Other teams played than planned in at least one of them."
