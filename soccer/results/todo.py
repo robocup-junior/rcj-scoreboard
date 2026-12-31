@@ -14,22 +14,52 @@ from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import RESULTS, TodoKind
 from soccer.models import ControllerUpdate, Match
 from soccer.services.live_timeline import clock, goal_text
 
 KINDS = (
     TodoKind("kept_result", "A referee sent a result that the site did not save", urgent=True),
     TodoKind(
+        "live_mismatch",
+        "The live score ends on another result",
+        RESULTS,
+        help="When a live score after the result differs from it.",
+    ),
+    TodoKind(
+        "late_goal",
+        "A goal of a replaced phone arrived late",
+        RESULTS,
+        help="As soon as it arrives.",
+    ),
+    TodoKind(
+        "double_goal",
+        "Two goals of one team within seconds",
+        RESULTS,
+        help="As soon as the second goal arrives.",
+    ),
+    TodoKind(
         "controller_final",
         "A final score of a controller waits for a decision",
+        RESULTS,
         after_s=300,
         lowest=30,
         highest=3600,
         unit="it arrived",
     ),
-    TodoKind("controller_access", "The access of a controller ends before the tournament"),
-    TodoKind("changed_qualifiers", "A corrected result changes who goes on"),
+    TodoKind(
+        "controller_access",
+        "The access of a controller ends before the tournament",
+        RESULTS,
+        due="it ends",
+        whole=True,
+    ),
+    TodoKind(
+        "changed_qualifiers",
+        "A corrected result changes who goes on",
+        RESULTS,
+        help="As soon as the result is corrected.",
+    ),
 )
 
 

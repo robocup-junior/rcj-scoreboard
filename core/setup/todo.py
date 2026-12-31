@@ -28,7 +28,7 @@ from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.models import League, Stage, Team, TodoDismissal, Tournament
 from core.roles import Cap
-from core.setup.todo_rules import NOW, TodoRules, kinds
+from core.setup.todo_rules import TodoRules, kind_of
 
 #: Phases: setup items come first, then each stage in order (see the providers).
 PHASE_SETUP = 0
@@ -102,6 +102,9 @@ class TodoItem:
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
     #: Due within this long counts as "now": the tournament's setting.
     now_window: timedelta = field(default=timedelta(hours=4), compare=False, repr=False)
+    #: Switched off, or not there yet, by the tournament's settings (``core.setup.todo_rules``): no
+    #: list shows it. The next step of a league and a stage still leads there.
+    hidden: bool = field(default=False, compare=False, repr=False)
     #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
     notice: object | None = field(default=None, compare=False, repr=False)
     #: The leagues an item of no league counts for (a volunteer to-do: the leagues the
@@ -289,14 +292,6 @@ class TodoContext:
         """The tournament's to-do settings: which kinds are on, and their numbers."""
         return TodoRules.load(self.tournament)
 
-    def shows(self, item: TodoItem) -> bool:
-        """Whether the tournament's settings leave this to-do on (``core.setup.todo_rules``)."""
-        return item.step not in kinds() or self.rules.on(item.step, item.league)
-
-    @cached_property
-    def _now_window(self) -> timedelta:
-        return self.rules.before(NOW)
-
     @property
     def event_start(self) -> datetime:
         """Midnight of the tournament's first day, in its zone: when setup falls due."""
@@ -313,7 +308,16 @@ class TodoContext:
             last = max(rows, key=lambda row: row.dismissed_at)
             kwargs["dismissed_by"] = self._account_names.get(last.dismissed_by_id, "")
             kwargs["dismissed_at"] = last.dismissed_at
-        return TodoItem(tz=self.tz, now_window=self._now_window, dismissed=dismissed, **kwargs)
+        # Its kind has the settings (``core.setup.todo_rules``), so no item goes without.
+        step, league = kwargs["step"], kwargs["league"]
+        return TodoItem(
+            tz=self.tz,
+            now_window=self.rules.now_window(step, league),
+            hidden=not self.rules.on(step, league)
+            or not (done or self.rules.appears(step, league, kwargs.get("due"), self.now)),
+            dismissed=dismissed,
+            **kwargs,
+        )
 
     @cached_property
     def _account_names(self) -> dict[int, str]:
@@ -347,7 +351,7 @@ def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
         from inspection import todo as inspection_todo
 
         items += inspection_todo.items(league, ctx)
-    return sorted(filter(ctx.shows, items), key=lambda item: item.phase)
+    return sorted(items, key=lambda item: item.phase)
 
 
 def tournament_todo(
@@ -366,7 +370,7 @@ def tournament_todo(
         for item in league_todo(league, ctx=ctx):
             if item.league is None:
                 shared.setdefault(item.key, item)
-            elif not (host and wizard.covers_league_item(tournament, item.key)):
+            elif not (host and wizard.covers_league_item(ctx, item.key)):
                 own.append(item)
         grouped[league] = own
     if ctx.setup:
@@ -383,8 +387,8 @@ def tournament_todo(
 
         for item in screen_todo.items(ctx):
             shared.setdefault(item.key, item)
-    if shared := [item for item in shared.values() if ctx.shows(item)]:
-        grouped = {None: sorted(shared, key=lambda item: item.phase), **grouped}
+    if shared:
+        grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
     return grouped
 
 
@@ -435,11 +439,11 @@ def lapse_solved(tournament, now) -> int:
 def visible_items(items: Iterable[TodoItem], staff) -> list[TodoItem]:
     """What ``staff`` sees: what they can do, plus (muted, "Ask a host") the rest for people
     who run the league. A scorekeeper sees only their own items."""
-    items = list(items)
     return [
         item
         for item in items
-        if item.actionable_by(staff) or _coordinates(staff, item.league, item.cap_sport)
+        if not item.hidden
+        and (item.actionable_by(staff) or _coordinates(staff, item.league, item.cap_sport))
     ]
 
 
@@ -547,6 +551,8 @@ class TodoRow:
     actionable: bool
     due_text: str
     can_dismiss: bool = False
+    #: The kind whose settings the viewer may change: the row links to its line.
+    settings: str = ""
 
 
 @dataclass
@@ -635,12 +641,15 @@ def build_panel(
     """The panel for what ``staff`` may see (:func:`visible_items`)."""
     shown = visible_items(items, staff)
 
+    hosts = not read_only and Cap.TOURNAMENT_SETTINGS in staff.caps()
+
     def row(item):
         return TodoRow(
             item,
             item.actionable_by(staff),
             _due_text(item, now),
             can_dismiss=not read_only and can_dismiss(staff, item),
+            settings=kind.step if hosts and (kind := kind_of(item.step)) else "",
         )
 
     parts = split_by_state(shown)

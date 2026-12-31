@@ -17,6 +17,7 @@ from core.setup.todo import (
     TodoItem,
     TodoSport,
 )
+from core.setup.todo_rules import RESCUE, TodoKind
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
@@ -26,6 +27,17 @@ from rescue.models import (
     RescueRun,
 )
 from rescue.team_notes import pending_reviews
+
+KINDS = (
+    TodoKind("fields", "Add the Rescue fields", RESCUE, whole=True, due="the first day"),
+    TodoKind(
+        "ranking_settings", "Check the ranking settings of a stage", RESCUE, due="the first day"
+    ),
+    TodoKind("map", "Finish a map", RESCUE, due="the first day"),
+    TodoKind("schedule_runs", "Schedule the runs of a stage", RESCUE, due="the first run"),
+    TodoKind("final_ranking", "Publish the ranking", RESCUE, help="When every run is scored."),
+    TodoKind("run_note", "Review the note on a run", RESCUE, due="the team's next run"),
+)
 
 
 @dataclass
