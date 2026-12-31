@@ -87,7 +87,7 @@ def test_hosts_change_their_tournaments_numbers(tournament, host_client, host):
     assert "n_t_mail" not in data  # the site's own to-dos are not theirs
     assert (data["n_t_referees"], data["u_t_referees"]) == (4, "hours")
     data |= {"n_t_referees": "90", "u_t_referees": "minutes"}
-    del data["on_t_contact"], data["m_t_referees"]
+    del data["on_t_contact"]
 
     assert host_client.post(url, data | {"n_t_silent": "20"}).status_code == 400
     assert not ReminderRule.objects.filter(category__startswith="todo.").exists()
@@ -95,7 +95,6 @@ def test_hosts_change_their_tournaments_numbers(tournament, host_client, host):
     rules = TodoRules.load(tournament)
     assert rules.before("t_referees") == timedelta(minutes=90)
     assert not rules.on("t_contact")
-    assert not rules.urgent("t_referees")
 
     stale = host_client.post(url, data | {"n_t_referees": "30"})
     assert stale.status_code == 409

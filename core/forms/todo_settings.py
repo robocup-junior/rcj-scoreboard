@@ -58,14 +58,14 @@ class TodoSettingsForm(forms.Form):
             k.step: default_value(k) if tournament is None else base.value(k.step)
             for k in self.kinds
         }
+        # Not on the page yet: nothing sends mail about to-dos.
+        self.urgent = {}
         for kind in self.kinds:
             now = rules.value(kind.step)
+            self.urgent[kind.step] = now.urgent
             if kind.can_be_off:
                 self.fields[f"on_{kind.step}"] = forms.BooleanField(
                     label=kind.label, required=False, initial=now.on
-                )
-                self.fields[f"m_{kind.step}"] = forms.BooleanField(
-                    label=f"E-mail at once: {kind.label}", required=False, initial=now.urgent
                 )
             if now.number is None:
                 continue
@@ -123,7 +123,6 @@ class TodoSettingsForm(forms.Form):
                 "on": bound("on", kind),
                 "number": bound("n", kind),
                 "unit": bound("u", kind),
-                "urgent": bound("m", kind),
                 "default": self.default_text(kind),
             }
             for kind in self.kinds
@@ -133,7 +132,7 @@ class TodoSettingsForm(forms.Form):
         value = self.inherited[kind.step]
         if not value.on:
             return "Off"
-        return (words(kind, value.number) or "On") + (", e-mail at once" if value.urgent else "")
+        return words(kind, value.number) or "On"
 
     def clean(self):
         cleaned = super().clean()
@@ -167,7 +166,7 @@ class TodoSettingsForm(forms.Form):
                 Value(
                     self.cleaned_data.get(f"on_{kind.step}", True),
                     self.cleaned_data.get(f"n_{kind.step}"),
-                    self.cleaned_data.get(f"m_{kind.step}", kind.urgent),
+                    self.urgent[kind.step],
                 ),
                 by=by,
             )
