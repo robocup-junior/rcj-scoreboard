@@ -64,8 +64,9 @@ class RunVerdict:
     refused: list[str] = field(default_factory=list)
     soft: list[str] = field(default_factory=list)
     kinds: set[str] = field(default_factory=set)
-    #: ``soft`` with the kind of each sentence.
-    found: list[tuple[str, str]] = field(default_factory=list)
+    #: ``soft`` with the kind of each sentence and what is in the way ("run:12"), which stays the
+    #: same when that is renamed or has started.
+    found: list[tuple[str, str, str]] = field(default_factory=list)
     played: bool = False
 
     def asks(self, confirmed_kinds) -> bool:
@@ -130,7 +131,7 @@ def _place_checks(move, league, hours, tz, when, amber):
     if start < first or end > last:
         amber(
             OUTSIDE_DATES,
-            f"The run at {when} on {start.astimezone(tz):%a %-d %b} would not fit inside the "
+            f"The run at {when} on {start.astimezone(tz):%a %-d %b} is outside the "
             f"tournament's dates ({days[0]:%a %-d %b}-{days[-1]:%a %-d %b}).",
         )
     windows = open_windows(hours, location, league, days, tz)
@@ -171,7 +172,7 @@ class RunMove:
         """What the proposed run takes, as ``core.calendar.busy.holds`` tells of a saved one."""
         return Hold(
             kind="run",
-            pk=None,
+            pk=self.run.pk,
             start=self.start,
             end=self.end,
             label=self.label,
@@ -300,18 +301,18 @@ def _evaluate(move, verdict, league, tz, *, hours, held, items, periods, events)
     start, end, location = move.start, move.end, move.location
     when = f"{_hhmm(start, tz)}-{_hhmm(end, tz)} {end.astimezone(tz):%Z}"
 
-    def amber(kind, line):
+    def amber(kind, line, thing=""):
         verdict.kinds.add(kind)
         verdict.soft.append(line)
-        verdict.found.append((kind, line))
+        verdict.found.append((kind, line, thing))
 
     if hours is not None:
         _place_checks(move, league, hours, tz, when, amber)
     for hold in held:
         if hold.location_id == location.pk:
-            amber(LOCATION, f"{location.name} already has {hold.label} at {when}.")
+            amber(LOCATION, f"{location.name} already has {hold.label} at {when}.", _thing(hold))
     for name in items:
-        amber(LOCATION, f"{location.name} is held by the calendar item {name} at {when}.")
+        amber(LOCATION, f"{location.name} is held by the calendar item {name} at {when}.", name)
     for warning in periods:
         amber(AVOID_PERIOD, f"{warning.text} at {when}.")
 
@@ -320,15 +321,17 @@ def _evaluate(move, verdict, league, tz, *, hours, held, items, periods, events)
         busy = [hold for hold in held if team.pk in hold.team_ids]
         for hold in busy:
             if hold.kind == "run":
-                amber(TEAM, f"{team.name} already has {hold.short} on {hold.place}.")
+                amber(TEAM, f"{team.name} already has {hold.short} on {hold.place}.", _thing(hold))
         for hold in busy:
             if hold.kind == "match":
-                amber(TEAM, f"{team.name} already plays {hold.label} then.")
+                amber(TEAM, f"{team.name} already plays {hold.label} then.", _thing(hold))
         for event in events.of_teams([team.pk], start, end):
-            amber(TEAM, f"{team.name} is in the calendar item {event.name} then.")
+            amber(
+                TEAM, f"{team.name} is in the calendar item {event.name} then.", f"item:{event.pk}"
+            )
 
-    for line in judge_lines(events, move.judges, start, end, held):
-        amber(JUDGE, line)
+    for line, thing in _judge_conflicts(events, move.judges, start, end, held):
+        amber(JUDGE, line, thing)
     verdict.soft = list(dict.fromkeys(verdict.soft))
 
 
@@ -337,17 +340,25 @@ def judge_lines(events, users, start, end, held) -> list[str]:
     runs and matches among ``held`` (``core.calendar.busy.holds`` of that span) they are on, and
     the calendar items seating them among ``events`` (``BlockingEvents``). The run move check and
     bulk judge assignment share it."""
-    lines = []
+    return [line for line, _thing in _judge_conflicts(events, users, start, end, held)]
+
+
+def _judge_conflicts(events, users, start, end, held) -> list[tuple[str, str]]:
+    """The :func:`judge_lines`, each with who is busy and with what."""
+    found = []
     for hold in held:
         for user_id in sorted(hold.user_ids & set(users)):
             name = _name(users[user_id])
-            if hold.kind == "run":
-                lines.append(f"{name} is already on {hold.label} then.")
-            else:
-                lines.append(f"{name} referees {hold.label} then.")
+            verb = "is already on" if hold.kind == "run" else "referees"
+            found.append((f"{name} {verb} {hold.label} then.", f"{user_id}:{_thing(hold)}"))
     for name, user_id in events.seating(users, start, end):
-        lines.append(f"{_name(users[user_id])} is in the calendar item {name} then.")
-    return lines
+        line = f"{_name(users[user_id])} is in the calendar item {name} then."
+        found.append((line, f"{user_id}:item:{name}"))
+    return found
+
+
+def _thing(hold) -> str:
+    return f"{hold.kind}:{hold.pk}"
 
 
 def _name(user) -> str:

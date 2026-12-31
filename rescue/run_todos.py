@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 from django.db.models import Prefetch
 from django.urls import reverse
 
-from core.models import League, Stage
+from core.models import League, Stage, Team
 from core.people.seats import JUDGE
 from core.people.service import held_permissions
 from core.roles import Cap
@@ -125,8 +125,9 @@ def load(ctx: TodoContext, leagues: Iterable[League]) -> RunData:
     )
     data.lost_judges = _lost_judges(ctx, runs)
     if any(ctx.rules.on(MISSING_RUNS, league) for league in leagues):
-        for league in leagues:
-            data.teams[league.pk] = dict(league.teams.order_by("name").values_list("pk", "name"))
+        rows = Team.objects.filter(league__in=leagues).order_by("name")
+        for league_id, pk, name in rows.values_list("league_id", "pk", "name"):
+            data.teams.setdefault(league_id, {})[pk] = name
     return data
 
 
@@ -139,7 +140,7 @@ def _lost_judges(ctx, runs) -> dict[int, str]:
         seat.user_id: seat.user
         for rows in runs.values()
         for run in rows
-        if _to_come(run, ctx.now)
+        if _waits_for_judge(run)
         for seat in _judges(run)
     }
     if not seated:
@@ -163,12 +164,12 @@ def _lost_judges(ctx, runs) -> dict[int, str]:
     }
 
 
+def _waits_for_judge(run) -> bool:
+    return run.status == RescueRun.Status.PENDING and run.start_time is not None
+
+
 def _to_come(run, now) -> bool:
-    return (
-        run.status == RescueRun.Status.PENDING
-        and run.start_time is not None
-        and run.start_time >= now
-    )
+    return _waits_for_judge(run) and run.start_time >= now
 
 
 def items(league: League, ctx: TodoContext, data: RunData) -> list[TodoItem]:
@@ -255,7 +256,11 @@ class _Lines:
 
     def _at(self, moment) -> str:
         local = moment.astimezone(self.ctx.tz)
-        day = "" if local.date() == self.ctx.now.astimezone(self.ctx.tz).date() else f"{local:%a} "
+        day = (
+            ""
+            if local.date() == self.ctx.now.astimezone(self.ctx.tz).date()
+            else f"{local:%a %-d %b} "
+        )
         return f"{day}{local:%H:%M %Z}"
 
     def _named(self, runs) -> str:
@@ -287,11 +292,10 @@ class _Lines:
 
     def judge_role(self):
         lost = self.data.lost_judges
+        # Also a run that should have started: its judge stands there and cannot begin.
+        waiting = sorted(filter(_waits_for_judge, self.runs), key=lambda run: run.start_time)
         pairs = [
-            (run, seat.user_id)
-            for run in self.to_come
-            for seat in _judges(run)
-            if seat.user_id in lost
+            (run, seat.user_id) for run in waiting for seat in _judges(run) if seat.user_id in lost
         ]
         if not pairs:
             return None
@@ -321,6 +325,7 @@ class _Lines:
         if not maps:
             return None
         names = dict(RescueMap.objects.filter(pk__in=maps).values_list("pk", "name"))
+        count = sum(map(len, maps.values()))
         return self._item(
             MAP_NOT_READY,
             maps,
@@ -329,8 +334,8 @@ class _Lines:
                 f"{'is' if len(maps) == 1 else 'are'} not marked ready"
             ),
             hint=(
-                f"{_count(sum(map(len, maps.values())), 'run')} on "
-                f"{'it' if len(maps) == 1 else 'them'} start soon, the first at "
+                f"{_count(count, 'run')} on {'it' if len(maps) == 1 else 'them'} "
+                f"{'starts' if count == 1 else 'start'} soon, the first at "
                 f"{self._at(first.start_time)}. Check the map on the field, then mark it ready."
             ),
             url=self._url("stage_maps", first.stage),
@@ -351,7 +356,7 @@ class _Lines:
         return self._item(
             DRAFT_STAGE,
             first,
-            title=f"{names} ({self.league.abbrev}) {'is' if len(first) == 1 else 'are'} still a draft",
+            title=f"{names} ({self.league.abbrev}) {'is still a draft' if len(first) == 1 else 'are still drafts'}",
             hint=(
                 f"The first run starts at {self._at(run.start_time)}. Until the stage is open, teams "
                 "and visitors do not see its runs, and nobody is reminded of them."
@@ -378,19 +383,25 @@ class _Lines:
         if not moves:
             return None
         verdicts = evaluate_run_moves(self.league, moves, exclude_runs=[m.run.pk for m in moves])
-        lines = {}
+        lines, problems = {}, []
         for move, verdict in zip(moves, verdicts, strict=True):
-            found = verdict.refused + [text for kind, text in verdict.found if kind in PROBLEMS]
-            if found:
-                lines[move.run] = found
+            found = [each for each in verdict.found if each[0] in PROBLEMS]
+            if not found and not verdict.refused:
+                continue
+            run = move.run
+            lines[run] = verdict.refused + [text for _kind, text, _thing in found]
+            # What is wrong where, not the sentences: a rename or the other run's start is no new
+            # problem, another run in the way is.
+            things = sorted({f"{kind} {thing}" for kind, _text, thing in found})
+            where = [str(run.start_time), str(run.field_id)]
+            problems.append(f"{run.pk}:{_digest([*where, *things])}")
         if not lines:
             return None
         run = next(iter(lines))
         more = len(lines) - 1
         return self._item(
             CLASH,
-            # With the sentences: the same run comes back when something else is in its way.
-            [f"{run.pk}:{_digest(found)}" for run, found in lines.items()],
+            problems,
             title=(
                 f"{_count(len(lines), 'run')} of {self.league.abbrev} "
                 f"{'has' if len(lines) == 1 else 'have'} a problem on the schedule"
@@ -398,7 +409,7 @@ class _Lines:
             hint=(
                 f"Run {run.reference}: {' '.join(dict.fromkeys(lines[run]))}"
                 + (f" And {_count(more, 'more run')}." if more else "")
-                + " Move it, or dismiss this if it is meant."
+                + " Change the schedule, or dismiss this if it is intended."
             ),
             url=self._run_page(run),
             cap=Cap.SCHEDULE_EDIT,
@@ -425,7 +436,7 @@ class _Lines:
             missing = [name for pk, name in teams.items() if pk not in {r.team_id for r in runs}]
             if missing and any(run.status in RescueRun.OPEN_STATUSES for run in runs):
                 verb = "has" if len(missing) == 1 else "have"
-                parts.append(f"{_some(missing)} {verb} no run in {round_.name}")
+                parts.append(f"{_some(missing)} {verb} no run in {self._round_name(round_, runs)}")
                 # By round: whoever dismisses it says that the round is for some teams only.
                 problems.append(f"round:{round_.pk}")
                 stage = stage or runs[0].stage
@@ -436,7 +447,7 @@ class _Lines:
             problems,
             title=f"Complete the runs of {self.league.abbrev}",
             hint=f"{'; '.join(parts)}. Dismiss this if a round is for some teams only.",
-            url=self._url("stage_runs", stage),
+            url=self._url("stage_runs", stage, status=RescueRun.Status.PENDING, once=1),
             cap=Cap.SCHEDULE_EDIT,
             required=False,
             due=start,
@@ -455,8 +466,9 @@ class _Lines:
             title=f"{_count(count, 'run')} of {self.league.abbrev} "
             f"{'was' if count == 1 else 'were'} scored with older rules",
             hint=(
-                f"The rules of {_some(stage.name for stage in found)} changed since. Score them "
-                "again, or dismiss this if the scores stay."
+                f"The rules of {_some(stage.name for stage in found)} changed since. Score "
+                f"{'it' if count == 1 else 'them'} again, or dismiss this to keep "
+                f"{'the score' if count == 1 else 'the scores'}."
             ),
             url=self._url("stage_rescore", stage),
             cap=Cap.LEAGUE_CONFIGURE,
@@ -473,7 +485,7 @@ class _Lines:
         ]
         if not rounds:
             return None
-        names = _some(round_.name for round_, _runs in rounds)
+        names = _some(self._round_name(round_, runs) for round_, runs in rounds)
         return self._item(
             UNPUBLISHED,
             [round_.pk for round_, _runs in rounds],
@@ -484,6 +496,10 @@ class _Lines:
             cap=Cap.LEAGUE_CONFIGURE,
             required=False,
         )
+
+    def _round_name(self, round_, runs) -> str:
+        """With the stage when the league has several: each of them has an R1."""
+        return round_.name if len(self.stages) == 1 else f"{runs[0].stage.name} {round_.name}"
 
     def _rounds(self) -> list[tuple]:
         """``[(round, its runs with a team)]``, in the order of their first run."""

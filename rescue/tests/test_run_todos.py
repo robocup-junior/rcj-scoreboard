@@ -97,9 +97,9 @@ def _set(row, **values):
     row.save()
 
 
-def _change_rules(stage):
+def _change_rules(stage, notes="changed"):
     rules = rule_set_for(stage)
-    rules.definition = {**rules.definition, "notes": "changed"}
+    rules.definition = {**rules.definition, "notes": notes}
     rules.save()
 
 
@@ -112,7 +112,7 @@ def test_runs_in_order_give_no_line(add_run, league, day):
 
 def test_runs_without_a_judge_are_one_line_for_the_hours_ahead(add_run, find, day, league):
     first = add_run(10, judge=False)
-    add_run(20, judge=False)
+    later = add_run(20, judge=False)
     item = find(todos.NO_JUDGE)
     assert item.title == f"Run {first.reference} has no judge"
     assert item.due == first.start_time
@@ -124,7 +124,7 @@ def test_runs_without_a_judge_are_one_line_for_the_hours_ahead(add_run, find, da
     assert item.title == "2 runs of RL have no judge"
     assert item.url.endswith("?judge=none&once=1")
     # Once it has started, "Score the runs" asks for it.
-    assert "Run" in find(todos.NO_JUDGE, day(10, 1)).title
+    assert find(todos.NO_JUDGE, day(10, 1)).url.endswith(f"/{later.pk}/")
 
 
 def test_a_dismissed_line_comes_back_with_another_run(add_run, find, league):
@@ -178,6 +178,19 @@ def test_two_runs_at_once_and_a_run_outside_the_days(add_run, find, stage, day):
     assert not [i for i in _all(stage.league, day(9, days=41)) if i.step == todos.CLASH]
 
 
+def test_a_dismissed_clash_stays_away_until_something_else_is_in_the_way(add_run, find, stage, day):
+    field = RescueFieldFactory(tournament=stage.league.tournament, name="Field A")
+    first = add_run(10, field=field)
+    add_run(10, 5, field=field)
+    for key in find(todos.CLASH).covers:
+        TodoDismissal.objects.create(tournament=stage.league.tournament, key=key)
+    _set(first.team, name="Renamed")
+    assert find(todos.CLASH) is None
+    assert find(todos.CLASH, day(10, 1)) is None  # the first one has started
+    add_run(10, 8, field=field)
+    assert find(todos.CLASH) is not None
+
+
 def test_runs_without_a_time_and_teams_without_a_run(add_run, find, stage, day):
     first, second = (RescueRoundFactory(stage=stage, name=name) for name in ("R1", "R2"))
     alpha = TeamFactory(league=stage.league, name="Alpha")
@@ -210,6 +223,8 @@ def test_runs_scored_with_older_rules(add_run, find, stage):
     for key in item.covers:
         TodoDismissal.objects.create(tournament=stage.league.tournament, key=key)
     assert find(todos.OLD_RULES) is None
+    _change_rules(stage, "changed again")
+    assert find(todos.OLD_RULES) is not None
 
 
 def test_a_scored_round_that_is_not_public(add_run, find, stage):
@@ -232,6 +247,7 @@ def test_the_ranking_is_to_be_published_once_every_run_has_a_score(add_run, stag
 
     add_run(10, status=Status.SCORED)
     later = add_run(16)
+    add_run(17, team=None)  # a spare one
     assert not ranking().ready  # a run is still to come
     _set(later, status=Status.SCORED)
     item = ranking()

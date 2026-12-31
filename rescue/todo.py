@@ -64,7 +64,7 @@ def load(ctx: TodoContext) -> RescueData:
         .values("stage_id")
         .annotate(
             total=Count("pk"),
-            unscored=Count("pk", filter=Q(status__in=RescueRun.OPEN_STATUSES)),
+            unscored=Count("pk", filter=Q(status__in=RescueRun.OPEN_STATUSES, team__isnull=False)),
             unscored_past=Count(
                 "pk", filter=Q(status__in=RescueRun.OPEN_STATUSES, start_time__lt=ctx.now)
             ),
@@ -215,11 +215,12 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     if run_stages:
         last = run_stages[-1]
         stats = [data.runs.get(stage.pk, RunStats()) for stage in run_stages]
-        ready = all(s.total for s in stats) and not any(s.unscored for s in stats)
+        # A stage nobody uses and a spare run without a team hold nothing up.
+        ready = any(s.total for s in stats) and not any(s.unscored for s in stats)
         published = overall_published(league)
         out.append(
             ctx.item(
-                key=f"league:{league.pk}:stage:{last.pk}:final_ranking",
+                key=f"league:{league.pk}:stage:{last.pk}:publish_overall",
                 league=league,
                 stage=last,
                 phase=PHASE_STAGES + len(run_stages) * PHASE_STAGE_STEP,
