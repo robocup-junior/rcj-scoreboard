@@ -172,6 +172,12 @@ def test_a_committee_and_a_viewer_see_and_do_less_than_the_host(client, world):
     row.refresh_from_db()
     assert row.status == "queued"
 
+    # the league filter takes a sport only from this tournament's leagues: another tournament's
+    # soccer league does not bring up this one's referee mail
+    stored(world, to_email="ref@example.test", for_referee=True, sport="soccer")
+    assert "ref@example.test" in html(world, league=world.league.pk)
+    assert "ref@example.test" not in html(world, league=LeagueFactory(league_type="soccer").pk)
+
     # a committee sees and deletes only its own drafts
     mine = a_draft(world, subject="Mine", created_by=None)
     committee = make_caller("soccer.committee", world.tournament)
