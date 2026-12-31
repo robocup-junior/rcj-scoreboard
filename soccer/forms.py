@@ -98,6 +98,8 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         self._name_sides(instance)
         #: A score came with status Scheduled and nobody has said yet what to do with it.
         self.typed_score_unanswered = False
+        #: The goals the form filled in for a forfeit saved with both goal boxes empty.
+        self.forfeit_goals_filled = None
 
     def _name_sides(self, instance):
         """Say which team each goal box and forfeit choice is about."""
@@ -114,6 +116,30 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             ("home", f"{home} forfeits: {away} gets {points}, {home} 0"),
             ("away", f"{away} forfeits: {home} gets {points}, {away} 0"),
         ]
+        goals = instance.stage.league.scoring().forfeit_goals
+        self.fields["forfeit_side"].help_text = (
+            "This league has no forfeit score in its settings: type the goals."
+            if goals is None
+            else f"Leave both goal boxes empty to save the league's forfeit score: {goals}:0 "
+            "for the team that did not forfeit."
+        )
+
+    def _fill_forfeit_goals(self, cleaned):
+        """A forfeit saved with both goal boxes empty gets the league's forfeit score: its
+        goals for the team that did not forfeit, 0 for the other. A league without the setting
+        fills nothing, and neither does a forfeit with a goal typed."""
+        side = cleaned.get("forfeit_side")
+        goals = self.instance.stage.league.scoring().forfeit_goals
+        if (
+            goals is None
+            or not side
+            or "home_goals" in self.errors
+            or "away_goals" in self.errors
+            or (cleaned.get("home_goals"), cleaned.get("away_goals")) != (None, None)
+        ):
+            return
+        cleaned["home_goals"], cleaned["away_goals"] = (0, goals) if side == "home" else (goals, 0)
+        self.forfeit_goals_filled = goals
 
     def _seed_awarded_points(self, instance):
         """Show points that were awarded by hand, so a later edit does not reset them (#433)."""
@@ -160,6 +186,8 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         ):
             # A scheduled match keeps no score: never drop a typed one without asking.
             self.typed_score_unanswered = True
+        if status == Match.Status.FORFEITED:
+            self._fill_forfeit_goals(cleaned)
         if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):
             for field in ("home_goals", "away_goals"):
                 if cleaned.get(field) is None:

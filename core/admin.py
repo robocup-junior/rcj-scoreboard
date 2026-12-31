@@ -188,6 +188,7 @@ class _LeagueAdminForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "forfeit_goals",
             "goal_diff_cap",
             "tiebreak_order",
         )
@@ -234,6 +235,7 @@ class LeagueModelAdmin(admin.ModelAdmin):
                     "points_draw",
                     "points_loss",
                     "bye_home_goals",
+                    "forfeit_goals",
                     "goal_diff_cap",
                     "tiebreak_order",
                 )

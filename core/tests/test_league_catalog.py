@@ -1,9 +1,14 @@
 """The league catalog (#379): soccer and SuperTeam rows, matching by key and by retired name."""
 
-import pytest
-from django.db import IntegrityError, transaction
+import importlib
 
+import pytest
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+
+from core.activity.page import tournament_entries
 from core.league_catalog import (
+    CATALOG,
     SOCCER_LEAGUES,
     catalog_entry_for,
     table_type_for,
@@ -45,6 +50,35 @@ def test_superteam_is_a_vision_and_an_infrared_row_with_a_three_goal_bye(tournam
     assert catalog_entry_for(keyed).name == "Soccer SuperTeam Vision"
     retired = LeagueFactory(tournament=tournament, name="Soccer SuperTeam")
     assert catalog_entry_for(retired).key == "soccer_superteam"
+    # A forfeit follows the bye: 3:0 in the SuperTeam rows, 10:0 in the other soccer rows.
+    assert all(e.forfeit_goals == e.bye_home_goals for e in SOCCER_LEAGUES)
+    assert not any(e.forfeit_goals for e in CATALOG if e.league_type != "soccer")
 
 
-# -- standings defaults (P-S6) --------------------------------------------------------------
+@pytest.mark.sweep
+def test_the_migration_gives_existing_catalogue_leagues_their_forfeit_goals(tournament):
+    migration = importlib.import_module("core.migrations.0032_league_forfeit_goals")
+    leagues = {
+        name: LeagueFactory(tournament=tournament, name=name, **fields)
+        for name, fields in {
+            "Ours": {"catalog_key": "soccer_superteam_infrared"},
+            "Soccer  LIGHTWEIGHT": {},  # a retired name, matched as the catalogue matches it
+            "Soccer SuperTeam": {},
+            "Sample Cup": {},
+            "Soccer Vision": {"league_type": "rescue", "points_win": None},
+        }.items()
+    }
+    other = LeagueFactory(name="Sample Cup")  # a tournament with nothing to fill: no entry
+    migration.fill_forfeit_goals(MigrationExecutor(connection).loader.project_state().apps, None)
+    assert {
+        name: League.objects.get(pk=league.pk).forfeit_goals for name, league in leagues.items()
+    } == {
+        "Ours": 3,
+        "Soccer  LIGHTWEIGHT": 10,
+        "Soccer SuperTeam": 3,
+        "Sample Cup": None,
+        "Soccer Vision": None,
+    }
+    written = {"additional_data__migration": "core.0032_league_forfeit_goals"}
+    assert tournament_entries(tournament).filter(**written).count() == 1
+    assert not tournament_entries(other.tournament).filter(**written).exists()

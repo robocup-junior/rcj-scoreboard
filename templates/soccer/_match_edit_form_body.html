@@ -15,6 +15,7 @@
 <div class="mt-3" data-reveal-when="status" data-reveal-value="forfeited">
   <label class="form-label fw-semibold">Forfeit side</label>
   {{ form.forfeit_side }}
+  <div class="form-text">{{ form.forfeit_side.help_text }}</div>
   {% if form.forfeit_side.errors %}<div class="invalid-feedback d-block">{{ form.forfeit_side.errors.0 }}</div>{% endif %}
 </div>
 

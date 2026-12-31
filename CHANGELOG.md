@@ -1,5 +1,11 @@
 # What changed
 
+## 2026-12-31
+
+### Added
+- **Leagues** A soccer league has a setting "Goals awarded for a forfeit". Leagues from the catalogue start with 10, the SuperTeam leagues with 3, and a league of your own starts empty. Existing catalogue leagues get these values.
+- **Match page** A match saved as a forfeit with both goal boxes empty gets the league's forfeit score: its goals for the team that did not forfeit, 0 for the other. The message after saving says so. Typed goals are kept, and a league without the setting still asks for them.
+
 ## 2026-12-30
 
 ### Added

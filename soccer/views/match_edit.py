@@ -412,10 +412,15 @@ class MatchEditView(MatchEditAccessMixin, View):
             status = match.get_status_display()
             messages.success(request, f"Saved {match.code} without a result (status {status}).")
         else:
+            filled = (
+                " The goal boxes were empty, so the league's forfeit score was filled in."
+                if form.forfeit_goals_filled is not None
+                else ""
+            )
             messages.success(
                 request,
                 f"Saved: {match.home_label} {match.home_goals}:{match.away_goals} "
-                f"{match.away_label} ({match.code}).",
+                f"{match.away_label} ({match.code}).{filled}",
             )
         if blocks:
             messages.warning(request, f"Inspection: {block_message(blocks)}")

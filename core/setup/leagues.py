@@ -16,7 +16,7 @@ from soccer.league_provisioning import provision_catalog_league
 
 def _scoring_for(entry: CatalogLeague) -> dict:
     """The soccer scoring a new soccer league starts with (the Add league form shows the same);
-    other types keep it empty. A bye credits the row's goals: 10, or 3 for SuperTeam."""
+    other types keep it empty. A bye and a forfeit credit the row's goals: 10, or 3 for SuperTeam."""
     if entry.league_type != League.Type.SOCCER:
         return {}
     return {
@@ -24,6 +24,7 @@ def _scoring_for(entry: CatalogLeague) -> dict:
         "points_draw": SOCCER_POINTS_DRAW_DEFAULT,
         "points_loss": SOCCER_POINTS_LOSS_DEFAULT,
         "bye_home_goals": entry.bye_home_goals,
+        "forfeit_goals": entry.forfeit_goals,
     }
 
 

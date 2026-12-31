@@ -81,6 +81,26 @@ def facet_forfeit_choices_name_teams_and_the_league_points(match):
     assert labels["away"] == f"{away} forfeits: {home} gets 5 points, {away} 0"
 
 
+def facet_a_forfeit_without_goals_takes_the_league_forfeit_score(match):
+    league = match.stage.league
+    league.forfeit_goals = 7
+    for side, goals in (("home", (0, 7)), ("away", (7, 0))):
+        form = _bound(match, status="forfeited", forfeit_side=side)
+        assert form.is_valid(), form.errors
+        assert (form.cleaned_data["home_goals"], form.cleaned_data["away_goals"]) == goals
+        assert form.forfeit_goals_filled == 7
+    # Typed goals are kept, and one typed goal is not completed from the setting.
+    typed = _bound(match, status="forfeited", forfeit_side="home", home_goals=0, away_goals=2)
+    assert typed.is_valid(), typed.errors
+    assert (typed.cleaned_data["away_goals"], typed.forfeit_goals_filled) == (2, None)
+    half = _bound(match, status="forfeited", forfeit_side="home", away_goals=2)
+    assert set(half.errors) == {"home_goals"}
+    # A league without the setting has no score to fill in: the goals are typed, as before.
+    league.forfeit_goals = None
+    empty = _bound(match, status="forfeited", forfeit_side="home")
+    assert set(empty.errors) == {"home_goals", "away_goals"}
+
+
 @pytest.mark.django_db
 def test_scenarios(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -104,3 +124,5 @@ def test_scenarios(request):
         facet_validation_does_not_mutate_instance_and_save_is_forbidden(match=get("match"))
     with facet(request) as get:  # forfeit_choices_name_teams_and_the_league_points
         facet_forfeit_choices_name_teams_and_the_league_points(match=get("match"))
+    with facet(request) as get:  # a_forfeit_without_goals_takes_the_league_forfeit_score
+        facet_a_forfeit_without_goals_takes_the_league_forfeit_score(match=get("match"))
