@@ -1,13 +1,31 @@
+{% load static %}
 {# The form of todo/settings.html. #}
 {% if tournament %}{% include "_back_link.html" %}{% endif %}
 <h1 class="h4 mb-3">To-do settings</h1>
 <div class="panel mb-3"><div class="panel-body">
   <p class="card-intro">{% if tournament %}Which to-dos show in this tournament, and when. A line that you leave at the default follows the site's default.{% else %}The defaults for every tournament. Its hosts can change them for their tournament.{% if form.has_site_kinds %} A line marked “Site” is a to-do of the site admins, and only they change it.{% endif %}{% endif %}</p>
-  <form method="post" novalidate>
+  <form method="post" novalidate data-todo-settings>
     {% csrf_token %}{{ form.token }}
+    {% include "todo/_settings_enter.html" %}
     {% include "_error_summary.html" with latest_url=request.path %}
-    {% include "todo/_settings_table.html" %}
-    <button class="btn btn-primary" type="submit">Save</button>
-    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Back</a>
+    {# Filters on the client: a swapped page would lose what is typed in the lines. #}
+    <div class="todo-set-filter" data-todo-set-filter hidden>
+      <label class="visually-hidden" for="todo-set-q">Search the to-dos</label>
+      <input type="search" class="form-control" id="todo-set-q" placeholder="Search" autocomplete="off">
+      <div class="form-check mb-0"><input class="form-check-input" type="checkbox" id="todo-set-own"><label class="form-check-label" for="todo-set-own">Changed from the default</label></div>
+      <span class="text-muted" data-todo-set-count aria-live="polite"></span>
+    </div>
+    <p class="text-muted" data-todo-set-none hidden>No to-do matches.</p>
+    {% for group in form.groups %}
+      <details class="todo-set-group" data-todo-set-group{% if group.errors or group.name == open_group %} open{% endif %}>
+        <summary>{{ group.name }} <span class="text-muted">· {{ group.rows|length }}</span>{% if group.own %} <span class="pill accent">{{ group.own }} changed</span>{% endif %}</summary>
+        <div class="todo-set">{% for row in group.rows %}{% include "todo/_settings_row.html" %}{% endfor %}</div>
+      </details>
+    {% endfor %}
+    <div class="todo-set-save">
+      <button class="btn btn-primary" type="submit">Save</button>
+      <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Back</a>
+    </div>
   </form>
 </div></div>
+<script src="{% static 'js/todo_settings.js' %}" defer></script>

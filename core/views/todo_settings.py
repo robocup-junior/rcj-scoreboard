@@ -10,6 +10,7 @@ from core.forms.todo_settings import TodoSettingsForm
 from core.mixins import CapabilityRequiredMixin, SiteAdminRequiredMixin, TournamentLockedPostMixin
 from core.models import User
 from core.roles import Cap
+from core.setup.todo_rules import kind_of
 
 
 class TodoSettingsPage(TemplateView):
@@ -21,6 +22,9 @@ class TodoSettingsPage(TemplateView):
 
     def get_context_data(self, **kwargs):
         kwargs.setdefault("form", self._form())
+        # "When does this appear?" on a to-do: its group is open without the script, too.
+        kind = kind_of(self.request.GET.get("kind", ""))
+        kwargs["open_group"] = kind.group if kind else ""
         return super().get_context_data(**kwargs)
 
     def _form(self, data=None):

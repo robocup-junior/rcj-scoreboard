@@ -15,7 +15,18 @@ from core.models import League, Team
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo_rules import INTERVIEWS, TodoKind
 from interviews.models import Interview, InterviewAssignment, InterviewBlock
+
+KINDS = (
+    TodoKind(
+        "interview_interviewers", "No interviewers for a sport", INTERVIEWS, due="the first day"
+    ),
+    TodoKind("interview_rubric", "An interview has no rubric", INTERVIEWS, due="the first day"),
+    TodoKind(
+        "interview_assign", "Interviews have too few interviewers", INTERVIEWS, due="the first day"
+    ),
+)
 
 
 @dataclass

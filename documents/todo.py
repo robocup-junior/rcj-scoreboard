@@ -15,7 +15,16 @@ from django.urls import reverse
 from core.models import League
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo_rules import DOCUMENTS, TodoKind
 from documents.models import Document, ReviewBlock, Reviewer
+
+KINDS = (
+    TodoKind("item_deadline", "A document has no deadline", DOCUMENTS, due="the first day"),
+    TodoKind("item_rubric", "A document has no rubric", DOCUMENTS, due="the first day"),
+    TodoKind(
+        "item_reviewers", "Documents to review but no reviewers", DOCUMENTS, due="the first day"
+    ),
+)
 
 
 @dataclass
