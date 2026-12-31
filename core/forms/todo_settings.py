@@ -84,6 +84,8 @@ class TodoSettingsForm(forms.Form):
         for field in self.fields.values():
             css = {"CheckboxInput": "form-check-input", "Select": "form-select"}
             field.widget.attrs["class"] = css.get(type(field.widget).__name__, "form-control")
+            if not isinstance(field.widget, forms.CheckboxInput):
+                field.widget.attrs["style"] = "width: 7rem"
 
     def _token(self) -> str:
         return snapshot_token(

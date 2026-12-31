@@ -10,7 +10,11 @@
           <td data-label="When">
             {% if row.number %}
               <label class="visually-hidden" for="{{ row.number.id_for_label }}">{{ row.kind.label }}</label>
-              <div class="input-group input-group-sm">{{ row.number }}{% if row.unit %}<label class="visually-hidden" for="{{ row.unit.id_for_label }}">{{ row.unit.label }}</label>{{ row.unit }}{% endif %}<span class="input-group-text">{% if row.kind.entry_key == "before" %}before {% elif row.kind.entry_key == "after_s" %}after {% endif %}{{ row.kind.unit }}</span></div>
+              <div class="d-flex flex-wrap gap-1 align-items-center">
+                    {{ row.number }}
+                    {% if row.unit %}<label class="visually-hidden" for="{{ row.unit.id_for_label }}">{{ row.unit.label }}</label>{{ row.unit }}{% endif %}
+                    <span>{% if row.kind.entry_key == "before" %}before {% elif row.kind.entry_key == "after_s" %}after {% endif %}{{ row.kind.unit }}</span>
+                  </div>
               {% for error in row.number.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
             {% else %}<span class="text-muted">As soon as it applies</span>{% endif %}
           </td>
