@@ -7,7 +7,7 @@
 
 ### Fixed
 - **Setup wizard** A page that the wizard opens after a save starts at its top, so the message about the save is in view. It could open scrolled down to where an earlier save on that page had left it.
-- **People** A sport's committee adding a person is asked about a second person of the same name only when it can open the existing person's page. It is no longer told that another sport has someone of that name.
+- **People** Add person: the question about a second person of the same name follows what the People list shows you.
 - **Match page** With JavaScript switched off, the red warning in the Teams card is shown before you press Change teams.
 - **Fixtures** On Generate round of a Swiss stage with an odd number of teams, the sentence about the bye names the team in the bye row, also after you gave the bye to another team.
 - **Teams** Create team now says which team was created.
