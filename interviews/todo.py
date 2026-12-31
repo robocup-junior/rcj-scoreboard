@@ -42,7 +42,6 @@ from core.team_events.service import (
     EventWarning,
 )
 from documents.conflicts import conflict_reasons_many
-from documents.todo import CONFLICT_GAP, REOPEN_ASKED
 from interviews.interviewer import left_out, score_url
 from interviews.models import Interview, InterviewAssignment, InterviewBlock, InterviewScore
 from interviews.schedule import scheduled_items
@@ -54,7 +53,9 @@ SCORE_OWN = "interview_score_own"
 SCORE_MISSING = "interview_score_missing"
 
 #: The to-dos of this module with settings (``core.setup.todo_rules``). The conflict and the
-#: reopen to-dos share their kinds with the documents (``documents.todo.KINDS``).
+#: reopen to-dos share their kinds with the documents (``conflict_gap`` and ``reopen_asked`` in
+#: ``documents.todo.KINDS``). The steps are written out where the items are built: the test of
+#: the kinds reads them there.
 KINDS: tuple[TodoKind, ...] = (
     TodoKind(
         "interview_interviewers", "No interviewers for a sport", INTERVIEWS, due="the first day"
@@ -63,12 +64,20 @@ KINDS: tuple[TodoKind, ...] = (
     TodoKind(
         "interview_assign", "Interviews have too few interviewers", INTERVIEWS, due="the first day"
     ),
-    TodoKind(NO_TIME, "Teams have no time for their interview"),
-    TodoKind(NAMES_STALE, "The calendar names people who no longer interview the team"),
-    TodoKind(OVERLAP, "An interview overlaps a run or another duty"),
+    TodoKind(NO_TIME, "Teams have no time for their interview", INTERVIEWS, due="the first day"),
+    TodoKind(
+        NAMES_STALE,
+        "The calendar names people who no longer interview the team",
+        INTERVIEWS,
+        due="the interview",
+    ),
+    TodoKind(
+        OVERLAP, "An interview overlaps a run or another duty", INTERVIEWS, due="the interview"
+    ),
     TodoKind(
         SCORE_OWN,
         "An interviewer has not submitted their score after the interview",
+        INTERVIEWS,
         after_s=600,
         lowest=0,
         highest=86400,
@@ -78,6 +87,7 @@ KINDS: tuple[TodoKind, ...] = (
     TodoKind(
         SCORE_MISSING,
         "Interview scores are missing after the interview",
+        INTERVIEWS,
         after_s=3600,
         lowest=600,
         highest=172800,
@@ -236,7 +246,7 @@ def _personal(facts, rules, now, make, *, only=None) -> dict[int, list[TodoItem]
                 required=True,
                 due=due,
                 done=False,
-                step=SCORE_OWN,
+                step="interview_score_own",
                 own_dismissal=True,
                 during_event=True,
             )
@@ -293,7 +303,7 @@ def personal_items(ctx: TodoContext) -> dict[int, list[TodoItem]]:
     return {
         user_id: open_items
         for user_id, items in found.items()
-        if (open_items := [item for item in items if not item.dismissed])
+        if (open_items := [item for item in items if not (item.dismissed or item.hidden)])
     }
 
 
@@ -549,7 +559,7 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                     "assignment there."
                 ),
                 url=url("assignments"),
-                step=CONFLICT_GAP,
+                step="conflict_gap",
             )
         )
     if data.no_time:
@@ -562,7 +572,7 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 ),
                 hint=f"Schedule them on the Schedule step. {BY_STEP}",
                 url=url("schedule"),
-                step=NO_TIME,
+                step="interview_no_time",
             )
         )
     if data.stale:
@@ -578,7 +588,7 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                     f"Run the Schedule step again for them, or edit the calendar item. {BY_STEP}"
                 ),
                 url=url("schedule"),
-                step=NAMES_STALE,
+                step="interview_names_stale",
                 due=data.stale[0].starts_at,
                 covers=tuple(
                     f"league:{league.pk}:{NAMES_STALE}:{event.pk}" for event in data.stale
@@ -594,7 +604,7 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 title=f"{n} {label} interview{_s(n)} overlap{'s' if n == 1 else ''} something else",
                 hint=f"{'; '.join(lines)}. Move one of the two. {BY_STEP}",
                 url=url("schedule"),
-                step=OVERLAP,
+                step="interview_overlap",
                 due=data.overlaps[0][0].starts_at,
                 # One per overlap, so each is dismissed on its own and a new one comes back.
                 covers=tuple(
@@ -618,7 +628,7 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 ),
                 hint="Reopen it on the team's page of the Status tab; dismiss to say no.",
                 url=url("status"),
-                step=REOPEN_ASKED,
+                step="reopen_asked",
                 required=False,
                 due=None,
                 # The time of the request: dismissing one does not hide the next.
@@ -640,7 +650,7 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 ),
                 hint=f"See who has not submitted on the Status tab. {BY_STEP}",
                 url=url("status"),
-                step=SCORE_MISSING,
+                step="interview_score_missing",
                 due=data.missing_due,
                 during_event=True,
                 covers=tuple(
