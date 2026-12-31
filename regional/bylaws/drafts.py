@@ -13,8 +13,10 @@ OPEN_PROPOSAL = (
 NOTHING_CHANGES = "Nothing changes compared with the bylaws in force."
 
 
-def draft_of(region: Region) -> BylawsVersion | None:
-    return region.bylaws.filter(state=BylawsVersion.State.DRAFT).first()
+def draft_of(region: Region, lock: bool = False) -> BylawsVersion | None:
+    """The region's draft; with ``lock``, locked for the transaction that writes it."""
+    rows = region.bylaws.filter(state=BylawsVersion.State.DRAFT)
+    return (rows.select_for_update() if lock else rows).first()
 
 
 def new_draft(region: Region, user) -> BylawsVersion:
@@ -30,6 +32,7 @@ def new_draft(region: Region, user) -> BylawsVersion:
         items=version.items if version else [],
         rules=version.rules if version else {},
         custom_text=version.custom_text if version else "",
+        changed_clauses=version.changed_clauses if version else [],
     )
 
 
@@ -61,6 +64,12 @@ def propose(draft: BylawsVersion, user) -> Election:
     # The history shows when a version was proposed, not when its draft was started.
     draft.created_at = timezone.now()
     draft.text = template.render(draft.region, draft.settings, items=draft.items)
+    # The region's leagues and name may have changed since the draft was saved.
+    draft.changed_clauses = (
+        template.changed_clauses(draft.region, draft.settings, draft.custom_text)
+        if draft.custom_text
+        else []
+    )
     draft.save()
     return service.call_motion(
         draft.region,

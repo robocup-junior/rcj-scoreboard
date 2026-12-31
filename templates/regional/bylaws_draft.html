@@ -1,4 +1,4 @@
-{# The region's draft on the bylaws page; expects ``draft``, ``draft_changes`` and ``draft_text``. #}
+{# The region's draft on the bylaws page; expects ``draft`` and ``draft_changes``. #}
 <div class="panel d-print-none">
   <div class="panel-head">
     <div class="panel-title">Draft of version {{ draft.number }}</div>
@@ -12,6 +12,7 @@
     {% else %}
       <p>It changes nothing yet.</p>
     {% endif %}
+    {% if draft.changed %}{% include "regional/bylaws_warning.html" with changed=draft.changed %}{% endif %}
     {% if draft.feedback_sent_on %}
       <p><span class="pill">Sent for feedback</span> {{ draft.feedback_sent_on|date:"j F Y" }}</p>
       <p>
@@ -22,9 +23,17 @@
     {% endif %}
     <div class="d-flex flex-wrap gap-2">
       <a class="btn btn-outline-secondary" href="?draft=1">Print the draft</a>
+      {% if draft.feedback_sent_on %}
+        <button type="button" class="btn btn-outline-secondary" data-copy-text="Dear RoboCup Federation,
+
+our Board is preparing version {{ draft.number }} of the bylaws of {{ region.name }}. The draft is attached as a PDF. Please tell us whether it meets the Regional Committee Procedures before the Board votes on it.
+
+Kind regards">Copy the e-mail text</button>
+      {% endif %}
       <a class="btn btn-outline-secondary" href="{% url 'regional:bylaws_propose' region.slug %}">Change the draft</a>
       {% if not draft.feedback_sent_on %}
-        <form method="post" action="{% url 'regional:bylaws_draft_sent' region.slug %}">
+        <form method="post" action="{% url 'regional:bylaws_draft_sent' region.slug %}"
+              data-confirm="Mark the draft of version {{ draft.number }} as sent for feedback? This site sends nothing. Print the draft or save it as a PDF, and send it from your own e-mail program to office@robocup.org. Mark it here when you have sent it." data-confirm-label="Mark as sent for feedback">
           {% csrf_token %}<input type="hidden" name="token" value="{{ draft.token }}">
           <button type="submit" class="btn btn-outline-secondary">Mark as sent for feedback…</button>
         </form>

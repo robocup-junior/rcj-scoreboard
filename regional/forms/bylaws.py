@@ -7,6 +7,7 @@ from core.concurrency import FORM_STALE, ModelForm
 from core.web.widgets import PickList
 from regional import leagues
 from regional.bylaws import drafts, template
+from regional.bylaws.clauses import squeezed
 from regional.models import BylawsVersion
 
 ALREADY_STARTED = "Somebody else started a draft just now. Reload the page to change theirs."
@@ -83,16 +84,24 @@ class BylawsDraftForm(ModelForm):
     )
     complaints_contact = _text("complaints_contact", help_text="An email or postal address.")
     amendment_majority = _choice("amendment_majority", template.MAJORITY_CHOICES)
+    custom_text = forms.CharField(
+        label="Text of the bylaws",
+        required=False,
+        max_length=100_000,
+        widget=forms.Textarea(attrs={"rows": 24}),
+        help_text=(
+            "This is the generated text. While you leave it as it is, the bylaws follow the "
+            "settings and your items."
+        ),
+    )
 
     class Meta:
         model = BylawsVersion
         fields = ["custom_text", "reason"]
         widgets = {
-            "custom_text": forms.Textarea(attrs={"rows": 16}),
             "reason": forms.Textarea(attrs={"rows": 3}),
         }
         help_texts = {
-            "custom_text": "Leave empty to use the text generated from the settings and your items.",
             "reason": "Optional. The Board reads it on the motion before voting.",
         }
 
@@ -100,9 +109,11 @@ class BylawsDraftForm(ModelForm):
         self.region = region
         draft = drafts.draft_of(region) or drafts.new_draft(region, user)
         settings = {**template.DEFAULTS, **draft.settings}
+        #: The text generated from the draft as the page shows it; the box starts from it.
+        self.generated = template.render(region, settings, items=draft.items)
         kwargs["initial"] = {**settings, "ballot_elections": settings["ballot_league_rep"]}
         super().__init__(*args, instance=draft, **kwargs)
-        self.initial["custom_text"] = draft.custom_text
+        self.initial["custom_text"] = draft.custom_text or self.generated
         self.initial["reason"] = draft.reason
         if not any(leagues.branch_of(key) == leagues.JUNIOR for key in region.leagues):
             del self.fields["qualification_published_at"]
@@ -123,20 +134,39 @@ class BylawsDraftForm(ModelForm):
         current = {**template.DEFAULTS, **self.instance.settings}
         settings = {key: cleaned.get(key, current[key]) for key in template.DEFAULTS}
         settings.update(dict.fromkeys(ELECTION_BALLOTS, cleaned["ballot_elections"]))
-        if self.action == "generated":
-            cleaned["custom_text"] = ""
-        self.instance.settings = settings
-        self.instance.items = [
+        items = [
             {"title": row["title"], "text": row["text"]}
             for row in self.items.cleaned_data
             if row.get("title")
         ]
-        self.instance.custom_text = cleaned["custom_text"]
+        text = cleaned["custom_text"].replace("\r\n", "\n")
+        # A box left as the page filled it, or holding what these settings generate, is not a
+        # text written by hand: the bylaws keep following the settings.
+        untouched = {"", squeezed(self.generated)}
+        untouched.add(squeezed(template.render(self.region, settings, items=items)))
+        if self.action == "generated" or squeezed(text) in untouched:
+            text = ""
+        self.instance.settings = settings
+        self.instance.items = items
+        self.instance.custom_text = cleaned["custom_text"] = text
+        self.instance.changed_clauses = (
+            template.changed_clauses(self.region, settings, text) if text else []
+        )
         if self.action == "propose":
             refused = drafts.bar(self.instance)
             if refused:
                 raise forms.ValidationError(refused[1], code=refused[0])
         return cleaned
+
+    def required_clauses(self) -> list[dict]:
+        """The clauses the Federation requires as the page lists them: each with its generated
+        wording and whether the draft's hand-written text changes it."""
+        draft = self.instance
+        changed = set(draft.changed_clauses) if draft.custom_text else set()
+        return [
+            {"clause": clause, "wording": wording, "changed": clause.key in changed}
+            for clause, wording in template.required_clauses(self.region, draft.settings)
+        ]
 
     def save_draft(self) -> BylawsVersion | None:
         """Stores the draft; None (and a form error) when somebody else started one meanwhile."""

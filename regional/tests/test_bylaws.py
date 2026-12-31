@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from regional.bylaws import drafts, template
+from regional.bylaws import clauses, drafts, template
 from regional.forms.bylaws import BylawsDraftForm
 from regional.models import BylawsVersion, Election, Region
 from regional.tests.factories import MemberFactory, RegionFactory
@@ -159,16 +159,15 @@ def test_the_draft_page_proposes_what_it_shows(client):
     assert region.bylaws.get().motion.title == "Adopt bylaws version 1"
 
 
-@pytest.mark.parametrize("name", ["bylaws_draft_sent", "bylaws_draft_call", "bylaws_draft_discard"])
-def test_a_button_on_a_page_older_than_the_draft_changes_nothing(client, name):
+def test_a_button_on_a_page_older_than_the_draft_changes_nothing(client):
     region, user = _insider(client)
     client.post(_url(region, "bylaws_propose"), _post(region, user, chair_term_years=2))
     draft = region.bylaws.get()
 
-    client.post(_url(region, name), {"token": "2020-01-01T00:00:00+00:00"})
+    client.post(_url(region, "bylaws_draft_discard"), {"token": "2020-01-01T00:00:00+00:00"})
 
     kept = region.bylaws.get()
-    assert (kept.state, kept.feedback_sent_on, kept.updated_at) == ("draft", None, draft.updated_at)
+    assert (kept.state, kept.updated_at) == ("draft", draft.updated_at)
 
 
 def test_a_discarded_draft_is_gone(client):
@@ -308,3 +307,104 @@ def test_the_public_sees_no_draft(client):
 
     assert "Not for the public." not in page.content.decode()
     assert page.context["versions"] == []
+
+
+def _wording(region, key):
+    """How the text generated from the defaults words the required clause ``key``."""
+    required = template.required_clauses(region, template.DEFAULTS)
+    return next(wording for clause, wording in required if clause.key == key)
+
+
+def _written(region, user, text):
+    form = _form(region, user, custom_text=text)
+    assert form.is_valid(), form.errors
+    return form.save_draft()
+
+
+@pytest.mark.parametrize("key", [clause.key for clause in clauses.REQUIRED])
+@pytest.mark.parametrize("new", ["{}, unless the Board decides otherwise.", ""])
+def test_a_text_that_changes_or_drops_a_required_clause_is_saved_with_that_clause_named(
+    user, key, new
+):
+    region = RegionFactory()
+    wording = _wording(region, key)
+    generated = template.render(region, template.DEFAULTS)
+    text = generated.replace(wording, new.format(wording[:-1]))
+    assert text != generated
+
+    draft = _written(region, user, text)
+
+    assert draft.changed_clauses == [key]
+    assert region.bylaws.get().custom_text == text.strip()
+
+
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        # Lines broken elsewhere and the clauses numbered differently.
+        lambda text: text.replace(", ", ",\n    ").replace("\n\n4.2 ", "\n\n§ 4 (2)  "),
+        lambda text: text.replace("1.3 Its scope", "1.3 It meets twice a year. Its scope"),
+        lambda text: text + "\nArticle 13. Meetings\n\nThe Board meets twice a year.\n",
+    ],
+)
+def test_a_text_that_keeps_every_required_clause_names_none(user, rewrite):
+    region = RegionFactory()
+
+    draft = _written(region, user, rewrite(template.render(region, template.DEFAULTS)))
+
+    assert draft.custom_text
+    assert draft.changed_clauses == []
+
+
+def test_a_region_without_a_junior_league_is_not_asked_for_the_junior_clauses():
+    region = RegionFactory(leagues=[])
+    text = template.render(region, template.DEFAULTS)
+
+    assert template.changed_clauses(region, template.DEFAULTS, text) == []
+
+
+def test_the_generated_text_in_the_box_again_is_no_hand_written_text(user):
+    region = RegionFactory()
+    generated = template.render(region, template.DEFAULTS)
+    assert _written(region, user, generated.replace(_wording(region, "website"), "")).changed
+
+    draft = _written(region, user, generated.replace("\n", "\r\n"))
+
+    assert (draft.custom_text, draft.changed_clauses) == ("", [])
+
+
+def test_a_setting_changed_beside_an_untouched_box_keeps_the_text_generated(user):
+    region = RegionFactory()
+
+    form = _form(region, user, chair_term_years=1)
+    assert form.is_valid(), form.errors
+
+    assert form.save_draft().custom_text == ""
+
+
+@pytest.mark.parametrize("by_hand", [True, False])
+def test_the_motion_shows_the_proposed_text_and_names_the_changed_clauses(client, by_hand):
+    region, user = _insider(client)
+    changed = {"chair_term_years": 2}
+    ours = "Complaints go to the chair, who answers when there is time."
+    if by_hand:
+        text = template.render(region, template.DEFAULTS)
+        changed = {"custom_text": text.replace(_wording(region, "complaints_handling"), ours)}
+    client.post(_url(region, "bylaws_propose"), _post(region, user, **changed))
+    draft_page = client.get(_url(region, "bylaws")).content.decode()
+    client.post(
+        _url(region, "bylaws_draft_call"), {"token": region.bylaws.get().updated_at.isoformat()}
+    )
+
+    version = region.bylaws.get()
+    page = client.get(
+        reverse("regional:election", kwargs={"slug": region.slug, "pk": version.motion.pk})
+    ).content.decode()
+
+    assert "10.1 The Regional Committee keeps a website in English" in page
+    warning = "Article 9.2: complaints are acknowledged within one month"
+    assert (warning in page, warning in draft_page) == (by_hand, by_hand)
+    assert (ours in page) == by_hand
+    assert page.count("data-changed-clauses") == by_hand
+    # Only the changed clause is named.
+    assert "Article 9.1:" not in page

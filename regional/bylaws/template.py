@@ -9,6 +9,7 @@ import datetime
 
 from regional import leagues
 from regional.ballot.tally import SIMPLE, TWO_THIRDS
+from regional.bylaws import clauses
 from regional.models import BylawsVersion, Region
 
 MAJORITIES = {SIMPLE: "a simple majority", TWO_THIRDS: "a two-thirds majority"}
@@ -164,14 +165,10 @@ def _sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?")) else f"{text}."
 
 
-def render(
-    region: Region,
-    settings: dict,
-    adopted_on: datetime.date | None = None,
-    items: list[dict] | tuple = (),
-) -> str:
-    """The bylaws as plain text: a heading per article, its clauses numbered, blank lines between.
-    The board's own ``items`` follow the generated articles, each as an article of its own."""
+def articles(
+    region: Region, settings: dict, adopted_on: datetime.date | None = None
+) -> list[tuple[str, list[str]]]:
+    """The generated articles in order, each as its heading and its clauses."""
     s = _filled(region, settings)
     branches = _branches(region)
     branch_names = [leagues.BRANCH_NAMES[branch] for branch in branches]
@@ -199,7 +196,7 @@ def render(
     else:
         casting = "The chair does not have a casting vote."
 
-    articles: list[tuple[str, list[str]]] = [
+    return [
         (
             "Name and status",
             [
@@ -313,20 +310,39 @@ def render(
         ("Adoption", [_adoption(adopted_on)]),
     ]
 
-    blocks = [f"Bylaws of {s['official_name']}"]
-    for number, (heading, clauses) in enumerate(articles, start=1):
+
+def render(
+    region: Region,
+    settings: dict,
+    adopted_on: datetime.date | None = None,
+    items: list[dict] | tuple = (),
+) -> str:
+    """The bylaws as plain text: a heading per article, its clauses numbered, blank lines between.
+    The board's own ``items`` follow the generated articles, each as an article of its own."""
+    generated = articles(region, settings, adopted_on)
+    blocks = [f"Bylaws of {_filled(region, settings)['official_name']}"]
+    for number, (heading, sentences) in enumerate(generated, start=1):
         blocks.append(f"Article {number}. {heading}")
-        blocks += [f"{number}.{n} {clause}" for n, clause in enumerate(clauses, start=1)]
-    for number, item in enumerate(items, start=len(articles) + 1):
+        blocks += [f"{number}.{n} {sentence}" for n, sentence in enumerate(sentences, start=1)]
+    for number, item in enumerate(items, start=len(generated) + 1):
         blocks += [f"Article {number}. {item['title']}", item["text"]]
     return "\n\n".join(blocks) + "\n"
 
 
+def required_clauses(region: Region, settings: dict) -> list[tuple[clauses.Clause, str]]:
+    """The clauses the Federation requires, each with its wording for these settings."""
+    return clauses.generated(articles(region, settings), leagues.JUNIOR in _branches(region))
+
+
+def changed_clauses(region: Region, settings: dict, text: str) -> list[str]:
+    """The keys of the required clauses that the hand-written ``text`` leaves out or words
+    differently from the text generated for these settings."""
+    return clauses.changed(required_clauses(region, settings), text)
+
+
 def text_in_force(version: BylawsVersion) -> str:
-    """The text the board voted on: its own where it wrote one, else the generated text with the
-    adoption article saying when and how it was adopted."""
-    if version.custom_text:
-        return version.custom_text
+    """The text the board voted on, its own where it wrote one, with the adoption article
+    saying when and how it was adopted."""
     motion = getattr(version, "motion", None)
     adoption = _adoption(version.adopted_on, motion.ballot if motion else "secret")
-    return version.text.replace(NOT_ADOPTED, adoption)
+    return version.proposed_text.replace(NOT_ADOPTED, adoption)

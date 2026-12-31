@@ -1,19 +1,20 @@
 """A region's bylaws: the text in force, its history, the draft, and proposing it to the board."""
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView
 
-from core.concurrency import token_for
+from core.concurrency import Stale, check_token, token_for
 from regional import access
 from regional.ballot import service
 from regional.bylaws import drafts, template
 from regional.forms.bylaws import BylawsDraftForm
 from regional.models import BylawsVersion
-from regional.views.base import AtomicPostMixin, RegionMixin, write_if_current
+from regional.views.base import AtomicPostMixin, RegionMixin
 
 
 class BylawsView(RegionMixin, TemplateView):
@@ -41,7 +42,6 @@ class BylawsView(RegionMixin, TemplateView):
         if draft:
             draft.token = token_for(draft)
             ctx["draft_changes"] = drafts.changes(draft)
-            ctx["draft_text"] = draft.custom_text or draft.text
         ctx["draft"] = draft
         ctx["draft_only"] = bool(draft) and "draft" in self.request.GET
         ctx["version"] = version
@@ -107,12 +107,16 @@ class DraftActionView(MayDraftMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
-        draft = drafts.draft_of(self.region)
-        if draft is None:
-            raise Http404
         self.response = redirect("regional:bylaws", slug=self.region.slug)
         try:
-            write_if_current(request, draft, self.act)
+            with transaction.atomic():
+                draft = drafts.draft_of(self.region, lock=True)
+                if draft is None:
+                    raise Http404
+                check_token(draft, request.POST.get("token"))
+                self.act(draft)
+        except Stale as stale:
+            messages.error(request, str(stale))
         except service.Refused as refusal:
             messages.error(request, refusal.message)
         return self.response

@@ -3,6 +3,7 @@
 from django.conf import settings
 from django.db import models
 
+from regional.bylaws import clauses
 from regional.models.region import Region
 
 USER = settings.AUTH_USER_MODEL
@@ -57,3 +58,13 @@ class BylawsVersion(models.Model):
 
     def __str__(self):
         return f"{self.region} bylaws, version {self.number}"
+
+    @property
+    def proposed_text(self) -> str:
+        """The text the board votes on: its own where it wrote one, else the generated one."""
+        return self.custom_text or self.text
+
+    @property
+    def changed(self) -> list[clauses.Clause]:
+        """The required clauses that the hand-written text changes, in the order of the text."""
+        return [clause for clause in clauses.REQUIRED if clause.key in self.changed_clauses]

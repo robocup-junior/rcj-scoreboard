@@ -64,16 +64,33 @@
     <div class="panel">
       <div class="panel-head"><div class="panel-title">The whole text</div></div>
       <div class="panel-body">
-        <p class="small">The text is generated from the settings and your items.</p>
-        <details {% if form.custom_text.value %}open{% endif %}>
+        <p class="small">
+          The text is generated from the settings and your items. You can change any of it. The
+          clauses with a red line are the ones the Federation's procedures require.
+        </p>
+        {% if form.instance.changed %}{% include "regional/bylaws_warning.html" with changed=form.instance.changed %}{% endif %}
+        <details {% if form.instance.custom_text or form.custom_text.errors %}open{% endif %}>
           <summary class="mb-2">Change the text yourself</summary>
-          {% if form.initial.custom_text %}
+          {% if form.instance.custom_text %}
             <p>
-              This text was changed by hand.
+              This text was changed by hand. Changes to the settings and to your items no longer
+              reach it.
               <button type="submit" name="action" value="generated" class="btn btn-sm">Put the generated text back</button>
             </p>
+            {% include "tournament/_form_field.html" with field=form.custom_text hide_help=True %}
+          {% else %}
+            {% include "tournament/_form_field.html" with field=form.custom_text %}
           {% endif %}
-          {% include "tournament/_form_field.html" with field=form.custom_text %}
+          <p class="mb-2">The clauses the Federation requires, as the settings generate them:</p>
+          {% for row in form.required_clauses %}
+            <div class="border-start border-3 border-danger ps-2 mb-2"{% if row.changed %} data-clause-changed="{{ row.clause.key }}"{% endif %}>
+              <div>
+                <strong>{{ row.clause.place }}, required by the Federation</strong>
+                {% if row.changed %}<span class="pill danger">Changed in your text</span>{% endif %}
+              </div>
+              <div class="small {% if row.changed %}text-danger{% else %}muted{% endif %}">Generated text: “{{ row.wording }}”</div>
+            </div>
+          {% endfor %}
         </details>
       </div>
     </div>

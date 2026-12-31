@@ -60,6 +60,7 @@
       before you vote.
     </div>
   {% endif %}
+  {% if election.bylaws %}{% include "regional/bylaws_motion.html" with version=election.bylaws %}{% endif %}
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">The motion</div>
