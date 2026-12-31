@@ -120,8 +120,8 @@ def _teams_without_contact(ctx) -> dict[int, list[Team]]:
 
 def _teams_without_match(ctx) -> dict[int, LateTeams]:
     """Soccer leagues that have matches with teams and matches still to play, and the teams in
-    none of them. A team in a Swiss stage with rounds still to pair joins the next round by
-    itself, so it is left out."""
+    none of them. Left out: a team in a Swiss stage with rounds still to pair, which joins the next
+    round by itself, and one in a stage whose matches are not made yet."""
     from soccer.models import STAGE_TYPE_SWISS, Match
 
     leagues = [
@@ -134,6 +134,7 @@ def _teams_without_match(ctx) -> dict[int, LateTeams]:
     first_stage: dict[int, int] = {}
     to_play: dict[int, list] = defaultdict(list)
     seated: set[int] = set()
+    with_matches: set[int] = set()
     for league_id, stage_id, status, start, home, away in (
         Match.objects.filter(stage__league__in=leagues)
         .exclude(status=Match.Status.CANCELLED)
@@ -148,6 +149,7 @@ def _teams_without_match(ctx) -> dict[int, LateTeams]:
         )
     ):
         seated |= {home, away}
+        with_matches.add(stage_id)
         if home or away:
             first_stage.setdefault(league_id, stage_id)
         if status == Match.Status.SCHEDULED:
@@ -163,9 +165,15 @@ def _teams_without_match(ctx) -> dict[int, LateTeams]:
         "stage_id", flat=True
     ):
         paired[stage_id] += 1
-    growing = [s for s in swiss if paired[s.pk] < _rounds(s)]
+    # A Swiss stage takes them into its next round; in a stage without matches yet, making the
+    # fixtures is a to-do of its own.
+    waiting = [
+        s
+        for s in stages.values()
+        if s.pk not in with_matches or (s in swiss and paired[s.pk] < _rounds(s))
+    ]
     joining = set(
-        StageEntry.objects.filter(stage__in=growing, status=StageEntry.Status.ACTIVE).values_list(
+        StageEntry.objects.filter(stage__in=waiting, status=StageEntry.Status.ACTIVE).values_list(
             "team_id", flat=True
         )
     )
@@ -351,6 +359,14 @@ def _backed_up_by_another(tournament) -> bool:
     )
 
 
+def _starts(event, now) -> datetime:
+    """The next time ``event`` starts, for the organizers or as published."""
+    times = [event.starts_at]
+    if event.published_snapshot and event.published_snapshot.get("start"):
+        times.append(datetime.fromisoformat(event.published_snapshot["start"]))
+    return min((t for t in times if t >= now), default=event.starts_at)
+
+
 def _unpublished_items(ctx):
     """One item for the calendar items the viewer may publish that start soon and are not
     published, or whose changes are not."""
@@ -368,7 +384,7 @@ def _unpublished_items(ctx):
     )
     if not found:
         return None
-    found.sort(key=lambda pair: (pair[0].event.starts_at, pair[0].event.pk))
+    found.sort(key=lambda pair: (_starts(pair[0].event, ctx.now), pair[0].event.pk))
     waiting = [row for row, _drawn in found]
     first, n = waiting[0].event, len(waiting)
     query = {"review": 1}
@@ -406,7 +422,7 @@ def _unpublished_items(ctx):
         cap=None,
         required=True,
         during_event=True,
-        due=first.starts_at,
+        due=_starts(first, ctx.now),
         done=False,
         # With the last save: a dismissed item comes back when it is changed again.
         covers=tuple(

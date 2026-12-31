@@ -118,6 +118,12 @@ def test_a_late_soccer_team_without_a_match(tournament, league):
     planned.save()
     assert "team_no_match" in _open(tournament)
 
+    # In another stage whose matches are not made yet: that stage has a to-do of its own.
+    other = StageFactory(league=league)
+    entry = StageEntryFactory(stage=other, team=late)
+    assert "team_no_match" not in _open(tournament)
+    entry.delete()
+
     # Withdrawn, or in a Swiss stage that still pairs a round: no match to make by hand.
     entry = StageEntryFactory(stage=stage, team=late, status=StageEntry.Status.WITHDRAWN)
     assert "team_no_match" not in _open(tournament)
@@ -232,6 +238,18 @@ def test_calendar_items_that_start_soon_and_are_not_published(tournament, league
     [item] = found()
     assert item.title.startswith("Publish 3 calendar items")
     assert item.url.endswith(f"focus=event%3A{briefing.pk}")
+
+    # Moved to another week: people still expect it today.
+    TeamEvent.objects.exclude(pk=opening.pk).delete()
+    opening.refresh_from_db()
+    publish_events(tournament, [opening])
+    assert found() is None
+    today = opening.starts_at
+    opening.starts_at += dt.timedelta(days=7)
+    opening.ends_at += dt.timedelta(days=7)
+    opening.save()
+    [item] = found()
+    assert item.due == today
 
 
 def test_the_settings_switch_each_of_them_off(tournament, league):

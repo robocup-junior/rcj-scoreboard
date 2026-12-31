@@ -20,9 +20,10 @@ An item class provides ``published_at``, ``published_snapshot`` (JSON or null) a
 
 from __future__ import annotations
 
+import datetime
 from dataclasses import dataclass
 
-from django.db.models import prefetch_related_objects
+from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 from django.utils.translation import gettext_noop
 
@@ -127,7 +128,7 @@ class EventState:
 
 def event_states(tournament, *, between=None) -> list[EventState]:
     """The tournament's team events with their publish state; ``between`` (from, until): only
-    those that start in that time."""
+    those that start in that time, or do so as published."""
     from core.models import TeamEvent
 
     # A draft that was called off has nothing to publish; a published one tells its cancel.
@@ -135,7 +136,12 @@ def event_states(tournament, *, between=None) -> list[EventState]:
         status=TeamEvent.Status.CANCELLED, published_at__isnull=True
     )
     if between is not None:
-        rows = rows.filter(starts_at__range=between)
+        # A published item that was moved starts at its published time for everyone else.
+        first, last = (t.astimezone(datetime.UTC).isoformat() for t in between)
+        rows = rows.filter(
+            Q(starts_at__range=between)
+            | Q(published_snapshot__start__gte=first, published_snapshot__start__lte=last)
+        )
     events = list(rows)
     compared = [e for e in events if e.published_snapshot is not None]
     if compared:
