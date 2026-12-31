@@ -24,7 +24,7 @@ from core.people.service import held_permissions
 from core.roles import Cap
 from core.scopes import staff_snapshots_for
 from core.setup.todo import PHASE_STAGES, TodoContext, TodoItem
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import RESCUE, TodoKind
 from rescue.calendar_moves import JUDGE as JUDGE_BUSY
 from rescue.calendar_moves import (
     LOCATION,
@@ -55,14 +55,14 @@ OLD_RULES = "rescue_old_rules"
 UNPUBLISHED = "rescue_unpublished_round"
 
 KINDS = (
-    TodoKind(NO_JUDGE, "A Rescue run has no judge", before=240, lowest=15, highest=2880, unit="the run"),
-    TodoKind(JUDGE_ROLE, "The judge of a Rescue run no longer has the judge role"),
-    TodoKind(MAP_NOT_READY, "The map of a Rescue run is not marked ready", before=240, lowest=15, highest=2880, unit="the run"),
-    TodoKind(DRAFT_STAGE, "Rescue runs start, but their stage is still a draft", before=1440, lowest=60, highest=20160, unit="the first run"),
-    TodoKind(CLASH, "Two Rescue runs clash, or a run lies outside the hours"),
-    TodoKind(MISSING_RUNS, "Rescue runs without a time, or teams without a run in a round", before=2880, lowest=60, highest=43200, unit="the tournament"),
-    TodoKind(OLD_RULES, "Rescue runs were scored with older rules"),
-    TodoKind(UNPUBLISHED, "A Rescue round is scored, but not public"),
+    TodoKind(NO_JUDGE, "A Rescue run has no judge", RESCUE, before=240, lowest=15, highest=2880, due="the run", urgent=True),
+    TodoKind(JUDGE_ROLE, "The judge of a Rescue run no longer has the judge role", RESCUE, due="the run", urgent=True),
+    TodoKind(MAP_NOT_READY, "The map of a Rescue run is not marked ready", RESCUE, before=240, lowest=15, highest=2880, due="the run", urgent=True),
+    TodoKind(DRAFT_STAGE, "Rescue runs start, but their stage is still a draft", RESCUE, before=1440, lowest=60, highest=20160, due="the first run"),
+    TodoKind(CLASH, "Two Rescue runs clash, or a run lies outside the hours", RESCUE, due="the run"),
+    TodoKind(MISSING_RUNS, "Rescue runs without a time, or teams without a run in a round", RESCUE, before=2880, lowest=60, highest=43200, due="the first day"),
+    TodoKind(OLD_RULES, "Rescue runs were scored with older rules", RESCUE, help="As soon as the rules change."),
+    TodoKind(UNPUBLISHED, "A Rescue round is scored, but not public", RESCUE, help="When every run of the round has a score."),
 )  # fmt: skip
 
 #: What of a run's move check is a problem of the schedule. A period to avoid and a test field are
