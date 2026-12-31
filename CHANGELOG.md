@@ -5,6 +5,11 @@
 ### Added
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
+### Fixed
+- **Leagues** After the final ranking is published, the stage's row on the league page links to "Final ranking" instead of "Publish the final ranking".
+- **Stages** The sidebar lists a stage that Save made, renamed or removed right away, without a reload of the page.
+- **Progress** In a window 1280 px wide, the "Schedule" button of a match no longer reaches beyond the edge of the table.
+
 ## 2026-12-30
 
 ### Added
