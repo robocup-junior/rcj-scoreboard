@@ -507,7 +507,7 @@ def test_a_final_score_of_a_controller(
     )
 
     page = reverse("tournament:dashboard", args=[tournament.slug])
-    title = f"A final score of match {match.code} from the game controller waits for you"
+    title = f"A final score of match {match.code} from the controller waits for you"
     organizer = client_for("host")
     assert title not in organizer.get(page).content.decode()  # the referee may still send theirs
     ControllerUpdate.objects.filter(pk=event.pk).update(received_at=timezone.now() - 6 * MINUTE)

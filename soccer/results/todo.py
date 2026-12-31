@@ -22,13 +22,13 @@ KINDS = (
     TodoKind("kept_result", "A referee sent a result that the site did not save", urgent=True),
     TodoKind(
         "controller_final",
-        "A final score of a game controller waits for a decision",
+        "A final score of a controller waits for a decision",
         after_s=300,
         lowest=30,
         highest=3600,
         unit="it arrived",
     ),
-    TodoKind("controller_access", "The access of a game controller ends before the tournament"),
+    TodoKind("controller_access", "The access of a controller ends before the tournament"),
     TodoKind("changed_qualifiers", "A corrected result changes who goes on"),
 )
 
@@ -228,17 +228,17 @@ def _saved_score(match) -> str:
 
 
 def controller_final_items(league, ctx, finals) -> list:
-    """ "The game controller's final score of match 12 waits for you", one line for the league.
+    """ "The controller's final score of match 12 waits for you", one line for the league.
     ``finals`` are ``soccer.services.live_feed.finals_to_decide``."""
     mine = [event for event in finals if event.match.stage.league_id == league.pk]
     if not mine:
         return []
     codes = list(dict.fromkeys(event.match.code for event in mine))
     if len(codes) == 1:
-        title = f"A final score of match {codes[0]} from the game controller waits for you"
+        title = f"A final score of match {codes[0]} from the controller waits for you"
         hint = _final_hint(mine[0])
     else:
-        title = f"{len(codes)} final scores of {league.abbrev} from game controllers wait for you"
+        title = f"{len(codes)} final scores of {league.abbrev} from controllers wait for you"
         hint = f"{', '.join(codes[:3])}{f' and {len(codes) - 3} more' if len(codes) > 3 else ''}."
         if any(event.status == ControllerUpdate.Status.OTHER_TEAMS for event in mine):
             hint += " Other teams played than planned in at least one of them."
@@ -351,15 +351,15 @@ def ending_access_items(ctx, tokens) -> list:
     over = first.expires_at <= ctx.now
     if len(tokens) == 1:
         title = (
-            f"The access of the game controller {first.label} has ended"
+            f"The access of the controller {first.label} has ended"
             if over
-            else f"The access of the game controller {first.label} ends before the last day is over"
+            else f"The access of the controller {first.label} ends before the last day is over"
         )
         hint = f"It {'ended' if over else 'ends'} {ends}. "
     else:
         labels = ", ".join(token.label for token in tokens[:3])
         more = f" and {len(tokens) - 3} more" if len(tokens) > 3 else ""
-        title = f"The access of {len(tokens)} game controllers ends before the last day is over"
+        title = f"The access of {len(tokens)} controllers ends before the last day is over"
         hint = f"{labels}{more}. The first {'ended' if over else 'ends'} {ends}. "
     return [
         ctx.item(
