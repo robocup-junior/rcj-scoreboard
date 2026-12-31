@@ -147,19 +147,26 @@ def _own(league) -> ScoringGraph | None:
     return settings.scoring_graph if settings is not None else None
 
 
-def read_graphs(leagues) -> dict[int, ScoringGraph]:
-    """Batched ``read_graph`` for ``leagues``: fetches existing graphs with their ``source``
-    in one query, falling back to ``read_graph`` only for leagues without one yet."""
-    league_list = list(leagues)
-    if not league_list:
+def stored_graphs(leagues) -> dict[int, ScoringGraph]:
+    """``{league id: its stored graph}`` with each graph's ``source``, in one query. A league
+    without a stored graph is left out and nothing is written (the to-do list reads this)."""
+    leagues = list(leagues)
+    if not leagues:
         return {}
-    existing = {
+    return {
         s.league_id: s.scoring_graph
-        for s in RankingSettings.objects.filter(league__in=league_list).select_related(
+        for s in RankingSettings.objects.filter(league__in=leagues).select_related(
             "scoring_graph__source"
         )
         if s.scoring_graph_id is not None
     }
+
+
+def read_graphs(leagues) -> dict[int, ScoringGraph]:
+    """Batched ``read_graph`` for ``leagues``: fetches existing graphs with their ``source``
+    in one query, falling back to ``read_graph`` only for leagues without one yet."""
+    league_list = list(leagues)
+    existing = stored_graphs(league_list)
     return {
         league.pk: existing[league.pk] if league.pk in existing else read_graph(league)
         for league in league_list

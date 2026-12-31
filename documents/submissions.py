@@ -235,10 +235,13 @@ class _ReviewerProgressIndex:
         return out
 
 
-def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[SubmissionRow]:
+def submission_rows(
+    tournament, leagues, *, with_reviewers=False, with_points=True
+) -> list[SubmissionRow]:
     """Every (team, document) pair of ``leagues`` for documents that are on: handed in, late,
     or missing. ``with_reviewers`` adds each row's per-reviewer progress
-    (``SubmissionRow.reviewers``)."""
+    (``SubmissionRow.reviewers``). Without ``with_points`` nothing is scored: the rows are the
+    same, but ``points``, ``raw_points`` and ``max_points`` stay empty (the to-do list)."""
     configs = list(
         Document.objects.on()
         .filter(tournament=tournament, league__in=leagues)
@@ -302,10 +305,11 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
     reviewed = {key[0] for key, facts in reviews.items() if counts(key, facts)}
     # The most each document's rubric can give.
     max_points = defaultdict(Decimal)
-    for question in ReviewQuestion.objects.filter(
-        review_block__document__in=configs
-    ).select_related("review_block"):
-        max_points[question.review_block.document_id] += question_top(question)
+    if with_points:
+        for question in ReviewQuestion.objects.filter(
+            review_block__document__in=configs
+        ).select_related("review_block"):
+            max_points[question.review_block.document_id] += question_top(question)
     counted_reviews = defaultdict(int)  # submission pk -> how many counted reviews
     for key, facts in reviews.items():
         if counts(key, facts):
@@ -316,7 +320,7 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
     evaluations = {}  # one evaluation per league, for all its documents
     graph_scores = {}
     for c in configs:
-        if c.pk in scored_configs:
+        if with_points and c.pk in scored_configs:
             if c.league_id not in evaluations:
                 evaluations[c.league_id] = overall.evaluate(c.league)
             graph_scores[c.pk] = breakdowns(c, evaluations[c.league_id])
@@ -326,7 +330,7 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
         for team in teams[config.league_id]:
             document = documents.get((config.pk, team.pk))
             counted = counted_reviews[document.pk] if document else 0
-            result = graph_scores[config.pk][team.pk] if counted else None
+            result = graph_scores[config.pk][team.pk] if counted and with_points else None
             points = result["score"] if result else None
             raw_points = result["before_penalty"] if result else None
             progress, changed = None, False

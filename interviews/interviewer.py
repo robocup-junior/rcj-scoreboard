@@ -56,6 +56,16 @@ def score_state(score, scored) -> str:
     return NOT_STARTED
 
 
+def left_out(assignment, score, reasons) -> bool:
+    """Whether the interviewer of ``assignment`` does not score its team: they declared a
+    conflict on their ``score`` (None: no score yet), or one was found (``reasons``, the team's
+    entry of ``documents.conflicts.conflict_reasons``) and no organizer confirmed the
+    assignment."""
+    if score is not None and score.conflict_declared_at:
+        return True
+    return bool(reasons) and not assignment.conflict_confirmed
+
+
 def _card(user, interview) -> InterviewCard:
     questions = list(InterviewQuestion.objects.filter(review_block__interview=interview))
     max_points = document_max_points(interview)
@@ -73,9 +83,7 @@ def _card(user, interview) -> InterviewCard:
     for assignment in assignments:
         team = assignment.team
         score = scores.get(team.pk)
-        if score is not None and score.conflict_declared_at:
-            continue
-        if conflicted.get(team.pk) and not assignment.conflict_confirmed:
+        if left_out(assignment, score, conflicted.get(team.pk)):
             continue
         mine = score.scores if score else {}
         given = [

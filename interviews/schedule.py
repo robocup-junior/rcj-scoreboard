@@ -22,6 +22,7 @@ import datetime
 import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from django.db import transaction
 
@@ -279,7 +280,7 @@ def _groups(interviews, scheduled, assigned) -> tuple[list[Group], list, list, d
             key = ("own", interview.pk)
         for team in teams:
             if (interview.pk, team.pk) in scheduled:
-                kept.append((team.name, scheduled[(interview.pk, team.pk)]))
+                kept.append((team.name, scheduled[(interview.pk, team.pk)].published))
                 continue
             teams_by_id[team.pk] = team
             pools[key].append((interview.league_id, (interview, team)))
@@ -349,9 +350,20 @@ def _windows(tournament, rooms, days, start, end) -> dict[int, list[Span]]:
     }
 
 
-def _scheduled(interviews, without) -> dict[tuple[int, int], bool]:
-    """``{(interview id, team id): published}`` for each team that already has a scheduled (not
-    cancelled) calendar item of the interview, draft or published, but one in ``without``."""
+class Scheduled(NamedTuple):
+    """The calendar item that gives a team its interview time."""
+
+    item_id: int
+    starts_at: datetime.datetime
+    ends_at: datetime.datetime
+    published: bool
+
+
+def scheduled_items(interviews, without=()) -> dict[tuple[int, int], Scheduled]:
+    """``{(interview id, team id): Scheduled}`` for each team that already has a scheduled (not
+    cancelled) calendar item of the interview, draft or published, but one in ``without``. Of
+    several items the latest counts. Two queries; only items linked to the interview are seen,
+    which the Schedule step makes."""
     interview_ids = [i.pk for i in interviews]
     if not interview_ids:
         return {}
@@ -361,19 +373,33 @@ def _scheduled(interviews, without) -> dict[tuple[int, int], bool]:
             teamevent__status=TeamEvent.Status.SCHEDULED,
         )
         .exclude(teamevent_id__in=without)
-        .values_list("interview_id", "teamevent_id", "teamevent__published_at")
+        .order_by("teamevent__starts_at", "teamevent_id")
+        .values_list(
+            "interview_id",
+            "teamevent_id",
+            "teamevent__starts_at",
+            "teamevent__ends_at",
+            "teamevent__published_at",
+        )
     )
-    by_event: dict[int, list[tuple[int, bool]]] = defaultdict(list)
-    for interview_id, event_id, published_at in links:
-        by_event[event_id].append((interview_id, published_at is not None))
+    by_event: dict[int, list[tuple[int, Scheduled]]] = defaultdict(list)
+    for interview_id, event_id, starts_at, ends_at, published_at in links:
+        by_event[event_id].append(
+            (interview_id, Scheduled(event_id, starts_at, ends_at, published_at is not None))
+        )
     if not by_event:
         return {}
-    out: dict[tuple[int, int], bool] = {}
-    for event_id, team_id in TeamEvent.teams.through.objects.filter(
-        teamevent_id__in=by_event
-    ).values_list("teamevent_id", "team_id"):
-        for interview_id, published in by_event[event_id]:
-            out[(interview_id, team_id)] = published
+    out: dict[tuple[int, int], Scheduled] = {}
+    # In the order of ``by_event`` (by start), so a team's latest item is the one kept.
+    order = {event_id: n for n, event_id in enumerate(by_event)}
+    for event_id, team_id in sorted(
+        TeamEvent.teams.through.objects.filter(teamevent_id__in=by_event).values_list(
+            "teamevent_id", "team_id"
+        ),
+        key=lambda row: order[row[0]],
+    ):
+        for interview_id, item in by_event[event_id]:
+            out[(interview_id, team_id)] = item
     return out
 
 
@@ -420,7 +446,7 @@ def _plan(tournament, interviews, rooms, days, start, end, without) -> Plan:
     assigned = _assigned(interviews)
     groups, unplaced, kept, teams = _groups(
         interviews,
-        _scheduled(interviews, without),
+        scheduled_items(interviews, without),
         {k: [u.pk for u in v] for k, v in assigned.items()},
     )
     plan = Plan(unplaced=unplaced, kept=kept)
@@ -619,7 +645,7 @@ def _parse(tournament, interviews, raw: str, without) -> list[Slot]:
     by_pk = {i.pk: i for i in interviews}
     teams = Team.objects.filter(league__in={i.league_id for i in interviews}).in_bulk()
     rooms = Field.objects.filter(tournament=tournament).in_bulk()
-    taken, assigned = _scheduled(interviews, without), _assigned(interviews)
+    taken, assigned = scheduled_items(interviews, without), _assigned(interviews)
     tz = tournament_tz(tournament)
     seen, slots = set(), []
     for row in rows:
