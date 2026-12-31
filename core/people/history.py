@@ -1,8 +1,7 @@
 """The tournaments in the scoreboard a volunteer helped at before.
 
-The list follows the account and belongs to the saved profile (``core.people.profile``): someone
-who applied without an account has none at a later tournament, and deleting the profile
-(:func:`forget`) leaves the list nothing to hang on.
+The list follows the account and belongs to the saved profile (``core.people.profile``): deleting
+the profile (:func:`forget`) leaves the list nothing to hang on.
 """
 
 from collections import defaultdict

@@ -49,8 +49,8 @@ BOXES_HELP = pgettext_lazy(
     "consent",
     "Both are your choice, and you can change them until the tournament is archived; after that "
     'you can only withdraw them. Without "Retain my data", your personal details are blanked when '
-    "the tournament is archived; your name and the roles you had stay in its records. If you have "
-    "a profile, it stays until you delete it.",
+    "the tournament is archived; your name and the roles you had stay in its records. "
+    "Your profile stays until you delete it.",
 )
 #: The longest notice text.
 NOTICE_MAX = 10000
@@ -92,12 +92,10 @@ BUILT_IN_NOTICE = pgettext_noop(
     "or delete your data.\n\n"
     "If you send this form without signing in, it waits until you confirm it with the link we "
     "email you. If you do not, it is deleted after 3 days. "
-    "Your address gets an account only once you need to sign in, for example for a role or a visa "
-    "letter. "
-    "Such an application never changes your profile.\n\n"
-    'Your account can keep a profile: it is saved when you send a new application with "Retain my '
-    'data" ticked, or save the page "Profile". Once you have one, every new application you '
-    "send signed in updates it. It holds your answers about yourself and the "
+    "Opening the link creates an account for your address if there is none.\n\n"
+    'Your account keeps a profile: you save it on the page "Profile", or your first application '
+    "makes it. Every new application you send signed in updates it; one you filled in without "
+    "signing in leaves an existing profile as it is. It holds your answers about yourself and the "
     "past tournaments you name, to fill in your next application. Only you see the profile "
     "itself. While you have one, whoever reads your application, league committees included, also "
     "sees the earlier public tournaments on this site where you were a volunteer, with your roles. "

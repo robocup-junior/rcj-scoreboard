@@ -104,7 +104,7 @@
 
 {% card title=form.titles.your_data id="your-data" collapsible=folds collapsed=open_sections|folded:"your-data" %}
   {% include "people/_consent_fields.html" %}
-  {% if starts_profile and form.retain_data and user.is_authenticated %}<p class="form-text" data-starts-profile>{% translate "A new application with “Retain my data” ticked saves its answers in your profile." context "consent" %}</p>{% endif %}
+  {% if starts_profile %}<p class="form-text" data-starts-profile>{% translate "Your answers about yourself are also saved in your profile, for your next application. You can delete the profile at any time." context "consent" %}</p>{% endif %}
 {% endcard %}
 
 <div class="d-flex gap-2 mb-4 form-actions">

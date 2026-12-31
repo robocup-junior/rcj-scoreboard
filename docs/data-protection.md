@@ -48,11 +48,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   500 MB per file), until the tournament's data is deleted. Plan the volume for it.
 - **An application sent without signing in waits for its address (#849).** The answers and the
   e-mail address are kept until somebody opens the mailed link, for 3 days at most. Organizers
-  cannot see them. If the address has no account, opening the link sends the application without
-  one: the person is stored like one an organizer added by hand, with no profile and no "Retain my
-  data" question, and is linked when they first sign in with that address. The volunteer page leads
-  to an account first and offers this as the other way. A join link that accepts at once still
-  makes an account, for its roles. If there is an account, the link signs in only where a sign-in link would: in the browser that sent the form,
+  cannot see them. Opening the link creates the account if there is none, saves the answers as its profile and
+  sends the application. The volunteer page leads to signing in first and offers this as the other
+  way. The link signs in only where a sign-in link would: in the browser that sent the form,
   within an hour, and only until the person signs in another way. Otherwise the person signs in
   first. The regular notifications command deletes what was not confirmed. No page says
   whether an address has an account. The log masks the address and leaves the answers out.
@@ -171,13 +169,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **The volunteer profile** ([#848](https://github.com/robocup-junior/rcj-scoreboard/issues/848)):
   one row per account (`VolunteerProfile`) with gender, region, year of birth, English level, languages,
   the RoboCup tournaments they have been to and what they were there, T-shirt size, dietary and
-  special requirements, and their history with robotics. It is the first step of applying with an
-  account: a new application takes these answers over and asks only what the profile leaves open.
+  special requirements, and their history with robotics. It is the first step of applying:
+  a new application takes these answers over and asks only what the profile leaves open.
   Only the names, the region and the history with robotics are required. The page also lists the earlier tournaments on this site they volunteered
   at, with their roles; it is read from those tournaments and not stored again.
-  - *When it is written:* when the volunteer saves the profile page, or sends a new application
-    with "Retain my data" ticked or with a profile already there. The application says so. An
-    application filled in signed out never changes it, and does not ask "Retain my data". The year
+  - *When it is written:* when the volunteer saves the profile page, or sends a new application.
+    So everyone who applies has one, and the form says so. An application filled in signed out
+    makes a profile, but leaves an existing one as it is. The year
     of birth stays as the volunteer entered it, whatever age an application says.
     Changing a sent application leaves the profile alone, and the other way round.
   - *Who sees it:* only the volunteer sees the profile itself. The answers are read on the

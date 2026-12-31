@@ -11,7 +11,6 @@ from django.urls import reverse
 
 from core.forms.referee_card import card_initial
 from core.models import JoinLink, Person
-from core.people.applications import Guest, Rejected, record_application
 from core.people.approvers import deciding_regions, loc_regions
 from core.people.drafts import save_draft
 from core.people.profile import VolunteerProfile, keep_answers, profile_answers, save_profile
@@ -273,15 +272,6 @@ def test_a_draft_from_before_the_profile_takes_what_it_left_open(
     assert profile_answers(volunteer)["region"] == "austria"
 
 
-def test_a_guest_cannot_leave_a_second_application_nobody_can_open(public_tournament):
-    make_applicant(tournament=public_tournament, user=UserFactory(email="ada@example.test"))
-    with pytest.raises(Rejected), transaction.atomic():
-        record_application(
-            public_tournament, Guest("ada@example.test"), first_name="Ada", last_name="L"
-        )
-    assert public_tournament.people.count() == 1
-
-
 @pytest.mark.parametrize("deleted", [False, True])
 def test_earlier_tournaments_follow_the_profile(
     volunteer, tournament, host_client, client_for, deleted
@@ -297,6 +287,8 @@ def test_earlier_tournaments_follow_the_profile(
     PersonFactory(tournament=missed, user=volunteer, status=Person.Status.WITHDRAWN)
     private = TournamentFactory(name="Private", **{**dates, "is_public": False})
     PersonFactory(tournament=private, user=volunteer)
+    tournament.committees_accept = True
+    tournament.save()
     league = LeagueFactory(tournament=tournament, league_type="rescue")
     make_applicant(tournament=tournament, user=volunteer, group_league=league)
     own = Client()

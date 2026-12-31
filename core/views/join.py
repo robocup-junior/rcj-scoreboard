@@ -208,8 +208,7 @@ class JoinView(FormView):
                 },
             )
         if request.method == "GET" and not request.user.is_authenticated:
-            # A link that accepts at once gives roles to an account, so it needs one.
-            if self.link.approves_at_once or "guest" not in request.GET:
+            if "form" not in request.GET:
                 return start_page(request, self.tournament, join_link=self.link)
         elif request.method == "GET" and self.own_person is None and not self.profile:
             here = form_url(self.tournament, self.link)
@@ -328,13 +327,12 @@ class JoinView(FormView):
         )
 
     def form_valid(self, form):
-        guest = getattr(self.request, "confirmed_guest", None)  # core.views.apply_confirm
-        user, link, tournament = guest or self.request.user, self.link, self.tournament
+        user, link, tournament = self.request.user, self.link, self.tournament
         data = form.cleaned_data
         can = list(data.get("leagues", []))
         wanted = list(data.get("wanted_leagues", []))
         try:
-            if guest is None and not user.is_authenticated:
+            if not user.is_authenticated:
                 held = hold_for_confirmation(self.request, form, tournament, join_link=link)
                 return held or self.form_invalid(form)
             with transaction.atomic():
@@ -370,7 +368,7 @@ class JoinView(FormView):
                             tournament,
                             f"{applicant.full_name} asked to join {tournament.name} "
                             f"through the link {link.label!r}.",  # not translated
-                            exclude=None if guest else user,
+                            exclude=user,
                         )
         except Rejected as exc:
             messages.error(self.request, str(exc))
@@ -412,18 +410,15 @@ class JoinView(FormView):
             )
             return redirect("tournament:dashboard", slug=tournament.slug)
         send_now(received_mail(applicant))
-        if guest is not None:
-            return redirect("core:apply_done")
         messages.success(self.request, _("Request sent. You will get an email once it is decided."))
         return redirect("core:join_code", code=link.code)
 
     def _ask(self, form, can, wanted) -> Person:
         """The application a person who joined through a link leaves for the approvers: their
         wishes, then the wanted leagues ranked before the ones they only can referee."""
-        guest = getattr(self.request, "confirmed_guest", None)
         person = record_application(
             self.tournament,
-            guest or self.request.user,
+            self.request.user,
             first_name=form.cleaned_data["first_name"],
             last_name=form.cleaned_data["last_name"],
             wishes=form.wishes(),
@@ -438,7 +433,7 @@ class JoinView(FormView):
             preference=form.preference(),
         )
         record_answers(person, **form.consent_answers())
-        if self.own_person is None and guest is None:
+        if self.own_person is None:
             keep_answers(self.request.user, form.cleaned_data, day=self.tournament.start_date)
         self.availability_kept = getattr(person, "availability_kept", [])
         return person
