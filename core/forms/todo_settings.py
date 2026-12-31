@@ -22,8 +22,6 @@ from core.web.widgets import PickList
 
 _MINUTES = (("minutes", 1), ("hours", 60), ("days", 1440))
 _SECONDS = (("seconds", 1), ("minutes", 60), ("hours", 3600), ("days", 86400))
-#: The unit an empty field starts with.
-_FIRST_UNIT = "hours"
 
 
 def _units(kind):
@@ -70,6 +68,7 @@ class TodoSettingsForm(forms.Form):
         self.inherited = inherited(tournament)
         #: "4 hours": the common start of Now.
         self.common_now = _span(rules.value(NOW).number, _MINUTES)
+        common, common_unit = _split(rules.value(NOW).number, _MINUTES)
         # How it is e-mailed is not on the page yet: nothing sends mail about to-dos.
         self.mail = {}
         for kind in self.kinds:
@@ -80,24 +79,26 @@ class TodoSettingsForm(forms.Form):
                     label=kind.label, required=False, initial=now.on
                 )
             if kind.number_key:
-                self._number("n", "u", kind, now.number, _units(kind), "")
+                self._number("n", "u", kind, now.number, _units(kind), "", "\u2013")
             if kind.due:
-                self._number("w", "x", kind, now.now, _MINUTES, ": Now")
+                self._number("w", "x", kind, now.now, _MINUTES, ": Now", str(common), common_unit)
         self.fields["token"].initial = self._token()
 
-    def _number(self, number_name, unit_name, kind, number, units, what) -> None:
+    def _number(
+        self, number_name, unit_name, kind, number, units, what, empty, first_unit="days"
+    ) -> None:
         count, unit = _split(number, units) if units and number is not None else (number, "")
         self.fields[f"{number_name}_{kind.step}"] = forms.IntegerField(
             label=f"{kind.label}{what}",
             initial=count,
             min_value=0,
             required=False,
-            widget=forms.NumberInput(attrs={"class": "form-control"}),
+            widget=forms.NumberInput(attrs={"class": "form-control", "placeholder": empty}),
         )
         if units:
             self.fields[f"{unit_name}_{kind.step}"] = forms.ChoiceField(
                 label=f"Unit of {kind.label}{what}",
-                initial=unit or _FIRST_UNIT,
+                initial=unit or first_unit,
                 choices=[(name, name) for name, _ in units],
                 widget=PickList(single=True, label=f"Unit of {kind.label}{what}"),
             )

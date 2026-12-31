@@ -3,7 +3,7 @@
 {% if tournament %}{% include "_back_link.html" %}{% endif %}
 <h1 class="h4 mb-3">To-do settings</h1>
 <div class="panel mb-3"><div class="panel-body">
-  <p class="card-intro">{% if tournament %}Which to-dos show in this tournament, and when. A line that you leave at the default follows the site's default.{% else %}The defaults for every tournament. Its hosts can change them for their tournament.{% if form.has_site_kinds %} A line marked “Site” is a to-do of the site admins, and only they change it.{% endif %}{% endif %}</p>
+  <p class="card-intro">{% if tournament %}Which to-dos show in this tournament, and when. A line that you leave at the default follows the site's default.{% else %}The defaults for every tournament. Its hosts can change them for their tournament.{% if form.has_site_kinds %} A line marked “Site” is a to-do of the site admins, and only they change it.{% endif %}{% endif %} An empty number means that a to-do appears as soon as it applies, and moves to Now like all to-dos ({{ form.common_now }} before it is due).</p>
   <form method="post" novalidate data-todo-settings>
     {% csrf_token %}{{ form.token }}
     {% include "todo/_settings_enter.html" %}
