@@ -120,6 +120,7 @@ def rescue(public_tournament):
 def _items(ctx, league, done, n, prefix):
     return [
         ctx.item(
+            step="teams",
             key=f"{prefix}{i}",
             league=league,
             stage=None,
@@ -147,6 +148,7 @@ def filtered(host_client, public_tournament, monkeypatch):
     )
     ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
     volunteer = ctx.item(
+        step="teams",
         key=VOLUNTEER,
         done=False,
         league=None,

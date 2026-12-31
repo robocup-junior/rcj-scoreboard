@@ -1,6 +1,6 @@
 // To-do settings (templates/todo/_settings_form.html): a search and "Changed from the default"
 // hide the lines that do not match, and a link to one line ("When does this appear?") opens its
-// group. On the client, because a swapped page would lose what is typed in the lines. Without
+// group; leaving with unsaved changes asks first. On the client, because a swapped page would lose what is typed in the lines. Without
 // JS the groups open and close by themselves and the filter stays hidden.
 (function () {
   "use strict";
@@ -46,7 +46,7 @@
   }
 
   function openTarget() {
-    var row = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    var row = location.hash && document.getElementById(location.hash.slice(1));
     var group = row && row.closest("[data-todo-set-group]");
     if (!group) return;
     group.open = true;
@@ -63,6 +63,20 @@
     if (event.key === "Enter") event.preventDefault();
   });
   window.addEventListener("hashchange", openTarget);
+
+  // Another place under "Where" is another page: ask before typed changes are lost.
+  var changed = false;
+  ["input", "change"].forEach(function (name) {
+    form.addEventListener(name, function (event) {
+      if (event.target.closest("[data-todo-kind]")) changed = true;
+    });
+  });
+  form.addEventListener("submit", function () {
+    changed = false;
+  });
+  window.addEventListener("beforeunload", function (event) {
+    if (changed) event.preventDefault();
+  });
   apply();
   openTarget();
 })();

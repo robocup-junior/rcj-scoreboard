@@ -285,7 +285,8 @@ class TodoContext:
         with ``covers``, if every one of those keys is."""
         done = kwargs.get("done", False)
         covers = kwargs.get("covers", ())
-        step, league = kwargs.get("step", ""), kwargs.get("league")
+        # Its kind has the settings (``core.setup.todo_rules``), so no item goes without.
+        step, league = kwargs["step"], kwargs["league"]
         return TodoItem(
             tz=self.tz,
             now_window=self.rules.now_window(step, league),
@@ -343,7 +344,7 @@ def tournament_todo(
         for item in league_todo(league, ctx=ctx):
             if item.league is None:
                 shared.setdefault(item.key, item)
-            elif not (host and wizard.covers_league_item(tournament, item.key)):
+            elif not (host and wizard.covers_league_item(ctx, item.key)):
                 own.append(item)
         grouped[league] = own
     if ctx.setup:
