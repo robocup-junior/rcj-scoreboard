@@ -52,7 +52,7 @@ def _open(tournament, *, now=None, staff=HOST, user=None):
     out = {}
     for items in grouped.values():
         for item in items:
-            if item.step in STEPS and item.state == "open":
+            if item.step in STEPS and item.state == "open" and not item.hidden:
                 out.setdefault(item.step, []).append(item)
     return out
 

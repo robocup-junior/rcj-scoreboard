@@ -22,7 +22,7 @@ from core.models import League, Stage, StageEntry, StageRound, Team, TeamContact
 from core.publish import state as publish_state
 from core.publish.bar import publishable_events
 from core.roles import Cap
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import FIXTURES, SCHEDULE, TEAMS, TodoKind
 
 PHASE_TEAMS = 2
 PHASE_CONTACTS = 3
@@ -31,33 +31,44 @@ PHASE_LATE_TEAMS = 104
 _DAY = 24 * 60
 
 KINDS = (
-    TodoKind("teams", "A league has no teams"),
-    TodoKind("team_no_contact", "A team has no contact with an e-mail address"),
-    TodoKind("team_no_match", "A soccer team has no match although matches are planned"),
+    TodoKind("teams", "Add the teams of a league", TEAMS, due="the first day"),
+    TodoKind(
+        "team_no_contact",
+        "A team has no contact with an e-mail address",
+        TEAMS,
+        due="the first day",
+    ),
+    TodoKind(
+        "team_no_match",
+        "A soccer team has no match although matches are planned",
+        FIXTURES,
+        due="the league's next match",
+    ),
     TodoKind(
         "still_private",
         "The tournament is still private",
+        SCHEDULE,
         before=7 * _DAY,
         lowest=60,
-        highest=60 * _DAY,
-        unit="the tournament starts",
+        due="the first day",
     ),
     TodoKind(
         "items_unpublished",
         "Calendar items or their changes are not published",
+        SCHEDULE,
         before=_DAY,
         lowest=15,
         highest=14 * _DAY,
-        unit="the item starts",
+        due="the item",
         help="Matches and runs have to-dos of their own.",
     ),
     TodoKind(
         "no_go_live",
         "No go-live date, so there is only one backup a day",
+        SCHEDULE,
         before=14 * _DAY,
         lowest=60,
-        highest=60 * _DAY,
-        unit="the tournament starts",
+        due="the first day",
     ),
 )
 

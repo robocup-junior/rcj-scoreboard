@@ -18,6 +18,7 @@
     {% if item.state == "open" and not item.ready %}<span class="todo-wait">Waiting</span>{% endif %}
     {% if item.hint %}<span class="todo-hint">{{ item.hint }}</span>{% endif %}
     {% if row.due_text and item.state == "open" %}<span class="todo-due">{{ row.due_text }}</span>{% endif %}
+    {% if row.settings and item.state == "open" %}<a class="todo-when" href="{% url 'tournament:todo_settings' slug=tournament.slug %}?kind={{ row.settings }}#kind-{{ row.settings }}">When does this appear?</a>{% endif %}
   </div>
   {% if row.can_dismiss %}
     {% if item.state == "open" %}
