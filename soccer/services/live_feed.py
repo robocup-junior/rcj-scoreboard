@@ -322,7 +322,7 @@ def loadable_matches(token: LiveFeedToken) -> list[dict]:
 @dataclass(frozen=True)
 class Outcome:
     status: str  # applied | other_teams | duplicate | stale
-    subject: str | None  # the match's code; None when a duplicate's match is deleted
+    subject: str | None  # the match's code; None if a duplicate's match was deleted or unpublished
     final: str | None = None  # "staged", only for a final
     #: The match's result, if it has one, on the controller's sides.
     result: dict | None = None
@@ -331,7 +331,7 @@ class Outcome:
 
 
 def _code(match: Match | None) -> str | None:
-    return match.code if match is not None else None
+    return match.code if match is not None and match.is_published else None
 
 
 def _result(match: Match, body: Body) -> dict | None:
@@ -523,15 +523,11 @@ def ingest(token: LiveFeedToken, body: Body) -> Outcome:
 
 
 def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
-    updates = ControllerUpdate.objects.filter(token=token).select_related("match")
-    if body.final:
-        prior = updates.filter(event_id=body.event_id, is_final=True).first()
-        if prior is not None:
-            return Outcome("duplicate", _code(prior.match))
     with transaction.atomic():
         # ``no_key``: rows that refer to the match can be saved meanwhile.
         match = (
-            Match.objects.select_for_update(no_key=True, of=("self",))
+            Match.objects.published()
+            .select_for_update(no_key=True, of=("self",))
             .select_related("stage__league")
             .filter(stage__league__tournament=token.tournament, pk=body.match_id)
             .first()
@@ -540,6 +536,11 @@ def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
             raise NoMatch
         _check_limits(token, match)
         # By token: a token limited to one league cannot reach another token's sessions.
+        updates = ControllerUpdate.objects.filter(token=token).select_related("match")
+        if body.final:
+            prior = updates.filter(event_id=body.event_id, is_final=True).first()
+            if prior is not None:
+                return Outcome("duplicate", _code(prior.match))
         session = updates.filter(session=body.session, is_final=False)
         row = session.select_for_update(of=("self",)).first()
         if row is not None and body.seq == row.seq:

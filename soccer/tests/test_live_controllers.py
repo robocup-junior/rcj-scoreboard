@@ -96,11 +96,17 @@ def test_a_limited_token_cannot_post_for_another_league_or_field(
     assert not ControllerUpdate.objects.exists()
 
 
-def test_a_match_of_another_tournament_or_a_deleted_one_is_not_there(client, feed):
-    gone = MatchFactory()
-    assert send(client, feed[1], body(gone)).status_code == 404
-    assert send(client, feed[1], body(None)).status_code == 404
+def test_an_unpublished_match_looks_like_a_missing_one(client, feed, stage):
+    hidden = MatchFactory(stage=stage, visibility="internal")
+    missing = body(hidden)
+    missing["subject"]["match_id"] = 0
+    absent = send(client, feed[1], missing)
+    assert absent.status_code == 404
+    for match in (hidden, MatchFactory()):  # internal here, published in another tournament
+        response = send(client, feed[1], body(match))
+        assert (response.status_code, response.json()) == (404, absent.json())
     assert not ControllerUpdate.objects.exists()
+    assert not LiveState.objects.exists()
 
 
 def test_an_archived_tournament_refuses_updates(client, tournament, feed, match):
@@ -176,13 +182,23 @@ def test_not_json_and_too_large_bodies_are_refused(client, feed):
 # --- Idempotency and order ----------------------------------------------------------------
 
 
-def test_a_replay_is_a_duplicate_and_stores_nothing_new(client, feed, match):
-    first = send(client, feed[1], body(match))
-    again = send(client, feed[1], body(match))
+@pytest.mark.parametrize("final", [False, pytest.param(True, marks=pytest.mark.sweep)])
+def test_a_replay_is_a_duplicate_while_the_match_is_published(
+    client, feed, match, tournament, final
+):
+    payload = body(match, final=final)
+    first = send(client, feed[1], payload)
+    again = send(client, feed[1], payload)
     assert first.json()["status"] == "applied"
     assert again.status_code == 202
     assert again.json() == {"ok": True, "subject": match.code, "status": "duplicate"}
-    assert ControllerUpdate.objects.count() == 1
+    assert ControllerUpdate.objects.count() == (2 if final else 1)
+
+    set_visibility(tournament, [match.pk], "unpublish")
+    assert send(client, feed[1], payload).status_code == 404
+    # A controller can also reuse the same event id for a different match.
+    other = MatchFactory(stage=match.stage)
+    assert send(client, feed[1], body(other, final=final)).json()["subject"] is None
 
 
 def test_an_older_update_is_not_shown(client, feed, match):

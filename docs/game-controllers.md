@@ -139,7 +139,7 @@ An organizer can enter or correct the result by hand at any time. From then on, 
 | 400 | `{"ok": false, "errors": {"<field>": ["..."]}}` | correct the request; do not repeat it |
 | 401 | `{"ok": false, "reason": "unauthorized"}` | the token is wrong, expired or revoked |
 | 403 | `{"ok": false, "errors": {"subject": ["..."]}}` | the match or team is outside the token's league or field. With `__all__` instead of `subject`, the token has stored its last update (3,000 sessions and final results), and an organizer has to create a new one. |
-| 404 | `{"ok": false, "errors": {"subject": ["..."]}}` | the match or team is not in this tournament (any more) |
+| 404 | `{"ok": false, "errors": {"subject": ["..."]}}` | the match or team is missing from this tournament, or the match is unpublished |
 | 409 | `{"ok": false, "reason": "differs", "controller_team": {...}}` or `{"ok": false, "reason": "taken", "team": {"id": 31, "name": "ER-Force"}}` | show it to the operator; send it again with `replace` only if the operator says so |
 | 423 | `{"ok": false, "reason": "archived"}` | the tournament is archived |
 | 429 | `{"ok": false, "reason": "rate_limited"}` with `Retry-After` | wait that many seconds |
