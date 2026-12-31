@@ -36,9 +36,9 @@ from django.utils import timezone
 from core.activity.audit import log_bulk
 from core.archive import lock_tournament
 from core.visibility import Visibility
-from soccer.models import LiveState, Match
+from soccer.models import Match
 from soccer.publish.snapshot import CHANGED, snapshot_of
-from soccer.services import live_push
+from soccer.services import live_teams
 from soccer.stages.sections import sections
 
 PUBLISH = "publish"
@@ -161,8 +161,7 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
                 or match.published_snapshot is None
             ]
             _update(todo, fields, actor)
-            for pk in LiveState.objects.filter(match__in=todo).values_list("match", flat=True):
-                live_push.push(pk)
+            live_teams.published(todo, host=actor)
             result.changed = len(todo)
             if publishing:
                 _after_publish(tournament)

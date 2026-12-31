@@ -14,8 +14,8 @@ from rcj_scoreboard.wsgi import application as django_app
 from soccer.api import phone_socket
 from soccer.services import live_socket
 
-#: Requests from the referees' phones never wait behind page views.
-PHONES = "/api/v1/soccer/"
+#: Requests from the referees' phones and from game controllers never wait behind page views.
+PHONES = ("/api/v1/soccer/", "/api/v1/live/")
 PHONE_THREADS = 2
 
 #: Seconds a request may stall while its body arrives, or its answer leaves. A phone that leaves

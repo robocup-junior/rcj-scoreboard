@@ -16,6 +16,8 @@ def live(match, *, silent=dt.timedelta(), **over):
         "key": "k",
         "seq": 1,
         "began_at": heard,
+        "home_team_id": match.home_team_id,
+        "away_team_id": match.away_team_id,
         "sent_at": heard,
         "run": "00000000-0000-4000-8000-000000000001",
         "game_stage": "first_half",

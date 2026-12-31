@@ -458,6 +458,7 @@ EXPECTED_GATES = {
         "tournament:screen_config_delete",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:live_feed",
         "tournament:mail_enquiry_mailbox",
         "tournament:applications_rules",
         "tournament:applications_form",
@@ -693,6 +694,9 @@ EXPECTED_GATES = {
         "android_assetlinks",
         "apple_app_site_association",
         "core:ical_feed",  # the export token in the URL is the whole credential
+        "live_api:events",  # a controller's bearer token is checked in the view
+        "live_api:matches",
+        "live_api:team",
         "core:home",
         "core:apply_confirm",  # the token in the mailed link is the credential
         "core:apply_sent",
