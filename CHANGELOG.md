@@ -11,6 +11,7 @@
 
 ### Fixed
 - **Create tournament** Region no longer starts as "None": it says "Choose a region", and a region admin of one region starts with that region picked. The same on Import from CatiGoal and on the organizer request.
+- **Fields** Add fields says before Save when a full name will be refused (a soccer field's name without a number, a name already in use, a name twice in the list, a name of more than 120 characters) and no longer previews it as created.
 
 ## 2026-12-29
 
