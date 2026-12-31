@@ -9,6 +9,10 @@
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
 - **Displays** A to-do when a TV at the venue goes silent during the tournament's hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the match clock.
 
+### Fixed
+- **Schedule automatically** When no field lists the stage's league under "Leagues that play here", the page says so and links a field where you can pick the league. It used to say that field hours were missing.
+- **Standings** After "Publish final ranking", the message says that everyone who can see the tournament sees the ranking, and that visitors do not while the tournament is private. It used to say "now public".
+
 ## 2026-12-29
 
 ### Added

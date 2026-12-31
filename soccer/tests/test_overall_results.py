@@ -85,6 +85,22 @@ def facet_unpublish_says_knockout_rankings_stay_hidden(client, public_tournament
     assert "the public sees the live standings only" not in texts
 
 
+def facet_publish_says_who_sees_the_ranking(client, public_tournament, league, host):
+    """#944: "everyone who can see this tournament", and a private tournament is named."""
+    stage = _finished_stage(public_tournament, league)
+    _page, publish = _urls(stage)
+    client.force_login(host)
+    texts = {}
+    for is_public in (True, False):
+        public_tournament.is_public = is_public
+        public_tournament.save(update_fields=["is_public"])
+        client.post(publish, {"action": "unpublish"})
+        response = client.post(publish, {"action": "publish"})
+        texts[is_public] = [str(m) for m in get_messages(response.wsgi_request)][-1]
+    assert "now public" not in texts[True] + texts[False]
+    assert "still private" in texts[False] and "still private" not in texts[True]
+
+
 def facet_publish_next_round_todo_is_there_even_without_times(public_tournament, league):
     """D-W-34: the next round with internal matches, whatever is still unknown."""
     from core.tests.factories import StageFactory
@@ -118,5 +134,6 @@ def test_the_overall_results(client, public_tournament, league, host):
         facet_next_url_must_be_local,
         facet_todo_items_remind_to_publish_the_final_ranking_only,
         facet_unpublish_says_knockout_rankings_stay_hidden,
+        facet_publish_says_who_sees_the_ranking,
         facet_publish_next_round_todo_is_there_even_without_times,
     )
