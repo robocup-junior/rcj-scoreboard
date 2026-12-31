@@ -65,10 +65,10 @@
               {% endfor %}
             {% else %}
               {% for row in section.rows %}
-                <li{% if row.now %} class="now"{% endif %}>
+                <li{% if row.now %} class="now"{% endif %}{% if row.live %} data-live-row{% endif %}>
                   <span class="mono">{% if row.now %}<span class="nowtag">{% translate "NOW" %}</span>{% else %}{{ row.time }}{% endif %}</span>
                   <span class="venue-label">{{ row.label }}</span>
-                  <strong>{{ row.title }}{% if row.score %} <span class="score">{{ row.score }}</span>{% endif %}{% if row.after %} {{ row.after }}{% endif %}</strong>
+                  <strong{% if row.live %} data-live-names="both"{% endif %}>{{ row.title }}{% if row.score %} <span class="score">{{ row.score }}</span>{% endif %}{% if row.after %} {{ row.after }}{% endif %}</strong>
                   {% if row.live %}{% live_match row.live %}{% endif %}
                   <span class="venue-place">{{ row.where }}</span>
                 </li>

@@ -24,8 +24,8 @@
       <label class="form-check-label" for="{{ form.takes_unknown_senders.id_for_label }}">{{ form.takes_unknown_senders.label }}</label>
       <div class="form-text">{{ form.takes_unknown_senders.help_text }}</div>
     </div>
-    {% if shared %}
-      <p class="form-text">Also read by: {% for row in shared %}{{ row.tournament.name }}{% if row.takes_unknown_senders %} (takes unknown senders){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}. An e-mail from a volunteer goes to the tournament that volunteer is in.</p>
+    {% if shared or shared_hidden %}
+      <p class="form-text">Also read by: {% for row in shared %}{{ row.tournament.name }}{% if row.takes_unknown_senders %} (takes unknown senders){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if shared_hidden %}{% if shared %} and {% endif %}{{ shared_hidden }} {% if shared %}other {% endif %}tournament{{ shared_hidden|pluralize }} you cannot see{% endif %}. An e-mail from a volunteer goes to the tournament that volunteer is in.</p>
     {% endif %}
     <div class="d-flex gap-2">
       <button type="submit" name="action" value="save" class="btn btn-primary">Save</button>

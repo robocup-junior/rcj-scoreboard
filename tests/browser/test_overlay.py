@@ -73,6 +73,13 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
     feed.pass_time(3000)
     expect(note).to_be_visible()
 
+    # Another team plays than planned (the game controller says so), and then the planned one.
+    feed.say(states=[state(feed, first, teams=["Carol", "Dave"])])
+    expect(page.locator(".overlay-team")).to_have_text(["Carol", "Dave"])
+    expect(score.locator(".live-score")).to_have_text("2\N{EN DASH}1")
+    feed.say(states=[state(feed, first)])
+    expect(home).to_have_text("Early Birds")
+
     # The next match takes over, with the score this page heard before it was on.
     report_match(first, 2, 1)
     feed.pass_time(AN_ASK)

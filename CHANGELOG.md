@@ -1,5 +1,14 @@
 # What changed
 
+## 2026-12-31
+
+### Added
+- **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
+
+### Changed
+- **Fixtures** In a Swiss round that is not paired yet, the match page lets you set one or both teams of a match by hand, and empty a seat again. Generate round then asks what to do with them: keep the pairs set by hand and draw the rest, or draw the whole round again. The pairings it shows mark the kept teams as set by hand. Automatic pairing keeps them.
+- **Fixtures** The match page of a bracket planned ahead says why its teams cannot be set there. If such a bracket already holds a team, Generate says which match, and that seat can be emptied on the match page.
+
 ## 2026-12-30
 
 ### Added
@@ -8,10 +17,6 @@
 - **Activity** The clock, the periods and the robots of a live match are in the activity log. They show when you tick Match state.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
 - **Displays** A to-do when a TV at the venue goes silent during the tournament's hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the match clock.
-
-### Changed
-- **Fixtures** In a Swiss round that is not paired yet, the match page lets you set one or both teams of a match by hand, and empty a seat again. Generate round then asks what to do with them: keep the pairs set by hand and draw the rest, or draw the whole round again. The pairings it shows mark the kept teams as set by hand. Automatic pairing keeps them.
-- **Fixtures** The match page of a bracket planned ahead says why its teams cannot be set there. If such a bracket already holds a team, Generate says which match, and that seat can be emptied on the match page.
 
 ## 2026-12-29
 
