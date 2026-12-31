@@ -1,4 +1,6 @@
 {# One line per kind of to-do (core.forms.todo_settings); needs form, inside a <form>. #}
+{# Enter in a field presses the first button of a form: this one, not "Use the default". #}
+<button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Save</button>
 <div class="table-wrap">
   <table class="table table-sm align-middle stack">
     <thead><tr><th scope="col">To-do</th><th scope="col">Shows</th><th scope="col">When</th><th scope="col">Default</th></tr></thead>
@@ -18,7 +20,7 @@
               {% for error in row.number.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
             {% else %}<span class="text-muted">As soon as it applies</span>{% endif %}
           </td>
-          <td data-label="Default" class="text-muted">{{ row.default }}{% if row.own %}<br><button class="btn btn-sm btn-link p-0" type="submit" name="reset" value="{{ row.kind.step }}" aria-label="Use the default: {{ row.kind.label }}">Use the default</button>{% endif %}</td>
+          <td data-label="Default" class="text-muted">{{ row.default }}{% if row.own %}<br><button class="btn btn-sm mt-1" type="submit" name="reset" value="{{ row.kind.step }}" aria-label="Use the default: {{ row.kind.label }}">Use the default</button>{% endif %}</td>
         </tr>
       {% endfor %}
     </tbody>
