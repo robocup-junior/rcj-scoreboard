@@ -1,8 +1,8 @@
 """Who sees, uses and changes the message templates, and what each is for.
 
-The organizers' templates are for everyone who writes emails. A league committee and the LOC keep
-their own beside them, which only that group and the organizers see and change. Judges, referees
-and other volunteers write no emails and see no templates.
+The organizers' templates are for everyone who writes emails. A league committee and the LOC add
+their own. Everyone who emails volunteers sees and uses all templates for volunteers; one for teams
+is seen by its group and the organizers. Only its group and the organizers change a template.
 """
 
 from django.db.models import Q
@@ -64,10 +64,12 @@ class TemplateAccess:
         return "" if self.organizer or not self.groups else self.groups[0]
 
     def visible(self):
-        """The templates the user may use: the site's, the organizers' and their own groups'."""
+        """The templates the user may use: the site's, the organizers', their own groups' and
+        every group's for volunteers."""
         ours = Q(tournament=self.tournament)
         if not self.organizer:
-            ours &= Q(owner__in=["", *self.groups]) | Q(created_by=self.user)
+            own = Q(owner__in=["", *self.groups]) | Q(created_by=self.user)
+            ours &= own | Q(topic__in=VOLUNTEER_TOPICS)
         rows = MailTemplate.objects.filter(ours | Q(tournament=None)).select_related("created_by")
         topics = {value for value, _ in self.topics}
         return [row for row in rows if topic_of(row) in topics]

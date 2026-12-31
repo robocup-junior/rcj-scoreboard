@@ -341,24 +341,29 @@ def test_groups_picked_with_one_click(event, people):
 
 
 @pytest.mark.parametrize(
-    ("role", "used", "changed"),
+    ("role", "changed", "teams"),
     [
         ("host", {"", "loc", "rescue", "soccer"}, {"", "loc", "rescue", "soccer"}),
-        ("loc", {"", "loc"}, {"loc"}),
-        ("rescue.committee", {"", "rescue"}, {"rescue"}),
+        ("loc", {"loc"}, set()),
+        ("rescue.committee", {"rescue"}, {"", "rescue"}),
     ],
 )
-def test_each_group_changes_its_own_templates(client, event, role, used, changed):
-    rows = {
-        owner: MailTemplateFactory(tournament=event, topic="accommodation", owner=owner)
-        for owner in ("", "loc", "rescue", "soccer")
-    }
+def test_each_group_changes_its_own_templates(client, event, role, changed, teams):
+    """Everyone who emails volunteers uses all templates for volunteers; those for teams stay with
+    their group."""
+    owners = ("", "loc", "rescue", "soccer")
+    rows, for_teams = (
+        {o: MailTemplateFactory(tournament=event, topic=topic, owner=o) for o in owners}
+        for topic in ("accommodation", "teams")
+    )
     client.force_login(_caller(role, event))
     page = client.get(_url(event))
-    assert set(page.context["template_texts"]) == {str(rows[owner].pk) for owner in used}
-    for owner, row in rows.items():
-        expected = 200 if owner in changed else 403 if owner in used else 404
-        assert client.get(_url(event, "mail_template_edit", pk=row.pk)).status_code == expected
+    assert set(page.context["template_texts"]) == {str(row.pk) for row in rows.values()}
+    for used, templates in ((set(owners), rows), (teams, for_teams)):
+        for owner, row in templates.items():
+            expected = 404 if owner not in used else 200 if owner in changed else 403
+            url = _url(event, "mail_template_edit", pk=row.pk)
+            assert client.get(url).status_code == expected
 
 
 def test_a_template_is_saved_for_the_group_and_listed_by_purpose(client, event):

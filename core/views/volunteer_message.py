@@ -52,8 +52,8 @@ class VolunteerMessageView(RoleRequiredMixin, TemplateView):
 
     @cached_property
     def own_templates(self) -> bool:
-        """Whether they keep templates; whoever only has a role that emails volunteers uses the
-        organizers'."""
+        """Whether they keep templates; whoever only has a role that emails volunteers uses
+        those of the others."""
         return self.everyone or bool(committee_sports(self.staff))
 
     @cached_property
