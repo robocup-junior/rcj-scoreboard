@@ -11,7 +11,6 @@ import copy
 from rescue.elements.schema import floor_links  # noqa: F401
 from rescue.maps import format as map_format
 from rescue.maps import line_route, line_zone
-from rescue.maps.tile_library import connections
 
 #: The item a passage over a tile with a stretch-ending element (the effect) has in a path.
 CHECKPOINT = line_route.CHECKPOINT
@@ -38,12 +37,14 @@ def load(map_row) -> dict:
 
 def with_routes(doc: dict) -> dict:
     """The document for the page: a Line design also carries the ``routes`` the browser walks (the
-    ways through the tile, worked out from its shapes); the server derives them again on every read."""
+    ways through the tile), always taken from its shapes, never from the file."""
+    from rescue.maps.tile_library import palette
+
     if doc["league"] != "line":
         return doc
     out = copy.deepcopy(doc)
     for design in out["tile_set"]["designs"].values():
-        design["routes"] = connections.design_routes(connections.document_design(design))
+        design["routes"] = palette.routes_of(design)
     return out
 
 
