@@ -191,10 +191,6 @@ class FixtureProposal:
         return sum(1 for m in self.matches if m.fills is not None)
 
     @property
-    def hand_set_count(self) -> int:
-        return sum(1 for m in self.matches if m.hand_set)
-
-    @property
     def dropped_notes(self) -> list[str]:
         return [row.described for row in self.dropped]
 
@@ -213,7 +209,6 @@ class FixtureProposal:
             # Which planned rows the commit fills and deletes: rows that appeared, went or
             # changed since the preview make it stale. Their times and referees may change.
             "fills": [(m.code, m.fills) for m in self.matches if m.fills is not None],
-            "hand_set": [(m.code, m.hand_set) for m in self.matches if m.hand_set],
             "set_by_hand": self.set_by_hand,
             "dropped": sorted(row.pk for row in self.dropped),
         }

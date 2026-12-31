@@ -11,10 +11,11 @@ from core.models import StageRound
 from core.teams.schedule import team_schedule
 from soccer.fixtures import generate_swiss_round, plan_fixtures
 from soccer.fixtures.edits import HAND_SET_KEEP, HAND_SET_REDRAW, FixtureEdits
+from soccer.fixtures.proposal import OUTDATED_PREVIEW
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.fixtures.swiss import _played_pairs, draw_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
-from soccer.publish.matches import publish_quietly
+from soccer.publish.matches import REPUBLISH, publish_quietly, set_visibility
 from soccer.services.match_teams import change_teams
 from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.tests.factories import make_soccer_stage, report_match
@@ -171,6 +172,13 @@ def _a_team_set_by_hand_sees_its_match_instead_of_the_round_to_be_decided(league
 
     assert (round_to_be_decided(t[1]), round_to_be_decided(t[2])) == (0, 1)
 
+    # Its match cancelled, the team waits for the round's pairing again.
+    cancelled = Match.objects.get(pk=rows[0].pk)
+    cancelled.status = Match.Status.CANCELLED
+    cancelled.save()
+    set_visibility(stage.league.tournament, [rows[0].pk], REPUBLISH)
+    assert round_to_be_decided(t[1]) == 1
+
 
 def _urls(stage):
     kwargs = {
@@ -228,10 +236,13 @@ def _teams_set_after_the_preview_make_it_stale(league, host_client):
     _set(rows[0], t[1], t[6])
     page_url, post_url = _urls(stage)
     page = host_client.get(page_url, {"hand-set": HAND_SET_REDRAW}).content.decode()
+    fingerprint = _fingerprint(page)
+    assert fingerprint
     _set(rows[1], t[2], t[5])  # another organizer, after the answer was given
 
-    host_client.post(post_url, {"fingerprint": _fingerprint(page), "hand-set": HAND_SET_REDRAW})
+    answer = host_client.post(post_url, {"fingerprint": fingerprint, "hand-set": HAND_SET_REDRAW})
 
+    assert OUTDATED_PREVIEW in answer.content.decode()
     assert not _is_paired(stage) and _teams(rows[1]) == (t[2], t[5])
 
 

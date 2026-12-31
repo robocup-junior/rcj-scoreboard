@@ -28,7 +28,11 @@
 {% endblock %}
 
 {% block confirm_submit %}
+  {% if unpaired_round and not warnings %}
+  <button type="submit" class="btn btn-primary">Set teams</button>
+  {% else %}
   <button type="submit" class="btn btn-danger" data-confirm-level="red">Change anyway</button>
+  {% endif %}
 {% endblock %}
 
 {% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}{% endblock %}
