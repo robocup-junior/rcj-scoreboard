@@ -29,14 +29,6 @@ from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
 from core.setup.todo_rules import DOCUMENTS, TodoKind
 from documents.models import Document, ReviewBlock, Reviewer
 
-UNREVIEWED = "unreviewed_handin"
-#: Shared with ``interviews.todo`` (a team with too few interviewers, an interviewer who asks).
-CONFLICT_GAP = "conflict_gap"
-REOPEN_ASKED = "reopen_asked"
-REVIEWS_MISSING = "reviews_missing"
-SCORING_ERROR = "scoring_error"
-PART_NOT_COUNTED = "part_not_counted"
-
 #: The to-dos of this module with settings (``core.setup.todo_rules``).
 KINDS: tuple[TodoKind, ...] = (
     TodoKind("item_deadline", "A document has no deadline", DOCUMENTS, due="the first day"),
@@ -44,22 +36,38 @@ KINDS: tuple[TodoKind, ...] = (
     TodoKind(
         "item_reviewers", "Documents to review but no reviewers", DOCUMENTS, due="the first day"
     ),
-    TodoKind(UNREVIEWED, "A hand-in has no reviewer"),
+    TodoKind("unreviewed_handin", "A hand-in has no reviewer", DOCUMENTS, due="the first day"),
+    # The next two are ``interviews.todo``'s as well (too few interviewers, an interviewer asks).
     TodoKind(
-        CONFLICT_GAP,
+        "conflict_gap",
         "A conflict leaves a hand-in without a reviewer or a team with too few interviewers",
+        DOCUMENTS,
+        due="the first day",
     ),
-    TodoKind(REOPEN_ASKED, "A reviewer or interviewer asks to change what they submitted"),
     TodoKind(
-        REVIEWS_MISSING,
+        "reopen_asked",
+        "A reviewer or interviewer asks to change what they submitted",
+        DOCUMENTS,
+        help="As soon as they ask. Dismissing the to-do says no.",
+    ),
+    TodoKind(
+        "reviews_missing",
         "Reviews are still missing shortly before the tournament",
+        DOCUMENTS,
+        due="the first day",
         before=7 * 24 * 60,
         lowest=24 * 60,
         highest=30 * 24 * 60,
-        unit="the first day",
     ),
-    TodoKind(SCORING_ERROR, "The scoring of a league has an error"),
-    TodoKind(PART_NOT_COUNTED, "A part of a league is not connected in its scoring"),
+    TodoKind(
+        "scoring_error", "The scoring of a league has an error", DOCUMENTS, due="the first day"
+    ),
+    TodoKind(
+        "part_not_counted",
+        "A part of a league is not connected in its scoring",
+        DOCUMENTS,
+        due="the first day",
+    ),
 )
 
 #: The route of a league's Scoring graph editor, by sport (``RankingPageMixin.graph_tab_url``).
@@ -241,7 +249,9 @@ def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> 
     out = []
 
     def add(step, title, hint, url, covers=(), *, required=True, due=ctx.event_start):
-        key = f"{prefix}:{step}" + (":documents" if step in (CONFLICT_GAP, REOPEN_ASKED) else "")
+        key = f"{prefix}:{step}" + (
+            ":documents" if step in ("conflict_gap", "reopen_asked") else ""
+        )
         out.append(
             {
                 "key": key,
@@ -262,19 +272,19 @@ def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> 
     if alone := [row for row in handed_in if not row.reviewers]:
         n = len(alone)
         add(
-            UNREVIEWED,
+            "unreviewed_handin",
             f"{_count(n, 'hand-in')} in {code} {'has' if n == 1 else 'have'} no reviewer",
             "Assign reviewers on the Reviewers tab.",
             reviewers_url,
-            keys(UNREVIEWED, alone),
+            keys("unreviewed_handin", alone),
         )
     if gaps := [row for row in handed_in if row.reviewers and not row.reviewers_expected]:
         add(
-            CONFLICT_GAP,
+            "conflict_gap",
             f"{_count(len(gaps), 'hand-in')} in {code}: every reviewer has a conflict",
             "Assign another reviewer on the Reviewers tab, or confirm or clear the conflict.",
             reviewers_url,
-            keys(CONFLICT_GAP, gaps),
+            keys("conflict_gap", gaps),
         )
     # A request ends only when an organizer reopens the review, which takes its submission time
     # away: the time tells one request from the next, so a dismissed one does not hide a later one.
@@ -287,24 +297,24 @@ def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> 
     if asked:
         n = len({progress.reviewer.pk for _row, progress in asked})
         add(
-            REOPEN_ASKED,
+            "reopen_asked",
             f"{_count(n, 'reviewer')} {'asks' if n == 1 else 'ask'} to change a submitted "
             f"review in {code}",
             "Reopen it on the Status page; dismiss to say no.",
             _status_url(league, slug),
             [
-                f"{prefix}:{REOPEN_ASKED}:{row.config.pk}:{row.team.pk}:{progress.reviewer.pk}"
+                f"{prefix}:reopen_asked:{row.config.pk}:{row.team.pk}:{progress.reviewer.pk}"
                 f":{int(progress.submitted_at.timestamp())}"
                 for row, progress in asked
             ],
             required=False,
             due=None,
         )
-    if ctx.now >= ctx.event_start - ctx.rules.before(REVIEWS_MISSING, league):
+    if ctx.now >= ctx.event_start - ctx.rules.before("reviews_missing", league):
         n = sum(len(owed) for owed in pending_from_rows(handed_in).values())
         if n:
             add(
-                REVIEWS_MISSING,
+                "reviews_missing",
                 f"{_count(n, 'review')} in {code} {'is' if n == 1 else 'are'} still missing",
                 "Remind the reviewers from the Status page.",
                 _status_url(league, slug),
@@ -323,7 +333,7 @@ def scoring_findings(league: League, data: LeagueDocuments, slug: str) -> list[d
     if data.scoring_errors:
         out.append(
             {
-                "key": f"league:{league.pk}:{SCORING_ERROR}",
+                "key": f"league:{league.pk}:scoring_error",
                 "title": (
                     f"The scoring of {league.abbrev} has an error: the overall ranking cannot "
                     "be worked out"
@@ -331,13 +341,13 @@ def scoring_findings(league: League, data: LeagueDocuments, slug: str) -> list[d
                 "hint": data.scoring_errors[0],
                 "url": url,
                 "required": True,
-                "step": SCORING_ERROR,
+                "step": "scoring_error",
             }
         )
     for key, note in data.not_counted:
         out.append(
             {
-                "key": f"league:{league.pk}:{PART_NOT_COUNTED}:{key}",
+                "key": f"league:{league.pk}:part_not_counted:{key}",
                 "title": f"{league.abbrev}: {note}",
                 "hint": (
                     "Connect it on the Scoring graph tab, or dismiss this when it is left out "
@@ -345,7 +355,7 @@ def scoring_findings(league: League, data: LeagueDocuments, slug: str) -> list[d
                 ),
                 "url": url,
                 "required": False,
-                "step": PART_NOT_COUNTED,
+                "step": "part_not_counted",
             }
         )
     return out

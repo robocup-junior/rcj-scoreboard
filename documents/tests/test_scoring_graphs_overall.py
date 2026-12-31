@@ -73,7 +73,7 @@ def _scoring_todo(league):
     return [
         (item.step, item.required, item.key, item.title, item.hint)
         for item in todo.items(league, ctx)
-        if item.step in (todo.SCORING_ERROR, todo.PART_NOT_COUNTED)
+        if item.step in ("scoring_error", "part_not_counted")
     ]
 
 
@@ -118,7 +118,7 @@ def test_the_todo_names_each_part_that_does_not_count_and_makes_no_graph(graph_w
     with CaptureQueriesContext(connection) as queries:
         todo._load_scoring(ctx, ctx.data["documents"])
     # One for the stored graphs of every league, the rest for this league's parts and templates.
-    assert len(queries) == 15, [q["sql"].split(" FROM ")[1][:40] for q in queries]
+    assert len(queries) == 10, [q["sql"].split(" FROM ")[1][:40] for q in queries]
 
     StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Final", order=2)
     key = next(part.key for part in parts_of(rescue) if part.label == "Final")
@@ -132,7 +132,9 @@ def test_the_todo_names_each_part_that_does_not_count_and_makes_no_graph(graph_w
         )
     ]
     # A league from before graphs came with the league: reading must not make its graph.
-    RankingSettings.objects.filter(league=rescue).update(scoring_graph=None)
+    settings = RankingSettings.objects.get(league=rescue)
+    settings.scoring_graph = None
+    settings.save()
     graphs = ScoringGraph.objects.count()
     assert _scoring_todo(rescue) == []
     assert ScoringGraph.objects.count() == graphs

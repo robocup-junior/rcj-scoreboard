@@ -101,7 +101,7 @@ def test_neighbours_ends_are_none(s):
 
 # --- The organizers' to-do list (``documents.todo``), from the Status page's rows --------------
 
-REVIEW_STEPS = {todo.UNREVIEWED, todo.CONFLICT_GAP, todo.REOPEN_ASKED, todo.REVIEWS_MISSING}
+REVIEW_STEPS = {"unreviewed_handin", "conflict_gap", "reopen_asked", "reviews_missing"}
 
 
 def _context(s, days_before=30):
@@ -113,7 +113,7 @@ def _context(s, days_before=30):
 def _asked(s, days_before=30):
     """``{step: item}`` of the review to-dos of the league, that long before the first day."""
     items = league_todo(s.league, ctx=_context(s, days_before))
-    return {item.step: item for item in items if item.step in REVIEW_STEPS}
+    return {item.step: item for item in items if item.step in REVIEW_STEPS and not item.hidden}
 
 
 def test_the_organizers_are_asked_about_handins_nobody_can_review_and_about_reopening(s):
@@ -128,15 +128,15 @@ def test_the_organizers_are_asked_about_handins_nobody_can_review_and_about_reop
     assigned = ReviewAssignmentFactory(review_block=s.block, reviewer=s.reviewer, team=alpha)
     set_mentor(alpha, s.user.email)
     asked = _asked(s)
-    assert set(asked) == {todo.UNREVIEWED, todo.CONFLICT_GAP}
-    alone, gap = asked[todo.UNREVIEWED], asked[todo.CONFLICT_GAP]
+    assert set(asked) == {"unreviewed_handin", "conflict_gap"}
+    alone, gap = asked["unreviewed_handin"], asked["conflict_gap"]
     assert alone.title == f"1 hand-in in {code} has no reviewer" and alone.required
     assert alone.covers == (f"{at}:unreviewed_handin:{s.document.pk}:{beta.pk}",)
     assert gap.title == f"1 hand-in in {code}: every reviewer has a conflict"
     assert gap.covers == (f"{at}:conflict_gap:{s.document.pk}:{alpha.pk}",)
     assigned.conflict_confirmed = True  # an organizer lets the mentor review after all
     assigned.save()
-    assert set(_asked(s)) == {todo.UNREVIEWED}
+    assert set(_asked(s)) == {"unreviewed_handin"}
 
     ReviewAssignmentFactory(review_block=s.block, reviewer=s.reviewer, team=beta)
     review = s.review(handin, submitted_at=timezone.now(), reopen_requested_at=timezone.now())
@@ -161,14 +161,14 @@ def test_missing_reviews_are_asked_for_from_the_set_time_before_the_first_day(s)
     [missing] = _asked(s, days_before=6).values()
     # Each assigned reviewer counts: two for Alpha, the other reviewer for Beta.
     assert missing.title == f"3 reviews in {s.league.abbrev} are still missing"
-    assert (missing.step, missing.required) == (todo.REVIEWS_MISSING, False)
+    assert (missing.step, missing.required) == ("reviews_missing", False)
 
     rule = ReminderRule.objects.create(
         tournament=s.tournament, category="todo.reviews_missing", reminders=[{"before": 14400}]
     )
-    assert list(_asked(s, days_before=8)) == [todo.REVIEWS_MISSING]  # ten days now
-    rule.reminders = []  # switched off
-    rule.save()
+    assert list(_asked(s, days_before=8)) == ["reviews_missing"]  # ten days now
+    rule.delete()
+    ReminderRule.objects.create(tournament=s.tournament, category="todo.reviews_missing")  # off
     assert _asked(s, days_before=1) == {}
 
 
