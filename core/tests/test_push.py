@@ -276,6 +276,17 @@ def test_a_phone_without_a_key_is_named_on_the_message(world, phones):
     assert [r.reason for r in rows()] == ["1 of 2 phones show only that there is news."]
 
 
+def test_the_lookup_counts_the_phones_of_people_in_the_tournament_only(world, phones, client):
+    stranger = UserFactory(email="stranger@example.test")
+    phone = AppDevice.objects.create(user=stranger, platform="ios", token_hash="s")
+    devices.set_push_token(phone, "s", PHONE.keys)
+    client.force_login(make_caller("host", world.tournament))
+    url = reverse("tournament:notification_lookup", args=[world.tournament.slug])
+    for email, line in (("h@example.test", "on 2 phones"), ("stranger@example.test", None)):
+        page = client.get(url, {"email": email}).content.decode()
+        assert ("<strong>Push:</strong>" in page) is bool(line) and (line or "") in page
+
+
 def test_a_message_no_phone_took_is_not_shown_as_sent(world, phones):
     queue_reminder(world)
     google = Google({"one": refusal(404, "UNREGISTERED"), "two": refusal(404, "UNREGISTERED")})

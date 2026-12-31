@@ -46,7 +46,13 @@ from core.models import (
     tournament_tz,
 )
 from core.notifications import optin as optins
-from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
+from core.notifications.audience import (
+    audience,
+    enable_counts,
+    follows_on,
+    has_extra_role,
+    push_audience,
+)
 from core.notifications.preview import Preview, preview
 from core.notifications.reminder_views import (
     NotificationRemindersView,  # noqa: F401
@@ -504,6 +510,10 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
                             "note": plan.notes.get(state.item_key, ""),
                         }
                     )
+        # Only for people of this tournament: for others the count would tell who has an account.
+        phones = None
+        if teams or referees or (self.staff.everything and email in push_audience(self.tournament)):
+            phones = AppDevice.objects.taking_push().filter(user__email__iexact=email).count()
         ctx.update(
             teams=teams,
             referees=referees,
@@ -511,9 +521,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             optin=optin,
             preferences=recipient.optin if recipient else optin,
             can_view_consent=can_view_consent,
-            phones=AppDevice.objects.taking_push().filter(user__email__iexact=email).count()
-            if can_view_consent
-            else None,
+            phones=phones,
             reasons=reasons,
             rows=rows,
             held=held,

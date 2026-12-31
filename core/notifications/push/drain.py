@@ -164,8 +164,7 @@ def _retry_or_fail(row, now, reason: str, wait=None) -> bool:
     if row.attempts >= outbox.MAX_ATTEMPTS:
         _settle(
             row,
-            status=Status.ERROR,
-            reason=f"{reason}. Sending failed {row.attempts} times; giving up.",
+            **end(row, Status.ERROR, f"{reason}. Sending failed {row.attempts} times; giving up."),
         )
         return False
     at = now + max(outbox._retry_delay(row.attempts), wait or dt.timedelta())
