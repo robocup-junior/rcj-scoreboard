@@ -22,7 +22,7 @@ from functools import cache
 from core.models import ReminderRule
 
 #: Modules with a ``KINDS`` tuple, in the order of the settings pages.
-MODULES = ("core.setup.todo_rules", "core.calendar.screen_todo")
+MODULES = ("core.setup.todo_rules", "core.calendar.screen_todo", "rescue.run_todos")
 
 PREFIX = "todo."
 BEFORE, AFTER, LIMIT, URGENT = "before", "after_s", "limit", "urgent"

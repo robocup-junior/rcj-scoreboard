@@ -64,6 +64,8 @@ class RunVerdict:
     refused: list[str] = field(default_factory=list)
     soft: list[str] = field(default_factory=list)
     kinds: set[str] = field(default_factory=set)
+    #: ``soft`` with the kind of each sentence.
+    found: list[tuple[str, str]] = field(default_factory=list)
     played: bool = False
 
     def asks(self, confirmed_kinds) -> bool:
@@ -150,7 +152,7 @@ def _place_checks(move, league, hours, tz, when, amber):
         )
 
 
-@dataclass
+@dataclass(eq=False)  # one move is itself: a plan looks each up in lists of hundreds
 class RunMove:
     """``run`` on ``location`` from ``start`` to ``end``, to be checked. ``judges`` (``{user id:
     user}``) are the ones it will have. ``resized``: the run has a new length (or is a new run),
@@ -301,6 +303,7 @@ def _evaluate(move, verdict, league, tz, *, hours, held, items, periods, events)
     def amber(kind, line):
         verdict.kinds.add(kind)
         verdict.soft.append(line)
+        verdict.found.append((kind, line))
 
     if hours is not None:
         _place_checks(move, league, hours, tz, when, amber)

@@ -17,6 +17,7 @@ from core.setup.todo import (
     TodoItem,
     TodoSport,
 )
+from rescue import run_todos
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
@@ -25,12 +26,14 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
+from rescue.publishing import overall_published
 from rescue.team_notes import pending_reviews
 
 
 @dataclass
 class RunStats:
     total: int = 0
+    unscored: int = 0
     unscored_past: int = 0
     oldest_unscored: object = None
     first_start: object = None
@@ -44,6 +47,7 @@ class RescueData:
     ranking_configs: set[int]  # stage ids with ranking settings
     runs: dict[int, RunStats]
     note_reviews: list = field(default_factory=list)  # runs whose comment awaits review
+    problems: run_todos.RunData = field(default_factory=run_todos.RunData)
 
 
 def load(ctx: TodoContext) -> RescueData:
@@ -60,6 +64,7 @@ def load(ctx: TodoContext) -> RescueData:
         .values("stage_id")
         .annotate(
             total=Count("pk"),
+            unscored=Count("pk", filter=Q(status__in=RescueRun.OPEN_STATUSES)),
             unscored_past=Count(
                 "pk", filter=Q(status__in=RescueRun.OPEN_STATUSES, start_time__lt=ctx.now)
             ),
@@ -70,9 +75,8 @@ def load(ctx: TodoContext) -> RescueData:
         )
         .order_by()
     ):
-        runs[row["stage_id"]] = RunStats(
-            row["total"], row["unscored_past"], row["oldest_unscored"], row["first_start"]
-        )
+        stage_id = row.pop("stage_id")
+        runs[stage_id] = RunStats(**row)
     return RescueData(
         fields=Field.objects.filter(tournament=ctx.tournament, group=Field.Group.RESCUE).count(),
         rounds=set(
@@ -96,6 +100,8 @@ def load(ctx: TodoContext) -> RescueData:
             and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="rescue"))
             else []
         ),
+        # Never a stage's next step, so pages that only pick one skip them.
+        problems=run_todos.load(ctx, leagues) if ctx.setup else run_todos.RunData(),
     )
 
 
@@ -208,8 +214,9 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         )
     if run_stages:
         last = run_stages[-1]
-        stats = data.runs.get(last.pk, RunStats())
-        ready = stats.total > 0 and not stats.unscored_past
+        stats = [data.runs.get(stage.pk, RunStats()) for stage in run_stages]
+        ready = all(s.total for s in stats) and not any(s.unscored for s in stats)
+        published = overall_published(league)
         out.append(
             ctx.item(
                 key=f"league:{league.pk}:stage:{last.pk}:final_ranking",
@@ -217,14 +224,22 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 stage=last,
                 phase=PHASE_STAGES + len(run_stages) * PHASE_STAGE_STEP,
                 step="final_ranking",
-                title="Ranking",
-                hint="Open the ranking." if ready else "When every run has a score.",
-                url=reverse("rescue:stage_ranking", kwargs={**league_kw, "pk": last.pk}),
-                cap=Cap.RANKING_VIEW,
+                title="Publish the Overall ranking",
+                hint=(
+                    "Everybody sees it on the league's page."
+                    if published
+                    else "Every run has a score. Check the ranking, then publish it."
+                    if ready
+                    else "When every run has a score."
+                ),
+                url=reverse("rescue:ranking_overall", kwargs={"slug": slug})
+                + f"?league={league.pk}&once=1",
+                cap=Cap.LEAGUE_CONFIGURE,
                 required=True,
                 due=ctx.now if ready else None,
-                done=False,
+                done=published,
                 ready=ready,
+                waits_for="every run has a score",
             )
         )
     for run in data.note_reviews:
@@ -248,7 +263,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             due=run.next_start,
             done=False,
         )
-    return out
+    return out + run_todos.items(league, ctx, data.problems)
 
 
 SPORT = TodoSport(load=load, items=items)
