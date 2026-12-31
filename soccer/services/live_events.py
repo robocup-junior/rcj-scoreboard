@@ -31,6 +31,7 @@ from soccer.models.live import CONTROLLER_KEY
 from soccer.services.match_writes import parse_device_time
 
 VERSION = 1
+BATCH = "events"  # the ``type`` of a batch
 MAX_EVENTS = 100
 #: Events kept for one match, whatever link they come with. A match with a goal a minute, in
 #: which every robot leaves the field each minute, has about 250.
@@ -232,8 +233,8 @@ _DATA = {
 def parse_batch(body) -> tuple[Batch | None, dict]:
     """``(batch, errors)``; the events themselves are checked one by one later."""
     errors = {}
-    if body.get("type") != "events":
-        errors["type"] = ["must be 'events'"]
+    if body.get("type") != BATCH:
+        errors["type"] = [f"must be '{BATCH}'"]
     key = body.get("key")
     if _decode(key, 32) is None:
         errors["key"] = ["must be a base64url Ed25519 public key"]

@@ -28,8 +28,8 @@ def live_mismatch_items(league, ctx, matches) -> list:
             step="live_mismatch",
             title=f"Check the result of match {match.code}",
             hint=(
-                f"The saved result is {match.home_goals}:{match.away_goals}. Events that the "
-                f"referee's phone sent later end at {match.live_home}:{match.live_away}. "
+                f"The saved result is {match.home_goals}:{match.away_goals}. What the "
+                f"referee's phone sent later ends at {match.live_home}:{match.live_away}. "
                 "Correct the result, or dismiss this if it is right."
             ),
             url=reverse(
@@ -87,7 +87,7 @@ _FIX = {
 
 
 def _late_goal(event, match):
-    return f"{goal_text(event, match)} at {clock(event)} game time"
+    return f"{goal_text(event, match)} at {clock(event)} on the match clock"
 
 
 def double_goal_items(league, ctx, pairs) -> list:
@@ -122,7 +122,7 @@ def double_goal_items(league, ctx, pairs) -> list:
 
 
 def _goal(event):
-    return f"{event.home}:{event.away} at {clock(event)} game time"
+    return f"{event.home}:{event.away} at {clock(event)} on the match clock"
 
 
 def _seconds(gap):

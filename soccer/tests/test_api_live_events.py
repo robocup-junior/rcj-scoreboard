@@ -636,7 +636,7 @@ def test_a_goal_that_a_replaced_phone_sends_late_is_a_todo_with_a_timeline(
     title = f"A goal of match {match.code} arrived late"
     text = html.unescape(host_client.get(dashboard).content.decode())
     assert title in text
-    assert f"Goal for {match.home_team} at 3:20 game time" in text
+    assert f"Goal for {match.home_team} at 3:20 on the match clock" in text
 
     page = host_client.get(reverse("soccer:match_edit", args=[tournament.slug, match.number]))
     home, away = match.home_team, match.away_team

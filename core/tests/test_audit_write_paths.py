@@ -56,6 +56,9 @@ NO_LOG_NEEDED = {
         "the newest update of a controller replaces its last one; what changed in the match is "
         "logged as LiveEvent rows, and a result only when a host confirms it"
     ),
+    "soccer/services/live_push.py::push": (
+        "pg_notify with the live score, for the open pages; no row is written"
+    ),
     "soccer/catigoal/replay.py::Replay._apply_pairing": (
         "transient clear of the teams so none is in two rows at once; every row is then "
         "saved, which writes the audit entry (DEBUG-only replay of a past tournament)"

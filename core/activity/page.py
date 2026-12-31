@@ -83,7 +83,7 @@ CATEGORY_CHOICES = (
     (SETUP, "Setup"),
     (ACCESS, "Permissions"),
     (IMPORTS, "Imports"),
-    (GAME_STATE, "Game state (hidden unless ticked)"),
+    (GAME_STATE, "Match state (hidden unless ticked)"),
 )
 CATEGORY_LABELS = dict(CATEGORY_CHOICES)
 #: ``event=`` also takes the action columns.
