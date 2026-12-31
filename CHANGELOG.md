@@ -5,6 +5,11 @@
 ### Added
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
+### Fixed
+- **Setup wizard** A page that the wizard opens after a save starts at its top, so the message about the save is in view. It could open scrolled down to where an earlier save on that page had left it.
+- **People** A sport's committee adding a person is asked about a second person of the same name only when it can open the existing person's page. It is no longer told that another sport has someone of that name.
+- **Match page** With JavaScript switched off, the red warning in the Teams card is shown before you press Change teams.
+
 ## 2026-12-30
 
 ### Added

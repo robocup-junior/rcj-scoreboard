@@ -6,7 +6,7 @@ from playwright.sync_api import expect
 
 from core.models import StageEntry
 from core.tests.factories import TeamFactory
-from tests.browser.conftest import assert_no_console_errors
+from tests.browser.conftest import assert_no_console_errors, sign_in
 from tests.browser.picklist import pick
 
 
@@ -62,6 +62,16 @@ def test_the_red_warning_shows_only_while_a_team_is_changed(host_page, live_serv
     pick(away, value=match.away_team_id)
     expect(warning.locator(".alert-danger")).to_be_hidden()
     assert_no_console_errors(host_page)
+
+
+def test_without_javascript_the_red_warning_is_on_the_teams_card(browser, live_server, smoke):
+    context = browser.new_context(base_url=live_server.url, java_script_enabled=False)
+    try:
+        sign_in(context, live_server, smoke.host)
+        _, _, card = _open(context.new_page(), live_server, smoke)
+        expect(card.locator('[role="alert"] .alert-danger')).to_be_visible()
+    finally:
+        context.close()
 
 
 @pytest.mark.parametrize("source", ["home handle", "the home team in the list"])
