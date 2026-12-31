@@ -7,7 +7,7 @@ Four circles, each inside the next:
   board members by hand and upload letters;
 * *insiders* (managers and everybody holding a seat) see the whole workspace, the founders'
   answers and contact details included;
-* *participants* (insiders, institution accounts, team mentors and everybody with a profile in
+* *participants* (insiders, institution accounts, team mentors and everybody with a part in
   the region) see what concerns them: their institution and teams, the elections, the board and
   the bylaws.
 

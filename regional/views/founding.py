@@ -148,7 +148,8 @@ class JoinView(AtomicPostMixin, OpenRegionMixin, FormView):
         return {**super().get_form_kwargs(), "instance": member}
 
     def form_valid(self, form):
-        profiles.save_person(self.request.user, form.cleaned_data)
+        # The member's own copy of the account, so the name the founders are told is the new one.
+        profiles.save_person(form.instance.user, form.cleaned_data)
         if founding.ask_to_join(form.save(commit=False)):
             messages.success(
                 self.request,
