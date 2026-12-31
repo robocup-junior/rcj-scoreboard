@@ -125,16 +125,18 @@ class EventState:
     state: str
 
 
-def event_states(tournament) -> list[EventState]:
-    """The tournament's team events with their publish state."""
+def event_states(tournament, *, between=None) -> list[EventState]:
+    """The tournament's team events with their publish state; ``between`` (from, until): only
+    those that start in that time and are not called off."""
     from core.models import TeamEvent
 
     # A draft that was called off has nothing to publish; a published one tells its cancel.
-    events = list(
-        TeamEvent.objects.filter(tournament=tournament).exclude(
-            status=TeamEvent.Status.CANCELLED, published_at__isnull=True
-        )
+    rows = TeamEvent.objects.filter(tournament=tournament).exclude(
+        status=TeamEvent.Status.CANCELLED, published_at__isnull=True
     )
+    if between is not None:
+        rows = rows.filter(starts_at__range=between).exclude(status=TeamEvent.Status.CANCELLED)
+    events = list(rows)
     compared = [e for e in events if e.published_snapshot is not None]
     if compared:
         prefetch_related_objects(
