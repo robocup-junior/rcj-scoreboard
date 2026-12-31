@@ -79,7 +79,7 @@ from core.people.rejection_notice import open_rejection_notices
 from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import VOLUNTEERS, TodoKind
 from core.web.saved_filters import ONCE_PARAM
 
 _PREFIX = "volunteers:"
@@ -103,13 +103,49 @@ CATEGORIES = (
     ("staffing", "Calendar items short of people"),
 )
 
-#: The settings of the enquiries mailbox item (``core.setup.todo_rules``); the duties' are in
-#: ``core.people.duty_todo``.
+#: The enquiries mailbox item's step; the duties' kinds are in ``core.people.duty_todo``.
 MAILBOX = "volunteer_mailbox"
+_RESPONSE = "its response time ends"
 KINDS = (
+    TodoKind(
+        "volunteer_applications", "An application waits for a decision", VOLUNTEERS, due=_RESPONSE
+    ),
+    TodoKind(
+        "volunteer_held",
+        "A held application waits for the other side",
+        VOLUNTEERS,
+        due="its hold ends",
+    ),
+    TodoKind("volunteer_enquiries", "A question waits for a reply", VOLUNTEERS, due=_RESPONSE),
+    TodoKind("volunteer_notices", "A rejection notice is not sent", VOLUNTEERS, due=_RESPONSE),
+    TodoKind(
+        "volunteer_retractions",
+        "Somebody asks to retract their application",
+        VOLUNTEERS,
+        due=_RESPONSE,
+    ),
+    TodoKind(
+        "volunteer_changes",
+        "An accepted volunteer changed their application",
+        VOLUNTEERS,
+        due=_RESPONSE,
+    ),
+    TodoKind(
+        "volunteer_blocks",
+        "A bed block no longer matches the roles",
+        VOLUNTEERS,
+        help="As soon as the roles change.",
+    ),
+    TodoKind(
+        "volunteer_requirements",
+        "A volunteer does not meet the requirements of a role",
+        VOLUNTEERS,
+        help="As soon as it applies.",
+    ),
     TodoKind(
         MAILBOX,
         "The enquiries mailbox is not read",
+        VOLUNTEERS,
         after_s=3600,
         lowest=600,
         highest=24 * 3600,
@@ -146,7 +182,7 @@ def open_count(tournament, staff, user) -> int:
     """How many volunteer items ``user`` has open (not dismissed): the number next to the
     dashboard link on the Volunteer applications page."""
     ctx = TodoContext.load(tournament, staff=staff, leagues=[], setup=False, user=user)
-    return sum(1 for item in items(ctx) if not item.dismissed)
+    return sum(1 for item in items(ctx) if not (item.dismissed or item.hidden))
 
 
 class _Viewer:
@@ -533,6 +569,8 @@ def _mailbox(ctx: TodoContext, viewer: _Viewer):
     to count from, and the page says it has not been read yet."""
     if Cap.VOLUNTEERS_MANAGE not in ctx.staff.caps() or not ctx.rules.on(MAILBOX):
         return  # the Enquiries page's gate
+    if ctx.tournament.is_archived:
+        return  # nothing reads an archived tournament's mailbox
     mailbox = mailbox_of(ctx.tournament)
     if mailbox is None or mailbox.last_checked_at is None:
         return
@@ -541,15 +579,18 @@ def _mailbox(ctx: TodoContext, viewer: _Viewer):
     problems, covers = [], []
     if mailbox.last_error:
         problems.append(f"The last attempt to read it failed: {mailbox.last_error}")
-        # The same failure again stays dismissed; another one comes back.
-        covers.append(f":error:{sha256(mailbox.last_error.encode()).hexdigest()[:16]}")
+        # The reader has a few fixed sentences: with the day, a dismissed failure comes back
+        # the next day it still fails, and another failure at once.
+        error = sha256(mailbox.last_error.encode()).hexdigest()[:16]
+        covers.append(f":error:{error}:{read.astimezone(ctx.tz):%Y-%m-%d}")
     if late:
         problems.append(f"It was last read {_day(ctx, read)} {read.astimezone(ctx.tz):%H:%M %Z}.")
         covers.append(f":late:{read.timestamp():.0f}")
     if mailbox.set_aside:
         many = "e-mails were" if mailbox.set_aside != 1 else "e-mail was"
         problems.append(f"{mailbox.set_aside} {many} set aside: {mailbox.set_aside_reason}")
-        covers.append(f":aside:{mailbox.set_aside}")
+        reason = sha256(mailbox.set_aside_reason.encode()).hexdigest()[:16]
+        covers.append(f":aside:{mailbox.set_aside}:{reason}")
     if not problems:
         return
     yield (

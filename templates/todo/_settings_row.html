@@ -1,0 +1,35 @@
+{# One kind of to-do. Needs row (TodoSettingsForm.rows) and form. The id is the target of "When does this appear?" on a to-do. #}
+{% with kind=row.kind %}
+<div class="todo-set-row" id="kind-{{ kind.step }}" data-todo-kind="{{ kind.step }}" data-search="{{ kind.label|lower }} {{ kind.group|lower }}"{% if row.own %} data-own{% endif %}>
+  <div class="todo-set-name">
+    {% if row.on %}
+      <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="{{ row.on.html_name }}" id="{{ row.on.id_for_label }}"{% if row.on.value %} checked{% endif %}><label class="form-check-label" for="{{ row.on.id_for_label }}">{{ kind.label }}</label></div>
+    {% else %}
+      <span>{{ kind.label }}</span><div class="form-text mt-0">Always on. {{ kind.always }}</div>
+    {% endif %}
+    {% if kind.site %}<span class="pill">Site</span>{% endif %}
+    {% if row.own %}<div class="todo-set-own"><span class="pill accent">Changed</span> <span class="text-muted small">Default: {{ row.default }}</span> <button class="btn btn-sm" type="submit" name="reset" value="{{ kind.step }}" aria-label="Use the default: {{ kind.label }}">Use the default</button></div>{% endif %}
+  </div>
+  <div class="todo-set-times">
+    <div class="todo-set-time">
+      <span class="todo-set-word">Appears</span>
+      {% if row.number %}
+        <label class="visually-hidden" for="{{ row.number.id_for_label }}">{{ kind.label }}: appears</label>
+        {{ row.number }}{% if row.unit %}<span class="todo-set-unit">{{ row.unit }}</span>{% endif %}
+        <span>{% if kind.number_key == "before" %}before {% elif kind.number_key == "after_s" %}after {% endif %}{{ kind.number_about }}</span>
+      {% else %}<span class="text-muted">{{ kind.help|default:"As soon as it applies." }}</span>{% endif %}
+      {% if row.number and kind.help %}<span class="form-text w-100 mt-0">{{ kind.help }}</span>{% endif %}
+      {% for error in row.number.errors %}<span class="text-danger small w-100">{{ error }}</span>{% endfor %}
+    </div>
+    {% if row.now %}
+      <div class="todo-set-time">
+        <span class="todo-set-word">Now from</span>
+        <label class="visually-hidden" for="{{ row.now.id_for_label }}">{{ kind.label }}: Now from</label>
+        {{ row.now }}<span class="todo-set-unit">{{ row.now_unit }}</span>
+        <span>before {{ kind.due }}</span>
+        {% for error in row.now.errors %}<span class="text-danger small w-100">{{ error }}</span>{% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endwith %}

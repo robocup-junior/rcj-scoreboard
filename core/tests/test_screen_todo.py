@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from core.models import ReminderRule, Screen, ScreenConfig, TodoDismissal, tournament_tz
 from core.scopes import staff_snapshot
-from core.setup.todo import State, Urgency, tournament_todo
+from core.setup.todo import State, Urgency, tournament_todo, visible_items
 from core.tests.factories import FieldFactory, LeagueFactory
 from tests.helpers import make_caller
 
@@ -50,7 +50,10 @@ def _load(screen, client=None):
 
 def _dead(tournament, user):
     grouped = tournament_todo(tournament, staff=staff_snapshot(user, tournament), user=user)
-    return [i for items in grouped.values() for i in items if i.step == "dead_screen"]
+    items = [i for items in grouped.values() for i in items]
+    return [
+        i for i in visible_items(items, staff_snapshot(user, tournament)) if i.step == "dead_screen"
+    ]
 
 
 def test_a_silent_tv_is_a_todo_until_it_loads_again(at, hall, host):
