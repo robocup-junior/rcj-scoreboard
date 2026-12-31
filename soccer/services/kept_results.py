@@ -25,6 +25,7 @@ from soccer.models import (
     MatchCapabilityToken,
     ResultSubmission,
 )
+from soccer.services.match_reopen import tell_reporter
 from soccer.services.match_writes import (
     comment_marks,
     commit_match_result_cas,
@@ -36,9 +37,12 @@ from soccer.services.swiss_auto_pair import auto_pair_next_round
 
 State, Why = KeptResult.State, KeptResult.Why
 
-#: A referee corrects a refused result a few times; more than this from one link is a fault or a
-#: flood, and is answered without being kept.
+#: A referee corrects a refused result a few times. Past this the oldest result of the link that
+#: nobody decided on makes room, so the newest is always kept.
 MAX_PER_LINK = 20
+#: An expired link may only leave a few last results, each with a short comment.
+MAX_AFTER_EXPIRY = 5
+COMMENT_AFTER_EXPIRY = 500
 
 
 class CannotUse(Exception):
@@ -73,20 +77,25 @@ def keep(token, sub, why: Why) -> Match | None:
         ):
             return None
         match = Match.objects.get(pk=link.match_id)
+        short = sub.comment
+        if len(short) > COMMENT_AFTER_EXPIRY:
+            short = f"{short[: COMMENT_AFTER_EXPIRY - 1]}…"
         sent = {
             "home_goals": sub.home,
             "away_goals": sub.away,
-            "comment": sub.comment,
             "comment_team_ids": _league_teams(league, sub.comment_teams),
             "home_confirmed": sub.home_confirmed,
             "away_confirmed": sub.away_confirmed,
         }
         prior = KeptResult.objects.filter(token=link, idempotency_key=sub.idem).first()
         if prior is not None:
-            same = all(getattr(prior, name) == value for name, value in sent.items())
+            # The comment may have been cut, or not yet: the link can expire between two tries.
+            same = prior.comment in (sub.comment, short) and all(
+                getattr(prior, name) == value for name, value in sent.items()
+            )
             return match if same else None
-        if KeptResult.objects.filter(token=link).count() >= MAX_PER_LINK:
-            return None
+        expired = why == Why.LINK_EXPIRED
+        _make_room(link, expired=expired)
         settle_earlier(link)
         KeptResult.objects.create(
             match=match,
@@ -99,9 +108,21 @@ def keep(token, sub, why: Why) -> Match | None:
             device_submitted_at=sub.device_submitted_at,
             why=why,
             state=State.SAME if _is_saved(match, sub.home, sub.away) else State.WAITING,
+            comment=short if expired else sub.comment,
             **sent,
         )
         return match
+
+
+def _make_room(link, *, expired: bool) -> None:
+    """Drop the oldest undecided results of the link past its limit. What it sends once it has
+    expired takes the place of such results only."""
+    undecided = KeptResult.objects.filter(token=link, decided_at=None)
+    limit = MAX_PER_LINK
+    if expired:
+        undecided, limit = undecided.filter(why=Why.LINK_EXPIRED), MAX_AFTER_EXPIRY
+    for row in undecided.order_by("-pk")[limit - 1 :]:
+        row.delete()
 
 
 def settle_earlier(token) -> None:
@@ -212,11 +233,12 @@ def decide(match, kept_pk, *, use: bool, version, actor) -> tuple[KeptResult, bo
         if kept.state != State.WAITING:
             raise Stale(kept)
         check_token(match, version)
-        if use:
-            _save_as_result(kept, match, actor)
+        # Before the result is saved, which settles what still waits with the same score.
         kept.state = State.USED if use else State.SET_ASIDE
         kept.decided_by, kept.decided_at = actor, timezone.now()
         kept.save(update_fields=["state", "decided_by", "decided_at"])
+        if use:
+            _save_as_result(kept, match, actor)
     if not use:
         return kept, True
     propagated = resolve_downstream_placeholders_best_effort(
@@ -244,6 +266,7 @@ def _save_as_result(kept, match, actor) -> None:
     if match.is_reopenable:
         # Reopened and reported in one write, so no page shows the match without a result.
         errors.pop("status", None)
+    replaced, reporter_id = _result_text(match), match.reported_by_id
     if errors:
         raise CannotUse(" ".join(message for messages in errors.values() for message in messages))
     if not commit_match_result_cas(
@@ -254,6 +277,21 @@ def _save_as_result(kept, match, actor) -> None:
         audit_extra={"kept_result": kept.pk},
     ):
         raise Stale(match)
+    if replaced:
+        tell_reporter(
+            match,
+            actor,
+            reporter_id,
+            f"{actor.email} replaced your result of match {match.code} ({replaced}) with "
+            f"{kept.score}, which a referee had sent",
+        )
+
+
+def _result_text(match) -> str:
+    """ "0:1", or "forfeited"; empty while the match has no result."""
+    if match.status == Match.Status.COMPLETED:
+        return f"{match.home_goals}:{match.away_goals}"
+    return match.get_status_display().lower() if match.is_reopenable else ""
 
 
 # --- What the match page shows ------------------------------------------------------------
@@ -283,6 +321,8 @@ def page_section(match) -> dict | None:
             "about": _about(match, marks["comment_about_home"], marks["comment_about_away"]),
             "agreed": _about(kept, kept.home_confirmed, kept.away_confirmed),
         }
+        if kept.state == State.WAITING and _is_saved(match, kept.home_goals, kept.away_goals):
+            kept.state = State.SAME  # saved past ``commit_match_result_cas``, as the admin does
         if kept.state == State.WAITING:
             waiting.append({**shown, "refusal": refusal(kept, match)})
         else:

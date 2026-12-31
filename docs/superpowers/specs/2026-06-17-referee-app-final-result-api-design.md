@@ -305,18 +305,22 @@ older app versions stop resending on `409` and would go on retrying on a `202`. 
 well-formed submissions of a genuine link that were refused with `terminal`, `conflict`,
 `consumed`, `invalid` because of the match (a knockout draw, a cancelled or forfeited match), or
 `unauthorized` because the link had expired but still takes live events (until the end of the
-tournament's day it was made on). Every kept refusal has `current`, also the `401` and the `422`,
-so the app can show both scores:
+tournament's day it was made on). A kept `409` and `422` has `current`, so the app can show both
+scores:
 
 ```json
-{"ok": false, "reason": "unauthorized", "kept": true,
- "current": {"status": "completed", "home_goals": 2, "away_goals": 1, "version": 7}}
+{"ok": false, "reason": "invalid", "errors": {"__all__": ["…"]}, "kept": true,
+ "current": {"status": "scheduled", "home_goals": null, "away_goals": null, "version": 3}}
 ```
 
-Without `kept`, nothing was kept, and a `401` or `422` has no `current`: a revoked link, a person
-who lost the right to enter the result, an archived tournament, a malformed body, a key that was
-used with other scores or for a saved result, or more than 20 refused results from one link. A
-retry with the same key adds no second row and gets the same answer. A corrected result needs a
+A `401` never says anything about the match. For an expired link it is
+`{"ok": false, "reason": "unauthorized", "kept": true}`.
+
+Without `kept`, nothing was kept, and a `422` has no `current`: a revoked link, a person who lost
+the right to enter the result, an archived tournament, a malformed body, or a key that was used
+with other scores or for a saved result. The server keeps the newest 20 undecided results of a
+link; the oldest makes room. After the link has expired it takes 5 more in the same way, and cuts
+their comments to 500 characters. A retry with the same key adds no second row and gets the same answer. A corrected result needs a
 new key. It then replaces the earlier one of the same link as the one the committee is asked
 about; if it is accepted, nobody is asked.
 
@@ -416,8 +420,12 @@ its own after the refused write, so it survives that one's rollback. Unique per 
 - `waiting`: the newest of its link. It is a to-do for the Soccer committee while the match has no
   result or another score. On the match page they use it as the result or keep the saved one.
 - `earlier`: the same link sent another result later.
-- `same`: equal to the official score when it came. Nobody is asked.
+- `same`: equal to the official score, when it came or once somebody entered that score. Nobody is
+  asked.
 - `used`, `set_aside`: decided.
+
+Using a kept result over a saved one tells the person who entered the replaced one, as reopening a
+match does.
 
 Deleting the match deletes its kept results; the audit log keeps what they said. Deleting the
 referee's account deletes the link but not the kept result.

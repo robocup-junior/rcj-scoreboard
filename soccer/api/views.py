@@ -511,7 +511,9 @@ class MatchResultAPIView(View):
         Call it outside a transaction: what is kept must outlive the refused write."""
         match = kept_results.keep(token, sub, why)
         if match is not None:
-            body = {"current": current_state(match), **body, "kept": True}
+            if status != 401:  # an expired link reads nothing about the match
+                body = {"current": current_state(match), **body}
+            body["kept"] = True
         return _json(status, ok=False, **body)
 
     def _submit(self, token, sub):

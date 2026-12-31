@@ -8,34 +8,34 @@
   {% timezone tournament.timezone %}
   {% for row in kept_results.waiting %}{% with item=row.item saved=kept_results.saved %}
     <div class="table-wrap mb-2">
-      <table class="table table-sm" aria-label="Saved and sent result {{ forloop.counter }}">
+      <table class="table table-sm stack" aria-label="Saved and sent result {{ forloop.counter }}">
         <thead><tr><td></td><th scope="col">Saved result</th><th scope="col">Sent by the referee</th></tr></thead>
         <tbody>
           <tr>
             <th scope="row">Score</th>
-            <td>{% if match.home_goals is not None %}<span class="mono">{{ match.home_goals }}–{{ match.away_goals }}</span>{% elif saved %}{{ match.get_status_display }}{% else %}No result yet{% endif %}</td>
-            <td><span class="mono">{{ item.home_goals }}–{{ item.away_goals }}</span></td>
+            <td data-label="Saved result">{% if match.home_goals is not None %}<span class="mono">{{ match.home_goals }}–{{ match.away_goals }}</span>{% elif saved %}{{ match.get_status_display }}{% else %}No result yet{% endif %}</td>
+            <td data-label="Sent by the referee"><span class="mono">{{ item.home_goals }}–{{ item.away_goals }}</span></td>
           </tr>
           <tr>
             <th scope="row">Teams</th>
-            <td>{{ match.home_label }} vs {{ match.away_label }}</td>
-            <td>{% if item.teams_changed %}Not known: the teams were changed{% else %}{{ item.home_team.name|default:"?" }} vs {{ item.away_team.name|default:"?" }}{% endif %}</td>
+            <td data-label="Saved result">{{ match.home_label }} vs {{ match.away_label }}</td>
+            <td data-label="Sent by the referee">{% if item.teams_changed %}Not known: the teams were changed{% else %}{{ item.home_team.name|default:"?" }} vs {{ item.away_team.name|default:"?" }}{% endif %}</td>
           </tr>
           <tr>
             <th scope="row">Comment</th>
-            <td class="text-break">{{ match.comment|default:"—"|linebreaksbr }}</td>
-            <td class="text-break">{{ item.comment|default:"—"|linebreaksbr }}</td>
+            <td class="text-break" data-label="Saved result"><span class="stack-cell">{{ match.comment|default:"—"|linebreaksbr }}</span></td>
+            <td class="text-break" data-label="Sent by the referee"><span class="stack-cell">{{ item.comment|default:"—"|linebreaksbr }}</span></td>
           </tr>
-          {% if saved.about or row.about %}<tr><th scope="row">The comment is about</th><td>{{ saved.about|default:"—" }}</td><td>{{ row.about|default:"—" }}</td></tr>{% endif %}
-          <tr><th scope="row">Confirmed by</th><td>{{ saved.agreed|default:"—" }}</td><td>{{ row.agreed|default:"—" }}</td></tr>
+          {% if saved.about or row.about %}<tr><th scope="row">The comment is about</th><td data-label="Saved result">{{ saved.about|default:"—" }}</td><td data-label="Sent by the referee">{{ row.about|default:"—" }}</td></tr>{% endif %}
+          <tr><th scope="row">Confirmed by</th><td data-label="Saved result">{{ saved.agreed|default:"—" }}</td><td data-label="Sent by the referee">{{ row.agreed|default:"—" }}</td></tr>
           <tr>
             <th scope="row">Entered by</th>
-            <td>{% if match.reported_by %}{{ match.reported_by.get_full_name|default:match.reported_by.email }}{% else %}—{% endif %}</td>
-            <td>{% if item.sent_by %}{{ item.sent_by.get_full_name|default:item.sent_by.email }}{% else %}Deleted account{% endif %}</td>
+            <td data-label="Saved result">{% if match.reported_by %}{{ match.reported_by.get_full_name|default:match.reported_by.email }}{% else %}—{% endif %}</td>
+            <td data-label="Sent by the referee">{% if item.sent_by %}{{ item.sent_by.get_full_name|default:item.sent_by.email }}{% else %}Deleted account{% endif %}</td>
           </tr>
-          {% if match.device_submitted_at or item.device_submitted_at %}<tr><th scope="row">Pressed Send at</th><td>{{ match.device_submitted_at|date:"D j M H:i:s T"|default:"—" }}</td><td>{{ item.device_submitted_at|date:"D j M H:i:s T"|default:"—" }}</td></tr>{% endif %}
-          <tr><th scope="row">Received at</th><td>{{ match.reported_at|date:"D j M H:i:s T"|default:"—" }}</td><td>{{ item.received_at|date:"D j M H:i:s T" }}</td></tr>
-          <tr><th scope="row">Why it was not saved</th><td></td><td>{{ item.get_why_display }}</td></tr>
+          {% if match.device_submitted_at or item.device_submitted_at %}<tr><th scope="row">Pressed Send at</th><td data-label="Saved result">{{ match.device_submitted_at|date:"D j M H:i:s T"|default:"—" }}</td><td data-label="Sent by the referee">{{ item.device_submitted_at|date:"D j M H:i:s T"|default:"—" }}</td></tr>{% endif %}
+          <tr><th scope="row">Received at</th><td data-label="Saved result">{{ match.reported_at|date:"D j M H:i:s T"|default:"—" }}</td><td data-label="Sent by the referee">{{ item.received_at|date:"D j M H:i:s T" }}</td></tr>
+          <tr><th scope="row">Why it was not saved</th><td class="hide-sm"></td><td data-label="Sent by the referee">{{ item.get_why_display }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -50,17 +50,17 @@
   {% endwith %}{% endfor %}
   {% if kept_results.past %}
     <div class="table-wrap">
-      <table class="table table-sm table-borderless" aria-label="Sent earlier or decided">
+      <table class="table table-sm table-borderless stack" aria-label="Sent earlier or decided">
         <thead><tr><th scope="col">Received at</th><th scope="col">Score</th><th scope="col">Comment</th><th scope="col">Sent by</th><th scope="col">Why it was not saved</th><th scope="col">Outcome</th></tr></thead>
         <tbody>
           {% for row in kept_results.past %}{% with item=row.item %}
             <tr>
-              <td class="text-nowrap">{{ item.received_at|date:"D j M H:i:s T" }}</td>
-              <td class="mono text-nowrap">{{ item.home_goals }}–{{ item.away_goals }}</td>
-              <td class="text-wrap text-break">{{ item.comment|default:"—"|linebreaksbr }}</td>
-              <td>{% if item.sent_by %}{{ item.sent_by.get_full_name|default:item.sent_by.email }}{% else %}Deleted account{% endif %}</td>
-              <td class="text-wrap">{{ item.get_why_display }}</td>
-              <td class="text-wrap">{{ item.get_state_display }}{% if item.decided_at %}: {% if item.decided_by %}{{ item.decided_by.get_full_name|default:item.decided_by.email }}, {% endif %}{{ item.decided_at|date:"D j M H:i T" }}{% endif %}</td>
+              <td class="text-nowrap" data-label="Received at">{{ item.received_at|date:"D j M H:i:s T" }}</td>
+              <td class="mono text-nowrap" data-label="Score">{{ item.home_goals }}–{{ item.away_goals }}</td>
+              <td class="text-wrap text-break" data-label="Comment"><span class="stack-cell">{{ item.comment|default:"—"|linebreaksbr }}</span></td>
+              <td data-label="Sent by">{% if item.sent_by %}{{ item.sent_by.get_full_name|default:item.sent_by.email }}{% else %}Deleted account{% endif %}</td>
+              <td class="text-wrap" data-label="Why it was not saved">{{ item.get_why_display }}</td>
+              <td class="text-wrap" data-label="Outcome">{{ item.get_state_display }}{% if item.decided_at %}: {% if item.decided_by %}{{ item.decided_by.get_full_name|default:item.decided_by.email }}, {% endif %}{{ item.decided_at|date:"D j M H:i T" }}{% endif %}</td>
             </tr>
           {% endwith %}{% endfor %}
         </tbody>

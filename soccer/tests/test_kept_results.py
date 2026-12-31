@@ -5,6 +5,7 @@ from auditlog.models import LogEntry
 from django.db.models import F
 from django.urls import reverse
 
+from core.models import PendingToast
 from core.tests.factories import StageFactory, TeamFactory
 from soccer.models import KeptResult, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
@@ -84,6 +85,29 @@ def test_using_the_sent_result(refused, decide, semi, final, saved):
     for row in (match, kept):
         entry = LogEntry.objects.get_for_object(row).latest("pk")
         assert entry.actor == resp.wsgi_request.user
+
+
+def test_who_entered_the_replaced_result_is_told(refused, decide, semi):
+    before = report_match(semi, 0, 1).reported_by
+    resp = decide(refused(semi), "use")
+    toast = PendingToast.objects.get()
+    assert toast.recipient == before
+    assert f"{resp.wsgi_request.user.email} replaced your result of match {semi.code}" in toast.text
+    assert "(0:1) with 3:1" in toast.text
+
+
+def test_the_same_score_entered_by_hand_settles_it(refused, decide, semi, client_for):
+    kept, other = refused(semi), refused(semi, 4, 1)
+    client = client_for("soccer.committee")
+    data = {"version": semi.version, "status": "completed", "home_goals": 3, "away_goals": 1}
+    url = reverse("soccer:match_edit", args=[semi.stage.league.tournament.slug, semi.number])
+    client.post(url, data)
+    kept.refresh_from_db()
+    other.refresh_from_db()
+    assert (kept.state, other.state) == ("same", "waiting")
+    page = client.get(url).content.decode()
+    assert page.count("Use the sent result") == 1 and "Same score as the saved result" in page
+    assert decide(kept, "use").status_code == 409
 
 
 def test_keeping_the_saved_result(refused, decide, semi):

@@ -19,7 +19,7 @@ from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage
 from soccer.fixtures import resolve_downstream_placeholders
-from soccer.models import Match
+from soccer.models import KeptResult, Match
 from soccer.services import live_push
 
 logger = logging.getLogger(__name__)
@@ -167,8 +167,22 @@ def commit_match_result_cas(
             return False
         match.refresh_from_db()
         log_result_change(match, before, actor, additional_data=audit_extra)
+        _settle_kept_results(match)
         live_push.push(match.pk)
     return True
+
+
+def _settle_kept_results(match) -> None:
+    """The match now has the score of a refused result that waited for the committee: nothing is
+    left to decide (``soccer.services.kept_results``). The caller holds the tournament's lock."""
+    if match.status != Match.Status.COMPLETED:
+        return
+    state = KeptResult.State
+    for kept in match.kept_results.filter(
+        state=state.WAITING, home_goals=match.home_goals, away_goals=match.away_goals
+    ):
+        kept.state = state.SAME
+        kept.save(update_fields=["state"])
 
 
 def cleared_payload(status=Match.Status.SCHEDULED, **overrides):

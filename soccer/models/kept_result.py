@@ -25,7 +25,7 @@ class KeptResult(models.Model):
         WAITING = "waiting", "Waits for a decision"
         #: The same link sent another result later: that one counts.
         EARLIER = "earlier", "Sent earlier"
-        #: Equal to the official score when it came, so nobody is asked.
+        #: Equal to the official score, when it came or once somebody entered it: nobody is asked.
         SAME = "same", "Same score as the saved result"
         USED = "used", "Used"
         SET_ASIDE = "set_aside", "Not used"

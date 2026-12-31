@@ -436,6 +436,9 @@ def test_a_refused_result_is_kept_once(submit, match, token, scorer, case, statu
         resp = submit(**sent)
         body = resp.json()
         assert (resp.status_code, body["reason"], body["kept"]) == (status, reason, True)
+        if status == 401:  # an expired link reads nothing about the match
+            assert body == {"ok": False, "reason": reason, "kept": True}
+            continue
         match.refresh_from_db()
         assert {**body["current"], "reported_by": None} == {
             "status": match.status,
@@ -519,14 +522,40 @@ def test_the_newest_result_of_a_link_counts(submit, match, token, monkeypatch):
     for key in ("k1", "k2"):
         assert submit(home_goals=1, idempotency_key=key).json()["kept"]
     assert states() == [("k1", "earlier"), ("k2", "waiting")]
-    assert "kept" not in submit(home_goals=1, idempotency_key="k3").json()  # too many
-    assert submit(home_goals=1, idempotency_key="k1").json()["kept"]
+    assert submit(home_goals=1, idempotency_key="k1").json()["kept"]  # a retry changes nothing
+    assert states() == [("k1", "earlier"), ("k2", "waiting")]
+    # Past the limit the newest is kept and the oldest makes room, unless somebody decided on it.
+    assert submit(home_goals=1, idempotency_key="k3").json()["kept"]
+    assert states() == [("k2", "earlier"), ("k3", "waiting")]
+    _set(KeptResult.objects.get(idempotency_key="k2"), decided_at=timezone.now())
+    for key in ("k4", "k5"):
+        assert submit(home_goals=1, idempotency_key=key).json()["kept"]
+    assert states() == [("k2", "earlier"), ("k4", "earlier"), ("k5", "waiting")]
     # The corrected one becomes the result: nothing is left to decide.
-    assert submit(idempotency_key="k4").status_code == 200
-    assert states() == [("k1", "earlier"), ("k2", "earlier")]
+    assert submit(idempotency_key="k6").status_code == 200
+    assert "waiting" not in dict(states()).values()
     other = make_submit(submit.client, match, mint_scorer_token(match))
     assert other().json()["kept"]
     assert states()[-1] == ("k1", "same")
+
+
+def test_an_expired_link_leaves_little(submit, match, token, monkeypatch):
+    monkeypatch.setattr(kept_results, "MAX_AFTER_EXPIRY", 2)
+    comment = "x" * 600
+    _set(match, version=9)
+    assert submit(version=0, comment=comment, idempotency_key="live").json()["kept"]
+    _expire(token)
+    for key in ("k1", "k2", "k3"):
+        assert submit(comment=comment, idempotency_key=key).json()["kept"]
+    # A retry of either kind is still recognised.
+    for key in ("live", "k3"):
+        assert submit(comment=comment, idempotency_key=key).json()["kept"]
+    rows = KeptResult.objects.values_list("idempotency_key", "state", "comment")
+    assert [(key, state, len(text)) for key, state, text in rows] == [
+        ("live", "earlier", 600),
+        ("k2", "earlier", 500),
+        ("k3", "waiting", 500),
+    ]
 
 
 # -- actual_modules reconciliation ---------------------------------------------------

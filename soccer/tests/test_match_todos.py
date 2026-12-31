@@ -11,7 +11,8 @@ from django.utils import timezone
 
 from core.management.commands.generate_regular_notifications import run_timed_work
 from core.models import PersonAvailability, ReminderRule, StageEntry, TeamEvent, TodoDismissal
-from core.setup.todo import TodoContext, Urgency, lapse_solved
+from core.scopes import staff_snapshot
+from core.setup.todo import TodoContext, Urgency, build_panel, lapse_solved
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import todo
 from soccer.api import views as api_views
@@ -136,7 +137,7 @@ def _keep(match, home, away, key="k", token=None):
     return token
 
 
-def test_a_result_that_the_site_refused(tournament, stage, found, dismiss):
+def test_a_result_that_the_site_refused(tournament, stage, found, dismiss, host):
     first, second = MatchFactory(stage=stage), MatchFactory(stage=stage)
     step = "kept_result"
     link = _keep(first, 3, 1)
@@ -144,6 +145,10 @@ def test_a_result_that_the_site_refused(tournament, stage, found, dismiss):
     assert item.title == f"A result the referee sent for match {first.code} was not saved"
     assert "sent 3:1. The match has no result yet" in item.hint
     assert item.url.endswith("#kept-results")
+    row = build_panel([item], staff=staff_snapshot(host, tournament), now=at(tournament, 8)).groups[
+        0
+    ]
+    assert row[0] == Urgency.NOW and row[2][0].due_text == ""  # it names no time
     dismiss(item)
     assert found(step)[0].dismissed
     # Another saved result, or a newer sent one, is another question.

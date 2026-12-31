@@ -73,7 +73,13 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
         match.refresh_from_db()
         # Audit consumers tell a reopen from an amend by additional_data, not ``changes``.
         log_result_change(match, before, actor, additional_data={"event": "match_reopen"})
-        toast_queued = _queue_reopen_toast(match, actor, before["reported_by_id"])
+        toast_queued = tell_reporter(
+            match,
+            actor,
+            before["reported_by_id"],
+            f"Match {match.code} was reopened by {actor.email}",
+            "Needs re-submission.",
+        )
         live_push.push(match.pk)
 
     propagation_failed = not resolve_downstream_placeholders_best_effort(
@@ -82,10 +88,11 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     return ReopenOutcome(toast_queued=toast_queued, propagation_failed=propagation_failed)
 
 
-def _queue_reopen_toast(match, actor, reporter_id) -> bool:
-    """Warn the original reporter (unless that is the actor); True iff a toast was queued."""
+def tell_reporter(match, actor, reporter_id, happened: str, todo: str = "") -> bool:
+    """Warn whoever entered the result that is gone (unless that is the actor): ``happened``, the
+    time, ``todo``. True iff a toast was queued."""
     if reporter_id is None:
-        logger.warning("Match %s reopened with NULL reported_by; no toast queued.", match.code)
+        logger.warning("Match %s: the result had no reported_by; no toast queued.", match.code)
         return False
     if reporter_id == actor.id:
         return False
@@ -94,6 +101,6 @@ def _queue_reopen_toast(match, actor, reporter_id) -> bool:
     PendingToast.objects.create(
         recipient_id=reporter_id,
         level=PendingToast.Level.WARNING,
-        text=f"Match {match.code} was reopened by {actor.email} ({clock}). Needs re-submission.",
+        text=f"{happened} ({clock}). {todo}".strip(),
     )
     return True
