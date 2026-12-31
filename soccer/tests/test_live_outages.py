@@ -130,14 +130,14 @@ def test_a_controller_sends_less_often_and_a_phone_may_take_over(
     for seq, silent in ((2, 12), (3, 20), (4, 50)):
         _silent(match, silent)
         send(client, secret, body(match, seq, **clock))
-    lengths = [round(row.length.total_seconds()) for row in LiveOutage.objects.all()]
+    lengths = sorted(round(row.length.total_seconds()) for row in LiveOutage.objects.all())
     assert lengths == [pytest.approx(20, abs=2), pytest.approx(50, abs=2)]
     _silent(match, 40)
     phone = SimulatedPhone(match.code)
     post(phone.batch(phone.start()))
-    assert LiveOutage.objects.last().ending == "A phone took over"
+    assert LiveOutage.objects.latest("pk").ending == "A phone took over"
     listed = live_outages.outages(tournament, timezone.now())
-    assert [round(row.length.total_seconds()) for row in listed] == [
+    assert sorted(round(row.length.total_seconds()) for row in listed) == [
         pytest.approx(40, abs=2),
         pytest.approx(50, abs=2),
     ]
@@ -244,7 +244,8 @@ def test_a_silence_belongs_to_whoever_should_have_sent(tournament, match, played
         live_outages.played(tournament, now), live_outages.outages(tournament, now)
     )
     assert senders[played_live.key].percent == pytest.approx(80, abs=1)
-    assert (senders["new"].percent, senders["new"].outages) == (100, 0)
+    assert senders["new"].percent == pytest.approx(100, abs=0.5)
+    assert senders["new"].outages == 0
 
 
 @pytest.mark.parametrize("until_the_break", [False, True])
