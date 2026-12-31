@@ -78,8 +78,14 @@ def _load_problems(ctx, stages, summaries, to_play) -> Problems:
     # Without fixtures, Advance still asks for the teams; once all is played it is too late.
     running = [s for s in stages if (summary := summaries.get(s.pk)) and not summary.is_complete]
     return Problems(
-        matches=schedule_todo.load(ctx.tournament, to_play, now=ctx.now, tz=ctx.tz),
-        controller_finals=finals_to_decide(ctx.tournament, ctx.now) if decides_finals else [],
+        matches=schedule_todo.load(
+            ctx.tournament, to_play, now=ctx.now, tz=ctx.tz, rules=ctx.rules
+        ),
+        controller_finals=finals_to_decide(
+            ctx.tournament, ctx.now, ctx.rules.after("controller_final")
+        )
+        if decides_finals
+        else [],
         ending_access=ending_access(ctx.tournament, ctx.now) if decides_finals else [],
         changed_qualifiers=changed_qualifiers(running),
     )

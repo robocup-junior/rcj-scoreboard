@@ -108,10 +108,18 @@ class ReminderRule(models.Model):
     what the levels below may not drop.
 
     ``reminders`` is a list of ``{"before": minutes}`` or ``{"at": ISO time}``.
+
+    The settings of the to-dos are rows too: ``category`` is ``todo.<step>`` and ``reminders``
+    holds one entry, or none for a to-do that is off (``core.setup.todo_rules``).
     """
 
+    # Empty: the whole site. Only to-do settings (``todo.<step>``) have such rows.
     tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="reminder_rules"
+        "core.Tournament",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="reminder_rules",
     )
     category = models.CharField(max_length=40, blank=True)
     discipline = models.CharField(max_length=16, blank=True)
@@ -138,7 +146,7 @@ class ReminderRule(models.Model):
         constraints = [
             # One rule per set of selectors; the empty ones count as equal (NULL does not).
             models.UniqueConstraint(
-                "tournament",
+                Coalesce("tournament", 0),
                 "category",
                 "discipline",
                 Coalesce("league", 0),
@@ -149,6 +157,9 @@ class ReminderRule(models.Model):
         ]
 
     def __str__(self):
+        if self.category.startswith("todo."):
+            place = f"tournament {self.tournament_id}" if self.tournament_id else "site"
+            return f"To-do setting {self.category[5:]} ({place})"
         return f"Reminders for {self.category or 'everything'} (tournament {self.tournament_id})"
 
 

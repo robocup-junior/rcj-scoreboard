@@ -13,8 +13,22 @@ from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
+from core.setup.todo_rules import TodoKind
 from soccer.models import ControllerUpdate, Match
 from soccer.services.live_timeline import clock, goal_text
+
+KINDS = (
+    TodoKind(
+        "controller_final",
+        "A final score of a game controller waits for a decision",
+        after_s=300,
+        lowest=30,
+        highest=3600,
+        unit="it arrived",
+    ),
+    TodoKind("controller_access", "The access of a game controller ends before the tournament"),
+    TodoKind("changed_qualifiers", "A corrected result changes who goes on"),
+)
 
 
 def live_mismatch_items(league, ctx, matches) -> list:

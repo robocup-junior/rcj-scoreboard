@@ -1,0 +1,21 @@
+{% extends base_template %}
+{# To-do settings (core.views.todo_settings): one line per kind of to-do. Needs form (TodoSettingsForm), base_template, cancel_url; tournament on a tournament's page. #}
+{% load ui %}
+
+{% block title %}To-do settings · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% if tournament %}{{ block.super }}{% else %}
+    <a href="{% url 'core:home' %}">Home</a>
+    <span class="sep">/</span>
+    <span class="cur">To-do settings</span>
+  {% endif %}
+{% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">To-do settings</span>{% endblock %}
+
+{% block tournament_content %}{% include "todo/_settings_form.html" %}{% endblock %}
+{% block content %}
+  {% if tournament %}{{ block.super }}{% else %}
+    <div class="page">{% include "todo/_settings_form.html" %}</div>
+  {% endif %}
+{% endblock %}

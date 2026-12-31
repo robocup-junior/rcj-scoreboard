@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.management.commands.generate_regular_notifications import run_timed_work
-from core.models import StageEntry, TeamEvent, TodoDismissal
+from core.models import ReminderRule, StageEntry, TeamEvent, TodoDismissal
 from core.setup.todo import TodoContext, Urgency, lapse_solved
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import todo
@@ -72,8 +72,12 @@ def test_matches_that_start_next_with_too_few_referees(tournament, stage, league
     (item,) = found("few_referees")
     assert item.title == f"{first.code} has 1 of 2 referees"
     assert item.urgency(at(tournament, 8)) == Urgency.NOW
-    (early,) = found("few_referees", at(tournament, 1))
-    assert early.urgency(at(tournament, 1)) == Urgency.TODAY
+    assert found("few_referees", at(tournament, 2, 59)) == []  # four hours before the first
+    rule = ReminderRule.objects.create(
+        tournament=tournament, category="todo.few_referees", reminders=[{"before": 480}]
+    )
+    assert len(found("few_referees", at(tournament, 2, 59))) == 1
+    rule.delete()
     assert found("few_referees", at(tournament, 9, 1)) == []
 
     dismiss(item)
