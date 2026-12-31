@@ -21,7 +21,7 @@ from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import FIXTURES, REFEREES, SCHEDULE, TodoKind
 from soccer.fixtures.resolve import unfilled_sides
 from soccer.models import Match, Referee
 from soccer.referees.assignments import needs_referee, required_referees
@@ -32,16 +32,31 @@ KINDS = (
     TodoKind(
         "few_referees",
         "A match has too few referees",
+        REFEREES,
         before=240,
         lowest=15,
         highest=2880,
-        unit="the match",
+        due="the match",
         urgent=True,
     ),
-    TodoKind(registry.REFEREE_OVERLAP, "A referee has two matches at the same time"),
-    TodoKind("calendar_overlap", "A match overlaps a calendar item of its team or field"),
     TodoKind(
-        "unfilled_match", "A match waits for a team after its earlier match ended", urgent=True
+        registry.REFEREE_OVERLAP,
+        "A referee is assigned to two matches at the same time",
+        REFEREES,
+        due="the match",
+    ),
+    TodoKind(
+        "calendar_overlap",
+        "A match overlaps a calendar item of its team or field",
+        SCHEDULE,
+        due="the match",
+    ),
+    TodoKind(
+        "unfilled_match",
+        "A knockout match still waits for a team",
+        FIXTURES,
+        urgent=True,
+        help="As soon as the match before it is over or cancelled.",
     ),
 )
 
