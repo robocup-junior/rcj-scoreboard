@@ -1,14 +1,15 @@
 """To-do settings: a tournament's (its hosts) and the site's (site admins)."""
 
 from django.contrib import messages
-from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
+from core.concurrency import FORM_STALE
 from core.forms.todo_settings import TodoSettingsForm
 from core.mixins import CapabilityRequiredMixin, SiteAdminRequiredMixin, TournamentLockedPostMixin
-from core.models import SiteSettings
 from core.roles import Cap
 from core.setup.todo_rules import rows_of
 
@@ -35,7 +36,12 @@ class TodoSettingsPage(TemplateView):
             return self.render_to_response(
                 self.get_context_data(form=form), status=409 if form.stale else 400
             )
-        form.save(by=request.user)
+        try:
+            with transaction.atomic():
+                form.save(by=request.user)
+        except IntegrityError:  # two first saves of the site at once: no row to lock yet
+            form.add_error(None, ValidationError(FORM_STALE, code="stale"))
+            return self.render_to_response(self.get_context_data(form=form), status=409)
         messages.success(request, "To-do settings saved.")
         return redirect(back)
 
@@ -62,6 +68,4 @@ class SiteTodoSettingsView(SiteAdminRequiredMixin, TodoSettingsPage):
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
-        # Two first saves have no row to lock yet: they queue on the site settings.
-        SiteSettings.objects.select_for_update().first()
         return self._save(request, reverse("core:todo_settings"))

@@ -16,6 +16,7 @@ from django.db.models import DurationField, ExpressionWrapper, F, Q
 
 from soccer.models import LiveEvent, LiveFeedToken, LiveOutage, LiveState, Match
 from soccer.models.live import CONTROLLER_KEY
+from soccer.schedule.timing import effective_match_timing
 from soccer.services.live_dropouts import silent_since
 from soccer.services.live_push import FOLLOWED_FOR
 
@@ -161,14 +162,16 @@ def same_moment(rows) -> list[list[LiveOutage]]:
 
 def played(tournament, now, *, since=None, until=None) -> dict[Match, list[tuple]]:
     """Each match with a live score and when it was played, as ``(start, end, key)`` per half and
-    sender. Breaks are left out. How long a match went on after its last update is not known: its
-    planned length counts, or it would look better the earlier its phone failed."""
+    sender. Breaks are left out. How long a match went on after its last update is not known: the
+    length of its halves and break counts, or it would look better the earlier its phone failed."""
     states = LiveState.objects.filter(match__stage__league__tournament=tournament)
     if since:
         # ``began_at`` moves when another phone takes over, also after midnight.
         next_day = until + datetime.timedelta(days=1)
         states = states.filter(began_at__gte=since, began_at__lt=next_day)
-    states = {s.match_id: s for s in states.select_related("match__stage__league", "match__field")}
+    timing = "match__stage__league__tournament__schedule_template"
+    override = "match__stage__league__schedule_overrides"
+    states = {s.match_id: s for s in states.select_related("match__field", timing, override)}
     turns = defaultdict(list)
     for event in LiveEvent.objects.filter(
         match__in=states, type__in=("clock_start", "stage_change", "takeover", "match_end")
@@ -193,7 +196,8 @@ class _Turn(NamedTuple):
 
 
 def _parts(turns, state, now) -> list[tuple]:
-    planned = state.match.duration or _NO_DURATION
+    timing = effective_match_timing(state.match)
+    planned = timing.play_duration + timing.half_time_duration
     # A controller that replaces another one, or starts again, need not send an event.
     turns.append(_Turn(state.began_at, (state.key, state.run), "", None))
     parts, start, sender, gone = [], None, None, set()
@@ -202,10 +206,12 @@ def _parts(turns, state, now) -> list[tuple]:
             continue
         playing = start is not None if turn.playing is None else turn.playing
         if start and (not playing or turn.run != sender):
-            fresh = turn.run != sender and turn.type != "takeover"
-            if not fresh or turn.at - start <= planned:  # else somebody had only tried it out
-                parts.append((start, turn.at, sender[0]))
+            parts.append((start, turn.at, sender[0]))
             start = None
+        if parts and turn.run != sender and turn.type != "takeover":
+            last_start, last_end, _key = parts[-1]
+            if turn.at - min(last_end, last_start + planned) > planned:
+                parts.clear()  # somebody had only tried it out
         if turn.run != sender:
             if sender and not sender[0].startswith(CONTROLLER_KEY):
                 gone.add(sender)

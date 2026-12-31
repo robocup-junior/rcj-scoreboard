@@ -1,7 +1,7 @@
 {# One line per kind of to-do (core.forms.todo_settings); needs form, inside a <form>. #}
 <div class="table-wrap">
   <table class="table table-sm align-middle stack">
-    <thead><tr><th scope="col">To-do</th><th scope="col">Shows</th><th scope="col">When</th><th scope="col">E-mail at once</th><th scope="col">Default</th></tr></thead>
+    <thead><tr><th scope="col">To-do</th><th scope="col">Shows</th><th scope="col">When</th><th scope="col">Default</th></tr></thead>
     <tbody>
       {% for row in form.rows %}
         <tr data-todo-kind="{{ row.kind.step }}">
@@ -10,12 +10,15 @@
           <td data-label="When">
             {% if row.number %}
               <label class="visually-hidden" for="{{ row.number.id_for_label }}">{{ row.kind.label }}</label>
-              <div class="input-group input-group-sm">{{ row.number }}{% if row.unit %}<label class="visually-hidden" for="{{ row.unit.id_for_label }}">{{ row.unit.label }}</label>{{ row.unit }}{% endif %}<span class="input-group-text">{% if row.kind.entry_key == "before" %}before {% elif row.kind.entry_key == "after_s" %}after {% endif %}{{ row.kind.unit }}</span></div>
+              <div class="d-flex flex-wrap gap-1 align-items-center">
+                    {{ row.number }}
+                    {% if row.unit %}<label class="visually-hidden" for="{{ row.unit.id_for_label }}">{{ row.unit.label }}</label>{{ row.unit }}{% endif %}
+                    <span>{% if row.kind.entry_key == "before" %}before {% elif row.kind.entry_key == "after_s" %}after {% endif %}{{ row.kind.unit }}</span>
+                  </div>
               {% for error in row.number.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
             {% else %}<span class="text-muted">As soon as it applies</span>{% endif %}
           </td>
-          <td data-label="E-mail at once">{% if row.urgent %}<label class="visually-hidden" for="{{ row.urgent.id_for_label }}">{{ row.urgent.label }}</label>{{ row.urgent }}{% endif %}</td>
-          <td data-label="Default" class="text-muted">{{ row.default }}</td>
+          <td data-label="Default" class="text-muted">{{ row.default }}{% if row.own %}<br><button class="btn btn-sm btn-link p-0" type="submit" name="reset" value="{{ row.kind.step }}" aria-label="Use the default: {{ row.kind.label }}">Use the default</button>{% endif %}</td>
         </tr>
       {% endfor %}
     </tbody>

@@ -5,6 +5,7 @@ import json
 
 import pytest
 from django.core.cache import cache
+from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
 
@@ -244,6 +245,30 @@ def test_a_silence_belongs_to_whoever_should_have_sent(tournament, match, played
     )
     assert senders[played_live.key].percent == pytest.approx(80, abs=1)
     assert (senders["new"].percent, senders["new"].outages) == (100, 0)
+
+
+@pytest.mark.parametrize("until_the_break", [False, True])
+def test_a_try_out_hours_before_is_no_play(tournament, match, played_live, until_the_break):
+    now, row = timezone.now(), match.live_events.get()
+    if until_the_break:
+        row.pk, row.event_id = None, "00000000-0000-4000-8000-0000000000bb"
+        row.type, row.game_stage = "stage_change", "half_time"
+        row.at = row.received_at = now
+        row.save()
+    match.live_events.update(at=F("at") - dt.timedelta(hours=3), lag=dt.timedelta())
+    new = "00000000-0000-4000-8000-0000000000aa"
+    row.pk, row.event_id, row.run, row.type, row.game_stage = (
+        None,
+        new,
+        new,
+        "clock_start",
+        ("first_half"),
+    )
+    row.at = row.received_at = now - 300 * SECOND
+    row.save()
+    LiveState.objects.update(run=new, began_at=row.at)
+    ((start, end, _key),) = live_outages.played(tournament, now)[match]
+    assert (end - start).total_seconds() == pytest.approx(300, abs=3)
 
 
 def test_the_time_after_a_reopening_counts(tournament, match, played_live):

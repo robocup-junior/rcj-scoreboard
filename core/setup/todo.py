@@ -25,7 +25,7 @@ from django.utils import timezone
 
 from core.models import League, Stage, Team, TodoDismissal, Tournament
 from core.roles import Cap
-from core.setup.todo_rules import NOW, TodoRules
+from core.setup.todo_rules import NOW, TodoRules, kinds
 
 #: Phases: setup items come first, then each stage in order (see the providers).
 PHASE_SETUP = 0
@@ -272,6 +272,10 @@ class TodoContext:
         """The tournament's to-do settings: which kinds are on, and their numbers."""
         return TodoRules.load(self.tournament)
 
+    def shows(self, item: TodoItem) -> bool:
+        """Whether the tournament's settings leave this to-do on (``core.setup.todo_rules``)."""
+        return item.step not in kinds() or self.rules.on(item.step, item.league)
+
     @cached_property
     def _now_window(self) -> timedelta:
         return self.rules.before(NOW)
@@ -322,7 +326,7 @@ def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
         from inspection import todo as inspection_todo
 
         items += inspection_todo.items(league, ctx)
-    return sorted(items, key=lambda item: item.phase)
+    return sorted(filter(ctx.shows, items), key=lambda item: item.phase)
 
 
 def tournament_todo(
@@ -358,8 +362,8 @@ def tournament_todo(
 
         for item in screen_todo.items(ctx):
             shared.setdefault(item.key, item)
-    if shared:
-        grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
+    if shared := [item for item in shared.values() if ctx.shows(item)]:
+        grouped = {None: sorted(shared, key=lambda item: item.phase), **grouped}
     return grouped
 
 
