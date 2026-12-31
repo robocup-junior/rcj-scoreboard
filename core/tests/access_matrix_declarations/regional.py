@@ -43,6 +43,9 @@ GLOBAL = {
     "regional:seat_end": G_REGION_PEOPLE,
     "regional:application": G_REGION_PEOPLE,
     "regional:bylaws_propose": G_REGION_PEOPLE,
+    "regional:bylaws_draft_sent": G_REGION_PEOPLE,
+    "regional:bylaws_draft_call": G_REGION_PEOPLE,
+    "regional:bylaws_draft_discard": G_REGION_PEOPLE,
     "regional:election_new": G_REGION_PEOPLE,
     "regional:election_stand": G_REGION_PEOPLE,
     "regional:election_endorse": G_REGION_PEOPLE,  # anybody with an account, in a region

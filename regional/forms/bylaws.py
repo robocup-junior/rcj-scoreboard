@@ -1,19 +1,17 @@
-"""Proposing a change to a region's bylaws: the settings, and the motion that decides them."""
+"""The draft of a region's bylaws: the settings, the board's own articles and the whole text."""
 
 from django import forms
 from django.db import IntegrityError, transaction
 
+from core.concurrency import FORM_STALE, ModelForm
 from core.web.widgets import PickList
 from regional import leagues
-from regional.ballot import service
-from regional.bylaws import template
-from regional.models import BylawsVersion, Election
+from regional.bylaws import drafts, template
+from regional.models import BylawsVersion
 
-OPEN_PROPOSAL = (
-    "Another change to the bylaws is still waiting for the Board's vote. "
-    "Propose yours once that motion is closed."
-)
-NOTHING_CHANGES = "Nothing changes compared with the bylaws in force."
+ALREADY_STARTED = "Somebody else started a draft just now. Reload the page to change theirs."
+#: The one field for elections of people writes both stored settings.
+ELECTION_BALLOTS = ("ballot_league_rep", "ballot_chair")
 
 _YEARS = [(years, "1 year" if years == 1 else f"{years} years") for years in template.TERM_YEARS]
 
@@ -24,12 +22,42 @@ def _term(label: str) -> forms.TypedChoiceField:
     )
 
 
+def _choice(key: str, choices) -> forms.ChoiceField:
+    label = template.FIELDS[key]
+    return forms.ChoiceField(
+        label=label, choices=choices, widget=PickList(single=True, label=label)
+    )
+
+
 def _text(key: str, **kwargs) -> forms.CharField:
     return forms.CharField(label=template.FIELDS[key], required=False, max_length=300, **kwargs)
 
 
-class BylawsProposalForm(forms.Form):
-    """The settings of the bylaws, prefilled with those in force, and why they should change."""
+class ItemForm(forms.Form):
+    """One article of the board's own; emptying both boxes removes it."""
+
+    title = forms.CharField(label="Title", required=False, max_length=200)
+    text = forms.CharField(
+        label="Text", required=False, max_length=5000, widget=forms.Textarea(attrs={"rows": 3})
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        if bool(cleaned.get("title")) != bool(cleaned.get("text")) and not self.errors:
+            raise forms.ValidationError("An item needs a title and a text.")
+        return cleaned
+
+
+ItemFormSet = forms.formset_factory(ItemForm, extra=0)
+
+
+class BylawsDraftForm(ModelForm):
+    """The draft, saved any number of times; ``action`` says what the pressed button asks for:
+    ``save``, ``generated`` (drop the hand-written text) or ``propose``."""
+
+    #: The settings and items are not model fields of this form, but a save over somebody else's
+    #: change to them must be refused like any other.
+    token_extra_fields = ("settings", "items")
 
     official_name = _text(
         "official_name",
@@ -46,78 +74,78 @@ class BylawsProposalForm(forms.Form):
             "as undecided and the vote is run again."
         ),
     )
+    ballot_elections = _choice("ballot_elections", template.BALLOT_CHOICES)
+    ballot_motion = _choice("ballot_motion", template.BALLOT_CHOICES)
     nomination = _text("nomination", widget=forms.Textarea(attrs={"rows": 2}))
     rules_published_at = _text("rules_published_at", help_text="A web address or a place.")
     qualification_published_at = _text(
         "qualification_published_at", help_text="A web address or a place."
     )
     complaints_contact = _text("complaints_contact", help_text="An email or postal address.")
-    amendment_majority = forms.ChoiceField(
-        label=template.FIELDS["amendment_majority"],
-        choices=template.MAJORITY_CHOICES,
-        widget=PickList(single=True, label=template.FIELDS["amendment_majority"]),
-    )
-    reason = forms.CharField(
-        label="Reason for the change",
-        required=False,
-        max_length=2000,
-        widget=forms.Textarea(attrs={"rows": 3}),
-        help_text="Optional. The Board reads it on the motion before voting.",
-    )
+    amendment_majority = _choice("amendment_majority", template.MAJORITY_CHOICES)
 
-    def __init__(self, *args, region, **kwargs):
+    class Meta:
+        model = BylawsVersion
+        fields = ["custom_text", "reason"]
+        widgets = {
+            "custom_text": forms.Textarea(attrs={"rows": 16}),
+            "reason": forms.Textarea(attrs={"rows": 3}),
+        }
+        help_texts = {
+            "custom_text": "Leave empty to use the text generated from the settings and your items.",
+            "reason": "Optional. The Board reads it on the motion before voting.",
+        }
+
+    def __init__(self, *args, region, user, **kwargs):
         self.region = region
-        self.current, _ = template.in_force(region)
-        kwargs["initial"] = {**self.current, **kwargs.get("initial", {})}
-        super().__init__(*args, **kwargs)
+        draft = drafts.draft_of(region) or drafts.new_draft(region, user)
+        settings = {**template.DEFAULTS, **draft.settings}
+        kwargs["initial"] = {**settings, "ballot_elections": settings["ballot_league_rep"]}
+        super().__init__(*args, instance=draft, **kwargs)
+        self.initial["custom_text"] = draft.custom_text
+        self.initial["reason"] = draft.reason
         if not any(leagues.branch_of(key) == leagues.JUNIOR for key in region.leagues):
             del self.fields["qualification_published_at"]
-
-    def _open_proposal(self) -> bool:
-        return BylawsVersion.objects.filter(
-            region=self.region, state=BylawsVersion.State.PROPOSED
-        ).exists()
+        self.items = ItemFormSet(
+            self.data if self.is_bound else None, prefix="items", initial=draft.items
+        )
+        self.action = self.data.get("action", "save")
 
     def clean(self):
         cleaned = super().clean()
+        # A page that showed a draft which has since been proposed or discarded.
+        if self.instance._state.adding and self.data.get("token"):
+            raise forms.ValidationError(FORM_STALE, code="stale")
+        if not self.items.is_valid():
+            raise forms.ValidationError("Check your own items below.", code="items")
         if self.errors:
             return cleaned
-        if self._open_proposal():
-            raise forms.ValidationError(OPEN_PROPOSAL, code="open")
-        self.proposed = {key: cleaned.get(key, self.current[key]) for key in template.DEFAULTS}
-        self.changes = template.changes(self.region, self.current, self.proposed)
-        if not self.changes:
-            raise forms.ValidationError(NOTHING_CHANGES, code="unchanged")
+        current = {**template.DEFAULTS, **self.instance.settings}
+        settings = {key: cleaned.get(key, current[key]) for key in template.DEFAULTS}
+        settings.update(dict.fromkeys(ELECTION_BALLOTS, cleaned["ballot_elections"]))
+        if self.action == "generated":
+            cleaned["custom_text"] = ""
+        self.instance.settings = settings
+        self.instance.items = [
+            {"title": row["title"], "text": row["text"]}
+            for row in self.items.cleaned_data
+            if row.get("title")
+        ]
+        self.instance.custom_text = cleaned["custom_text"]
+        if self.action == "propose":
+            refused = drafts.bar(self.instance)
+            if refused:
+                raise forms.ValidationError(refused[1], code=refused[0])
         return cleaned
 
-    def motion_text(self) -> str:
-        lines = [f"- {change}" for change in self.changes]
-        parts = [self.cleaned_data["reason"], "What changes:\n" + "\n".join(lines)]
-        return "\n\n".join(part for part in parts if part)
-
-    def save(self, user) -> Election | None:
-        """Stores the proposed version and returns its motion; None (and a form error) when somebody
-        else proposed a change in the same moment."""
-        last = self.region.bylaws.order_by("-number").values_list("number", flat=True).first()
-        number = (last or 0) + 1
-        with transaction.atomic():
-            try:
-                with transaction.atomic():
-                    version = BylawsVersion.objects.create(
-                        region=self.region,
-                        number=number,
-                        settings=self.proposed,
-                        text=template.render(self.region, self.proposed),
-                        proposed_by=user,
-                    )
-            except IntegrityError:
-                # Two proposals at once take the same number; the second one is refused.
-                self.add_error(None, forms.ValidationError(OPEN_PROPOSAL, code="open"))
-                return None
-            return service.call_motion(
-                self.region,
-                title=f"Adopt bylaws version {number}",
-                text=self.motion_text(),
-                user=user,
-                bylaws=version,
-            )
+    def save_draft(self) -> BylawsVersion | None:
+        """Stores the draft; None (and a form error) when somebody else started one meanwhile."""
+        draft = self.instance
+        draft.text = template.render(self.region, draft.settings, items=draft.items)
+        try:
+            with transaction.atomic():
+                draft.save()
+        except IntegrityError:
+            self.add_error(None, forms.ValidationError(ALREADY_STARTED, code="stale"))
+            return None
+        return draft

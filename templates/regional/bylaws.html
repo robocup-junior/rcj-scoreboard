@@ -7,6 +7,22 @@
 {% endblock %}
 
 {% block content %}
+{% if draft_only %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · bylaws</div>
+    <h1>Draft of version {{ draft.number }}</h1>
+    <div class="sub">It is not in force.</div>
+  </div>
+  <div class="main-head-actions">
+    <button type="button" class="btn btn-primary" onclick="window.print()">Print</button>
+    <a class="btn" href="{% url 'regional:bylaws' region.slug %}">Back to the bylaws</a>
+  </div>
+</div>
+<div class="panel">
+  <div class="panel-body">{% include "regional/_bylaws_text.html" with text=draft_text %}</div>
+</div>
+{% else %}
 <div class="main-head">
   <div>
     <div class="eyebrow">{{ region.name }}</div>
@@ -21,7 +37,7 @@
   </div>
   <div class="main-head-actions">
     <button type="button" class="btn" onclick="window.print()">Print</button>
-    {% if can_propose %}
+    {% if can_start %}
       <a class="btn btn-primary" href="{% url 'regional:bylaws_propose' region.slug %}">Propose a change</a>
     {% endif %}
   </div>
@@ -33,6 +49,8 @@
     The text below is generated from those defaults.
   </div>
 {% endif %}
+
+{% if draft %}{% include "regional/bylaws_draft.html" %}{% endif %}
 
 <div class="panel">
   <div class="panel-head">
@@ -60,7 +78,7 @@
   </div>
   {% if versions %}
     <table class="table table-sm table-borderless" aria-label="Versions of the bylaws">
-      <thead><tr><th scope="col">Version</th><th scope="col">State</th><th scope="col">Proposed by</th><th scope="col">Proposed on</th><th scope="col">Motion</th><th scope="col">Adopted on</th></tr></thead>
+      <thead><tr><th scope="col">Version</th><th scope="col">State</th><th scope="col">By</th><th scope="col">On</th><th scope="col">Motion</th><th scope="col">Adopted on</th></tr></thead>
       <tbody>
         {% for row in versions %}
           <tr>
@@ -68,7 +86,7 @@
             <td>
               {% if row.state == "adopted" %}
                 {% if row.pk == version.pk %}<span class="pill ok">In force</span>{% else %}<span class="pill mute">Replaced</span>{% endif %}
-              {% elif row.state == "proposed" %}
+              {% elif row.state == "proposed" or row.state == "draft" %}
                 <span class="pill accent">{{ row.get_state_display }}</span>
               {% else %}
                 <span class="pill mute">{{ row.get_state_display }}</span>
@@ -86,4 +104,5 @@
     <div class="panel-empty">No version has been proposed yet.</div>
   {% endif %}
 </div>
+{% endif %}
 {% endblock %}

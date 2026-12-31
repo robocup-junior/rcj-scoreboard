@@ -1,0 +1,8 @@
+{# One article of the board's own; expects ``item`` (a form) and ``number``. #}
+<fieldset class="mb-3" data-item>
+  <legend class="form-label">Article <span data-item-number>{{ number }}</span></legend>
+  {% if item.non_field_errors %}<div class="text-danger small" role="alert">{{ item.non_field_errors|join:" " }}</div>{% endif %}
+  {% for field in item %}
+    {% include "tournament/_form_field.html" with field=field %}
+  {% endfor %}
+</fieldset>

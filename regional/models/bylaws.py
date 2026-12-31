@@ -11,12 +11,14 @@ USER = settings.AUTH_USER_MODEL
 class BylawsVersion(models.Model):
     """One version of a region's bylaws.
 
-    A version is proposed together with a motion (``Election.bylaws``) and comes into force only
-    when the board passes it; nobody edits the bylaws in force. Until a region has adopted a
-    version, the Federation's defaults apply (``regional.bylaws.template.DEFAULTS``).
+    A version starts as a draft, of which a region has at most one. It is proposed together with
+    a motion (``Election.bylaws``) and comes into force only when the board passes it; nobody
+    edits the bylaws in force. Until a region has adopted a version, the Federation's defaults
+    apply (``regional.bylaws.template.DEFAULTS``).
     """
 
     class State(models.TextChoices):
+        DRAFT = "draft", "Draft"
         PROPOSED = "proposed", "Proposed"
         ADOPTED = "adopted", "Adopted"
         REJECTED = "rejected", "Not adopted"
@@ -24,16 +26,33 @@ class BylawsVersion(models.Model):
     region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name="bylaws")
     number = models.PositiveIntegerField()
     settings = models.JSONField()
+    #: Articles of the board's own, ``{"title", "text"}``, numbered on after the generated ones.
+    items = models.JSONField(default=list, blank=True)
+    #: The election rules by rule key; empty means the default rules.
+    rules = models.JSONField(default=dict, blank=True)
+    #: The generated text, from the settings and the items.
     text = models.TextField()
+    #: The whole text as the board wrote it; blank while it is the generated one.
+    custom_text = models.TextField("Text of the bylaws", blank=True, default="")
+    #: The clauses required by the Federation that ``custom_text`` changes.
+    changed_clauses = models.JSONField(default=list, blank=True)
+    reason = models.TextField("Reason for the change", blank=True, default="", max_length=2000)
+    feedback_sent_on = models.DateField(null=True, blank=True)
     state = models.CharField(max_length=10, choices=State.choices, default=State.PROPOSED)
     proposed_by = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     adopted_on = models.DateField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-number"]
         constraints = [
             models.UniqueConstraint(fields=["region", "number"], name="regional_bylaws_number"),
+            models.UniqueConstraint(
+                fields=["region"],
+                condition=models.Q(state="draft"),
+                name="regional_bylaws_one_draft",
+            ),
         ]
 
     def __str__(self):

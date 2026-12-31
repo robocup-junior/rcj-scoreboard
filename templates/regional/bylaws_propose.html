@@ -12,24 +12,92 @@
     <div class="eyebrow">{{ region.name }} · bylaws</div>
     <h1>Propose a change to the bylaws</h1>
     <div class="sub">
-      The form shows the settings in force. Change what you want to change and send it.
-      This calls a motion of the Board. Nothing changes until the Board has voted and the
-      motion has passed; if it does not pass, the bylaws stay as they are.
+      Save your changes as a draft as often as you like. Proposing the draft calls a motion of
+      the Board. Nothing changes until the Board has voted and the motion has passed.
     </div>
   </div>
 </div>
 
 <div class="page" style="max-width:720px">
+  <div class="alert alert-danger" role="note">
+    <strong>The Federation's requirements still apply.</strong>
+    Bylaws that go against the Regional Committee Procedures can cost the region its accreditation.
+    This site does not check what you write here against them.
+    <a href="https://www.robocup.org/organization/regional_committees" rel="noopener">Read the requirements on robocup.org</a>,
+    or send the draft to the Federation before the board votes.
+  </div>
   <form method="post" novalidate>
     {% csrf_token %}
-    {% include "_error_summary.html" with title="Not proposed" intro="Fix the problems below and propose again." %}
-    {% for field in form %}
-      {% include "tournament/_form_field.html" with field=field %}
-    {% endfor %}
-    <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Propose and call the motion</button>
+    {# Enter in a text box saves the draft, whatever buttons come first. #}
+    <button type="submit" name="action" value="save" class="visually-hidden" tabindex="-1" aria-hidden="true">Save as draft</button>
+    {% include "_error_summary.html" with title="Not saved" intro="Fix the problems below and try again." %}
+    {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Settings</div></div>
+      <div class="panel-body">
+        {% for field in form.visible_fields %}
+          {% if field.name != "custom_text" and field.name != "reason" %}
+            {% include "tournament/_form_field.html" with field=field %}
+          {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Items of your own</div>
+        <button type="button" class="btn btn-sm" data-add-item>Add an item</button>
+      </div>
+      <div class="panel-body">
+        {{ form.items.management_form }}
+        <div data-items>
+          {% for item in form.items %}
+            {% include "regional/bylaws_item.html" with item=item number=forloop.counter|add:generated %}
+          {% endfor %}
+        </div>
+        <template data-item-template>{% include "regional/bylaws_item.html" with item=form.items.empty_form number="" %}</template>
+        <p class="small muted mb-0">
+          Your items follow the twelve articles of the generated text, each as an article of its
+          own. They are voted on with the rest. To remove an item, empty both of its boxes.
+        </p>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">The whole text</div></div>
+      <div class="panel-body">
+        <p class="small">The text is generated from the settings and your items.</p>
+        <details {% if form.custom_text.value %}open{% endif %}>
+          <summary class="mb-2">Change the text yourself</summary>
+          {% if form.initial.custom_text %}
+            <p>
+              This text was changed by hand.
+              <button type="submit" name="action" value="generated" class="btn btn-sm">Put the generated text back</button>
+            </p>
+          {% endif %}
+          {% include "tournament/_form_field.html" with field=form.custom_text %}
+        </details>
+      </div>
+    </div>
+    {% include "tournament/_form_field.html" with field=form.reason %}
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" name="action" value="save" class="btn btn-primary">Save as draft</button>
+      <button type="submit" name="action" value="propose" class="btn btn-outline-secondary"
+              data-confirm-button="Call the motion on version {{ form.instance.number }} now?{% if not form.instance.feedback_sent_on %} The Federation has not seen this draft.{% endif %} Bylaws that go against its requirements can cost the region its accreditation."
+              data-confirm-label="Call the motion">Propose and call the motion…</button>
       <a href="{% url 'regional:bylaws' region.slug %}" class="btn btn-outline-secondary">Cancel</a>
     </div>
   </form>
 </div>
+<script>
+  document.querySelector("[data-add-item]").addEventListener("click", function () {
+    var total = document.getElementById("id_items-TOTAL_FORMS");
+    var index = Number(total.value);
+    var holder = document.createElement("div");
+    holder.innerHTML = document.querySelector("[data-item-template]").innerHTML.replace(/__prefix__/g, index);
+    holder.querySelector("[data-item-number]").textContent = {{ generated }} + index + 1;
+    var item = holder.querySelector("[data-item]");
+    document.querySelector("[data-items]").appendChild(item);
+    total.value = index + 1;
+    item.querySelector("input").focus();
+  });
+</script>
 {% endblock %}

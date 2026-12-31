@@ -14,6 +14,11 @@ from regional.models import BylawsVersion, Region
 MAJORITIES = {SIMPLE: "a simple majority", TWO_THIRDS: "a two-thirds majority"}
 MAJORITY_CHOICES = [(SIMPLE, "Simple majority"), (TWO_THIRDS, "Two-thirds majority")]
 TERM_YEARS = (1, 2, 3)
+#: How a vote is cast; the values of ``Election.Mode``.
+BALLOT_CHOICES = [("secret", "Secret ballot"), ("open", "Open vote")]
+_CAST = {"secret": "secret ballot", "open": "open vote"}
+#: The articles generated from the settings; the board's own are numbered on after them.
+GENERATED_ARTICLES = 12
 
 DEFAULTS = {
     "official_name": "",
@@ -28,16 +33,23 @@ DEFAULTS = {
     "qualification_published_at": "",
     "complaints_contact": "",
     "amendment_majority": TWO_THIRDS,
+    "ballot_league_rep": "secret",
+    "ballot_chair": "secret",
+    "ballot_motion": "secret",
 }
 
 #: What each setting is called on the pages, in the order of the articles that use it.
+#: ``ballot_elections`` stands for ``ballot_league_rep`` and ``ballot_chair``, which the pages
+#: set together.
 FIELDS = {
     "official_name": "Official name",
     "chair_term_years": "Term of a chair",
     "rep_term_years": "Term of a league representative",
     "voting_members": "Voting members",
     "casting_vote": "Casting vote of the chair",
+    "ballot_motion": "Motions are decided by",
     "nomination": "Nomination of candidates",
+    "ballot_elections": "Elections of people are decided by",
     "rules_published_at": "Where local rule adaptations are published",
     "qualification_published_at": "Where Junior qualification criteria and results are published",
     "complaints_contact": "Where complaints are sent",
@@ -71,12 +83,12 @@ def _day(value: datetime.date) -> str:
     return f"{value.day} {value:%B %Y}"
 
 
-def _adoption(adopted_on: datetime.date | None) -> str:
+def _adoption(adopted_on: datetime.date | None, ballot: str = "secret") -> str:
     if adopted_on is None:
         return NOT_ADOPTED
     return (
         f"These bylaws were adopted on {_day(adopted_on)} by the Board, "
-        "by electronic secret ballot."
+        f"by electronic {_CAST[ballot]}."
     )
 
 
@@ -94,8 +106,11 @@ def _filled(region: Region, settings: dict) -> dict:
 def described(region: Region, settings: dict) -> list[tuple[str, str, str]]:
     """``(key, label, value in words)`` for every setting, in the order of ``FIELDS``."""
     filled = _filled(region, settings)
+    ballots = dict(BALLOT_CHOICES)
     words = {
         **filled,
+        "ballot_motion": ballots[filled["ballot_motion"]],
+        "ballot_elections": ballots[filled["ballot_league_rep"]],
         "chair_term_years": _years(filled["chair_term_years"]),
         "rep_term_years": _years(filled["rep_term_years"]),
         "casting_vote": "Yes" if filled["casting_vote"] else "No",
@@ -104,15 +119,40 @@ def described(region: Region, settings: dict) -> list[tuple[str, str, str]]:
     return [(key, label, words[key]) for key, label in FIELDS.items()]
 
 
-def changes(region: Region, old: dict, new: dict) -> list[str]:
-    """One line per setting that differs: ``Label: old → new``."""
-    before = described(region, old)
-    after = described(region, new)
-    return [
+def _article_changes(old: list[dict], new: list[dict]) -> list[str]:
+    """One line per title of the board's own articles that was added, removed or changed."""
+    before: dict[str, list[str]] = {}
+    after: dict[str, list[str]] = {}
+    for items, found in ((old, before), (new, after)):
+        for item in items:
+            found.setdefault(item["title"], []).append(item["text"])
+    lines = []
+    for title in {**before, **after}:
+        if title not in before:
+            lines.append(f"Article added: {title}")
+        elif title not in after:
+            lines.append(f"Article removed: {title}")
+        elif before[title] != after[title]:
+            lines.append(f"Article changed: {title}")
+    return lines
+
+
+def changes(region: Region, old: BylawsVersion | None, new: BylawsVersion) -> list[str]:
+    """One line per difference between two versions; ``old`` None stands for the defaults."""
+    old = old or BylawsVersion(settings={})
+    before = described(region, old.settings)
+    after = described(region, new.settings)
+    lines = [
         f"{label}: {was} → {now}"
         for (_, label, was), (_, _, now) in zip(before, after, strict=True)
         if was != now
     ]
+    lines += _article_changes(old.items, new.items)
+    if old.rules != new.rules:
+        lines.append("Election rules changed")
+    if old.custom_text != new.custom_text:
+        lines.append("The whole text changed")
+    return lines
 
 
 def _branches(region: Region) -> list[str]:
@@ -124,8 +164,14 @@ def _sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?")) else f"{text}."
 
 
-def render(region: Region, settings: dict, adopted_on: datetime.date | None = None) -> str:
-    """The bylaws as plain text: a heading per article, its clauses numbered, blank lines between."""
+def render(
+    region: Region,
+    settings: dict,
+    adopted_on: datetime.date | None = None,
+    items: list[dict] | tuple = (),
+) -> str:
+    """The bylaws as plain text: a heading per article, its clauses numbered, blank lines between.
+    The board's own ``items`` follow the generated articles, each as an article of its own."""
     s = _filled(region, settings)
     branches = _branches(region)
     branch_names = [leagues.BRANCH_NAMES[branch] for branch in branches]
@@ -199,6 +245,7 @@ def render(region: Region, settings: dict, adopted_on: datetime.date | None = No
                 f"Voting members: {_sentence(s['voting_members'])}",
                 "Each voting member has one vote. Decisions are taken by a simple majority of "
                 f"the votes cast unless these bylaws say otherwise. {casting}",
+                f"Motions are decided by {_CAST[s['ballot_motion']]}, cast electronically.",
                 "The results of all votes are recorded and are available to the Board of "
                 "Trustees of the RoboCup Federation on request.",
             ],
@@ -209,7 +256,7 @@ def render(region: Region, settings: dict, adopted_on: datetime.date | None = No
                 f"The chairs are elected at least every {chair_term}, the league "
                 f"representatives every {rep_term}.",
                 f"Nomination: {_sentence(s['nomination'])}",
-                "Elections are held by secret ballot, cast electronically.",
+                f"Elections are held by {_CAST[s['ballot_league_rep']]}, cast electronically.",
             ],
         ),
         (
@@ -270,9 +317,16 @@ def render(region: Region, settings: dict, adopted_on: datetime.date | None = No
     for number, (heading, clauses) in enumerate(articles, start=1):
         blocks.append(f"Article {number}. {heading}")
         blocks += [f"{number}.{n} {clause}" for n, clause in enumerate(clauses, start=1)]
+    for number, item in enumerate(items, start=len(articles) + 1):
+        blocks += [f"Article {number}. {item['title']}", item["text"]]
     return "\n\n".join(blocks) + "\n"
 
 
 def text_in_force(version: BylawsVersion) -> str:
-    """The text the board voted on, with the adoption article saying when it was adopted."""
-    return version.text.replace(NOT_ADOPTED, _adoption(version.adopted_on))
+    """The text the board voted on: its own where it wrote one, else the generated text with the
+    adoption article saying when and how it was adopted."""
+    if version.custom_text:
+        return version.custom_text
+    motion = getattr(version, "motion", None)
+    adoption = _adoption(version.adopted_on, motion.ballot if motion else "secret")
+    return version.text.replace(NOT_ADOPTED, adoption)

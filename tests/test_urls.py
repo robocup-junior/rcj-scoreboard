@@ -580,7 +580,13 @@ EXPECTED_GATES = {
         "regional:election_key_register",
         "regional:election_key_copy",
     },
-    "RegionMixin(insider)": {"regional:application", "regional:bylaws_propose"},
+    "RegionMixin(insider)": {
+        "regional:application",
+        "regional:bylaws_propose",
+        "regional:bylaws_draft_sent",
+        "regional:bylaws_draft_call",
+        "regional:bylaws_draft_discard",
+    },
     "RegionMixin(manager)": {
         "regional:edit",
         "regional:founder_accept",
