@@ -43,7 +43,7 @@ from soccer.publish.snapshot import (
     published_view,
     turned,
 )
-from soccer.services import live_events, live_push, live_teams
+from soccer.services import live_events, live_outages, live_push, live_teams
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -440,6 +440,8 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, heard, now) -> L
         away_team_id=match.away_team_id,
     )
     state.match = match
+    if row:
+        live_outages.record(match, before, body.arrived, key=key, again=row.run != run)
     if (state.key, state.run) != (key, run):
         state.key, state.run, state.lag = key, run, None  # another clock
         state.began_at = body.arrived

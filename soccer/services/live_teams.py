@@ -1,7 +1,7 @@
 """Which teams play in a match, as its live score shows it (``LiveState.home_team``/``away_team``).
 
 They are the planned teams until somebody says otherwise: the game controller with the ids it
-sends, or an organizer on the Live feed page or while changing the planned teams. The last word
+sends, or an organizer on the Controllers tab of the Live section or while changing the planned teams. The last word
 counts. It holds for the live score of this one match; the plan, the standings and the result do
 not follow it.
 """

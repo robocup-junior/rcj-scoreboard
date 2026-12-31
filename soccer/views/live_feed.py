@@ -1,4 +1,4 @@
-"""The host's live feed page for game controllers: feed tokens, what the controllers call the
+"""The Controllers tab of the Live section, for hosts: feed tokens, what the controllers call the
 teams, staged finals.
 
 One route (``tournament:live_feed``); every POST names its ``action``. A minted token's secret
@@ -23,6 +23,7 @@ from soccer.models import ControllerTeam, ControllerUpdate, LiveFeedToken, Match
 from soccer.publish.snapshot import turned
 from soccer.services import live_feed as feed
 from soccer.services import live_push, live_teams
+from soccer.views.live_section import live_tabs
 
 MAX_HOURS = 24 * 14
 DEFAULT_HOURS = 24 * 4
@@ -53,6 +54,7 @@ class LiveFeedView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateV
             )[:LIST_LIMIT]
         )
         ctx.update(
+            tabs=live_tabs(self, "controllers"),
             leagues=self._leagues(),
             fields=list(
                 Field.objects.filter(tournament=t).order_by("name").values_list("pk", "name")

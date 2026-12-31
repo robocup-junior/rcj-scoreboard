@@ -213,7 +213,12 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchNoteReviewView)": {
         "soccer:match_note_review",
     },
-    "CapabilityRequiredMixin(RESULTS_CORRECT; sport=soccer)": {"soccer:live_dropouts"},
+    "CapabilityRequiredMixin(RESULTS_CORRECT; sport=soccer)": {
+        "soccer:live_dropouts",
+        "soccer:live_now",
+        "soccer:live_outages",
+        "soccer:live_reliability",
+    },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",

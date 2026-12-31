@@ -1,10 +1,11 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz form_extras picklist_tags %}
+{% load tz form_extras picklist_tags ui %}
 
-{% block page_title %}Live Feed · {% endblock %}
-{% block tournament_heading %}Live feed{% endblock %}
+{% block page_title %}Controllers · {% endblock %}
+{% block tournament_heading %}Live{% endblock %}
 
 {% block tournament_content %}
+{% page_tabs tabs label="Live" %}
 <p class="text-muted">
   A controller is the program that runs a match on a computer. It sends live updates of its matches here. The score and clock show on the live
   pages while no referee phone reports the match; a phone that starts takes over. A final result

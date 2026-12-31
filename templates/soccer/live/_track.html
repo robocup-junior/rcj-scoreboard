@@ -1,0 +1,2 @@
+{# The outages on one line (marks); the line itself is the caller's. #}
+{% for mark in marks %}<i class="{{ mark.kind }}" style="left:{{ mark.left }};width:{{ mark.width }}" title="{{ mark.title }}"></i>{% endfor %}

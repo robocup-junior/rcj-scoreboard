@@ -1,0 +1,11 @@
+{# Rows of the Reliability tab: name, bar, percent, and what it rests on. #}
+<ul class="live-shares">
+  {% for row in rows %}
+  <li>
+    <b>{{ row.name }}</b>
+    <span class="live-meter" aria-hidden="true"><i class="{{ row.level }}" style="width:{{ row.percent|stringformat:'.1f' }}%"></i></span>
+    <span class="live-percent">{{ row.percent|stringformat:".1f" }} %</span>
+    <small>{{ row.outages }} in {{ row.played }} of play{% if where %} · {{ row.where }}{% endif %}</small>
+  </li>
+  {% endfor %}
+</ul>

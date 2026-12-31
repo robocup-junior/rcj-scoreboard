@@ -8,7 +8,7 @@ The referee app has its own way in (`/api/v1/soccer/match/`), with a link for on
 
 ## Access
 
-An organizer creates a token on the Live feed page (sidebar of the tournament). It is valid for a limited time and can be limited to one league and one field. Send it with every request:
+An organizer creates a token on the Controllers tab of the Live section (in the sidebar, under Soccer). It is valid for a limited time and can be limited to one league and one field. Send it with every request:
 
 ```
 Authorization: Bearer <token>
@@ -78,7 +78,7 @@ A controller finds its own team for a scoreboard team in this order:
 
 If the scoreboard has no `controller_team` for the team yet, the controller sends it at two moments only: right after the operator's answer, and when a match is loaded whose team it found by the same name. It repeats a request that got no answer. If the scoreboard has one that does not exist on this machine, the operator's answer stays on this machine, unless the operator chooses to change it for all.
 
-An organizer can remove a wrong `controller_team` on the Live feed page. It is `null` in the next list then. The controller forgets its own answer for the team too, does not send the old value again, and asks the operator when it needs the team.
+An organizer can remove a wrong `controller_team` on the Controllers tab of the Live section. It is `null` in the next list then. The controller forgets its own answer for the team too, does not send the old value again, and asks the operator when it needs the team.
 
 ## 3. Send the state
 
@@ -124,7 +124,7 @@ The two ids say who plays. They may be any two teams of the match's league. The 
 
 - If the operator changes a team in the controller, it asks "Show <team> for this match on the scoreboard?" With yes, it sends the new id; with no, it goes on with the old one. The match-up of section 2 does not change.
 - `status` is `other_teams` while other teams play than planned. That is no error. Ask the operator again only when the planned teams change again.
-- An organizer can also set the playing teams on the Live feed page. Then the answer has `"shown": {"home": 44, "away": 31}`, on the controller's sides. Show it to the operator. The next change of the ids that the controller sends counts again.
+- An organizer can also set the playing teams on the Controllers tab of the Live section. Then the answer has `"shown": {"home": 44, "away": 31}`, on the controller's sides. Show it to the operator. The next change of the ids that the controller sends counts again.
 - A final result for other teams than planned waits for an organizer, who says which planned team gets which goals.
 
 An organizer can enter or correct the result by hand at any time. From then on, updates no longer change what the scoreboard shows, and every answer has the result: `"result": {"home": 2, "away": 1}`, on the controller's sides; the goals are `null` for a forfeit without goals. Show it to the operator. If the organizer opens the match again, the next update counts again.
