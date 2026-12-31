@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.models import ReminderRule
@@ -87,7 +88,7 @@ def test_hosts_change_their_tournaments_numbers(tournament, host_client, host):
     assert "n_t_mail" not in data  # the site's own to-dos are not theirs
     assert (data["n_t_referees"], data["u_t_referees"]) == (4, "hours")
     data |= {"n_t_referees": "90", "u_t_referees": "minutes"}
-    del data["on_t_contact"], data["m_t_referees"]
+    del data["on_t_contact"]
 
     assert host_client.post(url, data | {"n_t_silent": "20"}).status_code == 400
     assert not ReminderRule.objects.filter(category__startswith="todo.").exists()
@@ -95,7 +96,10 @@ def test_hosts_change_their_tournaments_numbers(tournament, host_client, host):
     rules = TodoRules.load(tournament)
     assert rules.before("t_referees") == timedelta(minutes=90)
     assert not rules.on("t_contact")
-    assert not rules.urgent("t_referees")
+
+    assert "Use the default: Too few referees" in host_client.get(url).content.decode()
+    assert host_client.post(url, _posted(host_client.get(url)) | {"reset": "t_referees"})
+    assert TodoRules.load(tournament).before("t_referees") == timedelta(hours=4)
 
     stale = host_client.post(url, data | {"n_t_referees": "30"})
     assert stale.status_code == 409
@@ -111,3 +115,13 @@ def test_site_admins_change_the_defaults(tournament, admin_client):
     rules = TodoRules.load(tournament)
     assert rules.limit("t_mail") == 3
     assert rules.after("t_silent") == timedelta(minutes=2)
+    entries = LogEntry.objects.get_for_model(ReminderRule)
+    assert {e.additional_data["scope"] for e in entries} == {"site"} and entries.count() == 2
+
+
+def test_a_host_does_not_pin_an_old_default(tournament, host_client):
+    """The page showed the site's default, which changed before the host saved another line."""
+    url = reverse("tournament:todo_settings", args=[tournament.slug])
+    data = _posted(host_client.get(url)) | {"n_t_silent": "90", "u_t_silent": "seconds"}
+    _set(None, "t_referees", {"before": 60})
+    assert host_client.post(url, data).status_code == 409

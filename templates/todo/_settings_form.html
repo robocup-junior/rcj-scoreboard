@@ -1,8 +1,7 @@
-{% load ui %}
 {# The form of todo/settings.html. #}
 {% if tournament %}{% include "_back_link.html" %}{% endif %}
 <h1 class="h4 mb-3">To-do settings</h1>
-{% card %}
+<div class="panel mb-3"><div class="panel-body">
   <p class="card-intro">{% if tournament %}Which to-dos this tournament's list shows, and when they appear. A line you leave at the default follows the site's default.{% else %}The defaults for every tournament, and the to-dos of the site admins. A tournament's hosts can change the lines that are not marked &ldquo;Site&rdquo;.{% endif %}</p>
   <form method="post" novalidate>
     {% csrf_token %}{{ form.token }}
@@ -11,4 +10,4 @@
     <button class="btn btn-primary" type="submit">Save</button>
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Back</a>
   </form>
-{% endcard %}
+</div></div>
