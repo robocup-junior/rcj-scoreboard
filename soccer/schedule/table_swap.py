@@ -57,6 +57,8 @@ class SwapRow:
     match: Match
     status: str
     messages: list[str] = field(default_factory=list)
+    #: ``warnings.RED`` when the confirmation has to be the stronger one.
+    level: str | None = None
 
 
 @dataclass
@@ -161,29 +163,29 @@ def transfer_availability(source, target, since, mode, tz) -> list[str]:
 
 
 def _move_one(match, target, confirm: bool, state):
-    """``(status, messages)`` for one match: a normal schedule change onto ``target``."""
+    """The ``SwapRow`` of one match: a normal schedule change onto ``target``."""
     change = ScheduleChange(match, match.version, match.scheduled_start, target)
     removed = state.remove_match(match)
     try:
         placements = _apply_changes([change], persist=True, state=state)
         state.commit_placement(placements[0])
-        return MOVED, []
+        return SwapRow(match, MOVED)
     except ScheduleChangeError as exc:
         if exc.needs_confirm and not exc.stale:
             if not confirm:
                 state.restore_match(removed)
-                return NEEDS_CONFIRM, list(exc.errors)
+                return SwapRow(match, NEEDS_CONFIRM, list(exc.errors), exc.level)
             try:
                 placements = _apply_changes(
                     [change], persist=True, confirmed_kinds=exc.confirm_kinds, state=state
                 )
                 state.commit_placement(placements[0])
-                return MOVED, list(exc.errors)
+                return SwapRow(match, MOVED, list(exc.errors))
             except ScheduleChangeError as again:
                 state.restore_match(removed)
-                return REFUSED, list(again.errors)
+                return SwapRow(match, REFUSED, list(again.errors))
         state.restore_match(removed)
-        return REFUSED, list(exc.errors)
+        return SwapRow(match, REFUSED, list(exc.errors))
 
 
 def _run_moves(
@@ -219,8 +221,7 @@ def _run_moves(
                         SwapRow(match, REFUSED, ["You may not change this league's schedule."])
                     )
                     continue
-                status, messages = _move_one(match, plan.target, match.pk in confirm_pks, state)
-                plan.rows.append(SwapRow(match, status, messages))
+                plan.rows.append(_move_one(match, plan.target, match.pk in confirm_pks, state))
             if apply and on_applied is not None and (not all_or_nothing or plan.complete):
                 on_applied()
             if not apply or (all_or_nothing and not plan.complete):

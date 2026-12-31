@@ -50,7 +50,8 @@ class TodoDismissView(_TodoWriteView):
                         key=dismissed,
                         defaults={"dismissed_by": request.user},
                     )
-            messages.success(request, f"Dismissed “{item.title}”. You can undo it from the list.")
+            verb = "Cleared" if item.clearance else "Dismissed"
+            messages.success(request, f"{verb} “{item.title}”. You can undo it from the list.")
         return redirect(self.done_url())
 
 

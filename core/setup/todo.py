@@ -28,9 +28,7 @@ from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.models import League, Stage, Team, TodoDismissal, Tournament
 from core.roles import Cap
-
-#: "Now" means due within this long (decided 2026-10-29).
-NOW_WINDOW = timedelta(hours=4)
+from core.setup.todo_rules import NOW, TodoRules, kinds
 
 #: Phases: setup items come first, then each stage in order (see the providers).
 PHASE_SETUP = 0
@@ -98,8 +96,12 @@ class TodoItem:
     during_event: bool = False
     #: Requires a decision on its own page, even when the dashboard card is folded.
     requires_confirmation: bool = False
+    #: Something is held back until a person allows it: its dismissal is that clearance.
+    clearance: bool = field(default=False, compare=False, repr=False)
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
+    #: Due within this long counts as "now": the tournament's setting.
+    now_window: timedelta = field(default=timedelta(hours=4), compare=False, repr=False)
     #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
     notice: object | None = field(default=None, compare=False, repr=False)
     #: The leagues an item of no league counts for (a volunteer to-do: the leagues the
@@ -149,7 +151,11 @@ class TodoItem:
 
     @property
     def state_label(self) -> str:
-        return {State.OPEN: "To do", State.DONE: "Done", State.DISMISSED: "Dismissed"}[self.state]
+        return {
+            State.OPEN: "To do",
+            State.DONE: "Done",
+            State.DISMISSED: "Cleared" if self.clearance else "Dismissed",
+        }[self.state]
 
     @property
     def need_label(self) -> str:
@@ -160,7 +166,7 @@ class TodoItem:
             return Urgency.NO_DATE
         if self.due < now:
             return Urgency.OVERDUE
-        if self.due <= now + NOW_WINDOW:
+        if self.due <= now + self.now_window:
             return Urgency.NOW
         if self.due.astimezone(self.tz).date() == now.astimezone(self.tz).date():
             return Urgency.TODAY
@@ -278,6 +284,19 @@ class TodoContext:
             ctx.data["inspection"] = inspection_todo.load(ctx)
         return ctx
 
+    @cached_property
+    def rules(self) -> TodoRules:
+        """The tournament's to-do settings: which kinds are on, and their numbers."""
+        return TodoRules.load(self.tournament)
+
+    def shows(self, item: TodoItem) -> bool:
+        """Whether the tournament's settings leave this to-do on (``core.setup.todo_rules``)."""
+        return item.step not in kinds() or self.rules.on(item.step, item.league)
+
+    @cached_property
+    def _now_window(self) -> timedelta:
+        return self.rules.before(NOW)
+
     @property
     def event_start(self) -> datetime:
         """Midnight of the tournament's first day, in its zone: when setup falls due."""
@@ -294,7 +313,7 @@ class TodoContext:
             last = max(rows, key=lambda row: row.dismissed_at)
             kwargs["dismissed_by"] = self._account_names.get(last.dismissed_by_id, "")
             kwargs["dismissed_at"] = last.dismissed_at
-        return TodoItem(tz=self.tz, dismissed=dismissed, **kwargs)
+        return TodoItem(tz=self.tz, now_window=self._now_window, dismissed=dismissed, **kwargs)
 
     @cached_property
     def _account_names(self) -> dict[int, str]:
@@ -328,7 +347,7 @@ def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
         from inspection import todo as inspection_todo
 
         items += inspection_todo.items(league, ctx)
-    return sorted(items, key=lambda item: item.phase)
+    return sorted(filter(ctx.shows, items), key=lambda item: item.phase)
 
 
 def tournament_todo(
@@ -364,8 +383,8 @@ def tournament_todo(
 
         for item in screen_todo.items(ctx):
             shared.setdefault(item.key, item)
-    if shared:
-        grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
+    if shared := [item for item in shared.values() if ctx.shows(item)]:
+        grouped = {None: sorted(shared, key=lambda item: item.phase), **grouped}
     return grouped
 
 

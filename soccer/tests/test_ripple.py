@@ -151,6 +151,18 @@ def _play(match):
         )
 
 
+def _a_shift_out_of_a_referees_hours_names_them(stage, chain):
+    tournament = stage.league.tournament
+    referee = eligible_referee(stage.league, ends_at=at(tournament, 9, 50))
+    MatchRefereeFactory(match=chain[2], referee=eligible_referee(stage.league))
+    MatchRefereeFactory(match=chain[1], referee=referee)
+    result = ripple.preview(stage, _select(chain[1:]), 25)
+    assert [(c.match, c.kind, c.message) for c in result.collisions] == [
+        (chain[1], "referee_hours", f"{referee} has no hours that cover this match.")
+    ]
+    assert result.level == "red"
+
+
 def _applying_a_shift_of_a_played_match_needs_the_red_button(host_client, stage, chain):
     _play(chain[1])
     # A shift never moves a played match by itself.
@@ -273,6 +285,7 @@ def test_ripple_part_1(stage, host_client, tournament, monkeypatch, host):
             _a_moved_match_that_changed_since_the_preview_refuses_the_shift,
             _a_team_event_only_warns_for_that_team,
             _a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied,
+            _a_shift_out_of_a_referees_hours_names_them,
             _applying_a_shift_of_a_played_match_needs_the_red_button,
             _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged,
         ],

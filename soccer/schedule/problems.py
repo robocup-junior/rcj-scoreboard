@@ -13,13 +13,14 @@ import datetime
 from dataclasses import dataclass
 from itertools import combinations
 
+from core.calendar.availability import covers
 from core.calendar.busy import holding_matches
 from core.calendar.hours import TournamentHours, tournament_days
-from core.models import tournament_tz
+from core.models import PersonAvailability, tournament_tz
 from core.team_events.models import AVOID, TRY_TO_AVOID
 from core.team_events.service import field_event_spans, labelled_events, team_event_spans
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
-from soccer.models import Match
+from soccer.models import Match, Referee
 from soccer.schedule import warnings as registry
 from soccer.schedule.timing import effective_match_duration, rest_gap
 from soccer.schedule.warnings import (
@@ -28,6 +29,7 @@ from soccer.schedule.warnings import (
     FIELD_EVENT_OVERLAP,
     FIELD_OVERLAP,
     OUTSIDE_WINDOW,
+    REFEREE_HOURS,
     REFEREE_OVERLAP,
     SOFT_BLOCK,
     TEAM_EVENT_OVERLAP,
@@ -49,7 +51,7 @@ class Problem:
     block_id: int | None = None
     # When the calendar item behind a clash with one starts.
     event_start: datetime.datetime | None = None
-    # The referees on both matches of a REFEREE_OVERLAP problem.
+    # The referees on both matches of a REFEREE_OVERLAP problem, or outside their hours.
     referee_ids: tuple[int, ...] = ()
 
     @property
@@ -162,11 +164,65 @@ def detect(tournament, stage=None) -> list[Problem]:
                     )
         if problem := _referee_overlap(first, second):
             problems.append(problem)
+    problems += _referee_hours(matches)
     problems += _outside_window(tournament, matches)
     problems += _event_overlaps(tournament, matches)
     problems += _blocked(tournament, matches)
     problems += _before_feeders(matches)
     return [p for p in problems if in_stage(p.match) or (p.other is not None and in_stage(p.other))]
+
+
+def _referee_hours(matches) -> list[Problem]:
+    """The matches still to play with a referee outside their hours, each with the names."""
+    found = outside_referee_hours([m for m in matches if m.status == Match.Status.SCHEDULED])
+    ids = {pk for _match, pks in found for pk in pks}
+    names = (
+        {r.pk: r for r in Referee.objects.filter(pk__in=ids).select_related("person")}
+        if ids
+        else {}
+    )
+    return [
+        Problem(
+            REFEREE_HOURS,
+            match,
+            None,
+            " ".join(registry.detail(REFEREE_HOURS, referee=names[pk]) for pk in pks),
+            referee_ids=tuple(pks),
+        )
+        for match, pks in found
+    ]
+
+
+def outside_referee_hours(matches, *, newly=False) -> list[tuple[Match, list[int]]]:
+    """``(match, referee ids)`` for each of ``matches`` (with a time and their
+    ``match_referees``) that the hours of a referee on it do not cover. One query.
+
+    A referee without any hours is left out, unless their hours covered the match when they were
+    assigned. ``newly``: only those referees, so what somebody assigned outside the hours on
+    purpose is not listed."""
+    rows = [
+        (match, [r for r in match.match_referees.all() if r.hours_covered or not newly])
+        for match in matches
+    ]
+    ids = {r.referee_id for _match, referees in rows for r in referees}
+    if not ids:
+        return []
+    hours: dict[int, list] = {}
+    for pk, start, end in PersonAvailability.objects.filter(person__referee__in=ids).values_list(
+        "person__referee", "starts_at", "ends_at"
+    ):
+        hours.setdefault(pk, []).append((start, end))
+    found = []
+    for match, referees in rows:
+        outside = [
+            r.referee_id
+            for r in referees
+            if (r.hours_covered or r.referee_id in hours)
+            and not covers(hours.get(r.referee_id, ()), *_span(match))
+        ]
+        if outside:
+            found.append((match, outside))
+    return found
 
 
 def _outside_window(tournament, matches) -> list[Problem]:
@@ -347,6 +403,30 @@ def referee_clashes(matches) -> list[Problem]:
                 if problem := _referee_overlap(later, earlier):
                     found[(earlier.pk, later.pk)] = problem
     return sorted(found.values(), key=lambda p: (p.match.scheduled_start, p.match.pk))
+
+
+def field_clashes(matches) -> list[Problem]:
+    """Two of ``matches`` on one field at once: one problem per pair, on the later match, with the
+    earlier as ``other``. ``matches`` have a time and are in start order."""
+    by_field: dict[int, list[Match]] = {}
+    for match in matches:
+        if match.field_id is not None:
+            by_field.setdefault(match.field_id, []).append(match)
+    found = []
+    for rows in by_field.values():
+        for index, earlier in enumerate(rows):
+            end = end_of(earlier)
+            for later in rows[index + 1 :]:
+                if later.scheduled_start >= end:
+                    break
+                found.append(Problem(FIELD_OVERLAP, later, earlier, registry.detail(FIELD_OVERLAP)))
+    return sorted(found, key=lambda p: (p.match.scheduled_start, p.match.pk))
+
+
+def early_starts(matches) -> list[Problem]:
+    """A match that starts before one that decides its teams (``other``) has ended, by their
+    planned times. Only pairs that are both in ``matches`` (with a time) are found."""
+    return _before_feeders(matches)
 
 
 def calendar_item_clashes(tournament, matches) -> list[Problem]:

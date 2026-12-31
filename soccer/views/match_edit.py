@@ -361,6 +361,16 @@ class MatchEditView(MatchEditAccessMixin, View):
     def _commit(self, request, match, form, device_time_raw=None):
         cleaned = form.cleaned_data
         completing = cleaned["status"] == Match.Status.COMPLETED
+        teamless = match.home_team_id is None or match.away_team_id is None
+        if teamless and (completing or cleaned["status"] == Match.Status.FORFEITED):
+            # As in the results grid and the referee app: a knockout match waits for its teams.
+            form.add_error(
+                None,
+                f"{match.code} has no result before both teams are known "
+                f"({match.home_label} vs {match.away_label}). "
+                "Pick them under Teams, or enter the earlier match first.",
+            )
+            return self._render_form(request, match, form)
         warnings = []
         if completing:
             warnings = result_warnings(
@@ -794,6 +804,10 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
                 )
             else:
                 messages.info(request, f"You were added as a referee of {match.code}.")
+            if added.hours_covered is False:
+                messages.warning(
+                    request, registry.sentence(registry.REFEREE_HOURS, referee=added.referee)
+                )
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))

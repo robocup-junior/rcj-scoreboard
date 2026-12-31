@@ -40,6 +40,7 @@ from soccer.results.todo import (
     changed_qualifier_items,
     controller_final_items,
     double_goal_items,
+    ending_access_items,
     kept_result_items,
     kept_result_key,
     late_goal_items,
@@ -53,7 +54,7 @@ from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services import kept_results
 from soccer.services.advance import advance_state
 from soccer.services.live_events import late_goals, possible_double_goals, result_mismatches
-from soccer.services.live_feed import finals_to_decide
+from soccer.services.live_feed import ending_access, finals_to_decide
 from soccer.services.stage_source import changed_qualifiers
 from soccer.stages import series
 from soccer.stages.withdrawals import open_matches_of
@@ -70,6 +71,8 @@ class Problems:
     controller_finals: list = field(default_factory=list)
     #: Results of the referee app that the site refused and somebody has to decide on.
     kept_results: list = field(default_factory=list)
+    #: Feed tokens of game controllers that end before the tournament does.
+    ending_access: list = field(default_factory=list)
     #: Stages whose teams no longer are the ones that qualified, after a corrected result.
     changed_qualifiers: list = field(default_factory=list)
 
@@ -81,8 +84,15 @@ def _load_problems(ctx, stages, summaries, to_play) -> Problems:
     # Without fixtures, Advance still asks for the teams; once all is played it is too late.
     running = [s for s in stages if (summary := summaries.get(s.pk)) and not summary.is_complete]
     return Problems(
-        matches=schedule_todo.load(ctx.tournament, to_play, now=ctx.now, tz=ctx.tz),
-        controller_finals=finals_to_decide(ctx.tournament, ctx.now) if decides_finals else [],
+        matches=schedule_todo.load(
+            ctx.tournament, to_play, now=ctx.now, tz=ctx.tz, rules=ctx.rules
+        ),
+        controller_finals=finals_to_decide(
+            ctx.tournament, ctx.now, ctx.rules.after("controller_final")
+        )
+        if decides_finals
+        else [],
+        ending_access=ending_access(ctx.tournament, ctx.now) if decides_finals else [],
         kept_results=kept_results.waiting(ctx.tournament) if corrects else [],
         changed_qualifiers=changed_qualifiers(running),
     )
@@ -92,6 +102,8 @@ def _problem_items(league, ctx, problems: Problems) -> list[TodoItem]:
     return [
         *kept_result_items(league, ctx, problems.kept_results),
         *controller_final_items(league, ctx, problems.controller_finals),
+        # The tournament's, so every league gives the same one (``league`` is None).
+        *ending_access_items(ctx, problems.ending_access),
         *changed_qualifier_items(league, ctx, problems.changed_qualifiers),
         *schedule_todo.items(league, ctx, problems.matches),
     ]
@@ -970,7 +982,10 @@ SPORT = TodoSport(
     lapsing=frozenset(
         {
             "few_referees",
+            "referee_hours",
             "referee_overlap",
+            "field_overlap",
+            "early_start",
             "calendar_overlap",
             "unfilled_match",
             "changed_qualifiers",

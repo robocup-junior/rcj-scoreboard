@@ -28,6 +28,7 @@ TEAM_OVERLAP = "team_overlap"
 TEAM_REST = "team_rest"
 SHORT_NOTICE = "short_notice"
 REFEREE_OVERLAP = "referee_overlap"
+REFEREE_HOURS = "referee_hours"
 BLOCKED_PERIOD = "blocked_period"
 BEFORE_FEEDERS = "before_feeders"
 OUTSIDE_WINDOW = "outside_window"
@@ -110,11 +111,20 @@ REGISTRY: dict[str, WarningKind] = {
             REFEREE_OVERLAP,
             "Referee is on two matches at once",
             RED,
-            "{referee} cannot take this match at this time (inactive, unavailable, ineligible "
-            "or already assigned).",
+            "{referee} cannot take this match at this time (inactive, ineligible or already "
+            "assigned).",
             detail="a referee is on both matches at the same time",
             collision="has a referee who is on",
             button_reason="a referee cannot take this match then",
+        ),
+        WarningKind(
+            REFEREE_HOURS,
+            "Outside the referee's hours",
+            RED,
+            "{referee} has no hours that cover this match.",
+            detail="{referee} has no hours that cover this match.",
+            collision="has a referee outside their hours",
+            button_reason="the match is outside a referee's hours",
         ),
         WarningKind(
             OUTSIDE_WINDOW,

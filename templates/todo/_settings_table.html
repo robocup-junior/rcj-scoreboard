@@ -1,0 +1,28 @@
+{# One line per kind of to-do (core.forms.todo_settings); needs form, inside a <form>. #}
+{# Enter in a field presses the first button of a form: this one, not "Use the default". #}
+<button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Save</button>
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead><tr><th scope="col">To-do</th><th scope="col">Shows</th><th scope="col">When</th><th scope="col">Default</th></tr></thead>
+    <tbody>
+      {% for row in form.rows %}
+        <tr data-todo-kind="{{ row.kind.step }}">
+          <td class="stack-title">{{ row.kind.label }}{% if row.kind.site %} <span class="pill">Site</span>{% endif %}{% if row.kind.help %}<div class="form-text">{{ row.kind.help }}</div>{% endif %}</td>
+          <td data-label="Shows">{% if row.on %}<label class="visually-hidden" for="{{ row.on.id_for_label }}">Show: {{ row.kind.label }}</label>{{ row.on }}{% else %}Always{% endif %}</td>
+          <td data-label="When">
+            {% if row.number %}
+              <label class="visually-hidden" for="{{ row.number.id_for_label }}">{{ row.kind.label }}</label>
+              <div class="d-flex flex-wrap gap-1 align-items-center">
+                    {{ row.number }}
+                    {% if row.unit %}<span style="width: 8rem">{{ row.unit }}</span>{% endif %}
+                    <span>{% if row.kind.entry_key == "before" %}before {% elif row.kind.entry_key == "after_s" %}after {% endif %}{{ row.kind.unit }}</span>
+                  </div>
+              {% for error in row.number.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            {% else %}<span class="text-muted">As soon as it applies</span>{% endif %}
+          </td>
+          <td data-label="Default" class="text-muted">{{ row.default }}{% if row.own %}<br><button class="btn btn-sm mt-1" type="submit" name="reset" value="{{ row.kind.step }}" aria-label="Use the default: {{ row.kind.label }}">Use the default</button>{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

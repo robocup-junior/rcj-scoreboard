@@ -6,6 +6,7 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass, field
 
+from core.calendar.availability import covers, merge
 from core.calendar.busy import holding_matches, holds
 from core.calendar.hours import TournamentHours, tournament_days
 from core.models import Field, PersonAvailability, TeamEvent
@@ -46,7 +47,7 @@ class SchedulingState:
     ref_occupancy: dict[int, list[Interval]]
     active_referees: list[Referee]
     ref_eligible_league_ids: dict[int, list[int]]
-    ref_availability: dict[int, list[Interval]]
+    ref_availability: dict[int, list[Interval]]  # touching windows joined
     # Referee id -> {team id: kinds} of the conflicts the tournament's rules enforce (#382).
     ref_team_conflicts: dict[int, dict[int, frozenset[str]]]
     # Team events (#435): ``(start, end, name)`` per team and per table they hold. Kept apart
@@ -171,10 +172,12 @@ def _ref_eligible_for_slot(
     ignore_conflicts=False,
     avoid_own_events=False,
     allow_soft=False,
+    ignore_hours=False,
 ) -> bool:
     """In-memory mirror of ``MatchReferee.clean``; keep the two in step.
 
-    ``ignore_conflicts`` is for a referee whose conflict was confirmed on assignment.
+    ``ignore_conflicts`` is for a referee whose conflict was confirmed on assignment,
+    ``ignore_hours`` for a caller that names the hours itself (``slot_checks.referee_problems``).
     ``avoid_own_events`` (auto-place only) also refuses a referee who runs a team event
     then; a hand edit asks to confirm that instead (``team_event_overlaps``).
     """
@@ -183,7 +186,7 @@ def _ref_eligible_for_slot(
     if match.stage.league_id not in state.ref_eligible_league_ids.get(ref.id, ()):
         return False
     end = start + duration
-    if not any(ws <= start and we >= end for ws, we in state.ref_availability.get(ref.id, [])):
+    if not ignore_hours and not covers(state.ref_availability.get(ref.id, ()), start, end):
         return False
     conflicts = () if ignore_conflicts else state.ref_team_conflicts.get(ref.id, ())
     if match.home_team_id in conflicts or match.away_team_id in conflicts:
@@ -480,12 +483,15 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
             Referee.objects.filter(tournament=tournament, active=True).select_related("person")
         ),
         ref_eligible_league_ids=_grouped(eligibilities.values_list("referee_id", "league_id")),
-        ref_availability=_grouped(
-            (ref_id, (starts, ends))
-            for ref_id, starts, ends in availability.values_list(
-                "person__referee", "starts_at", "ends_at"
-            )
-        ),
+        ref_availability={
+            ref_id: merge(windows)
+            for ref_id, windows in _grouped(
+                (ref_id, (starts, ends))
+                for ref_id, starts, ends in availability.values_list(
+                    "person__referee", "starts_at", "ends_at"
+                )
+            ).items()
+        },
         ref_team_conflicts=conflicts_for_tournament(tournament),
         team_events=team_events,
         field_events=field_events,

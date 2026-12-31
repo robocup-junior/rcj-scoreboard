@@ -24,7 +24,12 @@ from core.tests.factories import (
 )
 from soccer.models import MatchReferee, Referee, RefereeLeagueEligibility
 from soccer.schedule import warnings
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeFactory,
+    report_match,
+)
 from tests.helpers import make_caller, race_writes
 
 pytestmark = pytest.mark.django_db
@@ -196,21 +201,26 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
     assert asked.status_code == 409 and asked.json()["assigned"][0]["referee"] == "Anna Berg"
     assert len(spans(anna)) == 1  # nothing changed
     kept = paint(host_client, tournament, [anna], keep="1")
-    assert kept.status_code == 200 and kept.json()["stranded"] == 1
+    assert kept.status_code == 200 and "outside the referee's hours" in kept.json()["note"]
+    assert "stranded" not in kept.json()  # the calendar says of those that their field is closed
     assert MatchReferee.objects.filter(referee=anna).exists()
     # A kept shift shows the existing availability warning.
     problem = shift_problem()
-    assert problem == warnings.sentence(warnings.REFEREE_OVERLAP, referee="Anna Berg")
-    assert "cannot take this match at this time" in problem
+    assert problem == warnings.sentence(warnings.REFEREE_HOURS, referee="Anna Berg")
     # Back to available, then paint again and unassign.
     paint(host_client, tournament, [anna], mode="available", start="08:00", end="13:00")
     second = MatchFactory(stage=stage, scheduled_start=local(tournament, 10, 40))
     MatchReferee.objects.create(match=second, referee=anna)
+    # Who refereed a played match stays on record, and nobody is asked about it.
+    played = MatchFactory(stage=stage, scheduled_start=local(tournament, 10, 10))
+    record = MatchReferee.objects.create(match=played, referee=anna)
+    report_match(played, 1, 0)
     again = paint(host_client, tournament, [anna], unassign=asked.json()["assignment_token"])
     assert again.status_code == 409 and len(again.json()["assigned"]) == 2
-    assert MatchReferee.objects.filter(referee=anna).count() == 2
+    assert MatchReferee.objects.filter(referee=anna).count() == 3
     gone = paint(host_client, tournament, [anna], unassign=again.json()["assignment_token"])
-    assert gone.status_code == 200 and not MatchReferee.objects.filter(referee=anna).exists()
+    assert gone.status_code == 200
+    assert list(MatchReferee.objects.filter(referee=anna)) == [record]
 
     # A stale page and a foreign referee are refused.
     stale = host_client.post(

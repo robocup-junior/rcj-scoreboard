@@ -1,6 +1,7 @@
 """The to-dos about results: one that the referee sent and the site refused, one that the live
 events disagree with, a goal that came late from a replaced phone, two goals within seconds, a
-final score that waits for an organizer, and a corrected one that changes who goes on.
+final score that waits for an organizer, a corrected one that changes who goes on, and a game
+controller whose access ends too early.
 
 ``soccer.todo`` calls this where a league's stage items are built.
 """
@@ -13,8 +14,23 @@ from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
+from core.setup.todo_rules import TodoKind
 from soccer.models import ControllerUpdate, Match
 from soccer.services.live_timeline import clock, goal_text
+
+KINDS = (
+    TodoKind("kept_result", "A referee sent a result that the site did not save", urgent=True),
+    TodoKind(
+        "controller_final",
+        "A final score of a game controller waits for a decision",
+        after_s=300,
+        lowest=30,
+        highest=3600,
+        unit="it arrived",
+    ),
+    TodoKind("controller_access", "The access of a game controller ends before the tournament"),
+    TodoKind("changed_qualifiers", "A corrected result changes who goes on"),
+)
 
 
 def live_mismatch_items(league, ctx, matches) -> list:
@@ -322,3 +338,50 @@ def _names(teams) -> str:
 def _teams_digest(missing, extra) -> str:
     ids = [sorted(team.pk for team in teams) for teams in (missing, extra)]
     return hashlib.sha1(repr(ids).encode()).hexdigest()[:12]
+
+
+def ending_access_items(ctx, tokens) -> list:
+    """ "The access of controller Field A ends too early", one line for the tournament. ``tokens``
+    are ``soccer.services.live_feed.ending_access``."""
+    if not tokens:
+        return []
+    first = tokens[0]
+    local = first.expires_at.astimezone(ctx.tz)
+    ends = f"{local:%a} {local.day} {local:%b %H:%M %Z}"
+    over = first.expires_at <= ctx.now
+    if len(tokens) == 1:
+        title = (
+            f"The access of the game controller {first.label} has ended"
+            if over
+            else f"The access of the game controller {first.label} ends before the last day is over"
+        )
+        hint = f"It {'ended' if over else 'ends'} {ends}. "
+    else:
+        labels = ", ".join(token.label for token in tokens[:3])
+        more = f" and {len(tokens) - 3} more" if len(tokens) > 3 else ""
+        title = f"The access of {len(tokens)} game controllers ends before the last day is over"
+        hint = f"{labels}{more}. The first {'ended' if over else 'ends'} {ends}. "
+    return [
+        ctx.item(
+            key="tournament:controller_access",
+            covers=tuple(
+                f"tournament:controller_access:{token.pk}:{token.expires_at.timestamp():.0f}"
+                for token in tokens
+            ),
+            league=None,
+            stage=None,
+            phase=PHASE_STAGES,
+            step="controller_access",
+            title=title,
+            hint=hint
+            + "Create a new token with the same limits and enter it in the controller, or revoke "
+            "the old one if it is not needed any more.",
+            url=reverse("tournament:live_feed", kwargs={"slug": ctx.tournament.slug}),
+            cap=Cap.TOURNAMENT_SETTINGS,
+            cap_sport="soccer",
+            required=True,
+            during_event=True,
+            due=first.expires_at,
+            done=False,
+        )
+    ]

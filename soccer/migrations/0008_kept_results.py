@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0031_screen_last_seen_at'),
-        ('soccer', '0006_qualified_team_ids'),
+        ('soccer', '0007_matchreferee_hours_covered'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

@@ -13,6 +13,7 @@ from django.utils.translation import pgettext_lazy
 
 from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.affiliation import home_region, validate_organizations, validate_regions
+from core.calendar.availability import covers
 from soccer.models.match import Match
 
 #: The default "experienced" level. The live value is per tournament: ``soccer.referees.experience``.
@@ -210,6 +211,14 @@ class MatchReferee(models.Model):
             "Assignments made by hand are pinned."
         ),
     )
+    hours_covered = models.BooleanField(
+        null=True,
+        editable=False,
+        help_text=(
+            "Whether the referee's hours covered the match when they were assigned. Empty: not "
+            "known. If they did and no longer do, that is a to-do."
+        ),
+    )
 
     class Meta:
         # ``role`` is deliberately not in the ordering: alphabetical role order is misleading.
@@ -236,6 +245,7 @@ class MatchReferee(models.Model):
         if missing:
             raise ValidationError(missing)
         self.clean()
+        self.hours_covered = True  # clean() refuses anything else
         super().save(*args, **kwargs)
 
     def clean(self):
@@ -265,13 +275,9 @@ class MatchReferee(models.Model):
                 f"match tournament={match_tournament_id})."
             )
         if not has_covering_availability(referee, match):
-            from soccer.schedule.timing import effective_match_duration
+            from soccer.schedule import warnings
 
-            end = match.scheduled_start + effective_match_duration(match)
-            return "referee", (
-                "Referee has no availability window covering this match "
-                f"[{match.scheduled_start} .. {end}]."
-            )
+            return "referee", warnings.sentence(warnings.REFEREE_HOURS, referee=referee)
         if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
             league = match.stage.league
             return "referee", f"Referee is not eligible to officiate this league ({league})."
@@ -281,13 +287,14 @@ class MatchReferee(models.Model):
 
 
 def has_covering_availability(referee, match) -> bool:
-    """True if one availability window spans the whole (scheduled) match."""
+    """True if the referee's hours hold the whole (scheduled) match."""
     from soccer.schedule.timing import effective_match_duration
 
     end = match.scheduled_start + effective_match_duration(match)
-    return referee.person.availability.filter(
-        starts_at__lte=match.scheduled_start, ends_at__gte=end
-    ).exists()
+    around = referee.person.availability.filter(
+        starts_at__lte=end, ends_at__gte=match.scheduled_start
+    )
+    return covers(around.values_list("starts_at", "ends_at"), match.scheduled_start, end)
 
 
 def conflict_of_interest_label(match, conflicted) -> str | None:

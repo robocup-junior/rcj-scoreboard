@@ -713,17 +713,13 @@ def staged_finals(**where):
     ).order_by("-received_at", "-pk")
 
 
-#: A final waits this long before it is a to-do: the referee's own result often comes seconds
-#: later.
-FINAL_WAIT = datetime.timedelta(minutes=5)
-
-
-def finals_to_decide(tournament, now) -> list[ControllerUpdate]:
-    """The staged finals that need a person, the newest first. Every final is staged, also when
+def finals_to_decide(tournament, now, wait) -> list[ControllerUpdate]:
+    """The staged finals that need a person, the newest first. One counts only after ``wait``: the
+    referee's own result often comes seconds later. Every final is staged, also when
     the referee sent the same score: one that its match already has as its result is left out,
     unless other teams played than planned."""
     waiting = staged_finals(
-        tournament=tournament, match__isnull=False, received_at__lte=now - FINAL_WAIT
+        tournament=tournament, match__isnull=False, received_at__lte=now - wait
     ).select_related(
         "match__stage", "match__home_team", "match__away_team", "home_team", "away_team"
     )
@@ -737,3 +733,28 @@ def _is_saved(event: ControllerUpdate) -> bool:
         and _is_planned(match, event.teams)
         and (match.home_goals, match.away_goals) == (event.home_score, event.away_score)
     )
+
+
+def ending_access(tournament, now) -> list[LiveFeedToken]:
+    """The feed tokens in use that end before the tournament's last day is over, soonest first.
+    One that another token replaces, valid to the end for the same matches or more, is left out."""
+    tz = tournament_tz(tournament)
+    end = datetime.datetime.combine(
+        tournament.end_date + datetime.timedelta(days=1), datetime.time.min, tzinfo=tz
+    )
+    if now >= end:
+        return []
+    tokens = list(
+        LiveFeedToken.objects.filter(tournament=tournament, revoked_at__isnull=True).order_by(
+            "expires_at", "pk"
+        )
+    )
+    lasting = [t for t in tokens if t.expires_at >= end]
+
+    def replaced(token):
+        return any(
+            t.league_id in (None, token.league_id) and t.field_id in (None, token.field_id)
+            for t in lasting
+        )
+
+    return [t for t in tokens if t.last_used_at and t.expires_at < end and not replaced(t)]

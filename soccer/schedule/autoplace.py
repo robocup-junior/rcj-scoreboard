@@ -261,7 +261,8 @@ def _place_match(placement: PlannedPlacement) -> None:
     existing = set(match.match_referees.values_list("referee_id", flat=True))
     rows = MatchReferee.objects.bulk_create(
         [
-            MatchReferee(match=match, referee=ref, role=role)
+            # A new pick has hours for the slot (``_pick_referees``).
+            MatchReferee(match=match, referee=ref, role=role, hours_covered=True)
             for ref, role in placement.assignments
             if ref.pk not in existing
         ]
