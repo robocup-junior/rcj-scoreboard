@@ -30,11 +30,7 @@
   </div>
   <button type="submit" class="btn btn-primary w-100 justify-content-center">{% translate "Continue" context "button" %}</button>
 </form>
-{% if guest_url %}
 <hr>
-<p class="mb-1"><a href="{{ guest_url }}" data-start-guest>{% translate "Apply without an account" %}</a></p>
-<p class="form-text mb-0">{% translate "You answer the same questions, but we save no account or profile, so you type everything again next time." %}</p>
-{% else %}
-<p class="form-text mb-0">{% translate "This link gives you a role at once, so it needs an account." %}</p>
-{% endif %}
+<p class="mb-1"><a href="{{ form_first_url }}" data-form-first>{% translate "Fill in the form first" %}</a></p>
+<p class="form-text mb-0">{% translate "We ask everything on one page and send you the link afterwards. Your answers are saved in your profile too." %}</p>
 {% endblock %}

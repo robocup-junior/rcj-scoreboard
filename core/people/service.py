@@ -314,7 +314,7 @@ def is_competition_role(role) -> bool:
 
 
 def account_for_role(person, role) -> None:
-    """Before giving ``role`` to someone who applied without an account: a role that carries a
+    """Before giving ``role`` to someone an organizer added by hand: a role that carries a
     permission, and the referee role, is used signed in (to score), so it makes their account
     (``link_account``), without a profile. Without an e-mail
     address, or when the account is another person's here, they stay without one."""

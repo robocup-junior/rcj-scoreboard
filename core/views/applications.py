@@ -37,6 +37,7 @@ from core.people.approvers import notice_handlers, on_loc, viewer_rights
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.comments import add_comment
 from core.people.drafts import unsent_drafts
+from core.people.group_sport import committees_accept
 from core.people.groups import GroupRights, group_label
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.next_steps import after_acceptance
@@ -85,6 +86,12 @@ ACCEPTED_LISTED = (
 COMMITTEE_TABS = ("waiting", "approved")
 #: The tabs only an international tournament has.
 INTERNATIONAL_TABS = ("emails",)
+
+
+def missing_tabs(tournament) -> set[str]:
+    """The tabs of a step ``tournament`` does not have."""
+    missing = set() if is_international(tournament) else set(INTERNATIONAL_TABS)
+    return missing if committees_accept(tournament) else missing | {"committee"}
 
 
 def tab_people(tab, *, committee) -> Q:
@@ -153,7 +160,7 @@ class ApplicationReaderMixin(RoleRequiredMixin):
 
     def get(self, request, *args, **kwargs):
         # Behind the role check: who may not read the applications is refused, not forwarded.
-        if self.tab in INTERNATIONAL_TABS and not is_international(self.tournament):
+        if self.tab in missing_tabs(self.tournament):
             return redirect("tournament:applications", slug=self.tournament.slug)
         return super().get(request, *args, **kwargs)
 
@@ -351,6 +358,7 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
             changed_count=changed,
             is_organizer=organizer,
             international=is_international(self.tournament),
+            committees_accept=committees_accept(self.tournament),
             **self._several(people),
             sees_diet=organizer or on_loc(self.request.user, self.tournament),
             manages_volunteers=organizer,
@@ -374,8 +382,10 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
     def _several(self, people) -> dict:
         """What the bar under the lists does with several ticked applications (``bulk``: the
         decision; empty: no bar) and, on Acceptance emails, the ``sample`` of the email."""
+        # Whether the reader accepts here, or sends the application on to a committee.
+        accepts = self.only_committee or not committees_accept(self.tournament)
         steps = {
-            "waiting": ("can_choose", "can_approve") if self.only_committee else ("can_league",),
+            "waiting": ("can_choose", "can_approve") if accepts else ("can_league",),
             "committee": ("can_choose",) if self.only_committee else ("can_league",),
             "emails": ("can_send",),
             "waitlist": ("can_unlist",),
@@ -390,7 +400,7 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
         bulk = "league"
         if self.tab == "emails":
             bulk = "approve"
-        elif self.only_committee:
+        elif accepts:
             bulk = "choose" if is_international(self.tournament) else "approve"
         if self.tab != "emails":
             return {"bulk": bulk, "bulk_leagues": ticked.league_picks}
@@ -409,11 +419,10 @@ def application_tabs(view, active, *, updated=0) -> list[dict]:
     has, and Accepted also how many of them are ``updated`` ("Accepted (5, 2 updated)")."""
     tournament = view.tournament
     count = partial(decidable_count, view.request.user, tournament.slug, view.staff)
-    international = is_international(tournament)
     committee = only_committee(view.staff, view.request.user, tournament)
     lists = partial(tab_people, committee=committee)
     caps = view.staff.caps()
-    hidden = set() if international else set(INTERNATIONAL_TABS)
+    hidden = missing_tabs(tournament)
     if committee:
         hidden |= {key for key, *_ in APPLICATION_TABS if key not in COMMITTEE_TABS}
     if Cap.TOURNAMENT_VOLUNTEERS_MANAGE not in caps:
