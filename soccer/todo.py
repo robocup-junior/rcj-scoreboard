@@ -963,6 +963,7 @@ SPORT = TodoSport(
     lapsing=frozenset(
         {
             "few_referees",
+            "referee_hours",
             "referee_overlap",
             "field_overlap",
             "early_start",

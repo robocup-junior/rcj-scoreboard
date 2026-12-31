@@ -10,17 +10,22 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.management.commands.generate_regular_notifications import run_timed_work
-from core.models import ReminderRule, StageEntry, TeamEvent, TodoDismissal
+from core.models import PersonAvailability, ReminderRule, StageEntry, TeamEvent, TodoDismissal
 from core.setup.todo import TodoContext, Urgency, lapse_solved
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import todo
 from soccer.models import ControllerUpdate, Match
 from soccer.publish.matches import set_visibility
+from soccer.referees.assignments import assign_referee
+from soccer.schedule import problems
+from soccer.schedule import warnings as registry
+from soccer.schedule.changes import ScheduleChange, change_schedule
 from soccer.services.auto_seed import auto_seed_from_source
 from soccer.services.stage_source import changed_qualifiers
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
+    RefereeFactory,
     SoccerStageConfigFactory,
     report_match,
 )
@@ -143,6 +148,56 @@ def test_a_referee_in_two_matches_at_once(tournament, stage, league, found, dism
     report_match(first, 1, 0)
     report_match(third, 1, 0)
     assert found(step) == []
+
+
+def test_a_referee_whose_hours_no_longer_cover_a_match(tournament, stage, league, found, dismiss):
+    field = open_field(tournament, end=dt.time(18))
+    match = scheduled_match(stage, start=at(tournament, 9), field=field)
+    referee = eligible_referee(league)  # 08:00 to 14:00
+    assign_referee(match, referee)
+    # Assigned outside their hours, or without any: that warned then and is no to-do.
+    late = eligible_referee(league, starts_at=at(tournament, 15), ends_at=at(tournament, 16))
+    assign_referee(match, late)
+    assign_referee(match, RefereeFactory(tournament=tournament))
+    step = "referee_hours"
+    assert found(step) == []
+
+    def move(hour, minute=0):
+        match.refresh_from_db()
+        change = ScheduleChange(match, match.version, at(tournament, hour, minute), field)
+        change_schedule([change], confirmed_kinds=registry.CONFIRMABLE_KINDS)
+
+    move(13, 50)
+    (item,) = found(step)
+    assert item.title == f"{referee} is assigned to {match.code} outside their hours"
+    assert item.url == reverse("soccer:match_edit", args=[tournament.slug, match.number])
+    dismiss(item)
+    assert found(step)[0].dismissed
+    move(14, 30)  # another move is another question
+    assert not found(step)[0].dismissed
+    dismiss(found(step)[0])
+    move(9)
+    assert found(step) == []
+    assert lapse_solved(tournament, at(tournament, 8))
+
+    # Two windows that touch cover the match; hours cut short, or taken away, do not.
+    row = PersonAvailability.objects.get(person=referee.person)
+    _change(row, ends_at=at(tournament, 9, 10))
+    rest = PersonAvailability.objects.create(
+        person=referee.person, starts_at=at(tournament, 9, 10), ends_at=at(tournament, 9, 50)
+    )
+    assert found(step) == []
+    second = scheduled_match(stage, start=at(tournament, 9, 25), field=open_field(tournament))
+    assign_referee(second, referee)
+    rest.delete()
+    (item,) = found(step)
+    assert not item.dismissed and item.title.startswith("2 matches have a referee outside")
+    assert item.url.endswith("#schedule-problems")
+    listed = [p for p in problems.detect(tournament) if p.kind == step]
+    assert {p.match.pk for p in listed} == {match.pk, second.pk}
+    assert registry.sentence(step, referee=late) in listed[0].detail
+    row.delete()
+    assert len(found(step)) == 1
 
 
 def test_a_calendar_item_in_the_way_of_a_match(tournament, stage, found, dismiss):

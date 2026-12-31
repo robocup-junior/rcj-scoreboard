@@ -38,7 +38,7 @@ def assignment_warnings(match, referee) -> list[str]:
     if match.scheduled_start is None:
         warnings.append("Match is not scheduled yet — availability can't be checked.")
     elif not has_covering_availability(referee, match):
-        warnings.append("No availability window covering this match slot.")
+        warnings.append(registry.sentence(registry.REFEREE_HOURS, referee=referee))
     if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
         warnings.append(f"Referee is not marked eligible for {match.stage.league.name}.")
     if conflict := conflict_label(referee, match):
@@ -154,8 +154,19 @@ def assign_referee(
             conflict = conflict_label(referee, current)
             if conflict and not confirm_conflict:
                 raise ConflictNeedsConfirmation(referee, current, conflict)
+            covered = (
+                has_covering_availability(referee, current) if current.scheduled_start else None
+            )
             rows = MatchReferee.objects.bulk_create(
-                [MatchReferee(match=match, referee=referee, role=role, pinned=True)]
+                [
+                    MatchReferee(
+                        match=match,
+                        referee=referee,
+                        role=role,
+                        pinned=True,
+                        hours_covered=covered,
+                    )
+                ]
             )
             override = {"event": CONFLICT_OVERRIDE_EVENT, "conflict": conflict}
             if opened_in_app:

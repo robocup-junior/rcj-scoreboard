@@ -31,6 +31,21 @@ def merge[Point: (datetime.time, datetime.datetime, int)](
     return merged
 
 
+def covers[Point: (datetime.time, datetime.datetime, int)](
+    windows: Iterable[tuple[Point, Point]], start: Point, end: Point
+) -> bool:
+    """Whether ``windows`` together hold all of ``start`` to ``end``. Touching windows count as
+    one. The one rule for a referee's hours and a match."""
+    reach = start
+    for w_start, w_end in sorted(windows):
+        if w_start > reach:
+            return False
+        if w_end >= end:
+            return True
+        reach = max(reach, w_end)
+    return False
+
+
 def paint[Point: (datetime.time, datetime.datetime, int)](
     windows: Iterable[tuple[Point, Point]], *, start: Point, end: Point, mode: str
 ) -> list[tuple[Point, Point]]:

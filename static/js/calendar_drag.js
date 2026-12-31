@@ -325,7 +325,7 @@
     if (hours && refused.length) { toast('Nothing moved: ' + refused.length + ' match' + (refused.length === 1 ? '' : 'es') + ' cannot go to ' + j.target + ' · ' + refused.join(' · '), 'bad'); return; }
     if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
     // One confirmation: the hours go along only when the tick (off by default) says so.
-    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false };
+    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: j.confirm.some((r) => r.level === 'red') };
     if (hours) {
       const src = C.TBL[hours.source], at = hours.since.slice(11);
       opts.tick = { label: 'Also move ' + src.name + "'s hours from " + at + ' on to ' + j.target + ': ' + j.target + ' gets them from then on and ' + src.name + ' has none from then on.' };
@@ -360,6 +360,7 @@
     if (!j) return;
     let msg = 'Saved · ' + j.message;
     if (j.stranded) msg += ' · ' + j.stranded + (j.stranded === 1 ? ' match or run' : ' matches or runs') + ' now sit outside the open times of their field; they stay where they are';
+    if (j.note) msg += ' · ' + j.note;
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
     if (j.stranded_from && Object.keys(j.stranded_from).length) await offerMove(j.stranded_from);

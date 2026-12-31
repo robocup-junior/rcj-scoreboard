@@ -29,7 +29,7 @@ def facet_warnings_empty_when_fully_eligible(match):
 def facet_warnings_flag_missing_window_and_league(match, bare_ref):
     warnings = assignments.assignment_warnings(match, bare_ref)
     assert warnings == [
-        "No availability window covering this match slot.",
+        f"{bare_ref} has no hours that cover this match.",
         f"Referee is not marked eligible for {match.stage.league.name}.",
     ]
 

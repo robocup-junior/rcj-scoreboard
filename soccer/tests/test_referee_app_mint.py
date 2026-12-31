@@ -171,7 +171,11 @@ def facet_minting_adds_the_opening_referee_to_the_match(scorer_client, scorer, m
     from soccer.models import MatchReferee
 
     ref = _linked_referee(match, scorer)
-    assert scorer_client.post(_url("match_referee_app", match)).status_code == 200
+    match.scheduled_start = timezone.now()
+    match.save()
+    response = scorer_client.post(_url("match_referee_app", match))
+    assert response.status_code == 200
+    assert f"{ref} has no hours that cover this match." in response.content.decode()
     row = MatchReferee.objects.get(match=match)
     assert row.referee == ref
     assert row.role == MatchReferee.Role.MAIN

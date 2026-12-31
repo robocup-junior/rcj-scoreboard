@@ -218,7 +218,7 @@ def _existing_referee_is_checked_on_kickoff_change(stage):
     ref = eligible_referee(stage.league, ends_at=at(tournament, 10))
     match = scheduled_match(stage, field=field)
     MatchRefereeFactory(match=match, referee=ref)
-    with pytest.raises(ScheduleChangeError, match="unavailable"):
+    with pytest.raises(ScheduleChangeError, match="no hours that cover"):
         change_schedule([change(match, field, at(tournament, 10))])
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)

@@ -183,7 +183,7 @@ def facet_match_edit_shows_referee_section_for_host(host_client, match, referee)
     body = host_client.get(_url("match_edit", match)).content.decode()
     assert _assign_url(match) in body
     assert _remove_url(match, mr) in body
-    assert "No availability window" in body
+    assert "has no hours that cover this match" in body
 
 
 def facet_invalid_result_preserves_referee_section(client_for, match, referee, who, validation):
@@ -209,7 +209,7 @@ def facet_invalid_result_preserves_referee_section(client_for, match, referee, w
     assert error in body
     assert "No referees assigned yet." not in body
     assert _remove_url(match, mr) in body
-    assert "No availability window" in body
+    assert "has no hours that cover this match" in body
     assert f'type="radio" name="referee" value="{available.pk}"' in body and str(available) in body
     for value, label in MatchReferee.Role.choices:
         assert (value, label) in [(v, lb) for v, lb, _c in pick_rows(body, "role")]

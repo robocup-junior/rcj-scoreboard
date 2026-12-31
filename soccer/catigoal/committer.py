@@ -243,7 +243,7 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name, actor):
     """Diff each match's officials against the feed (first = main, rest assistants).
 
     Bulk writes on purpose: MatchReferee.clean() checks availability/eligibility
-    rows the import never creates. Byes get no officials. Returns the pks of the
+    rows the import never creates, so ``hours_covered`` stays unknown. Byes get no officials. Returns the pks of the
     matches whose officials changed.
     """
     stage_pks = {stage.pk for stage in stage_by_key.values()}

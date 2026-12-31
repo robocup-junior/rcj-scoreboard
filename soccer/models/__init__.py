@@ -100,6 +100,8 @@ _AUDIT_OPTIONS = {
     # ``version`` is an optimistic-lock counter bumped on every save; logging it is noise.
     # ``tournament`` is copied from the stage, which the entry names already.
     Match: {"exclude_fields": ["version", "tournament"]},
+    # Worked out when the referee is assigned; the entry says who was assigned.
+    MatchReferee: {"exclude_fields": ["hours_covered"]},
     # The match-number counter moves with every new match; the matches' own entries say it all.
     ScheduleTemplate: {"exclude_fields": ["last_match_number"]},
     MatchNoteReview: {"mask_fields": ["reviewed_comment", "note"], "mask_callable": _REDACT},

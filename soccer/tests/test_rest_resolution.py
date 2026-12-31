@@ -462,13 +462,16 @@ def _v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
     second.refresh_from_db()
     client.force_login(host)
 
+    sentence = f"{away} has no hours that cover this match."
+    assert sentence in client.get(_url(stage)).content.decode()  # said before it is confirmed
+
     response = client.post(_url(stage), _place_post(stage, second, option), follow=True)
 
     second.refresh_from_db()
     assert second.scheduled_start == option.start
     assert MatchReferee.objects.filter(match=second, referee=away).exists()
     texts = [str(m) for m in response.context["messages"]]
-    assert any("is not available at this time" in t and "Early" in t for t in texts)
+    assert sentence in texts
 
 
 def test_rest_resolution(tournament, league, client, host, host_client, stage, monkeypatch):

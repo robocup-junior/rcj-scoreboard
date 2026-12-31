@@ -802,6 +802,10 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
                 )
             else:
                 messages.info(request, f"You were added as a referee of {match.code}.")
+            if added.hours_covered is False:
+                messages.warning(
+                    request, registry.sentence(registry.REFEREE_HOURS, referee=added.referee)
+                )
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))

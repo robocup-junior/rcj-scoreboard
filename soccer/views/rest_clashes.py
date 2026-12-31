@@ -21,9 +21,10 @@ from soccer.schedule import problems as schedule_problems
 from soccer.schedule import warnings as registry
 from soccer.schedule.autoplace import _pick_referees
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot
+from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.rest_resolution import rest_clashes
-from soccer.schedule.timing import effective_match_duration, referees_per_match_for
+from soccer.schedule.slot_checks import referee_problems
+from soccer.schedule.timing import referees_per_match_for
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import schedule_url
 
@@ -135,18 +136,13 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             picks = [ref for ref, _ in _pick_referees(match, start, state, count)]
             fill = [ref for ref in picks if ref.pk not in kept_ids][: max(count - len(kept), 0)]
             # A kept referee who cannot work the new slot does not block it: the host's
-            # confirmation covers it, the assignment stays and an amber warning names them.
-            duration = effective_match_duration(match)
+            # confirmation covers it (the option said so), the assignment stays and an amber
+            # warning names them.
             unavailable = [
-                ref
-                for ref in kept
-                if not _ref_eligible_for_slot(
-                    ref, match, start, duration, state, ignore_conflicts=True
-                )
+                problem for ref in kept for problem in referee_problems(ref, match, start, state)
             ]
             accepted = {(match.pk, schedule_problems.TEAM_REST)}
-            if unavailable:
-                accepted.add((match.pk, schedule_problems.REFEREE_OVERLAP))
+            accepted |= {(match.pk, kind) for kind, _sentence in unavailable}
             change_schedule(
                 [ScheduleChange(match, version, start, pitch, kept + fill, pin_referees=False)],
                 actor=request.user,
@@ -162,8 +158,8 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             )
         except ValueError as exc:
             return self.render_page(errors=[str(exc)], status=400)
-        for ref in unavailable:
-            messages.warning(request, f"Referee {ref} is not available at this time.")
+        for _kind, sentence in unavailable:
+            messages.warning(request, sentence)
         messages.success(
             request,
             f"{match.code} scheduled, dangerously close to another match for the teams named.",
