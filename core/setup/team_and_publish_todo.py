@@ -220,8 +220,9 @@ def league_items(league: League, ctx) -> list:
                     else f"{teams[0].name} has no contact with an e-mail address"
                 ),
                 hint=(
-                    "They get no reminders and no news about the schedule"
-                    + (f": {_names(teams)}." if n != 1 else ".")
+                    f"They get no reminders and no news about the schedule: {_names(teams)}."
+                    if n != 1
+                    else "It gets no reminders and no news about the schedule."
                 ),
                 url=(
                     team_list
