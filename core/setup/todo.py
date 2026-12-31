@@ -20,10 +20,12 @@ from enum import IntEnum
 from functools import cached_property
 from zoneinfo import ZoneInfo
 
+from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 
 from core.activity.audit import audit_context
+from core.archive import lock_tournament
 from core.models import League, Stage, Team, TodoDismissal, Tournament
 from core.roles import Cap
 
@@ -371,8 +373,11 @@ def lapse_solved(tournament, now) -> int:
     """Delete the dismissals of problems that are solved, so that the same problem comes back when
     it happens again: the reason why somebody lived with it may not hold any more. Part of the
     timed work (``generate_regular_notifications``), as opening a page writes nothing and not
-    everybody's page has every item. It runs under the tournament's lock, so it reads only these
-    problems, and with nothing dismissed it is one query."""
+    everybody's page has every item. With nothing dismissed it is one query.
+
+    Live scores take the tournament's lock for every event, so the problems are read without it,
+    and only a delete takes it. A problem that comes back in between was gone, so its dismissal
+    lapses all the same."""
     sports = {kind: sport for kind in _SPORT_MODULES if (sport := sport_for(kind)).lapsing}
     steps = frozenset().union(*(sport.lapsing for sport in sports.values()))
     dismissed = [
@@ -394,11 +399,18 @@ def lapse_solved(tournament, now) -> int:
         )
         for item in sport.lapsing_items(ctx):
             unsolved.update(item.covers or (item.key,))
-    solved = [row for row in dismissed if row.key not in unsolved]
-    with audit_context(additional_data={"reason": "The to-do no longer applies."}):
-        for row in solved:
+    solved = [row.pk for row in dismissed if row.key not in unsolved]
+    if not solved:
+        return 0
+    with (
+        transaction.atomic(),
+        audit_context(additional_data={"reason": "The to-do no longer applies."}),
+    ):
+        lock_tournament(tournament.pk)
+        rows = list(TodoDismissal.objects.filter(pk__in=solved))  # not those undone meanwhile
+        for row in rows:
             row.delete()  # one by one, so each reaches the audit trail
-    return len(solved)
+    return len(rows)
 
 
 def visible_items(items: Iterable[TodoItem], staff) -> list[TodoItem]:

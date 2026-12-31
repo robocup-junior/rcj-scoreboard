@@ -4,6 +4,8 @@ name the problem, go away once it is solved, and come back after a dismissal onl
 import datetime as dt
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -103,7 +105,10 @@ def test_only_solved_problems_lapse(tournament, stage, found, dismiss, host):
     dismiss(found("unfilled_match")[0])
     other = f"league:{stage.league_id}:plan"
     TodoDismissal.objects.create(tournament=tournament, key=other, dismissed_by=host)
-    assert lapse_solved(tournament, timezone.now()) == 0
+    with CaptureQueriesContext(connection) as queries:
+        assert lapse_solved(tournament, timezone.now()) == 0
+    # Live scores wait for the tournament's lock.
+    assert not [query for query in queries if "FOR UPDATE" in query["sql"]]
     _change(final, home_team=TeamFactory(league=stage.league))
     assert lapse_solved(tournament, timezone.now()) == 1
     assert [row.key for row in TodoDismissal.objects.all()] == [other]

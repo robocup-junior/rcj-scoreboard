@@ -66,18 +66,22 @@ STEPS = (
     ("approval digest", _queue_digest),
     ("draft reminders", remind_due_drafts),
     ("overdue enquiries", release_overdue_assignments),
-    ("solved to-dos", lapse_solved),
 )
+#: These read a lot, so they take the lock themselves, and only to write.
+UNLOCKED_STEPS = (("solved to-dos", lapse_solved),)
 
 
 def run_timed_work(tournament_id, now) -> bool:
     """One pass over the tournament as of ``now``. Each step has its own transaction and
-    tournament lock, so a step that fails is rolled back alone and logged, and the others still
-    run. Returns whether every step worked; an archived tournament raises
-    ``TournamentArchived``."""
+    tournament lock (``UNLOCKED_STEPS`` only while they write), so a step that fails is rolled
+    back alone and logged, and the others still run. Returns whether every step worked; an
+    archived tournament raises ``TournamentArchived``."""
     worked = True
-    for name, step in STEPS:
+    for name, step in STEPS + UNLOCKED_STEPS:
         try:
+            if (name, step) in UNLOCKED_STEPS:
+                step(Tournament.objects.get(pk=tournament_id), now)
+                continue
             with transaction.atomic():
                 step(lock_tournament(tournament_id), now)
         except TournamentArchived:
