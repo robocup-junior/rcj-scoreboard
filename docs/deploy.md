@@ -928,6 +928,31 @@ unarchiving restores cleared answers.
 - **Going back:** roll forward (AGENTS.md § Migrations). The recorded no-shows are lost if the
   revert PR drops their table. Emails already sent stay sent.
 
+## Notes for the volunteer email release (migration core 0036_template_topics)
+
+- **Existing templates** belong to the organizers and have the purpose "Teams and leagues". The
+  organizers give a template that is meant for volunteers its new purpose under Messages →
+  Templates, or the page Email volunteers does not offer it. `0036` does that itself for the
+  acceptance emails written for one role, and for the texts about a declined bed or a visa letter
+  that `0034` made templates, unless someone renamed those since.
+- **Some of these need an edit.** The page Email volunteers fills in the name, league and roles, the
+  tournament and the link to the volunteer page. It refuses a template with any other value, such
+  as `${dates}`, and says which.
+- **League committees change fewer templates.** They can use the organizers' templates but not
+  change them, except the document reminder and the ones they saved themselves with "Save as
+  template". Who made a template with "New template" was not recorded, so only the organizers can
+  change those. The emails the app sends to volunteers by itself are the organizers' to change.
+- The local organizing committee now opens Templates and has its own there. Under Send a message it
+  is offered no templates, because those are for teams.
+- **Outgoing messages shows more people more.** The LOC opens it and reads the emails to
+  volunteers. A league committee also sees which automatic emails went to its volunteers.
+- Nobody new can email volunteers until an organizer ticks "Can email volunteers" on a role.
+- `0036` adds a column to roles, adds the purpose and the owner of a template, fills in the purpose of the templates named
+  above and changes no other data.
+- **Going back:** roll forward (AGENTS.md § Migrations). Before the revert PR drops the two columns,
+  look through the templates for volunteers and those of one group: the old code offers every
+  template to everyone who writes to teams. Emails already sent stay sent.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the

@@ -83,6 +83,7 @@
     </div>
     <button type="submit" class="btn btn-field btn-primary" name="action" value="registered_many" data-confirm-button="Mark everyone you selected as registered? Each of them gets the email that says so." data-confirm-label="Mark registered">Mark registered</button>
     {% if tournament.cvent_due_on %}<button type="submit" class="btn btn-field btn-outline-secondary" name="action" value="remind_many">Remind</button>{% endif %}
+    <button type="submit" class="btn btn-field btn-outline-secondary" formaction="{% url 'tournament:mail_volunteers' slug=tournament.slug %}">Write an email</button>
   </form>
   {% elif state.values %}{% card_empty "Nobody here matches the filters." %}{% else %}{% card_empty "Nobody was accepted yet." %}{% endif %}
 {% endcard %}

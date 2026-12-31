@@ -150,6 +150,8 @@ class GroupRights:
         league those of the league and of its sport, its committee's only for whoever
         ``seats_committees``."""
         roles = Role.objects.filter(tournament=self.tournament).select_related("league")
+        if not self.places:  # it writes to everyone, which a committee may not do
+            roles = roles.filter(emails_volunteers=False)
         general = roles.filter(league=None, sport="", permission="")
         if value == GENERAL:
             return in_role_order(general)
@@ -168,3 +170,11 @@ def takes_back_here(role) -> bool:
     """Whether the Groups page may take ``role`` away. A referee or reviewer role takes matches
     or reviews with it, so those go on Everyone, which says so first."""
     return not role.is_referee and role.permission not in REVIEWER_ROLE_KEYS
+
+
+def in_leagues(queryset, leagues):
+    """A league's people: who holds one of its roles, and its referees."""
+    return queryset.filter(
+        Q(assignments__role__league__in=leagues)
+        | Q(referee__league_eligibilities__league__in=leagues)
+    )

@@ -96,6 +96,7 @@
       <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
     </div>
     <button type="submit" class="btn btn-field btn-primary" name="action" value="confirm_many" data-confirm-button="Have you checked the proof of travel of everyone you selected? Their beds are confirmed as asked, and each of them gets the email “Accommodation confirmed”." data-confirm-label="Confirm the beds">Confirm the beds</button>
+    <button type="submit" class="btn btn-field btn-outline-secondary" formaction="{% url 'tournament:mail_volunteers' slug=tournament.slug %}">Write an email</button>
   </form>
   {% endif %}
 {% endcard %}

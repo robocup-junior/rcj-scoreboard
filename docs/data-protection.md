@@ -484,8 +484,14 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Mail:* the LOC can write to the tournament's volunteers from Mail,
     one, several or all, without "Email teams of the league and read the outgoing messages": they
     send at once, with no drafts and no scheduling. Their mails take the normal send path and are
-    listed in Outgoing messages, where only the organizers see them; the sender does not
-    (`core.mail.compose_views._LocMailMixin`).
+    listed in Outgoing messages, where the organizers see them, and the LOC the emails to
+    volunteers (`core.mail.compose_views._LocMailMixin`). A league committee sees there which
+    automatic emails went to the volunteers of its league and whether they arrived, but cannot
+    open them.
+  - *Email volunteers:* the organizers and the LOC also write to people who were not accepted or
+    withdrew, one at a time. An organizer can tick "Can email volunteers" on one of the
+    tournament's own roles; whoever has it sees the names of the accepted volunteers there and
+    writes to them. Only the organizers and the LOC give someone such a role.
   - *Files:* at most 10 per request and 50 MB each, stored under `MEDIA_ROOT`. The volunteer
     deletes any of them at any time.
   - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,

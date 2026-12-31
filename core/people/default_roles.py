@@ -281,8 +281,8 @@ def is_committee(role: Role) -> bool:
 def may_be_default(role: Role) -> bool:
     """Whether ``role`` may be one of the tournament's default roles: a custom one, or a
     built-in permission role other than a committee role; never the referee role (it makes
-    whoever holds it a referee, so a decider gives it by hand)."""
-    return not (role.is_referee or is_committee(role))
+    whoever holds it a referee, so a decider gives it by hand) nor one that emails volunteers."""
+    return not (role.is_referee or role.emails_volunteers or is_committee(role))
 
 
 def ensure_builtin_roles(tournament) -> dict[str, Role]:

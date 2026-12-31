@@ -25,7 +25,7 @@ from django.views.generic import TemplateView
 
 from core.activity.audit import log_change
 from core.mail.models import Mailing, OutboundEmail
-from core.mail.views import _MailScopeMixin
+from core.mail.views import ReadsVolunteerMailMixin, _MailScopeMixin
 from core.mixins import TournamentLockedPostMixin
 from core.models import League, NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
@@ -160,7 +160,7 @@ class Filters:
         return not self.days or row.when.astimezone(self.tz).date() in self.days
 
 
-class OutgoingMailsView(_OutgoingScope, TemplateView):
+class OutgoingMailsView(ReadsVolunteerMailMixin, _OutgoingScope, TemplateView):
     template_name = "mail/outgoing.html"
 
     def _teams_by_league(self):
@@ -179,7 +179,10 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
         now = timezone.now()
         tz = tournament_tz(self.tournament)
         f = Filters(self.request.GET, tz, now)
-        scoped = self.scoped_emails()
+        own = self.scoped_emails()
+        scoped = OutboundEmail.objects.filter(
+            Q(pk__in=own.values("pk")) | Q(pk__in=self.volunteer_emails().values("pk"))
+        )
 
         waiting = f.stored(scoped.filter(status__in=[Status.QUEUED, Status.SENDING])).order_by(
             "send_after", "id"
@@ -201,12 +204,16 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
             shown[:LOG_LIMIT], now, tz
         )
         openable = set(
-            scoped.filter(pk__in=[r.pk for r in rows if r.pk and not r.future]).values_list(
-                "pk", flat=True
-            )
+            self.readable_emails()
+            .filter(pk__in=[r.pk for r in rows if r.pk and not r.future])
+            .values_list("pk", flat=True)
+        )
+        changeable = set(
+            own.filter(pk__in=[r.pk for r in rows if r.actions]).values_list("pk", flat=True)
         )
         for row in rows:
             row.can_open = bool(row.pk) and not row.future and row.pk in openable
+            row.actions = row.actions and row.pk in changeable
 
         mailings = self.scoped_mailings(upcoming.scheduled_mailings(self.tournament))
         for row in upcoming.mailing_rows(mailings, tz):
@@ -254,6 +261,7 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
             notifications_off=conf is None or not conf.enabled,
             tz_name=str(tz),
             can_act=True,
+            to_volunteers_only=not self.staff.everything and not self.mail_sports(),
         )
         return ctx
 

@@ -84,20 +84,27 @@
           <span class="icon">▤</span><span>{% translate "Calendar" %}</span>
         </a>
       {% endif %}
-      {% if "mail.send" in nav_caps %}
+      {% if "mail.send" in nav_caps or nav_email_volunteers %}
         <div class="side-fold" data-nav-node="mail"{% if nav_section_key == 'mail' %} data-nav-current{% endif %}>
           <div class="side-fold-head">
             <button type="button" class="side-toggle" aria-expanded="true" aria-controls="side-mail-group"
                     aria-label="Messages: show or hide its pages"></button>
-            <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">
+            <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% if 'mail.send' in nav_caps %}{% url 'tournament:mail_outgoing' slug=tournament.slug %}{% else %}{% url 'tournament:mail_volunteers' slug=tournament.slug %}{% endif %}">
               <span class="icon">&#9993;</span><span>Messages</span>
             </a>
           </div>
           <div class="side-mail-group side-fold-body" id="side-mail-group">
+            {% if nav_email_volunteers %}<a class="side-item nested{% if view_name == 'tournament:mail_volunteers' %} active{% endif %}" href="{% url 'tournament:mail_volunteers' slug=tournament.slug %}"><span>Email volunteers</span></a>{% endif %}
+            {% if "mail.send" in nav_caps %}
             <a class="side-item nested{% if view_name == 'tournament:mail_compose' %} active{% endif %}" href="{% url 'tournament:mail_compose' slug=tournament.slug %}"><span>Send a message</span></a>
+            {% endif %}
+            {% if "mail.send" in nav_caps or nav_is_loc %}
             <a class="side-item nested{% if view_name == 'tournament:mail_outgoing' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}"><span>Outgoing messages</span></a>
+            {% endif %}
+            {% if "mail.send" in nav_caps %}
             <a class="side-item nested{% if view_name == 'tournament:mail_drafts' %} active{% endif %}" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}"><span>Drafts{% if nav_draft_count %} ({{ nav_draft_count }}){% endif %}</span></a>
-            {% if "mail.templates.manage" in nav_caps %}<a class="side-item nested{% if 'mail_template' in view_name %} active{% endif %}" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}"><span>Templates</span></a>{% endif %}
+            {% endif %}
+            {% if "mail.templates.manage" in nav_caps or nav_is_loc %}<a class="side-item nested{% if 'mail_template' in view_name %} active{% endif %}" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}"><span>Templates</span></a>{% endif %}
             {% if "volunteers.manage" in nav_caps %}<a class="side-item nested{% if 'mail_enquir' in view_name %} active{% endif %}" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}"><span>Enquiries{% if nav_enquiry_count %} ({{ nav_enquiry_count }}){% endif %}</span></a>{% endif %}
             {% if "tournament.settings" in nav_caps %}<a class="side-item nested{% if view_name == 'tournament:notification_settings' %} active{% endif %}" href="{% url 'tournament:notification_settings' slug=tournament.slug %}"><span>Notification settings</span></a>{% endif %}
           </div>

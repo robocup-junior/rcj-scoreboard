@@ -496,7 +496,8 @@ def assignable_roles(user, tournament):
 
     Organizers (hosts, region admins, site admins): every role. A sport committee member: the
     roles of their committee's sports without a permission or with a non-committee one, and
-    the general roles (no sport) without a permission. Anybody else: none."""
+    the general roles (no sport) without a permission, but none that emails every volunteer
+    (``Role.emails_volunteers``), which is more than they may do. Anybody else: none."""
     roles = Role.objects.filter(tournament=tournament)
     snapshot = _snapshot(user, tournament)
     if snapshot.everything:
@@ -505,7 +506,8 @@ def assignable_roles(user, tournament):
     if not sports:
         return roles.none()
     return roles.filter(
-        Q(permission__in=_keys_of(sports)) | Q(permission="", sport__in=[*sports, ""])
+        Q(permission__in=_keys_of(sports)) | Q(permission="", sport__in=[*sports, ""]),
+        emails_volunteers=False,
     )
 
 

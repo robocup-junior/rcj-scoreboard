@@ -9,35 +9,34 @@
 {% block tournament_heading %}Message templates{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
+  {% if "mail.send" in nav_caps %}<a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>{% endif %}
+  {% if nav_email_volunteers %}<a class="btn btn-outline-secondary" href="{% url 'tournament:mail_volunteers' slug=tournament.slug %}">Email volunteers</a>{% endif %}
   <a class="btn btn-primary" href="{% url 'tournament:mail_template_create' slug=tournament.slug %}">New template</a>
 {% endblock %}
 
 {% block tournament_content %}
+<p class="text-muted">Templates are sorted by purpose. Everyone who emails volunteers can use all templates for volunteers. A league committee's own templates for teams are only for that committee and the organizers. Only the group a template belongs to and the organizers can change it. The app sends the ones marked "Automatic" by itself.</p>
 {% for group in groups %}
 <div class="panel mt-3">
   <div class="panel-head">
     <div class="panel-title">{{ group.label }} <span class="muted">&middot; {{ group.templates|length }}</span></div>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_template_create' slug=tournament.slug %}?topic={{ group.key }}" aria-label="New template: {{ group.label }}">New template</a>
   </div>
+  {% if group.templates %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="{{ group.label }}">
+    <table class="table table-sm table-borderless stack align-middle template-table" aria-label="{{ group.label }}">
       <thead>
-        <tr><th>Name</th><th>Subject</th><th>{% if group.key == 'other' %}Saved by{% else %}Scope{% endif %}</th><th style="text-align:right">Actions</th></tr>
+        <tr><th scope="col" class="col-name">Name</th><th scope="col">Subject</th><th scope="col" class="col-from">From</th><th scope="col" class="col-actions text-end">Actions</th></tr>
       </thead>
       <tbody>
         {% for t in group.templates %}
           <tr>
             <td class="stack-title">{{ t.name }}</td>
             <td>{{ t.subject }}</td>
-            <td>
-              {% if t.is_system %}<span class="pill mute">System (read-only)</span>
-              {% elif group.key == 'other' %}{% if t.created_by %}{{ t.created_by.get_full_name|default:t.created_by.email }}{% endif %}
-              {% else %}<span class="pill accent">This tournament</span>{% endif %}
-            </td>
-            <td class="stack-actions" style="text-align:right">
+            <td>{% if t.volunteer_text %}<span class="pill mute">Automatic</span>{% else %}{{ t.owner_words }}{% if t.created_by and not t.purpose %} <span class="text-muted small">({{ t.created_by.get_full_name|default:t.created_by.email }})</span>{% endif %}{% endif %}</td>
+            <td class="stack-actions text-end">
               {% if not t.volunteer_text %}
-              <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url 'tournament:mail_compose' slug=tournament.slug %}?template={{ t.pk }}">Use</a>
+              <a class="btn btn-sm btn-outline-secondary" href="{% if t.to_volunteers %}{% url 'tournament:mail_volunteers' slug=tournament.slug %}{% else %}{% url 'tournament:mail_compose' slug=tournament.slug %}{% endif %}?template={{ t.pk }}">Use</a>
               {% endif %}
               {% if t.editable %}
                 <a class="btn btn-sm btn-outline-secondary"
@@ -47,7 +46,7 @@
                       class="d-inline"
                       {% if t.volunteer_text %}data-confirm="Reset {{ t.name }} to its default text? Your changes to it are lost." data-confirm-label="Reset to the default text"{% else %}data-confirm="Delete the template {{ t.name }}? This cannot be undone." data-confirm-label="Delete the template"{% endif %} data-confirm-danger>
                   {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                  <button type="submit" class="btn btn-sm btn-outline-danger">{% if t.volunteer_text %}Reset{% else %}Delete{% endif %}</button>
                 </form>
               {% endif %}
             </td>
@@ -56,8 +55,7 @@
       </tbody>
     </table>
   </div>
+  {% else %}<div class="panel-empty">No templates yet.</div>{% endif %}
 </div>
-{% empty %}
-<div class="panel"><div class="panel-empty">No templates yet.</div></div>
 {% endfor %}
 {% endblock %}

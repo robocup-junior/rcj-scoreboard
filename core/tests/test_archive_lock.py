@@ -337,6 +337,7 @@ LOCKED = frozenset(
         "tournament:referee_conflict_reason",
         "tournament:people",
         "tournament:mail_compose",
+        "tournament:mail_volunteers",
         "tournament:mail_template_create",
         "tournament:mail_template_save_as",
         "tournament:mail_template_save_text",

@@ -346,9 +346,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
         "tournament:notification_lookup",
-        "tournament:mail_detail",
         "tournament:mail_sent_log",
-        "tournament:mail_outgoing",
         "tournament:mail_drafts",
         "tournament:mail_draft_delete",
         "tournament:mail_outgoing_action",
@@ -357,13 +355,12 @@ EXPECTED_GATES = {
         "tournament:mail_compose",
         "tournament:mail_recipients",
     },
+    "CapabilityRequiredMixin(MAIL_SEND; has_required_role=ReadsVolunteerMailMixin)": {
+        "tournament:mail_detail",
+        "tournament:mail_outgoing",
+    },
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
-        "tournament:mail_template_create",
-        "tournament:mail_template_save_as",
         "tournament:mail_template_save_text",
-        "tournament:mail_template_delete",
-        "tournament:mail_template_edit",
-        "tournament:mail_template_list",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
         "tournament:applications_remind_drafts",
@@ -516,6 +513,16 @@ EXPECTED_GATES = {
     },
     "RoleRequiredMixin(has_required_role=ApplicationsDecideView)": {
         "tournament:applications_decide"
+    },
+    "RoleRequiredMixin(has_required_role=VolunteerMessageView)": {"tournament:mail_volunteers"},
+    "RoleRequiredMixin(has_required_role=_MailTemplatesMixin)": {
+        "tournament:mail_template_create",
+        "tournament:mail_template_list",
+        "tournament:mail_template_save_as",
+    },
+    "RoleRequiredMixin(has_required_role=_OwnTemplateMixin)": {
+        "tournament:mail_template_delete",
+        "tournament:mail_template_edit",
     },
     "RoleRequiredMixin(has_required_role=OnsiteDeskView)": {"tournament:onsite"},
     "RoleRequiredMixin(has_required_role=_OnsiteMixin)": {

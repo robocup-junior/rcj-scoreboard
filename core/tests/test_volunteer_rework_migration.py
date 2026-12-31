@@ -1,6 +1,7 @@
 """Migrations ``core.0032_volunteer_groups``, ``core.0033_volunteer_profile`` and
 ``core.0034_registration_and_accommodation`` on a database that already has the two-sided approval:
-what becomes of its groups, applications, beds, mail texts and profiles."""
+what becomes of its groups, applications, beds, mail texts (also in ``core.0036_template_topics``)
+and profiles."""
 
 import datetime
 import hashlib
@@ -124,6 +125,8 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     Text.objects.create(tournament=home, purpose="accepted", name="Edited", **edited)
     Text.objects.create(tournament=abroad, purpose="approval_waiting", name="Gone", **edited)
     Text.objects.create(tournament=abroad, purpose="bed_declined", name="No bed", **edited)
+    own = Text.objects.create(tournament=home, name="Role: Helper", **edited)
+    Role.objects.filter(tournament=home, sport="rescue").update(acceptance_template=own)
 
     forward()
 
@@ -164,5 +167,13 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     support = Person.objects.filter(accommodation_support=True)
     assert set(support.values_list("pk", flat=True)) == {changed.pk, half.pk}
     # The standard text goes, so the new one is used; what somebody wrote stays.
+    # 0036: a declined bed and a role's own email are matters of volunteers.
+    topics = dict(MailTemplate.objects.exclude(topic="teams").values_list("name", "topic"))
+    assert topics == {"No bed": "accommodation", "Role: Helper": "applications"}
     texts = MailTemplate.objects.filter(tournament__in=places).values_list("name", "purpose")
-    assert set(texts) == {("Edited", "accepted"), ("Gone", ""), ("No bed", "")}
+    assert set(texts) == {
+        ("Edited", "accepted"),
+        ("Gone", ""),
+        ("No bed", ""),
+        ("Role: Helper", ""),
+    }

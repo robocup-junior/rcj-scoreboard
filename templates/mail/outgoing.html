@@ -5,7 +5,7 @@
 {% block tournament_heading %}Outgoing messages{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_lookup' slug=tournament.slug %}">Why wasn't I notified?</a>
+  {% if not to_volunteers_only %}<a class="btn btn-outline-secondary" href="{% url 'tournament:notification_lookup' slug=tournament.slug %}">Why wasn't I notified?</a>{% endif %}
   {% if "tournament.settings" in nav_caps %}<a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Notification settings</a>{% endif %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
   <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Compose</a>
@@ -15,18 +15,20 @@
 {% if mail_test_mode %}
   <div class="alert alert-warning" id="test-mode-banner">Test mode: sending notifications &amp; emails disabled. Rows below that say &ldquo;would have been sent (test mode)&rdquo; were only recorded.</div>
 {% endif %}
-{% if notifications_off %}
+{% if notifications_off and not to_volunteers_only %}
   <div class="alert alert-info">Notifications are switched off, so reminders and change notices are not listed as coming. Composed messages are.</div>
 {% endif %}
 
 <div class="panel mb-3">
   <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end" id="outgoing-filters">
+    {% if not to_volunteers_only %}
     <div><label class="form-label">Team</label>
       {% picklist "team" pick.teams selected=selected.team popover="Teams" noun="teams selected" id="f-team" %}</div>
     <div><label class="form-label">League</label>
       {% picklist "league" pick.leagues selected=selected.league popover="Leagues" noun="leagues selected" id="f-league" %}</div>
     <div><label class="form-label">Calendar item category</label>
       {% picklist "category" pick.categories selected=selected.category popover="Calendar item categories" noun="categories selected" id="f-category" %}</div>
+    {% endif %}
     <div><label class="form-label">Message type</label>
       {% picklist "type" pick.types selected=selected.type popover="Message types" noun="types selected" id="f-type" %}</div>
     <div><label class="form-label">Status</label>

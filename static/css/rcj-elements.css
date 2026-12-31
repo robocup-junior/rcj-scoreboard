@@ -671,3 +671,11 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   cursor: pointer;
 }
 .side-logout-button:hover { background: var(--hover, rgba(0, 0, 0, 0.04)); }
+
+/* Message templates: the tables of every purpose have the same column widths. */
+@media (min-width: 761px) {
+  .template-table { table-layout: fixed; }
+  .template-table .col-name { width: 24%; }
+  .template-table .col-from { width: 20%; }
+  .template-table .col-actions { width: 196px; }
+}

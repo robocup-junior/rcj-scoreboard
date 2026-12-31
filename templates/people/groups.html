@@ -61,6 +61,7 @@
       <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
       <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
     </div>
+    <button type="submit" class="btn btn-field btn-outline-secondary" formaction="{% url 'tournament:mail_volunteers' slug=tournament.slug %}">Write an email</button>
     <div class="bulk-pair">
       <div class="bulk-field">{% picklist "give_role" role_choices selected=give_role single=True submit=False empty="Pick a role" label="Role for the ticked volunteers" id="give-role" %}</div>
       <button type="submit" class="btn btn-field btn-primary" name="action" value="give">Give role and save</button>

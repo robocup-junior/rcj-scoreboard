@@ -28,5 +28,5 @@
   </tbody>
 </table>
 </div>
-<p class="small mt-3 mb-0">{% if check_in_roles %}These roles of your own check volunteers in: {{ check_in_roles|join:", " }}.{% else %}A role of your own can check volunteers in: tick “Can check volunteers in” on the role.{% endif %}</p>
+<p class="small mt-3 mb-0">{% if check_in_roles %}These roles of your own check volunteers in: {{ check_in_roles|join:", " }}.{% else %}A role of your own can check volunteers in: tick “Can check volunteers in” on the role.{% endif %} {% if email_roles %}These email volunteers: {{ email_roles|join:", " }}.{% else %}To let one email the accepted volunteers, tick “Can email volunteers”.{% endif %}</p>
 {% endblock %}

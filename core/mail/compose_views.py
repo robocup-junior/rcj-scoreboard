@@ -21,11 +21,12 @@ from core.i18n import content
 from core.ids import parse_pk
 from core.mail.group_message import GroupMessage
 from core.mail.html_text import html_to_text
+from core.mail.template_access import TemplateAccess, topic_of
 from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
 from core.mail.views import (
+    ReadsVolunteerMailMixin,
     _MailScopeMixin,
     _report_compose_result,
-    _template_pool,
     send_outbound_email,
     template_groups,
 )
@@ -279,7 +280,8 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         template_id = request.GET.get("template")
         if not template_id:
             return {}
-        template = _template_pool(self.tournament).filter(pk=template_id).first()
+        access = TemplateAccess(request.user, self.tournament, self.staff)
+        template = next((t for t in access.visible() if str(t.pk) == template_id), None)
         if template is None:
             return {}
         return {
@@ -298,7 +300,9 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         initial = initial if initial is not None else {}
         if not self.tournament.is_archived:
             ensure_mail_texts(self.tournament)  # the saved texts are always in the picker
-        groups = template_groups(self.tournament, purposes=DEFAULTS)
+        access = TemplateAccess(self.request.user, self.tournament, self.staff)
+        usable = [t for t in access.visible() if topic_of(t) == MailTemplate.Topic.TEAMS]
+        groups = template_groups(self.tournament, usable=usable, purposes=DEFAULTS)
         rule = {
             "audience": initial.get("audience") or {},
             "handin": initial.get("handin") or "any",
@@ -772,7 +776,7 @@ class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):
         )
 
 
-class MailDetailView(_MailScopeMixin, DetailView):
+class MailDetailView(ReadsVolunteerMailMixin, DetailView):
     """One email's rendered ``html_body``/``plain_body`` + its event log."""
 
     model = OutboundEmail
@@ -780,4 +784,4 @@ class MailDetailView(_MailScopeMixin, DetailView):
     context_object_name = "email"
 
     def get_queryset(self):
-        return self.detail_emails().select_related("team")
+        return self.readable_emails().select_related("team")

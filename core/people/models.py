@@ -126,6 +126,13 @@ class Role(models.Model):
         help_text="Whoever has this role opens the page Check-in, checks volunteers in and gives "
         "them their food vouchers. They see no contact details.",
     )
+    emails_volunteers = models.BooleanField(
+        "Can email volunteers",
+        default=False,
+        db_default=False,
+        help_text="Whoever has this role writes to every accepted volunteer on the page Email "
+        "volunteers. Only the organizers and the LOC can give someone a role with this ticked.",
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
@@ -180,8 +187,9 @@ class Role(models.Model):
                 errors["permission"] = "Unknown permission set."
             elif permission.sport != self.sport:
                 errors["permission"] = "The permission set belongs to another sport."
-        if self.checks_in and (self.permission or self.is_referee):
-            errors["checks_in"] = "Only a tournament's own roles can be given this."
+        for right in ("checks_in", "emails_volunteers"):
+            if getattr(self, right) and (self.permission or self.is_referee):
+                errors[right] = "Only a tournament's own roles can be given this."
         if self.is_referee and self.sport != Sport.SOCCER:
             errors["is_referee"] = "Only soccer roles can be referee roles."
         if errors:
@@ -986,11 +994,3 @@ class ApplicationMarker(models.Model):
 def in_discipline(queryset, sport: str):
     """People who help with ``sport`` (their primary ``league_type`` or any listed one)."""
     return queryset.filter(models.Q(league_type=sport) | models.Q(disciplines__contains=sport))
-
-
-def in_leagues(queryset, leagues):
-    """A league's people: who holds one of its roles, and its referees."""
-    return queryset.filter(
-        models.Q(assignments__role__league__in=leagues)
-        | models.Q(referee__league_eligibilities__league__in=leagues)
-    )

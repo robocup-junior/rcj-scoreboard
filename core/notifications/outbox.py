@@ -33,7 +33,7 @@ from django.utils.dateparse import parse_datetime
 
 from core.activity.audit import log_change, updated_changes
 from core.mail.group_message import GroupMessage
-from core.mail.models import TEST_MODE_REASON, Mailing
+from core.mail.models import TEST_MODE_REASON, Mailing, MailTemplate
 from core.mail.views import send_outbound_email
 from core.models import (
     NotificationOptIn,
@@ -199,6 +199,11 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
     )
     if tournament.is_archived:
         return "Tournament archived."
+    if MailTemplate.Purpose.VOLUNTEER_MESSAGE in delivery.types:
+        # Circular: the volunteers' mail code reads this package through core.mail.
+        from core.people.messages import drop_reason
+
+        return drop_reason(delivery)
     if delivery.kind == Kind.ARCHIVE_PROMPT:
         if not tournament.memberships.filter(
             user__is_active=True, user__email__iexact=delivery.to_email, role="host"

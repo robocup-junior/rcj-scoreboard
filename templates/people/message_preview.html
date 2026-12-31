@@ -1,0 +1,37 @@
+{% extends "tournament/_base_tournament.html" %}
+{# The email of Email volunteers before it is sent. Needs form, people (who gets it), sample (the first one's email), empty_values, not_told (how many were not told yet that they are accepted) closed (the one person was not accepted or withdrew), notice_open (nobody told them yet) and failed (set when it did not reach these people). #}
+
+{% block title %}Check the email · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block tournament_heading %}Check the email{% endblock %}
+
+{% block tournament_content %}
+<div class="panel">
+  <div class="panel-body">
+    {% if failed %}
+    <div class="alert alert-danger" role="alert">The email was not sent to {% for person in failed %}{{ person.full_name }}{% if not forloop.last %}, {% endif %}{% endfor %}. Send it to them again below; nobody else gets it twice.</div>
+    {% endif %}
+    {% if not_told %}
+    <div class="alert alert-warning">{{ not_told }} of these volunteers {{ not_told|pluralize:"does,do" }} not know yet that they are accepted: the acceptance email has not been sent. Don't mention it in this email.</div>
+    {% endif %}
+    {% if closed %}<div class="alert alert-warning">{{ people.0.full_name }}: {{ people.0.standing|lower }}.{% if notice_open %} The email that says so has not been sent yet.{% endif %}</div>{% endif %}
+    {% for words, count in empty_values %}
+    <div class="alert alert-warning">The email names {{ words }}, and {{ count }} of these volunteers {{ count|pluralize:"has,have" }} none. That spot stays empty for them.</div>
+    {% endfor %}
+    <p>This is the email {{ people.0.full_name }} gets{% if people|length > 1 %}; everyone else gets their own details{% endif %}:</p>
+    <div class="email-sample mb-3"><p><strong>{{ sample.subject }}</strong></p>{{ sample.html_body|safe }}</div>
+    <details class="mb-3"{% if people|length < 11 %} open{% endif %}>
+      <summary>Goes to {{ people|length }} volunteer{{ people|length|pluralize }}</summary>
+      <ul class="mt-2 mb-0">{% for person in people %}<li>{{ person.full_name }} <span class="text-muted">{{ person.standing }}</span></li>{% endfor %}</ul>
+    </details>
+    <form method="post">
+      {% csrf_token %}
+      {% for person in people %}<input type="hidden" name="to" value="{{ person.pk }}">{% endfor %}
+      <input type="hidden" name="key" value="{{ form.cleaned_data.key }}">
+      <input type="hidden" name="subject" value="{{ form.cleaned_data.subject }}">
+      <textarea name="html_body" hidden>{{ form.cleaned_data.html_body }}</textarea>
+      <button type="submit" class="btn btn-primary" name="step" value="send" data-submit-once>Send to {{ people|length }} volunteer{{ people|length|pluralize }}</button>
+      <button type="submit" class="btn btn-outline-secondary" name="step" value="edit">Back to edit</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

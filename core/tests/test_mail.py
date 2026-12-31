@@ -496,16 +496,15 @@ def test_a_committee_mails_only_its_own_sports_teams_and_keeps_mail_of_deleted_t
     # Another sport's committee never gains it, and manages the templates; hosts see all.
     client.force_login(_committee(t, "soccer.committee"))
     assert b"To rescue" not in client.get(_sent_log_url(t)).content
-    template = MailTemplateFactory(tournament=t, name="Old Name")
+    template = MailTemplateFactory(tournament=t, name="Old Name", owner="soccer")
     assert client.get(_template_list_url(t)).status_code == 200
-    created = client.post(
-        _template_create_url(t), {"name": "New", "subject": "S", "html_body": "<p>x</p>"}
-    )
+    values = {"topic": "teams", "subject": "S", "html_body": "<p>x</p>"}
+    created = client.post(_template_create_url(t), {"name": "New", **values})
     assert created.status_code == 302
-    assert MailTemplate.objects.filter(tournament=t, name="New").exists()
+    assert MailTemplate.objects.get(tournament=t, name="New").owner == "soccer"
     edited = client.post(
         _template_edit_url(t, template),
-        {"name": "Renamed", "subject": "S", "html_body": "<p>x</p>"},
+        {"name": "Renamed", **values},
     )
     assert edited.status_code == 302
     assert client.post(_template_delete_url(t, template)).status_code == 302

@@ -38,6 +38,7 @@ import re
 import secrets
 import smtplib
 from contextlib import suppress
+from functools import cached_property
 
 from django.conf import settings
 from django.contrib import messages
@@ -231,32 +232,23 @@ def _append_open_pixel(html_body: str, request, tracking_token: str) -> str:
     return html_body + f'\n<img src="{pixel_url}" width="1" height="1" alt="" style="display:none">'
 
 
-def _template_pool(tournament):
-    """Every template usable by ``tournament``: its own rows plus every
-    system (``tournament=None``) row."""
-    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
-
-
-def template_groups(tournament, *, purposes=None) -> list[dict]:
-    """The two groups of the compose picker and the template list (ML-002): the message
+def template_groups(tournament, *, usable, purposes=None) -> list[dict]:
+    """The two groups of the compose picker (ML-002), out of the templates ``usable``: the message
     templates the app uses (one per purpose), and the other message templates (the
     tournament's own, then the built-in ones). Each group is
     ``{"key", "label", "templates"}``; empty groups are left out, so a picker never shows a
     heading with nothing under it. ``purposes`` keeps only the saved texts of those purposes."""
-    pool = _template_pool(tournament)
     order = {purpose: i for i, purpose in enumerate(MailTemplate.Purpose.values)}
-    saved = pool.filter(tournament=tournament).exclude(purpose="")
-    if purposes is not None:
-        saved = saved.filter(purpose__in=purposes)
-    saved = sorted(saved, key=lambda t: order.get(t.purpose, len(order)))
+    saved = [t for t in usable if t.purpose and (purposes is None or t.purpose in purposes)]
+    saved.sort(key=lambda t: order.get(t.purpose, len(order)))
     groups = [
         {"key": "app", "label": "Message templates the app uses", "templates": saved},
         {
             "key": "other",
             "label": "Other message templates",
             "templates": [
-                *pool.filter(tournament=tournament, purpose="").select_related("created_by"),
-                *pool.filter(tournament__isnull=True),
+                *(t for t in usable if t.tournament_id and not t.purpose),
+                *(t for t in usable if not t.tournament_id),
             ],
         },
     ]
@@ -335,6 +327,45 @@ class _MailScopeMixin(CapabilityRequiredMixin):
     def detail_emails(self):
         """Use the same recipient boundary for the table, details and row actions."""
         return self.mail_emails()
+
+    @cached_property
+    def loc(self) -> bool:
+        from core.people.approvers import on_loc  # Circular: it imports the volunteers' mail code.
+
+        return on_loc(self.request.user, self.tournament)
+
+    def volunteer_emails(self):
+        """The emails to volunteers that Outgoing messages lists beside :meth:`detail_emails`: all
+        of them for the LOC, and for a league committee the automatic ones to the volunteers it may
+        write to. The committee sees that they went out and not what they say, which can be about a
+        bed or a visa."""
+        from core.people.messages import committee_sports, reachable
+
+        emails = OutboundEmail.objects.filter(
+            tournament=self.tournament, kind=OutboundEmail.Kind.VOLUNTEER, person__isnull=False
+        )
+        if self.loc:
+            return emails
+        if self.staff.everything or not committee_sports(self.staff):
+            return emails.none()
+        people = [p.pk for p in reachable(self.request.user, self.tournament, self.staff)]
+        by_hand = Q(types__has_tag=MailTemplate.Purpose.VOLUNTEER_MESSAGE)
+        return emails.filter(person__in=people).exclude(by_hand)
+
+
+class ReadsVolunteerMailMixin(_MailScopeMixin):
+    """Outgoing messages and one message, to read: open to the LOC too, without ``mail.send``."""
+
+    def has_required_role(self, user, tournament) -> bool:
+        return super().has_required_role(user, tournament) or self.loc
+
+    def readable_emails(self):
+        """The emails they may open."""
+        emails = self.detail_emails()
+        if not self.loc:
+            return emails
+        seen = Q(pk__in=emails.values("pk")) | Q(pk__in=self.volunteer_emails().values("pk"))
+        return OutboundEmail.objects.filter(seen)
 
 
 # ---------------------------------------------------------------------------
