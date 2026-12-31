@@ -42,7 +42,6 @@ def items(ctx: TodoContext) -> list[TodoItem]:
         or not tournament.start_date <= now.date() <= tournament.end_date
         or ctx.user is None
         or Cap.SCREENS_MANAGE not in ctx.staff.caps()
-        or not ctx.rules.on(STEP)
     ):
         return []
     dead_after = ctx.rules.after(STEP)

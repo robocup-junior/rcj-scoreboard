@@ -7,7 +7,8 @@ A row of the league wins over its sport's, the tournament's and the site's (a ro
 tournament); without any row the default in the code counts.
 
 A new kind is one :class:`TodoKind` in a ``KINDS`` tuple of the module that builds the to-do,
-and that module's name in :data:`MODULES`. The settings pages (``core.views.todo_settings``)
+and that module's name in :data:`MODULES`. The to-do list leaves out what is off
+(``core.setup.todo.TodoContext.shows``); a number is read where the item is built. The settings pages (``core.views.todo_settings``)
 follow from it.
 """
 
