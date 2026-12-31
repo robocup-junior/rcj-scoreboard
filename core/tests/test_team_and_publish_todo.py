@@ -9,6 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from core.audience import empty
 from core.models import (
     ReminderRule,
     StageEntry,
@@ -220,6 +221,17 @@ def test_calendar_items_that_start_soon_and_are_not_published(tournament, league
     opening.updated_at += dt.timedelta(seconds=5)
     TeamEvent.objects.filter(pk=opening.pk).update(updated_at=opening.updated_at)
     assert found()
+
+    # Called off after it was published: people still see it until that is published, too. An item
+    # for named people is on no calendar, so the link does not point at it.
+    briefing = TeamEvent.objects.get(name="Soccer briefing")
+    briefing.status = TeamEvent.Status.CANCELLED
+    briefing.save()
+    TodoDismissal.objects.all().delete()
+    event("Interview", 1, audience={**empty(), "people": [host.pk]})
+    [item] = found()
+    assert item.title.startswith("Publish 3 calendar items")
+    assert item.url.endswith(f"focus=event%3A{briefing.pk}")
 
 
 def test_the_settings_switch_each_of_them_off(tournament, league):
