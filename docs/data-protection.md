@@ -40,6 +40,17 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     contacts it cleared.
   - **Audit log:** the values are masked (`[redacted]`); the log shows only that they were
     set, changed or cleared, and who cleared them on archive.
+- **Results that the site refused** (2026-12-31, to be confirmed by the owner). When the referee
+  app sends a result that cannot be saved, the site keeps it (`KeptResult`), so that it is not only
+  on the referee's phone.
+  - *What is kept:* the score, the referee's comment (free text, which may name people) and the
+    teams it is about, which teams confirmed the result, the account that sent it, the phone's time
+    when the app sends it, the time it came, why it was refused, and who decided on it and when.
+  - *Who sees it:* organizers and the Soccer committee, on the match page and in the audit log. Not
+    the match's referees, not teams, not the public. It is not in the tournament download.
+  - *How long:* as the referee's comment on a match: archiving deletes neither, whatever the site
+    switch says. Both go with the match or the tournament, and the audit log keeps their text.
+    Deleting the referee's account keeps the result without the account.
 - **Team contact and mentor emails stay readable in the audit log** (organizer-only). Decided
   2026-10-29: it must be possible to trace, for example, why someone was not notified.
 - **Team documents keep every version and every replaced file** (Documents, C-MAT-1). Decided

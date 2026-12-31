@@ -64,6 +64,7 @@ LEFT_OUT = {
     "soccer.ScheduleTemplate": PLANNING,
     "soccer.MatchCapabilityToken": TOKEN,
     "soccer.ResultSubmission": "referee app request log behind a secret match link",
+    "soccer.KeptResult": "results the site refused, with the referee's comment; the official result is exported",
     "soccer.LiveEvent": "what phones and controllers reported during a match; the result is exported",
     "soccer.ControllerUpdate": "raw controller updates; a confirmed final is exported as the result",
     "soccer.LiveFeedToken": "controller credentials (secret hashes); minted again for a tournament",

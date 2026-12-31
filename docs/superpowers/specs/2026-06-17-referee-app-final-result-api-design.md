@@ -295,6 +295,30 @@ too thin for the app):
 - `422` `{ok: false, reason: "invalid", errors: {...}}` on bad payload.
 - `401` on missing/invalid/expired/revoked token or revoked Editor membership.
 - `409` `{ok: false, reason: "idempotency_key_reused"}` (see step 2).
+- `409` `{ok: false, reason: "consumed", current: {...}}` when the link was already used for a
+  result and the key is new.
+- `423` `{ok: false, reason: "archived"}`, `429` `{ok: false, reason: "rate_limited"}`.
+
+**Kept refusals (2026-12-31).** A refused result does not stay on the phone alone. The server
+keeps it (§5.3) and adds `"kept": true` to the refusal. The status and the `reason` do not change:
+older app versions stop resending on `409` and would go on retrying on a `202`. Kept are
+well-formed submissions of a genuine link that were refused with `terminal`, `conflict`,
+`consumed`, `invalid` because of the match (a knockout draw, a cancelled or forfeited match), or
+`unauthorized` because the link had expired but still takes live events (until the end of the
+tournament's day it was made on). Every kept refusal has `current`, also the `401` and the `422`,
+so the app can show both scores:
+
+```json
+{"ok": false, "reason": "unauthorized", "kept": true,
+ "current": {"status": "completed", "home_goals": 2, "away_goals": 1, "version": 7}}
+```
+
+Without `kept`, nothing was kept, and a `401` or `422` has no `current`: a revoked link, a person
+who lost the right to enter the result, an archived tournament, a malformed body, a key that was
+used with other scores or for a saved result, or more than 20 refused results from one link. A
+retry with the same key adds no second row and gets the same answer. A corrected result needs a
+new key. It then replaces the earlier one of the same link as the one the committee is asked
+about; if it is accepted, nobody is asked.
 
 ### 4.2a Live events: `POST /api/v1/soccer/match/events/`, WebSocket `/api/v1/soccer/match/live/`
 
@@ -381,6 +405,23 @@ own-write replay) — there is no "pending" state, because the recognize-our-own
 rule in §4.2 reconstructs the success after a crash rather than relying on a durable
 pending claim. A row therefore always records a real, applied result.
 
+### 5.3 `KeptResult` (2026-12-31)
+
+A refused submission (§4.2, Kept refusals): match, link, who sent it, the teams the match had,
+goals, comment and the teams it is about, confirmations, `device_submitted_at`, `received_at`, the
+key, why it was refused, its state, and who decided it and when. It is written in a transaction of
+its own after the refused write, so it survives that one's rollback. Unique per link and key.
+`actual_modules` is not kept.
+
+- `waiting`: the newest of its link. It is a to-do for the Soccer committee while the match has no
+  result or another score. On the match page they use it as the result or keep the saved one.
+- `earlier`: the same link sent another result later.
+- `same`: equal to the official score when it came. Nobody is asked.
+- `used`, `set_aside`: decided.
+
+Deleting the match deletes its kept results; the audit log keeps what they said. Deleting the
+referee's account deletes the link but not the kept result.
+
 ## 6. Reliability story
 
 - **Outbox (app side).** On FullTime the app enqueues the final with a stable
@@ -389,8 +430,8 @@ pending claim. A row therefore always records a real, applied result.
 - **CAS ≠ idempotency.** `version` guards against *stale* overwrites;
   `ResultSubmission` guards against *re-applying* a success. Both are needed.
 - **Late final vs. manual Host entry.** Host-by-hand completion wins. The app's
-  late write hits a terminal `409`, parks as a conflict for human review, and
-  never clobbers. This is the deliberate, safe failure mode.
+  late write hits a terminal `409`, parks as a conflict for human review, is kept for the
+  committee (§5.3), and never clobbers. This is the deliberate, safe failure mode.
 - **Single-use token.** `consumed_at` makes a token good for one official result;
   unused tokens lapse at `expires_at`. A replay of *that same* submission still
   succeeds via the idempotency record.

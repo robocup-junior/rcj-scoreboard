@@ -113,6 +113,7 @@ WRITERS: dict[str, str] = {
     "soccer.MatchNoteReview": "soccer:match_note_review",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
+    "soccer.KeptResult": "soccer_api:match_result",  # decided on soccer:match_kept_result
     "soccer.LiveEvent": "soccer_api:match_events",
     "soccer.LiveState": "soccer_api:match_events",
     "soccer.ControllerUpdate": "live_api:events",

@@ -36,4 +36,5 @@ def make_submit(client, match, minted):
             HTTP_AUTHORIZATION=f"Bearer {minted[1]}",
         )
 
+    send.client = client
     return send
