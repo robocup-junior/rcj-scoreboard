@@ -78,7 +78,7 @@ def holds(
     ``user_ids`` / ``referee_ids`` on them; ``everything``: all of them. A referee with an
     account counts for that account too. Matches come first, each kind in its model's order."""
     from rescue.models import RescueRun
-    from rescue.rules.service import time_limit
+    from rescue.rules.service import time_limits
     from soccer.models import Match, MatchReferee
     from soccer.schedule.timing import match_finish_expression
 
@@ -157,13 +157,11 @@ def holds(
             Q(field_id__in=locations) | Q(team_id__in=teams) | Q(people__user_id__in=users)
         ).distinct()
     # A run's length comes from its round or its stage's rule set (a JSON graph), so its end is
-    # worked out here, once per stage, not in SQL.
-    runs = runs.select_related("team", "round", "field").prefetch_related("people")
-    limits: dict[int, int | None] = {}
+    # worked out here, in one query for all the stages, not in SQL.
+    runs = list(runs.select_related("team", "round", "field").prefetch_related("people"))
+    limits = time_limits({run.stage_id for run in runs if run.round_id is None})
     for run in runs:
-        if run.stage_id not in limits:
-            limits[run.stage_id] = time_limit(run.stage_id)
-        run_end = run.start_time + run.length_with(limits[run.stage_id])
+        run_end = run.start_time + run.length_with(limits.get(run.stage_id))
         if start is not None and run_end <= start:
             continue
         team = run.team.name if run.team_id else "no team"

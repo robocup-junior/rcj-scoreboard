@@ -43,6 +43,13 @@ def _availability_bounds(tournament) -> tuple[datetime.datetime, datetime.dateti
     return start, end
 
 
+def within_hours(windows, start: datetime.datetime, end: datetime.datetime) -> bool:
+    """Whether one of the person's windows (``(starts_at, ends_at)`` pairs) holds all of
+    ``start``-``end``: the rule of a referee's assigned matches (``core.referees.csv_import``) and
+    of the volunteers' duties to-do (``core.people.duty_todo``)."""
+    return any(w_start <= start and w_end >= end for w_start, w_end in windows)
+
+
 def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
     """Raise ``ValidationError`` unless the window overlaps the days volunteers can help."""
     window_start, window_end = _availability_bounds(tournament)
