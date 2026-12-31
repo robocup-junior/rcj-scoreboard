@@ -57,8 +57,7 @@ def test_the_most_specific_row_counts(tournament, league, django_assert_num_quer
 def test_a_site_to_do_ignores_tournaments_and_reminders_ignore_to_dos(tournament):
     ReminderRule.objects.filter(tournament=tournament).delete()
     _set(tournament, "t_mail", {"limit": 9})
-    _set(tournament, "")  # the calendar's wildcard: no reminders
-    ReminderRule.objects.filter(category="todo.").update(category="")
+    ReminderRule.objects.create(tournament=tournament)  # the calendar's wildcard: no reminders
     rules = TodoRules.load(tournament)
     assert rules.limit("t_mail") == 5
     assert rules.on("t_contact")

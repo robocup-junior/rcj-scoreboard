@@ -9,7 +9,7 @@ day (``core.calendar.hours``), and a day without hours gives no item.
 
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 
 from django.urls import reverse
 
@@ -18,9 +18,19 @@ from core.publish.bar import ago
 from core.roles import Cap
 from core.scopes import ScreenScope
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo_rules import TodoKind
 
-#: Three reloads of the slowest page.
-DEAD_AFTER = timedelta(minutes=3)
+STEP = "dead_screen"
+KINDS = (
+    TodoKind(
+        STEP,
+        "A TV at the venue shows nothing any more",
+        after_s=180,  # three reloads of the slowest page
+        lowest=120,
+        highest=3600,
+        unit="its last sign of life",
+    ),
+)
 
 
 def items(ctx: TodoContext) -> list[TodoItem]:
@@ -32,13 +42,15 @@ def items(ctx: TodoContext) -> list[TodoItem]:
         or not tournament.start_date <= now.date() <= tournament.end_date
         or ctx.user is None
         or Cap.SCREENS_MANAGE not in ctx.staff.caps()
+        or not ctx.rules.on(STEP)
     ):
         return []
+    dead_after = ctx.rules.after(STEP)
     leagues = [lg for lg in ctx.leagues if Cap.SCREENS_MANAGE in ctx.staff.caps(lg)]
     dead = list(
         ScreenScope(tournament, leagues).screens.filter(
             last_seen_at__gte=datetime.combine(now.date(), time.min, tzinfo=ctx.tz),
-            last_seen_at__lt=now - DEAD_AFTER,
+            last_seen_at__lt=now - dead_after,
         )
     )
     if not dead or not _open(tournament, now):
@@ -50,7 +62,7 @@ def items(ctx: TodoContext) -> list[TodoItem]:
             league=None,
             stage=None,
             phase=PHASE_SETUP,
-            step="dead_screen",
+            step=STEP,
             title=f"Check the TV {screen.name}",
             hint=(
                 f"It last loaded its page {ago(now - screen.last_seen_at)}. "
@@ -60,7 +72,7 @@ def items(ctx: TodoContext) -> list[TodoItem]:
             cap=None,
             required=True,
             during_event=True,
-            due=screen.last_seen_at + DEAD_AFTER,
+            due=screen.last_seen_at + dead_after,
             done=False,
             # With the time: a dismissed item comes back when the TV goes dead again.
             covers=(f"screens:u{ctx.user.pk}:{screen.pk}:{screen.last_seen_at.timestamp():.0f}",),
