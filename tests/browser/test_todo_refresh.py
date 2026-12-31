@@ -13,6 +13,18 @@ from tests.browser.conftest import assert_no_console_errors, sign_in
 pytestmark = [pytest.mark.browser, pytest.mark.django_db(transaction=True)]
 
 
+def _until(page, is_true):
+    """Lets half a minute pass, and then waits for the real answer: moving the clock again would
+    cut off a request that is on its way."""
+    for _ in range(3):
+        page.clock.run_for(31_000)
+        for _ in range(25):
+            page.wait_for_timeout(200)
+            if is_true():
+                return
+    raise AssertionError("the page did not change")
+
+
 def test_a_drop_out_appears_and_goes_without_a_reload(
     page, context, live_server, public_tournament, stage, host
 ):
@@ -29,19 +41,19 @@ def test_a_drop_out_appears_and_goes_without_a_reload(
     link = page.locator("#needs a").last
     link.focus()
     live(match, silent=dt.timedelta(seconds=90))
-    page.clock.run_for(31_000)
-    page.wait_for_timeout(500)
+    dashboard = page.url
+    with page.expect_response(lambda r: r.url == dashboard):  # it has the new to-dos
+        page.clock.run_for(31_000)
+    page.wait_for_timeout(300)
     expect(item).to_have_count(0)
     expect(link).to_be_focused()
     link.blur()
-    page.clock.run_for(31_000)
-    expect(item).to_have_count(1)
+    _until(page, lambda: item.count() == 1)
     folded = page.locator("#todo-all")
     assert not folded.evaluate("(card) => card.open")
 
     live(match)
-    page.clock.run_for(31_000)
-    expect(item).to_have_count(0)
+    _until(page, lambda: item.count() == 0)
 
     # The filter replaces the dashboard with its script; still only one of them asks.
     switch = page.get_by_label("Show tournament-wide to-dos")
@@ -52,7 +64,6 @@ def test_a_drop_out_appears_and_goes_without_a_reload(
     page.wait_for_timeout(500)  # the script starts again, and an open question is answered
     asked = []
     page.on("request", lambda r: "live-dropouts" in r.url and asked.append(r.url))
-    page.clock.run_for(31_000)
-    page.wait_for_timeout(300)
+    _until(page, lambda: asked)
     assert len(asked) == 1
     assert_no_console_errors(page)
