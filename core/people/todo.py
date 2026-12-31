@@ -112,7 +112,7 @@ KINDS = (
     ),
     TodoKind(
         "volunteer_held",
-        "A held application waits for the other side",
+        "A held application waits for a confirmation",
         VOLUNTEERS,
         due="its hold ends",
     ),

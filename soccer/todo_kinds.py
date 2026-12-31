@@ -6,7 +6,7 @@ from soccer.schedule import warnings as registry
 
 KINDS = (
     TodoKind("inspection", "Set the inspection points", TEAMS, due="the first day"),
-    TodoKind("surplus_robots", "Robots above the robots per team", TEAMS, due="the first day"),
+    TodoKind("surplus_robots", "A team has more robots than allowed", TEAMS, due="the first day"),
     TodoKind("plan", "Plan the stages", FIXTURES, due="the first day"),
     TodoKind("add_teams", "Add teams to a stage", FIXTURES, due="its first match"),
     TodoKind(
@@ -81,7 +81,11 @@ KINDS = (
         help="When the last stage is over.",
     ),
     TodoKind(
-        "referees", "No referees with availability", REFEREES, whole=True, due="the first day"
+        "referees",
+        "No referee has entered when they are available",
+        REFEREES,
+        whole=True,
+        due="the first day",
     ),
     TodoKind(
         "referee_conflict",
