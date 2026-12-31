@@ -39,7 +39,7 @@ class TodoKind:
     before: int | None = None  # minutes before the match, the deadline or the end
     after_s: int | None = None  # seconds after something happened
     limit: int | None = None
-    #: The smallest and largest number that may be set, in the unit of the default.
+    #: The smallest (0: at once) and largest number that may be set, in the unit of the default.
     lowest: int = 1
     highest: int = 60 * 24 * 60
     #: What the number is about: "the match" (before), "the last update" (after), "failed

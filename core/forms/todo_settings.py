@@ -26,6 +26,8 @@ def _units(kind):
 
 def _split(number: int, units) -> tuple[int, str]:
     """``(4, "hours")`` for 240 minutes: the largest unit that needs no fraction."""
+    if number == 0:
+        return 0, units[0][0]
     name, size = next(u for u in reversed(units) if number % u[1] == 0)
     return number // size, name
 
@@ -69,7 +71,7 @@ class TodoSettingsForm(forms.Form):
             units = _units(kind)
             number, unit = _split(now.number, units) if units else (now.number, "")
             self.fields[f"n_{kind.step}"] = forms.IntegerField(
-                label=kind.label, initial=number, min_value=1, required=False
+                label=kind.label, initial=number, min_value=0, required=False
             )
             if units:
                 self.fields[f"u_{kind.step}"] = forms.ChoiceField(
