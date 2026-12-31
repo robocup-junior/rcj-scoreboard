@@ -35,8 +35,8 @@ PROVIDERS = (
 
 @dataclass(frozen=True)
 class SiteTask:
-    #: Stable across page loads; the acknowledgement is stored under the keys in ``covers``.
-    key: str
+    #: Its kind (``TodoKind.step``): its settings, and the start of every key.
+    step: str
     #: One line: what is wrong.
     title: str
     #: One line: what to do.
@@ -49,8 +49,15 @@ class SiteTask:
     level: str = "warn"
     #: One key per case: the item is acknowledged while every one of them is. Empty: ``key``.
     covers: tuple[str, ...] = ()
+    #: Which one of its kind, when there can be several (a disk, a tournament).
+    case: str = ""
     acked_by: str = field(default="", compare=False)
     acked_at: datetime | None = field(default=None, compare=False)
+
+    @property
+    def key(self) -> str:
+        """Stable across page loads; the acknowledgement is stored under ``keys``."""
+        return f"{self.step}:{self.case}" if self.case else self.step
 
     @property
     def keys(self) -> tuple[str, ...]:

@@ -5,17 +5,24 @@ from __future__ import annotations
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import SITE, TodoKind
 from core.site_tasks import SiteTask
 
 ARCHIVED = "archived_personal_data"
 QUESTION = "orphan_question"
 
 KINDS = (
-    TodoKind(ARCHIVED, "Archived tournaments that still hold personal data", site=True),
+    TodoKind(
+        ARCHIVED,
+        "Archived tournaments that still hold personal data",
+        SITE,
+        help="As soon as an archived tournament holds data that deleting on archiving removes.",
+        site=True,
+    ),
     TodoKind(
         QUESTION,
         "Questions without a tournament waiting for an answer",
+        SITE,
         after_s=3600,
         lowest=60,
         highest=86400,
@@ -40,7 +47,8 @@ def _archived_items() -> list[SiteTask]:
             continue
         items.append(
             SiteTask(
-                key=f"{ARCHIVED}:{tournament.pk}",
+                step="archived_personal_data",
+                case=str(tournament.pk),
                 title=f"{tournament.name} is archived but still holds personal data.",
                 action=f"Delete {kept.listing()} on its Archive page.",
                 url=reverse("tournament:archive", kwargs={"slug": tournament.slug}),
@@ -66,7 +74,7 @@ def _question_item(now, rules) -> list[SiteTask]:
     minutes = int(limit.total_seconds() // 60)
     return [
         SiteTask(
-            key=QUESTION,
+            step="orphan_question",
             title=(
                 f"{count} question{pluralize(count)} without a tournament"
                 f" {pluralize(count, 'has,have')} waited over {minutes} minutes for an answer."

@@ -13,22 +13,42 @@ from django.urls import reverse
 from core.models import NotifierStatus, OutboundEmail, SiteSettings, Tournament
 from core.models.hours import tournament_tz
 from core.notifications.models import base_url_missing_in_production
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import SITE, TodoKind
 from core.site_tasks import SiteTask
 
+#: Why an alarm about the whole site (messages, mail server, backups, disk) cannot be switched
+#: off: acknowledging it says someone is on it, but nobody may hide it for good.
+ALWAYS = "Site admins must see it until it is fixed."
+
 KINDS = (
-    TodoKind("messages_stopped", "Messages are not going out", site=True, urgent=True),
+    TodoKind(
+        "messages_stopped",
+        "Messages are not going out",
+        SITE,
+        help="As soon as the scheduler stops, planning fails or the site's address is missing.",
+        site=True,
+        urgent=True,
+        always=ALWAYS,
+    ),
     TodoKind(
         "mail_refused",
         "The mail server refuses messages",
+        SITE,
         limit=5,
         lowest=2,
         highest=50,
-        unit="attempts in a row",
+        unit="messages in a row",
         site=True,
         urgent=True,
+        always=ALWAYS,
     ),
-    TodoKind("sending_off", "Sending is off during a tournament", site=True),
+    TodoKind(
+        "sending_off",
+        "Sending is off during a tournament",
+        SITE,
+        help="As soon as messages wait on a day of a tournament.",
+        site=True,
+    ),
 )
 
 LINK_TEXT = "Sending messages"
@@ -40,7 +60,7 @@ def tasks(now, rules) -> list[SiteTask]:
     if rules.on("messages_stopped") and (problem := _scheduler_problem(now)):
         items.append(
             SiteTask(
-                key="messages_stopped",
+                step="messages_stopped",
                 title="Messages are not going out.",
                 action=f"{problem} Start the scheduler again or fix the error on the server.",
                 url=url,
@@ -53,7 +73,7 @@ def tasks(now, rules) -> list[SiteTask]:
         count = rules.limit("mail_refused")
         items.append(
             SiteTask(
-                key="mail_refused",
+                step="mail_refused",
                 title=f"The mail server refused the last {count} messages.",
                 action="Check the mail server and its settings (EMAIL_HOST, the password).",
                 url=url,
@@ -65,7 +85,7 @@ def tasks(now, rules) -> list[SiteTask]:
     if rules.on("sending_off") and _sending_off_while_running(now):
         items.append(
             SiteTask(
-                key="sending_off",
+                step="sending_off",
                 title="Sending is switched off while a tournament runs and messages wait.",
                 action="Switch on sending in the site settings, or leave it off on purpose.",
                 url=url,

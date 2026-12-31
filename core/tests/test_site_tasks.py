@@ -33,8 +33,10 @@ def _only_this_provider(monkeypatch):
 
 
 def _task(key="fake:disk", persistent=False, covers=()):
+    step, _, case = key.partition(":")
     return SiteTask(
-        key=key,
+        step=step,
+        case=case,
         title=f"Problem {key}",
         action="Fix it.",
         url="/backups/",

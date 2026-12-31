@@ -15,21 +15,37 @@ from django.urls import reverse
 
 from core.backups.health import current_health, last_good_runs
 from core.management.commands import backup_nightly
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import SITE, TodoKind
 from core.site_tasks import SiteTask
+from core.site_tasks.messages import ALWAYS
 
 KINDS = (
-    TodoKind("backups_late", "Scheduled backups fall behind", site=True),
-    TodoKind("backups_never", "No backup has ever run", site=True),
+    TodoKind(
+        "backups_late",
+        "Scheduled backups fall behind",
+        SITE,
+        help="As soon as a daily or weekly backup is late or failed.",
+        site=True,
+    ),
+    TodoKind(
+        "backups_never",
+        "No backup has ever run",
+        SITE,
+        help="On the real server, until the first backup succeeds.",
+        site=True,
+        always=ALWAYS,
+    ),
     TodoKind(
         "disk_full",
         "The server's disk is almost full",
+        SITE,
         limit=10,
         lowest=1,
         highest=50,
         unit="percent free",
         site=True,
         urgent=True,
+        always=ALWAYS,
     ),
 )
 
@@ -54,7 +70,7 @@ def _backups(now, rules):
     if rules.on("backups_never") and not settings.MAIL_TEST_MODE and not last_good_runs():
         return [
             SiteTask(
-                key="backups_never",
+                step="backups_never",
                 title="No backup has ever run on this server.",
                 action="Install the backup cron job (docs/runbook-restore.md) and run a first backup.",
                 url=url,
@@ -66,7 +82,7 @@ def _backups(now, rules):
     if health.level == "danger" and rules.on("backups_late"):
         return [
             SiteTask(
-                key="backups_late",
+                step="backups_late",
                 title=health.problems[0],
                 action=ACTION_BACKUPS,
                 url=url,
@@ -106,7 +122,8 @@ def _disks(limit):
             continue
         items.append(
             SiteTask(
-                key=f"disk_full:{path}",
+                step="disk_full",
+                case=str(path),
                 title=(
                     f"The disk of {path} is almost full: "
                     f"{usage.free / 1e9:.1f} GB free ({percent:.0f}%)."

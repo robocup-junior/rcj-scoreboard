@@ -14,13 +14,14 @@ from django.utils.dateformat import format as date_format
 
 from core.models import TimedWorkStreak
 from core.models.hours import tournament_tz
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import SITE, TodoKind
 from core.site_tasks import SiteTask
 
 KINDS = (
     TodoKind(
         "timed_work_failing",
         "The timed work for volunteers keeps failing",
+        SITE,
         limit=3,
         lowest=1,
         highest=20,
@@ -44,7 +45,8 @@ def tasks(now, rules) -> list[SiteTask]:
     url = reverse("core:mail_sending")
     return [
         SiteTask(
-            key=f"timed_work_failing:{streak.tournament_id}:{streak.started_at.isoformat()}",
+            step="timed_work_failing",
+            case=f"{streak.tournament_id}:{streak.started_at.isoformat()}",
             title=(
                 f"The timed work for {streak.tournament.name} failed {streak.failed_runs} runs "
                 f"in a row, last at the step \u201c{streak.last_step}\u201d."

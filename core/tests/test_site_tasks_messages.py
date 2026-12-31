@@ -75,8 +75,13 @@ def test_a_failed_planning_pass_stops_messages():
     assert _keys(now) == ["messages_stopped"]
 
 
-def test_messages_stopped_switched_off():
-    assert _keys(timezone.now(), _rules("messages_stopped")) == []
+def test_the_alarms_cannot_be_switched_off(production, tournament):
+    """A1 and A9: acknowledging says someone is on it; nobody may hide them for good."""
+    now = timezone.now()
+    for i in range(5):
+        _attempt(tournament, Status.ERROR, at=now - timedelta(minutes=i))
+    rules = _rules("messages_stopped", "mail_refused")
+    assert _keys(now, rules) == ["messages_stopped", "mail_refused"]
 
 
 # mail_refused
@@ -96,7 +101,7 @@ def _attempt(tournament, status, *, at, attempts=1, claimed=True):
 
 
 def _refused(now):
-    return "mail_refused" in _keys(now, _rules("messages_stopped"))
+    return "mail_refused" in _keys(now)
 
 
 @pytest.mark.parametrize(("failures", "shown"), [(4, False), (5, True)])
@@ -140,15 +145,15 @@ def test_the_limit_is_the_sites_rule(production, tournament, limit, shown):
     now = timezone.now()
     _attempt(tournament, Status.ERROR, at=now)
     _attempt(tournament, Status.ERROR, at=now - timedelta(minutes=1))
-    site_rules = _rules("messages_stopped", mail_refused=limit)
+    site_rules = _rules(mail_refused=limit)
     assert ("mail_refused" in _keys(now, site_rules)) is shown
 
 
-def test_mail_refused_silent_in_test_mode_and_when_switched_off(production, settings, tournament):
+def test_mail_refused_silent_in_test_mode(production, settings, tournament):
     now = timezone.now()
     for i in range(5):
         _attempt(tournament, Status.ERROR, at=now - timedelta(minutes=i))
-    assert "mail_refused" not in _keys(now, _rules("messages_stopped", "mail_refused"))
+    assert _refused(now)
     settings.MAIL_TEST_MODE = True
     assert not _refused(now)
 
@@ -169,7 +174,7 @@ def _running(**fields):
 
 
 def _sending_off(site_rules=None):
-    return "sending_off" in _keys(timezone.now(), site_rules or _rules("messages_stopped"))
+    return "sending_off" in _keys(timezone.now(), site_rules)
 
 
 @pytest.mark.sending_switch
@@ -199,6 +204,6 @@ def test_sending_off_needs_waiting_messages(production):
 @pytest.mark.sending_switch
 def test_sending_off_silent_in_test_mode_and_when_switched_off(production, settings, waiting):
     _running()
-    assert not _sending_off(_rules("messages_stopped", "sending_off"))
+    assert not _sending_off(_rules("sending_off"))
     settings.MAIL_TEST_MODE = True
     assert not _sending_off()
