@@ -15,6 +15,8 @@
 - **Standings** After "Publish final ranking", the message says that everyone who can see the tournament sees the ranking, and that visitors do not while the tournament is private. It used to say "now public".
 - **Create tournament** Region no longer starts as "None": it says "Choose a region", and a region admin of one region starts with that region picked. The same on Import from CatiGoal and on the organizer request.
 - **Fields** Add fields says before Save when a full name will be refused (a soccer field's name without a number, a name already in use, a name twice in the list, a name of more than 120 characters) and no longer previews it as created.
+- **Match page** After you save a result for teams whose robots were not cleared at inspection, the message says so in the past tense ("played without a robot cleared to play") and that the result is saved as entered. It used to say the teams "cannot play", as if the match were still to come.
+- **Public pages** An empty calendar on a public tournament, league or team page says "No schedule is published yet." It used to say "Nothing is published yet.", also while standings or the final ranking were public.
 
 ## 2026-12-30
 
