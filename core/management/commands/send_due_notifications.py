@@ -12,10 +12,12 @@ import argparse
 import sys
 
 from django.core.management.base import BaseCommand
+from django.utils import timezone
 
 from core.models import NotifierStatus
 from core.notifications.models import TIMED_WORK_STALE
 from core.notifications.passes import run_pass
+from core.site_tasks import lapse_solved
 
 
 class Command(BaseCommand):
@@ -49,6 +51,9 @@ class Command(BaseCommand):
             self.stdout.write("OK")
             return
         result = run_pass(dry_run=options["dry_run"], manual=options["manual"])
+        if not options["dry_run"]:
+            # The site admins' acknowledged problems that are solved come back if they recur.
+            lapse_solved(timezone.now())
         drained = result.drain
         if options["dry_run"]:
             self.stdout.write(

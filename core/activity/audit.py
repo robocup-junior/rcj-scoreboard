@@ -70,6 +70,7 @@ SITE_MODELS = frozenset(
         "core.ShortLink",
         "core.PastTournament",
         "core.SiteSettings",
+        "core.SiteTaskAck",
         "core.BackupRun",
         "core.UnconfirmedApplication",
     }

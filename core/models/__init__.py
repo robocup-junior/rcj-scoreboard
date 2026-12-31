@@ -46,7 +46,7 @@ from core.models.tournament import (
     Tournament,
     TournamentMembership,
 )
-from core.models.ui_state import PendingToast, TodoDismissal, UserPreference
+from core.models.ui_state import PendingToast, SiteTaskAck, TodoDismissal, UserPreference
 from core.models.users import RegionAdmin, User, UserManager
 
 __all__ = [
@@ -110,6 +110,7 @@ __all__ = [
     "ScreenGroup",
     "ShortLink",
     "SiteSettings",
+    "SiteTaskAck",
     "Stage",
     "StageEntry",
     "StageRound",
@@ -185,6 +186,7 @@ audit_register_site(RegionAdmin)
 audit_register_site(OrganizerRequest)
 # Site admins change the site settings in Django admin; each change is a site entry.
 audit_register_site(SiteSettings)
+audit_register_site(SiteTaskAck)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.backups.models import BackupRun  # noqa: E402

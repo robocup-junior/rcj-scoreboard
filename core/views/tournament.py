@@ -17,7 +17,6 @@ from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
 from core.archive import lock_tournament
-from core.backups.health import current_health
 from core.calendar.public import page_context, public_data
 from core.calendar.ready_displays import public_choices
 from core.changelog.loader import latest_release
@@ -75,6 +74,7 @@ from core.setup.todo import (
     tournament_todo,
     visible_items,
 )
+from core.site_tasks import site_tasks
 from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import (
     NOTHING_DELETED,
@@ -165,8 +165,9 @@ class HomeView(TemplateView):
         else:
             ctx["has_organizer_requests"] = user.organizer_requests.exists()
         if user.is_superuser:
-            health = current_health(timezone.now())
-            ctx["backup_problems"] = health.problems if health.level == "danger" else ()
+            items = site_tasks(timezone.now())
+            ctx["site_tasks"] = [item for item in items if not item.hidden]
+            ctx["site_tasks_hidden"] = [item for item in items if item.hidden]
         ctx["team_cards"] = team_cards(user)
         ctx["review_todo"] = review_todo_lines(user)
         ctx["interview_todo"] = interview_todo_lines(user)

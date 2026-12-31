@@ -25,6 +25,7 @@ from core.views import (
     volunteer_list,
 )
 from core.views.profile import ProfileView
+from core.views.site_tasks import SiteTaskAckView, SiteTaskUndoView
 from core.views.todo_settings import SiteTodoSettingsView
 
 app_name = "core"
@@ -112,6 +113,9 @@ urlpatterns = [
     # --- Database backups (superuser-only) ---
     path("backups/", backup_views.BackupStatusView.as_view(), name="backup_status"),
     path("backups/start/", backup_views.BackupStartView.as_view(), name="backup_start"),
+    # The start page's site tasks: acknowledge one, or undo that (site admins).
+    path("site-tasks/ack/", SiteTaskAckView.as_view(), name="site_task_ack"),
+    path("site-tasks/undo/", SiteTaskUndoView.as_view(), name="site_task_undo"),
     # The site's default check-in points, copied by each tournament that turns check-in on.
     path("checkin-points/", onsite.SiteCheckinPointsView.as_view(), name="checkin_points"),
     path("profile/", ProfileView.as_view(), name="profile"),
