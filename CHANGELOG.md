@@ -4,6 +4,7 @@
 
 ### Added
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
+- **Site** Requests per visitor are limited, so pages stay quick for everybody when one visitor sends very many. Someone over the limit sees a page that says when to try again; a form that was not saved can be sent again from there.
 
 ## 2026-12-30
 

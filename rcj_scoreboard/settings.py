@@ -132,6 +132,13 @@ TRUSTED_PROXY_HOPS = env.int("TRUSTED_PROXY_HOPS", default=0)
 # the "link sent" page tells every visitor that new addresses cannot be served right now.
 LOGIN_EMAILS_PER_HOUR = env.int("LOGIN_EMAILS_PER_HOUR", default=500)
 
+# Requests for pages per visitor, so that nobody keeps the others waiting (core/visitor_limits.py).
+# Counted by each web process on its own. The numbers and what they are derived from:
+# docs/deploy.md, "Limits per visitor". Off: VISITOR_LIMITS=0, or 0 for one of the numbers.
+VISITOR_LIMITS = env.bool("VISITOR_LIMITS", default=True)
+PAGES_PER_MINUTE_PER_SESSION = env.int("PAGES_PER_MINUTE_PER_SESSION", default=600)
+PAGES_AT_ONCE_PER_ADDRESS = env.int("PAGES_AT_ONCE_PER_ADDRESS", default=3000)
+
 AUTH_USER_MODEL = "core.User"
 
 AUTH_PASSWORD_VALIDATORS = [
