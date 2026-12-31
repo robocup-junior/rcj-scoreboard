@@ -35,7 +35,7 @@ def _clear_ratelimit_cache():
 
 def build_world():
     """Rescue Line and Maze, a soccer league; the documents and the roles to wish."""
-    t = TournamentFactory(is_public=True)
+    t = TournamentFactory(is_public=True, committees_accept=True)
     line = LeagueFactory(tournament=t, league_type="rescue", name="Rescue Line", abbrev="RL")
     maze = LeagueFactory(tournament=t, league_type="rescue", name="Rescue Maze", abbrev="RM")
     soccer = LeagueFactory(tournament=t, league_type="soccer", name="Soccer Open", abbrev="SO")
