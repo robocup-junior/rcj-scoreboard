@@ -12,10 +12,20 @@ from django.urls import reverse
 from core.models import League
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES, TodoContext, TodoItem
+from core.setup.todo_rules import INSPECTION, TodoKind
 from core.web.saved_filters import ONCE_PARAM
 from inspection.models import InspectionPoint, LeagueInspection
 from inspection.sports import hooks_for
 from inspection.status import Row, rows
+
+KINDS = (
+    TodoKind(
+        "inspection_due",
+        "Robots need an inspection before they play",
+        INSPECTION,
+        due="the next match or run",
+    ),
+)
 
 
 def load(ctx: TodoContext) -> dict[int, list[Row]]:

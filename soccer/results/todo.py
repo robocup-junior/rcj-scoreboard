@@ -10,9 +10,29 @@ from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
+from core.setup.todo_rules import RESULTS, TodoKind
 from soccer.models import LiveState, Match
 from soccer.services import live_dropouts
 from soccer.services.live_timeline import clock, goal_text
+
+KINDS = (
+    live_dropouts.KIND,
+    TodoKind(
+        "live_mismatch",
+        "The live score ends on another result",
+        RESULTS,
+        help="As soon as the result is saved.",
+    ),
+    TodoKind(
+        "late_goal",
+        "A goal of a replaced phone arrived late",
+        RESULTS,
+        help="As soon as it arrives.",
+    ),
+    TodoKind(
+        "double_goal", "Two goals within seconds", RESULTS, help="As soon as the match is over."
+    ),
+)
 
 
 def _dropout_hint(state, tz) -> str:
@@ -39,7 +59,7 @@ def dropout_items(league, ctx, states) -> list:
             league=league,
             stage=state.match.stage,
             phase=PHASE_STAGES,
-            step=live_dropouts.KIND.step,
+            step="live_dropout",
             title=f"No live score from match {state.match.code} any more",
             hint=_dropout_hint(state, ctx.tz),
             url=reverse(

@@ -18,13 +18,14 @@ from core.publish.bar import ago
 from core.roles import Cap
 from core.scopes import ScreenScope
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import DISPLAYS, TodoKind
 
 STEP = "dead_screen"
 KINDS = (
     TodoKind(
         STEP,
         "A TV at the venue has stopped loading its page",
+        DISPLAYS,
         after_s=180,  # three reloads of the slowest page
         lowest=120,
         highest=3600,

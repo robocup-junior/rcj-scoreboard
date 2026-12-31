@@ -12,13 +12,15 @@ import datetime
 
 from django.utils import timezone
 
-from core.setup.todo_rules import TodoKind, TodoRules
+from core.setup.todo_rules import RESULTS, TodoKind, TodoRules
 from soccer.models import LiveState, Match
 from soccer.services.live_push import FOLLOWED_FOR
 
+#: Among the kinds of ``soccer.results.todo``.
 KIND = TodoKind(
     "live_dropout",
     "The live score of a match stopped",
+    RESULTS,
     after_s=60,
     lowest=45,
     highest=900,
@@ -27,7 +29,6 @@ KIND = TodoKind(
     "false alarms.",
     urgent=True,
 )
-KINDS = (KIND,)
 
 
 def silent_since(state: LiveState) -> datetime.datetime:

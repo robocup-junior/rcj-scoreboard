@@ -1,17 +1,16 @@
 """To-do settings: a tournament's (its hosts) and the site's (site admins)."""
 
 from django.contrib import messages
-from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from core.concurrency import FORM_STALE
 from core.forms.todo_settings import TodoSettingsForm
 from core.mixins import CapabilityRequiredMixin, SiteAdminRequiredMixin, TournamentLockedPostMixin
+from core.models import User
 from core.roles import Cap
-from core.setup.todo_rules import rows_of
+from core.setup.todo_rules import kind_of
 
 
 class TodoSettingsPage(TemplateView):
@@ -23,25 +22,21 @@ class TodoSettingsPage(TemplateView):
 
     def get_context_data(self, **kwargs):
         kwargs.setdefault("form", self._form())
+        # "When does this appear?" on a to-do: its group is open without the script, too.
+        kind = kind_of(self.request.GET.get("kind", ""))
+        kwargs["open_group"] = kind.group if kind else ""
         return super().get_context_data(**kwargs)
 
     def _form(self, data=None):
         return TodoSettingsForm(data, tournament=self.tournament, steps=self.steps)
 
     def _save(self, request, back):
-        # The site's rows have no parent row to lock; the tournament's POST holds its lock.
-        list(rows_of(self.tournament).select_for_update(of=("self",)))
         form = self._form(request.POST)
         if not form.is_valid():
             return self.render_to_response(
                 self.get_context_data(form=form), status=409 if form.stale else 400
             )
-        try:
-            with transaction.atomic():
-                form.save(by=request.user)
-        except IntegrityError:  # two first saves of the site at once: no row to lock yet
-            form.add_error(None, ValidationError(FORM_STALE, code="stale"))
-            return self.render_to_response(self.get_context_data(form=form), status=409)
+        form.save(by=request.user)
         messages.success(request, "To-do settings saved.")
         return redirect(back)
 
@@ -68,4 +63,6 @@ class SiteTodoSettingsView(SiteAdminRequiredMixin, TodoSettingsPage):
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
+        # The site has no row of its own to lock, but always a site admin: one save at a time.
+        User.objects.select_for_update().filter(is_superuser=True).order_by("pk").first()
         return self._save(request, reverse("core:todo_settings"))
