@@ -535,6 +535,8 @@ ROOT = {
     "metrics": R_NONE,
     "core:backup_status": R_NONE,  # site-wide database backups, not tournament rows
     "core:backup_start": R_NONE,
+    "core:site_task_ack": R_NONE,  # site-wide, not tournament rows
+    "core:site_task_undo": R_NONE,
     "core:home": R_NONE,
     "core:whats_new": R_NONE,
     "core:app_start": R_NONE,
