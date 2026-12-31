@@ -9,6 +9,10 @@
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
 - **Displays** A to-do when a TV at the venue goes silent during the tournament's hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the match clock.
 
+### Fixed
+- **Fixtures** On Generate round of a Swiss stage with an odd number of teams, the sentence about the bye names the team in the bye row, also after you gave the bye to another team.
+- **Teams** Create team now says which team was created.
+
 ## 2026-12-29
 
 ### Added

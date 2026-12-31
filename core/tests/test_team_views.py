@@ -1,6 +1,7 @@
 """Team roster (per-league and tournament-wide) and CRUD views."""
 
 import pytest
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import Team
@@ -49,6 +50,14 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
     response = host_client.post(_url("team_create", league), {"name": "X", **BLANK})
     assert response.status_code == 400
     assert "name or start_number" in str(response.context["form"].non_field_errors())
+
+
+def test_creating_a_team_says_which_team_was_created(host_client, league):
+    response = host_client.post(_url("team_create", league), {"name": "Daegu Dynamos", **BLANK})
+    assert response.status_code == 302
+    assert [str(m) for m in get_messages(response.wsgi_request)] == [
+        "Created the team Daegu Dynamos."
+    ]
 
 
 def test_stale_team_edits_are_blocked_and_keep_the_draft(host_client, host, league, team):
