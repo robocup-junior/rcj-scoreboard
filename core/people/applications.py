@@ -19,6 +19,7 @@ waits for a decider (:func:`wishes_changed`) and counts in the badge until one s
 page (which clears it); a changed note waits to be marked as read (``core.people.updates``).
 """
 
+from collections import defaultdict
 from dataclasses import dataclass
 from functools import cache
 
@@ -47,7 +48,14 @@ from core.people.default_roles import (
     in_role_order,
     is_committee,
 )
-from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person, Role, share_leagues
+from core.people.models import (
+    REFEREE_WISH,
+    VOLUNTEER_WISH,
+    Person,
+    Role,
+    RoleAssignment,
+    share_leagues,
+)
 from core.people.qualification_service import save_values
 from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
@@ -131,32 +139,38 @@ def link_sports(link) -> frozenset[str]:
     return frozenset(sport for role in link.roles.all() if (sport := role.decided_by_sport))
 
 
-def person_sports(person) -> set[str]:
+def person_sports(person, *, held=None) -> set[str]:
     """The sports ``person`` belongs to: their wishes and join link (``wished_sports``), their
-    disciplines, the sports of the roles they hold, and soccer for a referee record."""
-    return person.wished_sports() | set(person.discipline_list) | held_sports(person)
+    disciplines, the sports of the roles they hold, and soccer for a referee record. ``held``:
+    :func:`held_sports`, when a caller of many read it for all of them (:func:`people_in_scope`)."""
+    if held is None:
+        held = held_sports(person)
+    return person.wished_sports() | set(person.discipline_list) | held
 
 
 def held_sports(person) -> set[str]:
     """The sports of the roles ``person`` holds, and soccer for a referee record."""
     from soccer.models import Referee
 
-    sports = set()
-    for assignment in person.assignments.select_related("role__league"):
-        role = assignment.role
-        sports.add(role.sport or (role.league.league_type if role.league_id else ""))
-    if Referee.objects.filter(person=person).exists():
+    roles = (a.role for a in person.assignments.select_related("role__league"))
+    return _held_sports(roles, Referee.objects.filter(person=person).exists())
+
+
+def _held_sports(roles, referee: bool) -> set[str]:
+    sports = {role.decided_by_sport for role in roles}
+    if referee:
         sports.add(Sport.SOCCER.value)
     sports.discard("")
     return sports
 
 
-def scope_sports(staff, person) -> list[str]:
+def scope_sports(staff, person, *, held=None) -> list[str]:
     """The sports of ``person`` whose people ``staff`` manages (``volunteers.manage`` there), in
     the order of the sports: the committee's way to the person's page. Someone of no sport is any
     committee's, unless their wishes name only roles of no sport: then the organizers' alone
-    (the rule of :func:`core.people.approvers.committee_decides`, Ruling AM)."""
-    sports = person_sports(person)
+    (the rule of :func:`core.people.approvers.committee_decides`, Ruling AM). ``held`` as in
+    :func:`person_sports`."""
+    sports = person_sports(person, held=held)
     if not sports:
         if person.preferred_roles:
             return []
@@ -172,6 +186,31 @@ def person_in_scope(staff, person) -> bool:
     """Whether ``staff`` may open ``person``'s page: organizers any, a committee the people of a
     sport it manages (:func:`scope_sports`)."""
     return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps() or bool(scope_sports(staff, person))
+
+
+def people_in_scope(staff, tournament, person_ids) -> set[int]:
+    """The ids among ``person_ids`` (people of ``tournament``) whose page ``staff`` may open
+    (:func:`person_in_scope`), read in a fixed number of queries however many they are."""
+    from soccer.models import Referee
+
+    ids = set(person_ids)
+    if not ids or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps():
+        return ids
+    people = share_leagues(
+        Person.objects.filter(tournament=tournament, pk__in=ids).prefetch_related(
+            "join_link__roles"
+        ),
+        tournament,
+    )
+    roles = defaultdict(list)
+    for row in RoleAssignment.objects.filter(person_id__in=ids).select_related("role__league"):
+        roles[row.person_id].append(row.role)
+    referees = set(Referee.objects.filter(person_id__in=ids).values_list("person_id", flat=True))
+    return {
+        person.pk
+        for person in people
+        if scope_sports(staff, person, held=_held_sports(roles[person.pk], person.pk in referees))
+    }
 
 
 def peer_roles(user, tournament):

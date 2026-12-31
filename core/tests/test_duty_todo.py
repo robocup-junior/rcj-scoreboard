@@ -1,7 +1,7 @@
 """The volunteers' duties on the to-do list (``core.people.duty_todo``): two things at the same
 time, a duty outside the hours they gave, and a calendar item that starts soon short of people."""
 
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 import pytest
 from django.db import connection
@@ -9,7 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import ReminderRule, TeamEvent
+from core.models import ReminderRule, TeamEvent, tournament_tz
 from core.people.models import PersonAvailability
 from core.scopes import staff_snapshot
 from core.setup.todo import tournament_todo
@@ -33,9 +33,9 @@ def at():
     return lambda hours, minutes=0: base + timedelta(hours=hours, minutes=minutes)
 
 
-def _volunteer(tournament, name="Ada"):
+def _volunteer(tournament, name="Ada", **fields):
     user = UserFactory()
-    PersonFactory(tournament=tournament, user=user, first_name=name, last_name="Lovelace")
+    PersonFactory(tournament=tournament, user=user, first_name=name, last_name="Lovelace", **fields)
     return user
 
 
@@ -133,6 +133,7 @@ def _judged_run(tournament, user, at, status):
         ("judged run that is running", True),
         ("two matches", False),  # Soccer's to-do
         ("judged run not started", False),  # Rescue's to-do
+        ("judged run already scored", False),  # its slot runs on, but it is over
         ("info only", False),
         ("over", False),
     ],
@@ -148,6 +149,8 @@ def test_which_overlaps_count(tournament, stage, host, at, case, shown):
         _judged_run(tournament, ada, at, RescueRun.Status.RUNNING)
     elif case == "judged run not started":
         _judged_run(tournament, ada, at, RescueRun.Status.PENDING)
+    elif case == "judged run already scored":
+        _judged_run(tournament, ada, at, RescueRun.Status.SCORED)
     elif case == "over":
         ago = timezone.now() - timedelta(hours=3)
         _event(tournament, ago, ago + timedelta(hours=1), ada)
@@ -192,6 +195,34 @@ def test_a_duty_outside_the_hours_they_gave_until_dismissed_and_back_with_a_new_
     assert not _items(tournament, host, "volunteer_hours")[0].dismissed
 
 
+def test_the_hours_named_are_those_of_the_days_of_the_duty(tournament, host, at):
+    """Also a window of several days that starts and ends on other days than the duty."""
+    tz = tournament_tz(tournament)
+    day = at(0).astimezone(tz).date()
+
+    def on(days, hour):
+        return datetime.combine(day + timedelta(days=days), time(hour), tzinfo=tz)
+
+    ada = _volunteer(tournament)
+    _hours(ada, tournament, on(-1, 12), on(2, 12))
+    _hours(ada, tournament, on(5, 9), on(5, 17))  # another day: not named
+    _event(tournament, on(0, 20), on(2, 13), ada)
+    [item] = _items(tournament, host, "volunteer_hours")
+    assert item.hint.count("Their hours: ") == 1 and item.hint.count(" to ") == 2
+
+
+def test_a_committee_gets_hours_only_for_the_people_of_its_sports(tournament, league, at):
+    """The item names the person, their hours and their page (``person_in_scope``)."""
+    committee = make_caller("soccer.committee", tournament)
+    for name, sport in (("Ada", "soccer"), ("Bea", "rescue")):
+        user = _volunteer(tournament, name, league_type=sport)
+        _hours(user, tournament, at(8), at(9))
+        _event(tournament, at(0), at(1), user).leagues.set([league])
+    [item] = _items(tournament, committee, "volunteer_hours")
+    assert item.title.startswith("Ada ")
+    assert len(_items(tournament, make_caller("host", tournament), "volunteer_hours")) == 2
+
+
 @pytest.mark.parametrize("case", ["no hours", "match", "over"])
 def test_which_duties_outside_the_hours_count_not(tournament, stage, host, at, case):
     ada = _volunteer(tournament)
@@ -211,7 +242,7 @@ def test_a_calendar_item_that_starts_soon_short_of_people(tournament, host, host
     _event(tournament, at(1), at(2))  # starts in more than a day
     [item] = _items(tournament, host, "volunteer_staffing")
     assert item.title == "Briefing needs 2 more people"
-    assert "Missing: 2 Helper." in item.hint and item.due == event.starts_at
+    assert "Empty seats: Helper (2)." in item.hint and item.due == event.starts_at
     ada = _volunteer(tournament)
     seat = TeamEventUser.objects.create(teamevent=event, user=ada, role="helper")
     [item] = _items(tournament, host, "volunteer_staffing")
@@ -242,36 +273,40 @@ def test_an_interview_is_none_of_these_duties(tournament, host):
     assert [i.hint.count("Interview") for i in _items(tournament, host, "volunteer_hours")] == [0]
 
 
-@pytest.mark.parametrize("step", ["volunteer_overlaps", "volunteer_hours", "volunteer_staffing"])
-def test_each_duty_can_be_switched_off(tournament, host, at, step):
-    _needs(tournament, 5)
+def test_a_duty_can_be_switched_off(tournament, host, at):
+    """One kind: ``core.setup.todo_rules`` owns the rule, the sources only ask it."""
     ada = _volunteer(tournament)
-    _hours(ada, tournament, at(8), at(9))
     _event(tournament, at(0), at(1), ada)
     _event(tournament, at(0), at(1), ada)
-    steps = {"volunteer_overlaps", "volunteer_hours", "volunteer_staffing"}
-    assert all(_items(tournament, host, s) for s in steps)
-    ReminderRule.objects.create(tournament=tournament, category=f"todo.{step}", reminders=[])
-    assert {s for s in steps if _items(tournament, host, s)} == steps - {step}
+    assert _items(tournament, host, "volunteer_overlaps")
+    ReminderRule.objects.create(
+        tournament=tournament, category="todo.volunteer_overlaps", reminders=[]
+    )
+    assert _items(tournament, host, "volunteer_overlaps") == []
 
 
-def test_the_dashboard_reads_as_many_queries_however_many_duties(tournament, host_client, at):
+@pytest.mark.parametrize("kind", ["host", "soccer.committee"])
+def test_the_dashboard_reads_as_many_queries_however_many_duties(
+    tournament, league, client_for, at, kind
+):
+    """A committee also has its people's scope read (``people_in_scope``)."""
     _needs(tournament, 5)
     url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    client = client_for(kind)
 
     def add(name):
-        user = _volunteer(tournament, name)
+        user = _volunteer(tournament, name, league_type="soccer")
         _hours(user, tournament, at(8), at(9))
-        _event(tournament, at(0), at(1), user)
-        _event(tournament, at(0, 30), at(2), user)
+        _event(tournament, at(0), at(1), user).leagues.set([league])
+        _event(tournament, at(0, 30), at(2), user).leagues.set([league])
 
     def count():
         with CaptureQueriesContext(connection) as queries:
-            assert host_client.get(url).status_code == 200
+            assert client.get(url).status_code == 200
         return len(queries)
 
     add("Ada")
-    host_client.get(url)  # first visit: preferences and other once-only rows
+    client.get(url)  # first visit: preferences and other once-only rows
     before = count()
     for name in ("Bea", "Cy", "Dan"):
         add(name)

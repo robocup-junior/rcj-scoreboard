@@ -7,12 +7,15 @@ Each condition is read with the code the calendar reads it with:
 - two things at the same time: a person with an account on a calendar item that keeps people
   busy (``core.team_events.service._blocking``), refereeing a match or on a Rescue run
   (``core.calendar.busy.holds``), where two of them overlap (``core.team_events.overlaps``).
-  Two matches of one referee are Soccer's to-do, and a pending run they judge is Rescue's
-  (``rescue.run_todos``), so neither makes an item here;
+  A match or run already played is over for its people, whatever its slot says. Two matches of
+  one referee are Soccer's to-do, and a pair with a run not started that they judge is Rescue's
+  (its clash to-do), so neither makes an item here;
 - outside their hours: a person on a calendar item or a Rescue run that no window of the hours
   they gave (``core.PersonAvailability``) holds whole (``core.people.availability.within_hours``,
   the rule of a referee's matches). Someone who gave no hours is never outside them, and a
-  referee's matches are Soccer's to-do;
+  referee's matches are Soccer's to-do. The item names the person, their hours and their page,
+  so a committee gets it only for the people whose page it may open
+  (``core.people.applications.people_in_scope``);
 - short of people: a calendar item that starts within the set time (``ctx.rules.before``) with
   a seat of its category's needs empty, counted as the calendar counts it
   (``core.calendar.feed.FeedContext.people``: ``core.people.seats.staffing``).
@@ -34,19 +37,20 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from functools import cached_property
 
 from django.db.models import Q
 
 from core.calendar.busy import holds
 from core.people import seats
+from core.people.applications import people_in_scope
 from core.people.availability import within_hours
 from core.people.models import PersonAvailability
 from core.people.todo import _day, _item
 from core.roles import Cap
 from core.setup.todo import TodoContext
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import VOLUNTEERS, TodoKind
 from core.team_events.categories import categories_of
 from core.team_events.feed import _seated
 from core.team_events.models import TeamEvent
@@ -57,11 +61,22 @@ OVERLAPS = "volunteer_overlaps"
 HOURS = "volunteer_hours"
 STAFFING = "volunteer_staffing"
 KINDS = (
-    TodoKind(OVERLAPS, "A volunteer is assigned to two things at the same time"),
-    TodoKind(HOURS, "A volunteer is on duty outside the hours they gave"),
+    TodoKind(
+        OVERLAPS,
+        "A volunteer is assigned to two things at the same time",
+        VOLUNTEERS,
+        due="the first of them starts",
+    ),
+    TodoKind(
+        HOURS,
+        "A volunteer is on duty outside the hours they gave",
+        VOLUNTEERS,
+        due="the duty starts",
+    ),
     TodoKind(
         STAFFING,
         "A calendar item that starts soon is short of people",
+        VOLUNTEERS,
         before=1440,
         lowest=60,
         highest=10080,
@@ -221,13 +236,17 @@ class _Found:
         matches = [hold for hold in self.holds if hold.kind == "match"]
         if not matches:
             return []
-        leagues = dict(
-            Match.objects.filter(pk__in=[hold.pk for hold in matches]).values_list(
-                "pk", "stage__league_id"
-            )
-        )
+        leagues, played = {}, set()
+        for pk, league_id, status in Match.objects.filter(
+            pk__in=[hold.pk for hold in matches]
+        ).values_list("pk", "stage__league_id", "status"):
+            leagues[pk] = league_id
+            if status in Match.REPORTED_STATUSES:
+                played.add(pk)
         out = []
         for hold in matches:
+            if hold.pk in played:
+                continue  # played or forfeited before its slot ends: its referees are free
             duty = _Duty(
                 f"m{hold.pk}",
                 f"match {hold.label}",
@@ -241,7 +260,8 @@ class _Found:
 
     @cached_property
     def run_seats(self) -> list[tuple[_Duty, int, str, bool]]:
-        """``(duty, user id, role, pending)`` of the people on the runs."""
+        """``(duty, user id, role, pending)`` of the people on the runs not played yet (a
+        running one still holds its judge)."""
         from rescue.models import RescueRun, RunPerson
 
         runs = {hold.pk: hold for hold in self.holds if hold.kind == "run"}
@@ -249,7 +269,8 @@ class _Found:
             return []
         out = []
         for run_id, user_id, role, status, league_id in RunPerson.objects.filter(
-            run_id__in=list(runs)
+            run_id__in=list(runs),
+            run__status__in=(RescueRun.Status.PENDING, RescueRun.Status.RUNNING),
         ).values_list("run_id", "user_id", "role", "run__status", "run__stage__league_id"):
             hold = runs[run_id]
             duty = _Duty(
@@ -295,6 +316,13 @@ def _span(ctx: TodoContext, start: datetime, end: datetime) -> str:
     return f"{_day(ctx, start)} {start:%H:%M %Z} to {_day(ctx, end)} {end:%H:%M %Z}"
 
 
+def _days(ctx: TodoContext, duty: _Duty) -> tuple[datetime, datetime]:
+    """The local midnights around the days ``duty`` touches."""
+    first = datetime.combine(duty.start.astimezone(ctx.tz).date(), time(), tzinfo=ctx.tz)
+    last = datetime.combine(duty.end.astimezone(ctx.tz).date(), time(), tzinfo=ctx.tz)
+    return first, last + timedelta(days=1)
+
+
 def _when(ctx: TodoContext, duty: _Duty) -> str:
     return f"{duty.name} ({_span(ctx, duty.start, duty.end)})"
 
@@ -326,7 +354,7 @@ def _overlaps(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
         add(user_id, duty, role, pending)
 
     def judged(duty, roles, pending) -> bool:
-        return pending and seats.JUDGE in roles  # Rescue's to-do (``rescue.run_todos``)
+        return pending and seats.JUDGE in roles  # Rescue's clash to-do
 
     clashes: dict[int, list[tuple[_Duty, _Duty]]] = {}
     for user_id, held in jobs.items():
@@ -388,8 +416,9 @@ def _hours(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
     for duty, user_id, _role, _pending in found.run_seats:
         if user_id in by_user:
             duties[by_user[user_id]][duty.ref] = duty
+    found_outside = {}
     for person_id, held in duties.items():
-        name, _user, windows = hours[person_id]
+        windows = hours[person_id][2]
         outside = sorted(
             (
                 duty
@@ -398,15 +427,23 @@ def _hours(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
             ),
             key=lambda duty: (duty.start, duty.ref),
         )
-        if not outside:
+        if outside:
+            found_outside[person_id] = outside
+    # Their page and their hours: for organizers, and a committee for the people of its sports.
+    shown = people_in_scope(ctx.staff, ctx.tournament, found_outside)
+    for person_id, outside in found_outside.items():
+        if person_id not in shown:
             continue
-        days = {duty.start.astimezone(ctx.tz).date() for duty in outside}
+        name, _user, windows = hours[person_id]
+        # Every window that covers part of a day of these duties, also one of several days.
+        days = {_days(ctx, duty) for duty in outside}
         gave = [
             _span(ctx, start, end)
             for start, end in sorted(windows)
-            if start.astimezone(ctx.tz).date() in days or end.astimezone(ctx.tz).date() in days
+            if any(start < day_end and day_start < end for day_start, day_end in days)
         ]
-        theirs = f"Their hours: {', '.join(gave)}." if gave else "They gave no hours that day."
+        none = "that day" if len(days) == 1 else "those days"
+        theirs = f"Their hours: {', '.join(gave)}." if gave else f"They gave no hours {none}."
         first = outside[0]
         yield (
             first.start,
@@ -451,8 +488,8 @@ def _staffing(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
                 "staffing",
                 event.pk,
                 title=f"{event.name} needs {missing} more {'person' if missing == 1 else 'people'}",
-                hint=f"It runs {_span(ctx, duty.start, duty.end)}. Missing: "
-                + ", ".join(f"{row['missing']} {row['label']}" for row in short)
+                hint=f"It runs {_span(ctx, duty.start, duty.end)}. Empty seats: "
+                + ", ".join(f"{row['label']} ({row['missing']})" for row in short)
                 + ". Seat people on it.",
                 url=duty.url,
                 due=event.starts_at,
