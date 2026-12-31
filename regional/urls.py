@@ -21,6 +21,8 @@ _INSTITUTION = "<slug:slug>/institutions/<int:pk>/"
 urlpatterns = [
     path("", founding.IndexView.as_view(), name="index"),
     path("start/", founding.StartView.as_view(), name="start"),
+    path("profile/", founding.ProfileView.as_view(), name="profile"),
+    path("profile/picture/", founding.ProfilePictureView.as_view(), name="profile_picture"),
     # Where a ballot is fetched, sent and checked. Addressed by the election's public id and
     # answered without looking at who asks (regional.views.ballots).
     path("ballot/<uuid:uid>/roll/", ballots.roll, name="ballot_roll"),
@@ -34,7 +36,12 @@ urlpatterns = [
         founding.FounderAcceptView.as_view(),
         name="founder_accept",
     ),
-    path("<slug:slug>/profile/", founding.ProfileView.as_view(), name="profile"),
+    path("<slug:slug>/contact/", founding.ContactPublicView.as_view(), name="contact_public"),
+    path(
+        "<slug:slug>/people/<int:pk>/picture/",
+        founding.MemberPictureView.as_view(),
+        name="member_picture",
+    ),
     path(
         "<slug:slug>/institutions/add/",
         institutions.InstitutionAddView.as_view(),

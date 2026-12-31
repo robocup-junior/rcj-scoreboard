@@ -26,7 +26,9 @@ def _by_branch(seats) -> list[tuple[str, list[Seat]]]:
 
 
 def founders(region: Region) -> list[Member]:
-    return list(region.members.filter(founder=Member.Founder.YES).select_related("user"))
+    return list(
+        region.members.filter(founder=Member.Founder.YES).select_related("user__regional_profile")
+    )
 
 
 class CommitteeView(RegionMixin, TemplateView):
@@ -36,7 +38,7 @@ class CommitteeView(RegionMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         today = timezone.localdate()
-        seats = list(self.region.seats.select_related("member__user", "election"))
+        seats = list(self.region.seats.select_related("member__user__regional_profile", "election"))
         current = [seat for seat in seats if seat.is_current(today)]
         ctx["branches"] = _by_branch(current)
         ctx["upcoming"] = [seat for seat in seats if seat.starts_on > today]
@@ -79,7 +81,7 @@ class SeatEndView(RegionMixin, View):
 
     def post(self, request, *args, **kwargs):
         seat = get_object_or_404(
-            Seat.objects.select_related("member"), pk=kwargs["pk"], region=self.region
+            Seat.objects.select_related("member__user"), pk=kwargs["pk"], region=self.region
         )
         if not seat.by_hand:
             raise Http404

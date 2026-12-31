@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from core.tests.factories import UserFactory
 from regional import leagues
-from regional.models import Election, Institution, Member, Region, Seat, StandInTeam
+from regional.models import Election, Institution, Member, Profile, Region, Seat, StandInTeam
 
 
 class RegionFactory(factory.django.DjangoModelFactory):
@@ -22,6 +22,9 @@ class RegionFactory(factory.django.DjangoModelFactory):
 
 
 class MemberFactory(factory.django.DjangoModelFactory):
+    """A person's part in a region. ``name``, ``affiliation``, ``bio`` and ``contact`` go where
+    a member reads them from: the account and its one profile."""
+
     class Meta:
         model = Member
 
@@ -29,6 +32,18 @@ class MemberFactory(factory.django.DjangoModelFactory):
     user = factory.SubFactory(UserFactory)
     name = factory.Sequence(lambda n: f"Person {n}")
     affiliation = "A school"
+    bio = ""
+    contact = ""
+
+    @classmethod
+    def _create(cls, model_class, *args, name, affiliation, bio, contact, **kwargs):
+        user = kwargs["user"]
+        user.first_name, _, user.last_name = name.partition(" ")
+        user.save(update_fields=["first_name", "last_name"])
+        Profile.objects.update_or_create(
+            user=user, defaults={"affiliation": affiliation, "bio": bio, "contact": contact}
+        )
+        return super()._create(model_class, *args, **kwargs)
 
 
 class InstitutionFactory(factory.django.DjangoModelFactory):

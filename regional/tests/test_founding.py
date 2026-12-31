@@ -3,16 +3,21 @@
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import UserFactory
 from regional import founding
 from regional.forms.founding import ReviewForm
-from regional.models import Region
-from regional.tests.factories import InstitutionFactory, RegionFactory, StandInTeamFactory
+from regional.models import Member, Region
+from regional.tests.factories import (
+    InstitutionFactory,
+    MemberFactory,
+    RegionFactory,
+    StandInTeamFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
 PROFILE = {
-    "name": "Ada Founder",
+    "first_name": "Ada",
+    "last_name": "Founder",
     "affiliation": "A school",
     "bio": "",
     "contact": "",
@@ -126,8 +131,7 @@ def test_a_decision_is_recorded_and_the_founders_are_told(admin_user, user):
 
 def test_asking_to_join_makes_nobody_a_founder_until_a_founder_accepts(user):
     region = _founding_region()
-    founder = UserFactory()
-    founding.ensure_member(region, founder, {**PROFILE, "founder": "yes"})
+    founder = MemberFactory(region=region, founder=Member.Founder.YES).user
     member = founding.ensure_member(region, user, PROFILE)
 
     founding.ask_to_join(member)
@@ -135,5 +139,5 @@ def test_asking_to_join_makes_nobody_a_founder_until_a_founder_accepts(user):
     founding.accept_founder(member)
 
     assert founder_before is False
-    assert founder.pending_toasts.filter(text__contains=PROFILE["name"]).exists()
+    assert founder.pending_toasts.filter(text__contains="Ada Founder").exists()
     assert region.members.get(user=user).is_founder

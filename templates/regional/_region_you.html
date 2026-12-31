@@ -1,0 +1,17 @@
+{# The viewer's own part in the region. Expects ``region`` and ``you`` (the viewer's Member, with a ``token``). #}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">You in this region</div>
+    <a href="{% url 'regional:profile' %}">Your profile</a>
+  </div>
+  <div class="panel-body">
+    <form method="post" action="{% url 'regional:contact_public' region.slug %}">
+      {% csrf_token %}<input type="hidden" name="token" value="{{ you.token }}">
+      <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" id="id_contact_public" name="contact_public"{% if you.contact_public %} checked{% endif %}>
+        <label class="form-check-label" for="id_contact_public">Show my contact line on this region's public page</label>
+      </div>
+      <button type="submit" class="btn btn-sm btn-outline-secondary">Save</button>
+    </form>
+  </div>
+</div>

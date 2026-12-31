@@ -21,7 +21,9 @@ class TeamForm(ModelForm):
         }
         widgets = {"institution": PickList(single=True, label="Institution")}
 
-    def __init__(self, *args, region, with_profile, **kwargs):
+    def __init__(self, *args, region, person=None, **kwargs):
+        """``person`` is the mentor when they have no part in the region yet; the form then
+        asks who they are."""
         super().__init__(*args, **kwargs)
         self.fields["league"].choices = [
             (league.key, leagues.league_name(league.key))
@@ -29,8 +31,8 @@ class TeamForm(ModelForm):
             if league.key in region.leagues
         ]
         self.fields["institution"].queryset = region.institutions.all()
-        if with_profile:
-            add_profile_fields(self)
+        if person is not None:
+            add_profile_fields(self, person)
 
     def clean(self):
         cleaned = super().clean()

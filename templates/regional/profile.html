@@ -1,20 +1,25 @@
 {% extends "base.html" %}
 
-{% block title %}Your profile · {{ region.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}Your profile · Regions · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "regional/_founding_crumbs.html" with page="Your profile" %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><span class="cur">Your profile</span>
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">{{ region.name }}</div>
+    <div class="eyebrow">regions</div>
     <h1>Your profile</h1>
-    <div class="sub">Who you are in this region. The founders and the reviewers see all of it; the public sees your name, affiliation and bio once you sit on the board, and the contact line only when you tick the box.</div>
+    <div class="sub">Who you are, in every region you have a part in. The founders and the reviewers of those regions see all of it. The public sees your name, affiliation, bio and picture once you sit on a board. Each region shows your contact line only when you tick the box on that region's page.</div>
   </div>
 </div>
 
-{% url 'regional:region' region.slug as cancel_url %}
+{% if form.has_picture %}
+  <div class="page" style="max-width:720px">
+    <img src="{% url 'regional:profile_picture' %}" alt="Your picture" style="max-width:160px;max-height:160px">
+  </div>
+{% endif %}
+{% url 'regional:index' as cancel_url %}
 {% include "regional/_founding_form.html" with submit_label="Save" %}
 {% endblock %}

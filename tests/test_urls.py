@@ -554,6 +554,8 @@ EXPECTED_GATES = {
         "core:sport_order",
         "core:whats_new",
         "regional:start",
+        "regional:profile",
+        "regional:profile_picture",
     },
     # A region's pages by the circle they ask for (regional/access.py). "public" opens to
     # everybody only once the region is accredited; until then it means participant.
@@ -562,9 +564,10 @@ EXPECTED_GATES = {
         "regional:committee",
         "regional:bylaws",
         "regional:election",
+        "regional:member_picture",
     },
     "RegionMixin(participant)": {
-        "regional:profile",
+        "regional:contact_public",
         "regional:institution_scan",
         "regional:election_stand",
         "regional:election_key",

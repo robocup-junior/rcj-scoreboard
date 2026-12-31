@@ -31,7 +31,7 @@ class TeamAddView(OpenRegionMixin, FormView):
         return {
             **super().get_form_kwargs(),
             "region": self.region,
-            "with_profile": self.standing.member is None,
+            "person": None if self.standing.member else self.request.user,
         }
 
     def form_valid(self, form):

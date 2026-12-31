@@ -2,6 +2,7 @@
 
 from django.utils import timezone
 
+from regional import profiles
 from regional.demo import COAST, VALLEY, YOU, Demo, user
 from regional.models import Member, Region
 
@@ -50,6 +51,23 @@ def _region(founder, **values) -> Region:
     )
 
 
+def _member(region, email, name, affiliation, bio="", founder=Member.Founder.NO) -> Member:
+    """The person's part in ``region``, with the name on the account and its profile."""
+    account = user(email)
+    first_name, _, last_name = name.partition(" ")
+    profiles.save_person(
+        account,
+        {
+            "first_name": first_name,
+            "last_name": last_name,
+            "affiliation": affiliation,
+            "bio": bio,
+            "contact": "",
+        },
+    )
+    return Member.objects.create(region=region, user=account, founder=founder)
+
+
 def build(demo: Demo) -> None:
     _coast(demo)
     _valley(demo)
@@ -70,13 +88,13 @@ def _coast(demo: Demo) -> None:
         review_note="Three institutions with letters; the people are known from tournaments.",
     )
     for email, name, affiliation, bio, is_founder in PEOPLE:
-        demo.members[email] = Member.objects.create(
-            region=region,
-            user=user(email),
-            name=name,
-            affiliation=affiliation,
-            bio=bio,
-            founder=Member.Founder.YES if is_founder else Member.Founder.NO,
+        demo.members[email] = _member(
+            region,
+            email,
+            name,
+            affiliation,
+            bio,
+            Member.Founder.YES if is_founder else Member.Founder.NO,
         )
     demo.coast = region
 
@@ -91,19 +109,19 @@ def _valley(demo: Demo) -> None:
         leagues=["junior-soccer"],
         motivation="Three schools here started Soccer teams this year.",
     )
-    Member.objects.create(
-        region=region,
-        user=founder,
-        name="Gus Petek",
-        affiliation="Marble Valley Grammar School",
+    _member(
+        region,
+        founder.email,
+        "Gus Petek",
+        "Marble Valley Grammar School",
         founder=Member.Founder.YES,
     )
-    Member.objects.create(
-        region=region,
-        user=user("vera@example.org"),
-        name="Vera Kolar",
-        affiliation="Quarry Road Makers",
-        bio="Started the makers' robotics afternoon in 2025.",
-        founder=Member.Founder.ASKED,
+    _member(
+        region,
+        "vera@example.org",
+        "Vera Kolar",
+        "Quarry Road Makers",
+        "Started the makers' robotics afternoon in 2025.",
+        Member.Founder.ASKED,
     )
     demo.valley = region

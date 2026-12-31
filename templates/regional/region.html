@@ -20,7 +20,7 @@
   <div class="main-head-actions">
     {% if standing.admin %}<a class="btn btn-outline-secondary" href="{% url 'regional:review' region.slug %}">Review the region</a>{% endif %}
     {% if standing.manager %}<a class="btn btn-outline-secondary" href="{% url 'regional:edit' region.slug %}">Edit</a>{% endif %}
-    {% if standing.member %}<a class="btn btn-outline-secondary" href="{% url 'regional:profile' region.slug %}">Your profile</a>{% endif %}
+    {% if standing.member %}<a class="btn btn-outline-secondary" href="{% url 'regional:profile' %}">Your profile</a>{% endif %}
   </div>
 </div>
 
@@ -38,6 +38,7 @@
   {% include "regional/_region_teams.html" %}
   {% if insider %}{% include "regional/_region_proposal.html" %}{% endif %}
   {% include "regional/_region_elections.html" %}
+  {% if you %}{% include "regional/_region_you.html" %}{% endif %}
   {% include "regional/_region_more.html" %}
 {% endif %}
 </div>

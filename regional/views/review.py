@@ -34,7 +34,9 @@ class ReviewView(RegionMixin, FormView):
         region = self.region
         return super().get_context_data(
             answers=answers(region),
-            people=region.members.exclude(founder=Member.Founder.NO).select_related("user"),
+            people=region.members.exclude(founder=Member.Founder.NO).select_related(
+                "user__regional_profile"
+            ),
             institutions=with_tokens(
                 with_admins(
                     institutions.with_admins(

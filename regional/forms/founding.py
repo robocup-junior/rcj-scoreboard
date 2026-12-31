@@ -1,29 +1,50 @@
-"""Forms of the founder path: the proposal, profiles and the review."""
+"""Forms of the founder path: the proposal, a person's profile and the review."""
 
 from django import forms
+from django.core.files.uploadedfile import UploadedFile
 from django.forms.models import fields_for_model
 from django_countries import countries
 
 from core.concurrency import ModelForm
+from core.storage import delete_storage_file_on_commit
 from core.web.widgets import PickList
-from regional import founding, leagues
-from regional.models import Member, Region
+from regional import founding, leagues, profiles
+from regional.models import Member, Profile, Region
 
 PROFILE_LABELS = {
-    "name": "Your name",
     "affiliation": "Your affiliation",
     "bio": "Short bio",
     "contact": "Contact line",
-    "contact_public": "Show my contact line publicly",
+    "contact_public": "Show my contact line on this region's public page",
 }
 _PROFILE_WIDGETS = {"bio": forms.Textarea(attrs={"rows": 4})}
 
 
-def add_profile_fields(form) -> None:
-    """Put the profile fields on a form that also creates the person's profile."""
-    fields = fields_for_model(
-        Member, fields=founding.PROFILE_FIELDS, labels=PROFILE_LABELS, widgets=_PROFILE_WIDGETS
-    )
+def person_fields(user) -> dict:
+    """The fields a person fills in about themselves, in page order, holding what the account
+    and its profile say now."""
+    fields = {
+        "first_name": forms.CharField(max_length=150, label="First name"),
+        "last_name": forms.CharField(max_length=150, label="Last name"),
+        **fields_for_model(
+            Profile,
+            fields=profiles.PROFILE_FIELDS,
+            labels=PROFILE_LABELS,
+            widgets=_PROFILE_WIDGETS,
+        ),
+    }
+    profile = profiles.of(user)
+    for name, field in fields.items():
+        field.initial = getattr(user if name in profiles.ACCOUNT_FIELDS else profile, name, "")
+    return fields
+
+
+def add_profile_fields(form, user) -> None:
+    """Put the fields about the person on a form that also makes them part of the region."""
+    fields = {
+        **person_fields(user),
+        **fields_for_model(Member, fields=["contact_public"], labels=PROFILE_LABELS),
+    }
     for name, field in fields.items():
         form.fields[f"profile_{name}"] = field
 
@@ -32,12 +53,67 @@ def profile_values(cleaned: dict) -> dict:
     return {name: cleaned[f"profile_{name}"] for name in founding.PROFILE_FIELDS}
 
 
-class ProfileForm(ModelForm):
+class JoinForm(ModelForm):
+    """Who the person is, and whether this region shows their contact line."""
+
     class Meta:
         model = Member
-        fields = founding.PROFILE_FIELDS
+        fields = ("contact_public",)
+        labels = PROFILE_LABELS
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields.update(person_fields(self.instance.user))
+        self.order_fields(founding.PROFILE_FIELDS)
+
+
+class ProfileForm(ModelForm):
+    """The account's name and its one profile, the same in every region."""
+
+    picture = forms.ImageField(
+        required=False,
+        widget=forms.FileInput,
+        help_text="Optional. JPEG, PNG or WebP, at most 5 MB. Shown next to your name where "
+        "you stand as a candidate or sit on a board.",
+    )
+    remove_picture = forms.BooleanField(required=False, label="Remove my picture")
+
+    class Meta:
+        model = Profile
+        fields = (*profiles.PROFILE_FIELDS, "picture")
         labels = PROFILE_LABELS
         widgets = _PROFILE_WIDGETS
+
+    def __init__(self, *args, user, **kwargs):
+        self.user = user
+        kwargs["instance"] = profiles.of(user) or Profile(user=user)
+        super().__init__(*args, **kwargs)
+        self.has_picture = bool(self.instance.picture)
+        if not self.has_picture:
+            del self.fields["remove_picture"]
+        own = person_fields(user)
+        self.fields.update({name: own[name] for name in profiles.ACCOUNT_FIELDS})
+        self.order_fields((*profiles.ACCOUNT_FIELDS, *profiles.PROFILE_FIELDS))
+
+    def clean_picture(self):
+        picture = self.cleaned_data["picture"]
+        if isinstance(picture, UploadedFile):
+            profiles.validate_picture(picture)
+        return picture
+
+    def save(self, commit=True):
+        cleaned = self.cleaned_data
+        before = Profile.objects.filter(pk=self.instance.pk).first()
+        profile = super().save(commit=False)
+        if cleaned.get("remove_picture") and not isinstance(cleaned["picture"], UploadedFile):
+            profile.picture = ""
+        for name in profiles.ACCOUNT_FIELDS:
+            setattr(self.user, name, cleaned[name])
+        self.user.save(update_fields=profiles.ACCOUNT_FIELDS)
+        profile.save()
+        if before and before.picture and before.picture.name != profile.picture.name:
+            delete_storage_file_on_commit(before.picture, "regional profile picture")
+        return profile
 
 
 class RegionForm(ModelForm):
@@ -103,15 +179,15 @@ class StartForm(RegionForm):
         ),
         (
             "About you",
-            "Your profile in this region. The reviewers and the other founders see it; the "
-            "public sees your name and affiliation once you sit on the board.",
+            "Your profile, the same in every region. The reviewers and the other founders see "
+            "it; the public sees your name and affiliation once you sit on the board.",
             tuple(f"profile_{name}" for name in founding.PROFILE_FIELDS),
         ),
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        add_profile_fields(self)
+        add_profile_fields(self, user)
 
     @property
     def sections(self):

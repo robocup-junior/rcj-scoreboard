@@ -8,12 +8,12 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core.models import PendingToast
-from regional import institutions
+from regional import institutions, profiles
 from regional.models import Member, Region
 from regional.notices import tell
 
 #: First path parts of ``regional/urls.py`` that a region's address must not take.
-RESERVED_SLUGS = frozenset({"start", "ballot"})
+RESERVED_SLUGS = frozenset({"start", "ballot", "profile"})
 
 REGION_FIELDS = (
     "name",
@@ -26,7 +26,9 @@ REGION_FIELDS = (
     "institutional_support",
     "participants",
 )
-PROFILE_FIELDS = ("name", "affiliation", "bio", "contact", "contact_public")
+#: What a person says about themselves when they take a part in a region: the account's name,
+#: its profile, and whether this region shows the contact line.
+PROFILE_FIELDS = (*profiles.ACCOUNT_FIELDS, *profiles.PROFILE_FIELDS, "contact_public")
 
 #: States in which a region still takes founders and may be a duplicate of a new proposal.
 FORMING = (Region.State.FOUNDING, Region.State.ADMITTED)
@@ -96,18 +98,29 @@ def start_region(user, *, region: dict, profile: dict) -> Region:
         state=Region.State.FOUNDING,
         created_by=user,
     )
-    Member.objects.create(region=created, user=user, founder=Member.Founder.YES, **profile)
+    profiles.save_person(user, profile)
+    Member.objects.create(
+        region=created,
+        user=user,
+        founder=Member.Founder.YES,
+        contact_public=profile["contact_public"],
+    )
     return created
 
 
 def ensure_member(region: Region, user, profile: dict) -> Member:
-    """The user's profile in the region, created from ``profile`` when there is none."""
-    member, _ = Member.objects.get_or_create(region=region, user=user, defaults=profile)
+    """The user's part in the region. When there is none it is created, and the account's
+    profile is written from ``profile``."""
+    member, created = Member.objects.get_or_create(
+        region=region, user=user, defaults={"contact_public": profile["contact_public"]}
+    )
+    if created:
+        profiles.save_person(user, profile)
     return member
 
 
 def ask_to_join(member: Member) -> bool:
-    """Save the profile as a request to join the founders; False when nothing was asked
+    """Save the member as a request to join the founders; False when nothing was asked
     because the person is a founder already."""
     asked = not member.is_founder
     if asked:

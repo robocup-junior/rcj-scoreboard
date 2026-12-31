@@ -17,6 +17,7 @@ from core.tests.access_matrix_declarations.vocabulary import (
 GLOBAL = {
     "regional:index": G_PUBLIC,  # the accredited regions; signed in, also those being founded
     "regional:start": G_SIGNED_IN,  # anybody with an account may propose a region
+    "regional:profile": G_SIGNED_IN,  # the account's one profile, the same in every region
     "regional:ballot_roll": G_BALLOT_BOX,
     "regional:ballot_cast": G_BALLOT_BOX,
     "regional:ballot_list": G_BALLOT_BOX,
@@ -24,10 +25,12 @@ GLOBAL = {
     "regional:committee": G_REGION_PUBLIC,
     "regional:bylaws": G_REGION_PUBLIC,
     "regional:election": G_REGION_PUBLIC,
+    "regional:member_picture": G_REGION_PUBLIC,
     "regional:edit": G_REGION_PEOPLE,
     "regional:join": G_REGION_PEOPLE,
     "regional:founder_accept": G_REGION_PEOPLE,
-    "regional:profile": G_REGION_PEOPLE,
+    "regional:contact_public": G_REGION_PEOPLE,
+    "regional:profile_picture": G_REGION_PEOPLE,  # the caller's own picture; nobody here has one
     "regional:institution_add": G_REGION_PEOPLE,
     "regional:institution_letter": G_REGION_PEOPLE,
     "regional:institution_scan_upload": G_REGION_PEOPLE,

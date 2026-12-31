@@ -2,14 +2,14 @@
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView
 
-from regional import access, board, founding, institutions
-from regional.forms.founding import ProfileForm, RegionForm, StartForm, profile_values
+from regional import access, board, founding, institutions, profiles
+from regional.forms.founding import JoinForm, ProfileForm, RegionForm, StartForm, profile_values
 from regional.models import Election, Member, Region
 from regional.views.base import (
     AtomicPostMixin,
@@ -49,6 +49,9 @@ class IndexView(TemplateView):
 class StartView(LoginRequiredMixin, FormView):
     template_name = "regional/start.html"
     form_class = StartForm
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "user": self.request.user}
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -100,7 +103,7 @@ class RegionView(RegionMixin, TemplateView):
         shown = institutions.with_admins(region.institutions.select_related("letter_signed_by"))
         teams = region.teams.select_related("institution", "mentor")
         if standing.insider:
-            members = region.members.select_related("user")
+            members = region.members.select_related("user__regional_profile")
             ctx["insider"] = True
             ctx["missing"] = (
                 region.missing_for_admission() if region.state == Region.State.FOUNDING else []
@@ -117,6 +120,8 @@ class RegionView(RegionMixin, TemplateView):
         ctx["institutions"] = with_admins(shown, user)
         ctx["teams"] = with_confirm(teams, user)
         ctx["elections"] = region.elections.all()
+        if standing.member:
+            ctx["you"] = with_tokens([standing.member])[0]
         return ctx
 
 
@@ -136,13 +141,14 @@ class RegionEditView(AtomicPostMixin, RegionMixin, FormView):
 
 class JoinView(AtomicPostMixin, OpenRegionMixin, FormView):
     template_name = "regional/join.html"
-    form_class = ProfileForm
+    form_class = JoinForm
 
     def get_form_kwargs(self):
         member = self.standing.member or Member(region=self.region, user=self.request.user)
         return {**super().get_form_kwargs(), "instance": member}
 
     def form_valid(self, form):
+        profiles.save_person(self.request.user, form.cleaned_data)
         if founding.ask_to_join(form.save(commit=False)):
             messages.success(
                 self.request,
@@ -167,17 +173,91 @@ class FounderAcceptView(RegionMixin, View):
         return redirect("regional:region", slug=self.region.slug)
 
 
-class ProfileView(AtomicPostMixin, RegionMixin, FormView):
+class ContactPublicView(RegionMixin, View):
+    """Whether this region's public page shows the person's contact line: the one thing about
+    a person that differs from region to region."""
+
     need = access.PARTICIPANT
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        member = self.standing.member
+        if member is None:
+            raise Http404
+        shown = "contact_public" in request.POST
+
+        def change(row):
+            row.contact_public = shown
+            row.save(update_fields=["contact_public", "updated_at"])
+
+        if write_if_current(request, member, change):
+            messages.success(
+                request,
+                "Your contact line is shown on the public page."
+                if shown
+                else "Your contact line is not shown on the public page.",
+            )
+        return redirect("regional:region", slug=self.region.slug)
+
+
+class ProfileView(AtomicPostMixin, LoginRequiredMixin, FormView):
+    """The account's one profile, whatever regions the person has a part in."""
+
     template_name = "regional/profile.html"
     form_class = ProfileForm
 
     def get_form_kwargs(self):
-        if self.standing.member is None:
-            raise Http404
-        return {**super().get_form_kwargs(), "instance": self.standing.member}
+        return {**super().get_form_kwargs(), "user": self.request.user}
 
     def form_valid(self, form):
         form.save()
         messages.success(self.request, "Profile saved.")
-        return redirect("regional:region", slug=self.region.slug)
+        return redirect("regional:profile")
+
+
+def _picture_response(picture) -> FileResponse:
+    response = FileResponse(
+        picture.open("rb"),
+        as_attachment=False,
+        content_type=profiles.picture_content_type(picture),
+    )
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+class _OwnPictureMixin:
+    """Loads ``self.picture``; a person without one has nothing at this address."""
+
+    def dispatch(self, request, *args, **kwargs):
+        profile = profiles.of(request.user)
+        if profile is None or not profile.picture:
+            raise Http404
+        self.picture = profile.picture
+        return super().dispatch(request, *args, **kwargs)
+
+
+class ProfilePictureView(LoginRequiredMixin, _OwnPictureMixin, View):
+    """The signed-in person's own picture, for their profile page."""
+
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        return _picture_response(self.picture)
+
+
+class MemberPictureView(RegionMixin, View):
+    """A person's picture as the region shows it; the file has no other address a page links
+    to. People of the region see everybody's; the public sees those of people who sit or sat
+    on the board or stand in an election."""
+
+    need = access.PUBLIC
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        member = get_object_or_404(
+            self.region.members.select_related("user__regional_profile"), pk=kwargs["pk"]
+        )
+        shown = self.standing.participant or member.seats.exists() or member.candidacies.exists()
+        if not shown or not member.picture:
+            raise Http404
+        return _picture_response(member.picture)

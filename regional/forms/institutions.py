@@ -31,7 +31,9 @@ class InstitutionForm(ModelForm):
         help_texts = {"website": "Optional."}
         widgets = {"kind": PickList(single=True, label="Kind")}
 
-    def __init__(self, *args, region, with_profile, **kwargs):
+    def __init__(self, *args, region, person=None, **kwargs):
+        """``person`` is the account registering the institution when it has no part in the
+        region yet; the form then asks who they are."""
         super().__init__(*args, **kwargs)
         self.region = region
         country = self.fields["country"]
@@ -40,8 +42,8 @@ class InstitutionForm(ModelForm):
         ]
         # A single country is the answer; from a longer list nobody's country is guessed.
         country.widget.start_empty = len(country.choices) != 1
-        if with_profile:
-            add_profile_fields(self)
+        if person is not None:
+            add_profile_fields(self, person)
 
     def clean_name(self):
         name = self.cleaned_data["name"].strip()

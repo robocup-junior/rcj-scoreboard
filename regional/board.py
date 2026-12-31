@@ -30,7 +30,9 @@ def current_seats(region: Region, today: datetime.date | None = None) -> list[Se
     today = today or timezone.localdate()
     seats = Seat.objects.filter(region=region, starts_on__lte=today, ends_on__gte=today)
     return [
-        seat for seat in seats.select_related("member", "member__user") if seat.is_current(today)
+        seat
+        for seat in seats.select_related("member__user__regional_profile")
+        if seat.is_current(today)
     ]
 
 

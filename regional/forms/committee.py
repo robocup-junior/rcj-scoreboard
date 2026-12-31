@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from core.models import User
 from core.web.widgets import PickList
-from regional import board, leagues
+from regional import board, leagues, profiles
 from regional.bylaws import template
 from regional.models import Member, Region, Seat
 
@@ -37,14 +37,14 @@ class SeatByHandForm(forms.Form):
     name = forms.CharField(
         max_length=120,
         required=False,
-        help_text="Needed when the person has no profile in this region yet.",
+        help_text="Needed when the person's account has no name yet.",
     )
     affiliation = forms.CharField(
         max_length=200,
         required=False,
         help_text=(
             "The university, club or company they belong to. "
-            "Needed when the person has no profile in this region yet."
+            "Needed when the person has not filled in a profile yet."
         ),
     )
     role = forms.ChoiceField(choices=_ROLES, widget=PickList(single=True, label="Role"))
@@ -90,12 +90,10 @@ class SeatByHandForm(forms.Form):
         cleaned = super().clean()
         user = getattr(self, "user", None)
         self.member = user and Member.objects.filter(region=self.region, user=user).first()
-        if user and self.member is None:
-            for field in ("name", "affiliation"):
-                if not cleaned.get(field):
-                    self.add_error(
-                        field, "Enter this: the person has no profile in this region yet."
-                    )
+        if user and not user.get_full_name() and not cleaned.get("name"):
+            self.add_error("name", "Enter this: the person's account has no name yet.")
+        if user and profiles.of(user) is None and not cleaned.get("affiliation"):
+            self.add_error("affiliation", "Enter this: the person has not filled in a profile yet.")
         representative = cleaned.get("role") == Seat.Role.LEAGUE_REP
         if representative and not cleaned.get("league"):
             self.add_error("league", "Pick the league this person represents.")
@@ -111,9 +109,8 @@ class SeatByHandForm(forms.Form):
     @transaction.atomic
     def save(self) -> Seat:
         data = self.cleaned_data
-        member = self.member or Member.objects.create(
-            region=self.region, user=self.user, name=data["name"], affiliation=data["affiliation"]
-        )
+        profiles.fill_blanks(self.user, name=data["name"], affiliation=data["affiliation"])
+        member = self.member or Member.objects.create(region=self.region, user=self.user)
         return Seat.objects.create(
             region=self.region,
             member=member,
