@@ -1,5 +1,6 @@
 """Notices as push messages: planning, sending, and what Google's answers do (#746)."""
 
+import base64
 import datetime as dt
 import json
 from types import SimpleNamespace
@@ -14,14 +15,19 @@ from core.app_api import devices
 from core.models import AppDevice, NotificationOptIn, OutboundEmail, PushDelivery
 from core.notifications.optin import record_optin
 from core.notifications.planner import plan_tournament
-from core.notifications.push import fcm, message
+from core.notifications.push import fcm, message, webpush
 from core.notifications.push.drain import drain_push
 from core.tests.factories import UserFactory
 from core.tests.notification_planner_helpers import at, move
 from core.tests.notification_planner_helpers import world as world
+from core.tests.push_phone import Phone, private_key
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
+
+
+PHONE = Phone()
+ANDROID = AppDevice(platform="android", push_key=PHONE.keys[0], push_secret=PHONE.keys[1])
 
 
 class Google:
@@ -68,7 +74,7 @@ def phones(world):
     found = []
     for name in ("one", "two"):
         device = the = AppDevice.objects.create(user=person, platform="ios", token_hash=name)
-        devices.set_push_token(the, name)
+        devices.set_push_token(the, name, PHONE.keys)
         found.append(device)
     return found
 
@@ -98,8 +104,12 @@ def test_a_reminder_goes_once_to_each_phone_without_the_email_opt_in(world, phon
     assert google.tokens == ["one", "two"]
     assert [r.status for r in rows()] == ["sent", "sent"]
     sent = google.messages[0]
-    assert "Away FC" in sent["notification"]["body"]
-    assert sent["data"]["type"] == "reminder" and sent["data"]["path"].startswith("/t/")
+    read = PHONE.read(sent)
+    assert "Away FC" in read["body"]
+    assert read["type"] == "reminder" and read["path"].startswith("/t/")
+    assert sent["notification"]["title"] == "News from the scoreboard"
+    assert sent["apns"]["payload"]["aps"]["mutable-content"] == 1
+    assert "Away" not in json.dumps(sent) and "/t/" not in json.dumps(sent)
     assert sent["android"]["ttl"] == f"{29 * 60}s"
     assert sent["apns"]["headers"]["apns-expiration"] == str(int(at(14).timestamp()))
 
@@ -136,8 +146,9 @@ def test_a_change_is_batched_and_names_the_item_with_its_new_time(world, phones)
     plan(world, at(8, 30))
     google = Google()
     drain_push(at(8, 30), sender=sender(google))
-    assert google.tokens == ["one", "two"] and google.messages[0]["data"]["type"] == "change"
-    assert "16:00" in google.messages[0]["notification"]["body"]
+    assert google.tokens == ["one", "two"]
+    read = PHONE.read(google.messages[0])
+    assert read["type"] == "change" and "16:00" in read["body"]
 
 
 def test_dont_send_on_a_held_change_covers_the_phones(world, phones, client, monkeypatch):
@@ -236,27 +247,66 @@ def test_a_message_and_the_place_in_it_follow_the_readers_language(world, phones
     queue_reminder(world)
     google = Google()
     drain_push(at(13, 31), sender=sender(google))
-    assert "Do 14" in google.messages[0]["notification"]["body"]
+    assert "Do 14" in PHONE.read(google.messages[0])["body"]
 
     monkeypatch.setattr(message, "gettext", lambda text: {"Field": "Feld"}.get(text, text))
     change = {"item": "Spiel", "rows": [{"label": "Feld", "new": "Halle 2"}]}
     payload = {"language": "de", "parts": [{"line": "Spiel", "change": change}]}
     row = SimpleNamespace(kind="change", subject="Neu", payload=payload)
-    assert message.for_delivery(row, at(8))["notification"]["body"] == "Spiel, Halle 2"
+    row.device = ANDROID
+    assert PHONE.read(message.for_delivery(row, at(8)))["body"] == "Spiel, Halle 2"
 
 
 def test_long_names_are_cut_so_the_message_fits():
-    text = "Žilina " * 900
+    text = '"Žilina" ' * 900
     parts = [
         {"line": text, "change": {"item": text, "rows": [{"label": "Field", "new": text}]}}
     ] * 5
     row = SimpleNamespace(
-        kind="change", subject=text, payload={"parts": parts, "link_path": "/" + "x" * 3000}
+        kind="change",
+        subject=text,
+        payload={"parts": parts, "link_path": "/" + "x" * 499},
+        device=ANDROID,
     )
     built = message.for_delivery(row, at(8))
-    assert len(json.dumps({"message": {"token": "t" * 1024, **built}}).encode()) < 4096
-    assert built["notification"]["body"].endswith("and 2 more")
-    assert built["data"]["path"] == "/"
+    assert len(json.dumps(built).encode()) < 4096
+    assert PHONE.read(built)["body"].endswith("and 2 more")
+    row.payload["link_path"] += "x"
+    assert PHONE.read(message.for_delivery(row, at(8)))["path"] == "/"
+
+
+def test_the_encryption_gives_the_example_of_rfc_8291():
+    receiver = Phone(
+        private_key("q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"),
+        base64.urlsafe_b64decode("BTBZMqHH6r4Tts7J_aSIgg=="),
+    )
+    sealed = webpush._encrypt(
+        b"When I grow up, I want to be a watermelon\x02",
+        *receiver.keys,
+        private_key("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"),
+        base64.urlsafe_b64decode("DGv6ra1nlYgDCS1FRnbzlw=="),
+    )
+    assert webpush.encode(sealed) == (
+        "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS"
+        "6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Q"
+        "ulcy4a-fN"
+    )
+
+
+def test_what_google_sees_of_a_message():
+    """Never the text: also not its length, nor for a phone without a key."""
+
+    def built(platform, keys, body):
+        device = AppDevice(platform=platform, push_key=keys[0], push_secret=keys[1])
+        return message.build(device, title="T", body=body, kind="test", path="/t/x/", now=at(8))
+
+    short, long = (built("android", PHONE.keys, body) for body in ("a", "b" * 500))
+    assert "notification" not in short, "the app shows it itself"
+    assert len(short["data"]["encrypted"]) == len(long["data"]["encrypted"])
+    for platform in ("android", "ios"):
+        plain = built(platform, devices.NO_KEYS, "secret text")
+        assert plain["notification"]["body"] == "Open the app to read it."
+        assert plain["data"] == {"path": "/app/"} and "secret text" not in json.dumps(plain)
 
 
 def test_the_test_push_command_names_each_device_but_no_token(phones, monkeypatch, capsys):

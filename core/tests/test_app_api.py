@@ -15,6 +15,7 @@ from core.app_api.calendar import _tournaments
 from core.models import AppDevice, PushDelivery, SiteSettings, TeamContact, TeamEvent
 from core.tests.factories import PersonFactory, StageFactory
 from core.tests.notification_planner_helpers import raw
+from core.tests.push_phone import Phone
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import (
@@ -238,6 +239,26 @@ def test_a_push_token_moves_to_the_device_that_sent_it_last(client, user):
     assert the_device(two).push_token is None
     for bad in ("", 5, "x" * 2000, "a\nb"):
         set_push(two, bad, status=400)
+
+    key, secret = Phone().keys
+    for encryption, status in (
+        ({"key": key, "secret": secret}, 204),
+        ({"key": key[:-2], "secret": secret}, 400),
+        ({"key": "B" + "A" * 86, "secret": secret}, 400),  # not a point of the curve
+        ({"key": key, "secret": secret[:-4]}, 400),
+        ({"key": key}, 400),
+        ("x", 400),
+    ):
+        body = {"push_token": "tok", "encryption": encryption}
+        assert as_device(two, "patch", "device/", body).status_code == status
+        assert the_device(two).push_key == key
+    set_push(one, "tok")
+    assert not the_device(two).push_key and not the_device(two).push_secret
+    as_device(
+        two, "patch", "device/", {"push_token": "new", "encryption": {"key": key, "secret": secret}}
+    )
+    set_push(two, None)
+    assert not the_device(two).push_key
     assert as_device(two, "patch", "device/", {}).status_code == 400
     assert as_device("nonsense").status_code == 401
     assert as_device("").status_code == 401

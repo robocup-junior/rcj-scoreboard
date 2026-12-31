@@ -23,6 +23,7 @@ from core.app_api import devices
 from core.app_api.calendar import calendar_items
 from core.app_api.models import PUSH_TOKEN_MAX, AppDevice
 from core.models import SiteSettings
+from core.notifications.push import webpush
 from core.notifications.push.config import client_config
 
 REGISTER_RATE = "20/h"  # of one person: the app signs in a few times a day at most
@@ -129,7 +130,12 @@ def device(request, device):
         or not token.isprintable()
     ):
         return _refused(400, "invalid")
-    devices.set_push_token(device, token)
+    keys = body.get("encryption")
+    if keys is None:
+        keys = {"key": "", "secret": ""}
+    elif not isinstance(keys, dict) or not webpush.valid_keys(keys.get("key"), keys.get("secret")):
+        return _refused(400, "invalid")
+    devices.set_push_token(device, token, (keys["key"], keys["secret"]))
     return HttpResponse(status=204)
 
 

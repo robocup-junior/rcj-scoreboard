@@ -86,6 +86,8 @@ class Migration(migrations.Migration):
                 ('app_version', models.CharField(blank=True, max_length=20)),
                 ('token_hash', models.CharField(max_length=64, unique=True)),
                 ('push_token', models.CharField(blank=True, max_length=1024, null=True, unique=True)),
+                ('push_key', models.CharField(blank=True, db_default='', default='', max_length=90)),
+                ('push_secret', models.CharField(blank=True, db_default='', default='', max_length=24)),
                 ('session_hash', models.CharField(blank=True, db_index=True, max_length=64)),
                 ('created_at', models.DateTimeField(default=django.utils.timezone.now)),
                 ('last_seen_at', models.DateTimeField(default=django.utils.timezone.now)),

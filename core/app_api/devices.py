@@ -57,8 +57,8 @@ def revoke(devices) -> int:
         found = list(devices.filter(revoked_at__isnull=True).select_for_update(of=("self",)))
         for device in found:
             device.revoked_at = timezone.now()
-            device.push_token = None
-            device.save(update_fields=["revoked_at", "push_token"])
+            device.push_token, device.push_key, device.push_secret = None, "", ""
+            device.save(update_fields=["revoked_at", "push_token", "push_key", "push_secret"])
         _drop_queued([d.pk for d in found], SIGNED_OUT)
     return len(found)
 
@@ -130,16 +130,20 @@ def find(secret: str) -> AppDevice | None:
     return device
 
 
-def set_push_token(device: AppDevice, token: str | None) -> None:
-    """Switch push on with ``token``, or off with None. A token belongs to one device: another
-    that has it loses it."""
+NO_KEYS = ("", "")
+
+
+def set_push_token(device: AppDevice, token: str | None, keys: tuple[str, str] = NO_KEYS) -> None:
+    """Switch push on with ``token`` and the phone's encryption ``keys``, or off with None. A
+    token belongs to one device: another that has it loses it."""
+    keys = keys if token else NO_KEYS
     try:
-        _set_push_token(device, token)
+        _set_push_token(device, token, keys)
     except IntegrityError:  # two devices sent the same new token at once
-        _set_push_token(device, token)
+        _set_push_token(device, token, keys)
 
 
-def _set_push_token(device: AppDevice, token: str | None) -> None:
+def _set_push_token(device: AppDevice, token: str | None, keys: tuple[str, str]) -> None:
     with transaction.atomic():
         wanted = Q(pk=device.pk)
         if token is not None:
@@ -149,16 +153,19 @@ def _set_push_token(device: AppDevice, token: str | None) -> None:
         if own is None or own.revoked_at:
             raise Revoked
         if own.push_token == token:
+            AppDevice.objects.filter(pk=own.pk).update(push_key=keys[0], push_secret=keys[1])
             return
         had_push = AppDevice.objects.taking_push().filter(user=own.user_id).exists()
         others = [d.pk for d in rows if d.pk != own.pk]
-        AppDevice.objects.filter(pk__in=others).update(push_token=None)
+        AppDevice.objects.filter(pk__in=others).update(push_token=None, push_key="", push_secret="")
         _drop_queued(others, SWITCHED_OFF)
         if token is None:
             _drop_queued([own.pk], SWITCHED_OFF)
         elif not had_push:
             _start_afresh(device.user.email)
-        AppDevice.objects.filter(pk=own.pk).update(push_token=token)
+        AppDevice.objects.filter(pk=own.pk).update(
+            push_token=token, push_key=keys[0], push_secret=keys[1]
+        )
 
 
 def _start_afresh(email: str) -> None:

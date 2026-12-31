@@ -38,6 +38,9 @@ class AppDevice(models.Model):
     app_version = models.CharField(max_length=20, blank=True)
     token_hash = models.CharField(max_length=64, unique=True)
     push_token = models.CharField(max_length=PUSH_TOKEN_MAX, null=True, blank=True, unique=True)
+    #: The phone's public key and secret for encrypting messages (``push.webpush``), base64url.
+    push_key = models.CharField(max_length=90, blank=True, default="", db_default="")
+    push_secret = models.CharField(max_length=24, blank=True, default="", db_default="")
     session_hash = models.CharField(max_length=64, blank=True, db_index=True)
     created_at = models.DateTimeField(default=timezone.now)
     last_seen_at = models.DateTimeField(default=timezone.now)
