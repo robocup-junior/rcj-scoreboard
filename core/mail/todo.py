@@ -10,24 +10,28 @@ another e-mail fails, as it covers the newest failure. A failure stays on the pa
 the mail is sent again from the page that sent it (Cvent registration, visa letters) or the line
 is dismissed. Lost mail that left the site is out of its reach.
 
-A failure no longer counts once a later e-mail of the same kind and types (the same purpose) to
-the same address did not fail: that is how "Send again" on the Cvent registration and visa
-letter pages settles one, as those pages read only the last such e-mail.
+A volunteer's failure no longer counts once a later e-mail of the same purpose to the same
+volunteer did not fail: that is how "Send again" on the Cvent registration and visa letter pages
+settles one, as those pages read only the last such e-mail. Other mail names no purpose that
+would tell a later e-mail apart, so its failures count until the line is dismissed. A failed
+follow confirmation is left out: it went to an address someone typed into the public form.
 """
 
 from __future__ import annotations
 
-from django.db.models import Count, Exists, Max, OuterRef
+from django.db.models import Count, Exists, Max, OuterRef, Q
 from django.urls import reverse
 
 from core.mail.models import OutboundEmail
 from core.mail.scope import visible_emails
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import GENERAL, TodoKind
 
 STEP = "mail_failed"
-KINDS = (TodoKind(STEP, "An e-mail could not be sent"),)
+KINDS = (
+    TodoKind(STEP, "An e-mail could not be sent", GENERAL, help="As soon as an e-mail fails."),
+)
 
 
 def items(ctx: TodoContext) -> list[TodoItem]:
@@ -36,8 +40,16 @@ def items(ctx: TodoContext) -> list[TodoItem]:
         return []  # the Outgoing mails page's gate
     if not ctx.rules.on(STEP):
         return []
-    found = failed(visible_emails(ctx.tournament, ctx.staff)).aggregate(
-        count=Count("pk"), newest=Max("pk"), at=Max("created_at")
+    open_ = Q(settled=False)
+    found = (
+        failures(visible_emails(ctx.tournament, ctx.staff))
+        # The newest failure of all, settled or not: a dismissed line comes back only when
+        # another e-mail fails, not when the newest one is sent again.
+        .aggregate(
+            count=Count("pk", filter=open_),
+            newest=Max("pk"),
+            at=Max("created_at", filter=open_),
+        )
     )
     count = found["count"]
     if not count:
@@ -57,7 +69,8 @@ def items(ctx: TodoContext) -> list[TodoItem]:
                 "Send a Cvent or visa letter e-mail again from its page, and dismiss this when "
                 "the rest is handled."
             ),
-            url=f"{page}?status={OutboundEmail.Status.ERROR}",
+            # ``earlier=1``: the page shows only today's mail without it.
+            url=f"{page}?status={OutboundEmail.Status.ERROR}&earlier=1",
             cap=None,
             required=True,
             due=found["at"],
@@ -68,14 +81,26 @@ def items(ctx: TodoContext) -> list[TodoItem]:
     ]
 
 
-def failed(emails):
-    """The e-mails of ``emails`` that ended in ``error`` and were not sent again since."""
-    error, dropped = OutboundEmail.Status.ERROR, OutboundEmail.Status.DROPPED
-    again = OutboundEmail.objects.filter(
-        tournament=OuterRef("tournament"),
-        to_email=OuterRef("to_email"),
-        kind=OuterRef("kind"),
-        types=OuterRef("types"),
-        pk__gt=OuterRef("pk"),
-    ).exclude(status__in=(error, dropped))
-    return emails.filter(status=error).exclude(Exists(again))
+def failures(emails):
+    """The e-mails of ``emails`` that ended in ``error``, each with ``settled``: a volunteer's
+    e-mail that a later one of the same purpose (``types``) to the same volunteer replaced and
+    that did not fail. Only a volunteer's e-mail names its purpose so; any other failure stays
+    until the line is dismissed. A follow confirmation goes to an address someone typed into the
+    public form, so its failure is nobody's to-do."""
+    Kind, Status = OutboundEmail.Kind, OutboundEmail.Status
+    again = (
+        OutboundEmail.objects.filter(kind=Kind.VOLUNTEER)
+        .filter(
+            tournament=OuterRef("tournament"),
+            person=OuterRef("person"),
+            kind=OuterRef("kind"),
+            types=OuterRef("types"),
+            pk__gt=OuterRef("pk"),
+        )
+        .exclude(status__in=(Status.ERROR, Status.DROPPED))
+    )
+    return (
+        emails.filter(status=Status.ERROR)
+        .exclude(kind=Kind.FOLLOW_CONFIRM)
+        .annotate(settled=Exists(again))
+    )

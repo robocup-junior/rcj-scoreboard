@@ -9,6 +9,7 @@ from auditlog.models import LogEntry
 from django.conf import settings
 from django.urls import reverse
 
+from core.mail import todo as mail_todo
 from core.models import ReminderRule
 from core.notifications import reminders
 from core.people.todo import ALL, CATEGORIES
@@ -34,6 +35,8 @@ SOURCES = (
     "documents/todo.py",
     "interviews/todo.py",
     "inspection/todo.py",
+    "core/people/duty_todo.py",
+    "core/mail/todo.py",
 )
 
 
@@ -77,6 +80,7 @@ def test_every_to_do_has_a_kind_in_an_area():
     assert len(literal) > 30  # the search finds them
     steps = literal | {
         "dead_screen",
+        mail_todo.STEP,
         *(f"volunteer_{key}" for key, _label in CATEGORIES if key != ALL),
         *(f"wizard_{step.key}" for step in wizard.STEPS),
         *clash_notices.KINDS,
