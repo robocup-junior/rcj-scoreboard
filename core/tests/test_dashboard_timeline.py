@@ -313,6 +313,7 @@ def test_needs_you_names_three_to_dos_whatever_the_list_below_is_filtered_to(
     ctx = TodoContext.load(tournament, staff=StaffSnapshot(everything=True))
     items = [
         ctx.item(
+            step="teams",
             key=f"own{i}",
             league=None,
             stage=None,

@@ -61,7 +61,7 @@ KINDS = (
         "rest_prediction",
         "A later match will leave a team too little rest",
         SCHEDULE,
-        due="the match",
+        help="As soon as the fixtures show it.",
     ),
     TodoKind(
         "outside_hours", "A match is outside the hours of its field", SCHEDULE, due="the match"

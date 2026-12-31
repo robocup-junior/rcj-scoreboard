@@ -14,7 +14,7 @@ from core.notifications import reminders
 from core.people.todo import ALL, CATEGORIES
 from core.scopes import staff_snapshot
 from core.setup import todo_rules, wizard
-from core.setup.todo import TodoContext, Urgency, next_step, visible_items
+from core.setup.todo import TodoContext, Urgency, next_step, tournament_todo, visible_items
 from core.setup.todo_rules import GROUPS, NOW, TodoKind, TodoRules, Value, kind_of, save_rule
 from core.tests.factories import LeagueFactory
 from soccer.schedule import clash_notices
@@ -27,15 +27,14 @@ KINDS = (
     TodoKind("t_contact", "A team has no contact", due="the first day"),
     TodoKind("t_mail", "Mail refused", limit=5, lowest=0, highest=50, unit="attempts", site=True),
 )
-#: The files whose to-dos have a step.
-SOURCES = (
-    "soccer/todo.py",
-    "soccer/results/todo.py",
-    "rescue/todo.py",
-    "documents/todo.py",
-    "interviews/todo.py",
-    "inspection/todo.py",
-)
+
+
+def _sources():
+    """Every module that builds a to-do: it calls ``ctx.item`` (without a step that raises)."""
+    for app in ("core", "soccer", "rescue", "documents", "interviews", "inspection"):
+        for path in (settings.BASE_DIR / app).rglob("*.py"):
+            if "tests" not in path.parts and "ctx.item(" in (text := path.read_text()):
+                yield text
 
 
 @pytest.fixture
@@ -55,10 +54,10 @@ def _text(node):
     return node.value if isinstance(node, ast.Constant) else None
 
 
-def _literal_steps(path):
-    """The steps ``path`` names: ``step="x"``, ``"step": "x"`` and the first argument of the
+def _literal_steps(source):
+    """The steps a module names: ``step="x"``, ``"step": "x"`` and the first argument of the
     helpers ``add`` and ``stage_item``."""
-    for node in ast.walk(ast.parse((settings.BASE_DIR / path).read_text())):
+    for node in ast.walk(ast.parse(source)):
         found = None
         if isinstance(node, ast.keyword) and node.arg == "step":
             found = _text(node.value)
@@ -74,7 +73,8 @@ def _literal_steps(path):
 def test_every_to_do_has_a_kind_in_an_area():
     """A step without a kind has no line on the settings page. The families of steps that are
     built from a list are checked by that list."""
-    literal = {step for path in SOURCES for step in _literal_steps(path)}
+    literal = {step for source in _sources() for step in _literal_steps(source)}
+    literal -= {"volunteer_1", "wizard_1"}  # f"wizard_{step.key}": the lists below
     assert len(literal) > 30  # the search finds them
     steps = literal | {
         "dead_screen",
@@ -264,3 +264,19 @@ def test_a_league_has_settings_of_its_own(kinds, tournament, host_client, host):
     save(soccer.pk, reset="t_referees")
     assert TodoRules.load(tournament).before("t_referees", soccer) == timedelta(hours=8)
     assert host_client.get(page, {"where": "0"}).status_code == 404
+
+
+def test_a_later_wizard_step_leaves_the_leagues_own_item(tournament, league, host):
+    """The wizard's to-do stands for the leagues' "Add the teams", but not before it shows."""
+    wizard.enable(tournament)
+
+    def listed():
+        staff = staff_snapshot(host, tournament)
+        now = TodoContext.load(tournament, staff=staff).event_start - timedelta(days=30)
+        grouped = tournament_todo(tournament, staff=staff, now=now)
+        items = [item for items in grouped.values() for item in items]
+        return {i.step for i in visible_items(items, staff)} & {"teams", "wizard_teams"}
+
+    assert listed() == {"wizard_teams"}
+    save_rule(tournament, "wizard_teams", Value(number=7 * 1440), by=host)
+    assert listed() == {"teams"}

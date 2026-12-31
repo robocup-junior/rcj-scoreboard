@@ -266,6 +266,7 @@ class TodoSettingsForm(forms.Form):
             self.cleaned_data[name] = number
 
     def save(self, *, by) -> None:
+        own = {row.category: row for row in self.saved}
         for kind in self.kinds:
             base, _source = self.inherited[kind.step]
             on = self.cleaned_data.get(f"on_{kind.step}", True)
@@ -277,4 +278,12 @@ class TodoSettingsForm(forms.Form):
             )
             if self.data.get("reset") == kind.step:
                 value = base
-            save_rule(self.tournament, kind.step, value, by=by, base=base, **self.place)
+            save_rule(
+                self.tournament,
+                kind.step,
+                value,
+                by=by,
+                base=base,
+                row=own.get(kind.category),
+                **self.place,
+            )

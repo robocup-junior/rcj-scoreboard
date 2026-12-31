@@ -178,7 +178,7 @@ KINDS = (
         "enter_results",
         "Enter results",
         RESULTS,
-        help="As soon as a match or run is over. The number of results still missing is in one line.",
+        help="As soon as a match or run is over.",
     ),
     *(
         TodoKind(
@@ -385,14 +385,25 @@ def inherited(tournament, league=None, sport: str = "") -> dict[str, tuple[Value
     }
 
 
+#: ``save_rule`` reads the row itself.
+_READ = object()
+
+
 def save_rule(
-    tournament, step: str, value: Value, *, by, base: Value | None = None, league=None, sport=""
+    tournament,
+    step: str,
+    value: Value,
+    *,
+    by,
+    base: Value | None = None,
+    league=None,
+    sport="",
+    row=_READ,
 ) -> None:
     """Store ``value`` for ``tournament`` (None: the site), for its leagues of ``sport``, or for
-    ``league``. A value equal to the inherited one
-    leaves no row, so the place follows a later change of the default. The caller holds the
-    write lock and has checked what the page had read; ``base`` is the inherited value if it has
-    that too."""
+    ``league``. A value equal to the inherited one leaves no row, so the place follows a later
+    change of the default. The caller holds the write lock and has checked what the page had read; ``base`` is the inherited value and
+    ``row`` the place's own row (or None) if it has them too."""
     kind = kinds()[step]
     base = base or inherited(tournament, league, sport)[step][0]
     number = value.number
@@ -400,11 +411,12 @@ def save_rule(
         # "0 days before": a kind without a default number may appear only when it is due.
         number = kind.clamp(number) if kind.default is not None else min(max(number, 0), LONGEST)
     value = replace(value, on=value.on or bool(kind.always), number=number)
-    row = (
-        rows_of(tournament)
-        .filter(category=kind.category, league=league, team=None, discipline=sport, item_key="")
-        .first()
-    )
+    if row is _READ:
+        row = (
+            rows_of(tournament)
+            .filter(category=kind.category, league=league, team=None, discipline=sport, item_key="")
+            .first()
+        )
     # A to-do that is off keeps nothing else.
     if value == base or (not value.on and not base.on):
         if row is not None:
