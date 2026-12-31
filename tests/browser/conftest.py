@@ -318,5 +318,5 @@ def feed(page, monkeypatch):
         ws.on_message(lambda text: feed.sockets.append(ws))  # the pass
 
     page.route_web_socket(re.compile(r"/live/$"), opened)
-    page.route("**/live/now/**", lambda route: route.fulfill(json=feed.answer()))
+    page.route("**/live/now/**", lambda route: route.fulfill(**feed.answer()))
     return feed

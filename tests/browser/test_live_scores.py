@@ -84,6 +84,7 @@ HIDE = """(hidden) => {
 }"""
 
 
+@pytest.mark.console_errors_ok("the server fails for a while, on purpose")
 def test_the_page_takes_the_next_way_when_one_is_blocked(page, feed, public_tournament, stage):
     """A WebSocket, else a stream, else a question every 3 s. Slow: it loads the page three times."""
     match = MatchFactory(stage=stage, scheduled_start=timezone.now())
@@ -125,7 +126,16 @@ def test_the_page_takes_the_next_way_when_one_is_blocked(page, feed, public_tour
     feed.states = [state(feed, match, home=5)]
     page.evaluate(HIDE, False)
     expect(score).to_have_text("5\N{EN DASH}1")
-    assert_no_console_errors(page)
+
+    # After an outage the visitor may be in another network: it begins with the WebSocket again.
+    feed.down = True
+    feed.pass_time(3500)
+    page.wait_for_timeout(200)
+    feed.down = False
+    for _ in range(5):
+        feed.pass_time(6000)
+        page.wait_for_timeout(100)
+    assert feed.tries() > 1 and feed.streams()
 
 
 def test_a_stream_is_given_up_when_hidden_or_kept_back(page, feed, public_tournament, stage):

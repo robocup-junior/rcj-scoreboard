@@ -223,6 +223,7 @@
   function climb() {
     way = best;
     best = ASK; // once: if it brings nothing now, it is not worth another interruption
+    settled = -1;
     link?.leave();
     connect();
     askIn(ASK_EVERY);
@@ -359,8 +360,8 @@
         return;
       }
       // Nothing gets through at all, or it does again: the server restarts, or the visitor was
-      // offline. That says nothing against a better way.
-      way = Math.min(best, remembered());
+      // offline and may be in another network now. So begin with the best way again.
+      way = SOCKET;
       linking = setTimeout(connect, random(0, Math.min(3000 * 2 ** unanswered, MOST)));
     }
   }

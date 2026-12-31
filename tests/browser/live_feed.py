@@ -29,7 +29,7 @@ class Feed:
     def __init__(self, page):
         self.page, self.sockets, self.ahead = page, [], 0
         #: What a page that asks hears (None: nothing about any match), and how often it asked.
-        self.states, self.asked = None, 0
+        self.states, self.asked, self.down = None, 0, False
 
     def now(self):
         return int(time.time() * 1000) + self.ahead
@@ -38,9 +38,12 @@ class Feed:
         self.sockets[-1].send(json.dumps({"now": self.now(), **message}))
 
     def answer(self):
+        """For ``route.fulfill``; ``down`` makes the server fail."""
         self.asked += 1
+        if self.down:
+            return {"status": 503}
         known = {} if self.states is None else {"all": True}
-        return {"now": self.now(), "states": self.states or []} | known
+        return {"json": {"now": self.now(), "states": self.states or []} | known}
 
     def block_sockets(self):
         """As behind a proxy that does not pass WebSockets on."""
