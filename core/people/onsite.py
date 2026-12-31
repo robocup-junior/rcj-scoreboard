@@ -29,12 +29,15 @@ from django.utils import timezone
 from core.calendar.hours import availability_days, day_label
 from core.models.hours import tournament_tz
 from core.people.availability import day_picks, whole_day_hours
-from core.people.models import Person
+from core.people.models import Person, RoleAssignment
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
 from core.people.retract import ONSITE_WORK, helped, without_work
 
 #: The site's default points while its list is empty: (name, checked in each day).
 BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
+
+#: How long after their own start a volunteer has to check in before they count as late.
+GRACE = datetime.timedelta(minutes=30)
 
 #: Why a check-in is outside the volunteer's stated times (:func:`outside_stated`).
 DAY_NOT_STATED = "is not one of their stated days"
@@ -89,6 +92,16 @@ def copy_site_points(tournament) -> int:
             position=row.position,
         )
     return len(rows)
+
+
+def checks_in(user, tournament) -> bool:
+    """Whether a role of ``user`` lets them check volunteers in (``Role.checks_in``)."""
+    return RoleAssignment.objects.filter(
+        person__user=user,
+        person__tournament=tournament,
+        person__status=Person.Status.APPROVED,
+        role__checks_in=True,
+    ).exists()
 
 
 def local_today(tournament, now=None) -> datetime.date:
@@ -185,6 +198,7 @@ class DeskRow:
     expected: bool | None  # stated they help that day; None: stated no days
     hours: str  # their hours that day when they help part of it
     first_day: datetime.date  # the first day they help (:func:`first_day`)
+    late: bool = False  # should have arrived by now (:func:`late_ids`), when the list asks
 
 
 def no_show_ids(tournament, rows, now=None) -> set[int]:
@@ -197,6 +211,35 @@ def no_show_ids(tournament, rows, now=None) -> set[int]:
             if not row.arrived and no_show_due(tournament, row.first_day, now)
         ]
     )
+
+
+def late_ids(tournament, now=None) -> set[int]:
+    """The accepted volunteers who should have arrived by ``now``, never checked in anywhere and
+    have no work recorded: half an hour after they start on their first day, or from the day after
+    the tournament's first for someone who stated no days. Empty while check-in is off, and until
+    somebody was checked in: a desk nobody uses says nothing."""
+    today = local_today(tournament, now)
+    if not tournament.checkin_enabled or today < availability_days(tournament)[0]:
+        return set()
+    checkins = Checkin.objects.filter(person__tournament=tournament)
+    if not checkins.exists():
+        return set()
+    clock = timezone.localtime(now, tournament_tz(tournament)).replace(tzinfo=None)
+    whole = whole_day_hours(tournament)
+    late = []
+    for person in (
+        Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED)
+        .exclude(pk__in=checkins.values("person"))
+        .prefetch_related("availability")
+    ):
+        person.tournament = tournament
+        picks = day_picks(person, whole=whole)
+        first = first_day(tournament, picks)
+        hours = picks.get(first) or whole
+        starts = datetime.datetime.combine(first, hours[0] if hours else datetime.time())
+        if today > first or (picks and clock >= starts + GRACE):
+            late.append(person.pk)
+    return without_work(late)
 
 
 def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:

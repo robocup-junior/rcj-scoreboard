@@ -3,7 +3,8 @@ waits for the viewer's decision, each enquiry that waits for a reply, each "Not 
 nobody has checked and sent, each request to retract an application, each accepted volunteer whose
 changed application nobody has looked at, each bed whose block no longer matches its volunteer's
 roles, each accepted volunteer who does not meet what one of their roles asks for, and one line
-each for registration problems and accommodation forms to confirm.
+each for registration problems, accommodation forms to confirm and volunteers who have not turned
+up (for the organizers and the LOC).
 
 An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
 
@@ -67,6 +68,7 @@ from core.people.approvers import (
     waiting_applications,
 )
 from core.people.models import Person, share_leagues
+from core.people.onsite import late_ids
 from core.people.registration import case_rows, offered
 from core.people.registration_models import RegistrationCase
 from core.people.rejection_notice import open_rejection_notices
@@ -91,6 +93,7 @@ CATEGORIES = (
     ("requirements", "Unmet role requirements"),
     ("registration", "Registration"),
     ("accommodation", "Accommodation"),
+    ("arrivals", "Volunteers who have not turned up"),
 )
 
 
@@ -544,7 +547,18 @@ def _accommodation(ctx: TodoContext, viewer: _Viewer):
         yield _summary(ctx, viewer, "accommodation", 2, waiting, title, hint)
 
 
-def _summary(ctx, viewer, category, pk, count, title, hint):
+def _arrivals(ctx: TodoContext, viewer: _Viewer):
+    if not viewer.confirms_beds:  # the organizers and the LOC, who also mark the no-shows
+        return
+    if late := len(late_ids(ctx.tournament, ctx.now)):
+        have = "has" if late == 1 else "have"
+        hint = "Get in touch with them. From the day after, you can mark them as a no-show."
+        title = f"{have} not turned up"
+        url = f"{viewer.url('onsite')}?show=late&{ONCE_PARAM}=1"
+        yield _summary(ctx, viewer, "arrivals", 1, late, title, hint, url=url)
+
+
+def _summary(ctx, viewer, category, pk, count, title, hint, *, url=""):
     """One line for ``count`` volunteers; dismissed, it comes back when the number changes."""
     return (
         ctx.now,
@@ -554,7 +568,7 @@ def _summary(ctx, viewer, category, pk, count, title, hint):
             pk,
             title=f"{count} volunteer{'' if count == 1 else 's'} {title}",
             hint=hint,
-            url=viewer.url(category),
+            url=url or viewer.url(category),
             due=None,
             covers=(f":{count}",),
         ),
@@ -572,4 +586,5 @@ _SOURCES = (
     _requirements,
     _registration,
     _accommodation,
+    _arrivals,
 )

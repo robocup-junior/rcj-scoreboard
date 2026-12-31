@@ -701,7 +701,6 @@ EXPECTED_GATES = {
         "core:home",
         "core:apply_confirm",  # the token in the mailed link is the credential
         "core:apply_sent",
-        "core:apply_done",
         "core:contact",
         "core:volunteer_list",
         "core:join",

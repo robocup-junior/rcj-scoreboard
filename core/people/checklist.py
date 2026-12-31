@@ -164,7 +164,7 @@ def _cvent(tournament, user, person) -> State:
         if person.travelling_with_team:
             return State(DONE, _("You register with your team."))
         if local_volunteer(person):
-            return State(DONE, _("The local organizers register you."))
+            return State(DONE, _("You don't need to register: only international volunteers do."))
         return State(DONE, _("You don't need to register."))
     if state == RegistrationCase.State.REGISTERED:
         at = person.registration.registered_at
@@ -227,7 +227,7 @@ def _accommodation(tournament, user, person) -> State:
             else _("Fill in the accommodation form.")
         )
         if awaits_registration(person):
-            first = _("Your registration must be complete before we can confirm your bed.")
+            first = _("Your Cvent registration must be complete before we can confirm your bed.")
             return State(TODO, f"{sent_back or by} {first}", link)
         return State(TODO, sent_back or by, link)
     if request.state == BedState.NOT_NEEDED:
@@ -245,8 +245,8 @@ def _accommodation(tournament, user, person) -> State:
         return State(
             WAITING,
             _(
-                "We have your answer, but your registration must be complete before we can confirm "
-                "your bed."
+                "We have your answer, but your Cvent registration must be complete before we can "
+                "confirm your bed."
             ),
             link,
         )

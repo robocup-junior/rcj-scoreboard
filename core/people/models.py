@@ -119,6 +119,13 @@ class Role(models.Model):
     on_volunteer_form = models.BooleanField(
         "Offered on the volunteer form", default=True, db_default=True
     )
+    checks_in = models.BooleanField(
+        "Can check volunteers in",
+        default=False,
+        db_default=False,
+        help_text="Whoever has this role opens the page Check-in, checks volunteers in and gives "
+        "them their food vouchers. They see no contact details.",
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
@@ -173,6 +180,8 @@ class Role(models.Model):
                 errors["permission"] = "Unknown permission set."
             elif permission.sport != self.sport:
                 errors["permission"] = "The permission set belongs to another sport."
+        if self.checks_in and (self.permission or self.is_referee):
+            errors["checks_in"] = "Only a tournament's own roles can be given this."
         if self.is_referee and self.sport != Sport.SOCCER:
             errors["is_referee"] = "Only soccer roles can be referee roles."
         if errors:

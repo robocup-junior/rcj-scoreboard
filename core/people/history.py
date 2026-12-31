@@ -1,6 +1,6 @@
 """The tournaments in the scoreboard a volunteer helped at before, and where they did not show up.
 
-Both follow the account, so someone who applied without one has neither at a later tournament.
+Both follow the account.
 A no-show stays where it was recorded when they had no account then, also if they get one later.
 The list belongs to the saved profile (``core.people.profile``). Deleting the profile ends both:
 the list has nothing to hang on, and the no-show records are deleted (:func:`forget`). Someone

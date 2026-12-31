@@ -108,6 +108,14 @@ def open_requests(tournament):
     )
 
 
+def kept_beds(tournament):
+    """The confirmed beds of volunteers who are not accepted any more: a no-show keeps theirs
+    until somebody frees it, as it cannot always be given to another volunteer."""
+    return AccommodationRequest.objects.filter(
+        person__tournament=tournament, state=State.CONFIRMED
+    ).exclude(person__status=Person.Status.APPROVED)
+
+
 #: The states in which the volunteer still changes their form.
 ANSWERABLE = (State.FORM, State.ASKED, State.REWORK, State.WAITLISTED, State.NOT_NEEDED)
 #: The states that wait for the volunteer's answer.
@@ -545,7 +553,7 @@ class Ledger:
         self.default = next((block.pk for block in self.blocks if block.is_default), None)
         self.rank = role_rank(tournament)
         self.requests = list(
-            open_requests(tournament)
+            (open_requests(tournament) | kept_beds(tournament))
             .select_related("person__registration", "person__user", "decided_by")
             .prefetch_related(
                 "files",
@@ -761,8 +769,8 @@ def _registration_note(person) -> str:
     if not awaits_registration(person):
         return ""
     return _(
-        "Important: your registration for the tournament must be complete before we can confirm "
-        "your bed. It isn't complete yet."
+        "Important: your registration in Cvent, RoboCup's registration system, must be complete "
+        "before we can confirm your bed. It isn't complete yet."
     )
 
 

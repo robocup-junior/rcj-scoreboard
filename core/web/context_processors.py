@@ -28,6 +28,7 @@ from core.people.approval_models import ApprovalMode
 from core.people.approvers import is_exec, loc_regions
 from core.people.messages import committee_sports
 from core.people.models import Person
+from core.people.onsite import checks_in
 from core.people.profile import profile_of
 from core.people.role_edit import opens_roles_page
 from core.people.seats import JUDGE
@@ -272,13 +273,14 @@ def people_links(
     ]
 
 
-def opens_check_in(caps, loc, checkin, vouchers, dietary) -> bool:
+def opens_check_in(caps, loc, checkin, vouchers, dietary, *, by_role) -> bool:
     """Whether the sidebar has Check-in: for the league committees while the tournament checks
     volunteers in or hands out food vouchers; for the ``loc`` and those who manage all volunteers
-    also while it only asks for dietary requirements (Catering)."""
+    also while it only asks for dietary requirements (Catering). ``by_role``: whether a role of
+    theirs checks in, asked only when it matters."""
     if loc or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         return checkin or vouchers or dietary
-    return Cap.VOLUNTEERS_MANAGE in caps and (checkin or vouchers)
+    return (checkin or vouchers) and (Cap.VOLUNTEERS_MANAGE in caps or by_role())
 
 
 def has_application_page(user, slug, is_referee) -> bool:
@@ -446,7 +448,9 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             visa_letters=letters_to_send,
         ),
         "nav_application_count": application_count,
-        "nav_check_in": opens_check_in(snapshot.caps(), loc, *on_site),
+        "nav_check_in": opens_check_in(
+            snapshot.caps(), loc, *on_site, by_role=lambda: checks_in(user, tournament_id)
+        ),
         "nav_email_volunteers": loc or bool(committee_sports(snapshot)) or is_exec(snapshot),
         # Sport-wide: a committee member has the results desk before the first soccer league
         # exists.

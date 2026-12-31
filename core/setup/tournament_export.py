@@ -103,6 +103,7 @@ _LEFT_OUT = {
     "core.Tournament.show_join_link_to_members": "volunteer sign-up setting",
     "core.Tournament.accept_volunteer_requests": "volunteer sign-up setting",
     "core.Tournament.approval_mode": "volunteer sign-up setting",
+    "core.Tournament.committees_accept": "volunteer sign-up setting",
     "core.Tournament.volunteer_applications_close_on": "volunteer sign-up setting",
     "core.Tournament.draft_reminder_days": "volunteer sign-up setting",
     "core.Tournament.tshirts_enabled": "volunteer sign-up setting",

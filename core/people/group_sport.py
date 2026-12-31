@@ -12,6 +12,12 @@ def international(person) -> bool:
     return person.tournament.approval_mode == ApprovalMode.INTERNATIONAL
 
 
+def committees_accept(tournament) -> bool:
+    """Whether applications go to a league committee: always at an international tournament, at a
+    standard one when its organizers want that."""
+    return tournament.approval_mode == ApprovalMode.INTERNATIONAL or tournament.committees_accept
+
+
 def left_by_loc(person) -> bool:
     """Whether the LOC handed ``person``'s application to the execs, and nobody passed it on."""
     if not person.handed_back_at:

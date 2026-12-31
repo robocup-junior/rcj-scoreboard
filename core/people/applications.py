@@ -13,7 +13,6 @@ waits for a decider (:func:`wishes_changed`) and counts in the badge until one s
 page (which clears it); a changed note waits to be marked as read (``core.people.updates``).
 """
 
-from dataclasses import dataclass
 from functools import cache
 
 from django.db.models import F, Q, prefetch_related_objects
@@ -425,21 +424,10 @@ def applications_closed(tournament, now=None) -> bool:
     return bool(close_on) and timezone.localdate(now, timezone=tournament_tz(tournament)) > close_on
 
 
-@dataclass(frozen=True)
-class Guest:
-    """Someone who applies without an account: the address they confirmed, in place of a user.
-    Their person has no account, like one an organizer added by hand, and is linked when they
-    first sign in with this address (``core.people.service.link_people``)."""
-
-    email: str
-    pk: None = None
-
-
 def applicant_person(tournament, user) -> Person | None:
     """The person an application by ``user`` updates in ``tournament``: theirs by account, else
     the unlinked person with their e-mail (one an organizer added by hand); None for a new one."""
-    guest = isinstance(user, Guest)
-    person = None if guest else tournament.people.filter(user=user).first()
+    person = tournament.people.filter(user=user).first()
     email = (user.email or "").strip().lower()
     if person is None and email:
         person = tournament.people.filter(email__iexact=email, user=None).first()
@@ -466,7 +454,7 @@ def record_application(
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
     ``preference`` is where they would like to help (``Person.preferred_groups``;
-    None: not asked, and what is stored stays). ``user`` is an account, or a :class:`Guest` without one.
+    None: not asked, and what is stored stays).
     Found by account, then as an unlinked person with their e-mail (linked now), else created.
     ``wishes`` are the roles they wish for, best first (:func:`role_wish`: a wish of the referee
     role is the offer to referee). ``leagues`` are the leagues a join link that enlists referees
@@ -510,13 +498,9 @@ def record_application(
         # The address may belong to another account's person here: then this one has none.
         email = (user.email or "").strip().lower()
         taken = bool(email) and tournament.people.filter(email__iexact=email).exists()
-        if taken and isinstance(user, Guest):  # nobody could reach this application again
-            raise Rejected(
-                gettext("There is already an application with this address. Sign in to change it.")
-            )
         person = Person(
             tournament=tournament,
-            user=None if isinstance(user, Guest) else user,
+            user=user,
             email="" if taken else email,
             status=Person.Status.APPLIED,
         )
@@ -591,9 +575,8 @@ def record_application(
         ApplicationDecision.objects.create(
             person=person, action=ApplicationDecision.Action.WAITLIST
         )
-    if not isinstance(user, Guest):
-        set_account(person, user)  # an unlinked person found by their e-mail is linked now
-        link_draft_reminders(person)
+    set_account(person, user)  # an unlinked person found by their e-mail is linked now
+    link_draft_reminders(person)
     approved = person.status == Person.Status.APPROVED
     if availability is not None and not approved:
         save_days(person, availability)

@@ -731,7 +731,6 @@ GLOBAL = {
     "accounts:login_sent": G_PUBLIC,
     "accounts:verify": G_PUBLIC,
     "core:apply_sent": G_PUBLIC,
-    "core:apply_done": G_PUBLIC,
     "core:apply_confirm": G_PUBLIC,  # the mailed token is the credential
     "accounts:logout": G_LOGOUT,
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament

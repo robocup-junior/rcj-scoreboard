@@ -48,11 +48,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   500 MB per file), until the tournament's data is deleted. Plan the volume for it.
 - **An application sent without signing in waits for its address (#849).** The answers and the
   e-mail address are kept until somebody opens the mailed link, for 3 days at most. Organizers
-  cannot see them. If the address has no account, opening the link sends the application without
-  one: the person is stored like one an organizer added by hand, with no profile and no "Retain my
-  data" question, and is linked when they first sign in with that address. The volunteer page leads
-  to an account first and offers this as the other way. A join link that accepts at once still
-  makes an account, for its roles. If there is an account, the link signs in only where a sign-in link would: in the browser that sent the form,
+  cannot see them. Opening the link creates the account if there is none, saves the answers as its profile and
+  sends the application. The volunteer page leads to signing in first and offers this as the other
+  way. The link signs in only where a sign-in link would: in the browser that sent the form,
   within an hour, and only until the person signs in another way. Otherwise the person signs in
   first. The regular notifications command deletes what was not confirmed. No page says
   whether an address has an account. The log masks the address and leaves the answers out.
@@ -171,13 +169,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **The volunteer profile** ([#848](https://github.com/robocup-junior/rcj-scoreboard/issues/848)):
   one row per account (`VolunteerProfile`) with gender, region, year of birth, English level, languages,
   the RoboCup tournaments they have been to and what they were there, T-shirt size, dietary and
-  special requirements, and their history with robotics. It is the first step of applying with an
-  account: a new application takes these answers over and asks only what the profile leaves open.
+  special requirements, and their history with robotics. It is the first step of applying:
+  a new application takes these answers over and asks only what the profile leaves open.
   Only the names, the region and the history with robotics are required. The page also lists the earlier tournaments on this site they volunteered
   at, with their roles; it is read from those tournaments and not stored again.
-  - *When it is written:* when the volunteer saves the profile page, or sends a new application
-    with "Retain my data" ticked or with a profile already there. The application says so. An
-    application filled in signed out never changes it, and does not ask "Retain my data". The year
+  - *When it is written:* when the volunteer saves the profile page, or sends a new application.
+    So everyone who applies has one, and the form says so. An application filled in signed out
+    makes a profile, but leaves an existing one as it is. The year
     of birth stays as the volunteer entered it, whatever age an application says.
     Changing a sent application leaves the profile alone, and the other way round.
   - *Who sees it:* only the volunteer sees the profile itself. The answers are read on the
@@ -242,7 +240,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     volunteers and the LOC mark it, undo it and see the list; league committees do not.
     The organizers of later tournaments the volunteer applies to see it with the application, and
     the LOC does unless the tournament they missed is private. If they had no account when it was
-    recorded, it stays at that tournament. Undoing it deletes the record. A volunteer who
+    recorded, it stays at that tournament. A confirmed bed, with its proof of travel, stays with the
+    no-show until the organizers or the LOC free it on the Accommodation page. Undoing it deletes the record. A volunteer who
     deletes their profile deletes every no-show recorded for their account, at whichever
     tournament; one without a profile asks the organizers of that tournament to delete it, who undo
     it. The reason is masked in the audit log and
@@ -399,9 +398,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   organizers turn them on.
   - *Check-ins and vouchers* are records of the tournament: who was checked in at which point on
     which day, who collected a food voucher on which day, when and by whom. The organizers, those
-    who manage all volunteers (`tournament.volunteers.manage`), the LOC and the league committees
-    record and see them on the page Check-in, for every accepted volunteer: any desk checks anyone
-    in. A committee sees names, days, check-ins and vouchers there, no e-mail address and no
+    who manage all volunteers (`tournament.volunteers.manage`), the LOC, the league committees and
+    whoever has a role the organizers ticked "Can check volunteers in" on record and see them on the
+    page Check-in, for every accepted volunteer: any desk checks anyone in. A committee or someone
+    with such a role sees names, days, check-ins and vouchers there, no e-mail address and no
     dietary requirements, as on the Groups page. Volunteers get a reminder the day before their
     first day, set-up days included, and one on a day they are not checked in, if the organizers set a time. A check-in or a voucher counts as having helped: the application can no longer be
     deleted, as retracted or as did not show up. Archiving keeps them, like the status and roles.

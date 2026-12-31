@@ -23,6 +23,11 @@ class Migration(migrations.Migration):
             name='checkin_reminder_before',
             field=models.BooleanField(db_default=True, default=True, help_text='Says where and when to check in. Only while check-in is on.', verbose_name='Email volunteers the day before they first check in'),
         ),
+        migrations.AddField(
+            model_name='role',
+            name='checks_in',
+            field=models.BooleanField(db_default=False, default=False, help_text='Whoever has this role opens the page Check-in, checks volunteers in and gives them their food vouchers. They see no contact details.', verbose_name='Can check volunteers in'),
+        ),
         migrations.AlterField(
             model_name='mailtemplate',
             name='purpose',

@@ -857,6 +857,10 @@ unarchiving restores cleared answers.
 - **After deploying:** the local approver groups are now the LOC, without a host region. Set the
   region of each one on Volunteer applications → Settings. Until then that LOC decides no
   applications and gives no roles.
+- **League committees at standard tournaments:** they stop deciding applications on deploy, and the
+  organizers accept volunteers themselves. An organizer turns the committees' step on under
+  Volunteer applications → Settings, "League committees choose their volunteers". International
+  tournaments always have that step.
 - **What else changes in the data:** held applications wait again, and a bed only one side
   confirmed waits to be confirmed. Each tournament where `0032` changed data gets one audit log
   entry, which counts the held applications and league placements without naming anyone.
@@ -871,7 +875,7 @@ unarchiving restores cleared answers.
 - **The privacy notice changes at once.** A new wording of the built-in notice now replaces the one a
   site kept, without a site admin saving it. A site or a tournament with its own text needs the same
   additions: who sees a proof of travel, the special requirements and the earlier tournaments, and
-  when an address gets an account.
+  that everyone who applies gets a profile, which they can delete.
 - International tournaments keep offering visa letters and asking about the Symposium. Other
   tournaments start with both off; a site or region admin turns visa letters on.
 - **Going back:** roll forward (AGENTS.md § Migrations). The old profile stores an age: the reverting
@@ -914,7 +918,10 @@ unarchiving restores cleared answers.
   not checked in goes out only once a time is set there.
 - **More people open Check-in.** Check-in has its own page, `people/on-site/`. The local organizing
   committee and the league committees check volunteers in there too. A committee sees no email
-  addresses and no dietary requirements on it.
+  addresses and no dietary requirements on it. Nobody else gets in until an organizer ticks "Can
+  check volunteers in" on one of the tournament's own roles.
+- **A no-show keeps their confirmed bed.** It counts as taken until somebody chooses "Free the bed" on the
+  Accommodation page.
 - **The privacy notice changes.** The built-in text says what is kept of a no-show. A site or a
   tournament with its own text needs the same addition before anybody records a no-show.
 - `0035` adds columns and a table and changes no existing data.

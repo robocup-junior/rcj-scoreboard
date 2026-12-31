@@ -16,6 +16,7 @@ from django.utils.translation import trans_real
 from core.forms.join import VolunteerForm as JoinForm
 from core.models import JoinLink, OutboundEmail
 from core.people import onsite
+from core.people.accommodation import Ledger
 from core.people.accommodation_models import AccommodationRequest
 from core.people.applications import record_application
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember
@@ -28,13 +29,23 @@ from core.people.onsite import (
     check_in,
     copy_site_points,
     desk_rows,
+    late_ids,
     load_bundled,
     site_points,
 )
 from core.people.onsite_models import Checkin, CheckinPoint, NoShow, VoucherIssue
+from core.people.todo import items as todo_items
+from core.scopes import staff_snapshot
 from core.setup.copy_tournament import copy_setup
+from core.setup.todo import TodoContext
 from core.team_events.models import TeamEvent, TeamEventReferee
-from core.tests.factories import PersonFactory, TournamentFactory, UserFactory, make_applicant
+from core.tests.factories import (
+    PersonFactory,
+    RoleFactory,
+    TournamentFactory,
+    UserFactory,
+    make_applicant,
+)
 from core.tests.person_page_helpers import opened_page, person_url, post_person_page
 from core.tests.retract_helpers import make_volunteer, signed_in, soccer_match
 from core.tests.volunteer_form_helpers import TICK
@@ -270,6 +281,48 @@ def test_a_league_committee_checks_anyone_in_without_seeing_contact_details(tour
     assert general.checkins.exists() and general.vouchers.exists()
 
 
+def test_a_role_that_checks_in_opens_the_desk_alone(tour, volunteer):
+    point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    helper = PersonFactory(tournament=tour, user=UserFactory(), status=Person.Status.APPROVED)
+    client = signed_in(helper.user)
+    assert client.get(_page(tour)).status_code == 403
+    desk = RoleFactory(tournament=tour, name="Registration desk", checks_in=True)
+    helper.assignments.create(role=desk)
+    shown = client.get(_page(tour))
+    assert shown.context["nav_check_in"] and not shown.context["tabs"]
+    assert volunteer.email not in shown.content.decode()
+    _desk(client, tour, action="checkin", person=volunteer.pk, point=point.pk)
+    assert volunteer.checkins.exists()
+    assert client.get(_page(tour, "onsite_no_shows")).status_code == 403
+    helper.status = Person.Status.WITHDRAWN
+    helper.save()
+    assert client.get(_page(tour)).status_code == 403
+
+
+def test_the_organizers_get_a_to_do_for_who_should_have_arrived(tour, volunteer, monkeypatch):
+    """``volunteer`` starts at 09:00 on the first day; ``open_ended`` stated no days."""
+    open_ended = PersonFactory(tournament=tour, status=Person.Status.APPROVED, applied_at=None)
+    here = PersonFactory(tournament=tour, status=Person.Status.APPROVED, applied_at=None)
+    point = CheckinPoint.objects.create(tournament=tour, name="Arrival")
+    morning = _noon(tour, 0, 9) + datetime.timedelta(minutes=30)
+    assert late_ids(tour, morning) == set(), "nobody was checked in yet"
+    Checkin.objects.create(point=point, person=here, day=tour.start_date)
+    assert late_ids(tour, morning - datetime.timedelta(minutes=1)) == set()
+    assert late_ids(tour, morning) == {volunteer.pk}
+    assert late_ids(tour, _noon(tour, 1)) == {volunteer.pk, open_ended.pk}
+
+    monkeypatch.setattr("django.utils.timezone.now", lambda: _noon(tour, 1))
+    organizer = make_caller("host", tour)
+    ctx = TodoContext.load(
+        tour, staff=staff_snapshot(organizer, tour), leagues=[], setup=False, user=organizer
+    )
+    [item] = [item for item in todo_items(ctx) if ":arrivals:" in item.key]
+    assert item.title == "2 volunteers have not turned up"
+    # signed in at that time: an earlier session has expired by then
+    listed = signed_in(organizer).get(item.url).context["rows"]
+    assert {row.person for row in listed} == {volunteer, open_ended}
+
+
 def test_a_no_show_keeps_the_application_and_can_be_undone(tour, volunteer, host, monkeypatch):
     """One shared world for several facets of one scenario; a world costs more than a check."""
     seat = soccer_match(tour, volunteer.referee)
@@ -281,7 +334,12 @@ def test_a_no_show_keeps_the_application_and_can_be_undone(tour, volunteer, host
     group = ApprovalGroup.objects.create(tournament=tour, name="LOC", region="KOR")
     ApprovalGroupMember.objects.create(group=group, user=volunteer.user)
     assert on_loc(volunteer.user, tour)
-    AccommodationRequest.objects.create(person=volunteer, answer="needed", state="confirmed")
+    night = _day(tour, 0).isoformat()
+    bed = AccommodationRequest.objects.create(
+        person=volunteer, answer="needed", state="confirmed", confirmed_nights=[night]
+    )
+    tour.accommodation_enabled = True
+    tour.save()
 
     # not before the day after their first day, nor without a reason
     monkeypatch.setattr(onsite, "local_today", lambda *_: _day(tour, 0))
@@ -301,6 +359,12 @@ def test_a_no_show_keeps_the_application_and_can_be_undone(tour, volunteer, host
     row = volunteer.no_show
     assert (volunteer.status, row.reason, row.told_us) == (Person.Status.WITHDRAWN, "Ill", False)
     assert not volunteer.assignments.exists()
+    # the bed stays theirs until somebody frees it
+    beds = _page(tour, "accommodation")
+    [kept] = host.get(beds).context["rows"]
+    assert kept["request"] == bed and kept["left"] and not kept["can_change"]
+    assert sum(Ledger(tour).total.values()) == 1
+    host.post(beds, {"action": "free", "request": bed.pk, "token": kept["token"]})
     assert not AccommodationRequest.objects.exists()
     assert not MatchReferee.objects.filter(pk=seat.pk).exists()
     assert not TeamEventReferee.objects.filter(teamevent=event).exists()

@@ -23,6 +23,7 @@ from core.people.drafts import save_draft
 from core.people.models import Person
 from core.scopes import staff_snapshot
 from core.tests.factories import (
+    LeagueFactory,
     OutboundEmailFactory,
     PersonFactory,
     RoleFactory,
@@ -60,7 +61,6 @@ def _the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
     assert _tabs(host_client.get(waiting)) == [
         "Drafts (1)",
         "To vet",
-        "With a league committee",
         "Waiting list",
         "Accepted",
         "Not accepted",
@@ -264,6 +264,23 @@ def _the_switch_to_standard_waits_for_the_acceptance_emails(tournament, host_cli
     assert tournament.approval_mode == ApprovalMode.REGULAR
 
 
+def _the_committees_step_stays_while_an_application_is_with_one(tournament, host_client):
+    tournament.committees_accept = True
+    tournament.save()
+    league = LeagueFactory(tournament=tournament)
+    person = make_applicant(tournament=tournament, group_league=league)
+    response = _rules(host_client, tournament, committees_accept="")
+    [said] = [str(message) for message in get_messages(response.wsgi_request)]
+    assert f'<a href="{_url("applications_committee", tournament)}">' in said
+    tournament.refresh_from_db()
+    assert tournament.committees_accept
+    person.group_league = None
+    person.save()
+    _rules(host_client, tournament, committees_accept="")
+    tournament.refresh_from_db()
+    assert not tournament.committees_accept
+
+
 def _a_tab_reads_as_much_for_three_rows_as_for_one(tournament, host, host_client, client_for):
     tab = "applications_waitlist"
     """Each row's comments load for all the rows at once."""
@@ -351,6 +368,7 @@ def test_the_application_screens(tournament, host, host_client, client_for):
         _a_roles_own_acceptance_text_is_set_in_the_role_editor_and_sent,
         _a_persons_page_shows_an_approver_the_decisions_of_someone_who_applied,
         _the_warnings_shown_when_accepting_are_kept_with_the_decision,
+        _the_committees_step_stays_while_an_application_is_with_one,
         _a_tab_reads_as_much_for_three_rows_as_for_one,
         _the_mail_sent_to_volunteers_says_which_kind_each_is,
         _an_acceptance_gives_the_roles_posted_and_no_other,
