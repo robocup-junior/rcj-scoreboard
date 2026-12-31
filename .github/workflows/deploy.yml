@@ -43,9 +43,9 @@ jobs:
       # The webhook only starts the redeploy. A build or start that fails leaves the old version
       # running, so look at the commit in the footer of the public page.
       - name: Wait until the site runs this commit
-        if: env.PORTAINER_WEBHOOK_URL != '' && vars.DEPLOY_CHECK_URL != ''
+        if: env.PORTAINER_WEBHOOK_URL != ''
         env:
-          URL: ${{ vars.DEPLOY_CHECK_URL }}
+          URL: https://scoreboard.junior.robocup.org/
           API: ${{ github.api_url }}/repos/${{ github.repository }}/compare
           GH_TOKEN: ${{ github.token }}
           WAIT_SECONDS: 600
