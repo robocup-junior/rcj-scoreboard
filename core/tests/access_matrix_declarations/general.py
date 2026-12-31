@@ -102,6 +102,7 @@ CAPABILITIES = {
         Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT
     ),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:live_feed": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
     "tournament:ical_link_rotate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -473,6 +474,9 @@ OBJECT_SPORT_404 = {
     "interviews:template_edit": (Cap.INTERVIEWS_CONFIGURE, SOCCER),
     "interviews:template_delete": (Cap.INTERVIEWS_CONFIGURE, SOCCER),
     **{name: (Cap.INTERVIEWS_CONFIGURE, SOCCER) for name in INTERVIEW_PK_ROUTES},
+    # A download from a folder the caller does not manage; the world's one cabinet file is a
+    # rescue team's.
+    "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
 }
 # The ones above that refuse the other sport's committee on a POST too (the mail detail takes none).
 OBJECT_SPORT_404_ON_POST = frozenset(
@@ -534,13 +538,11 @@ SCREEN_ROWS = frozenset(
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
 HOST_ONLY_403 = frozenset({"cabinet:everyone"})
-# The sport is the object's: None means the league (or team) the route is run against; the world's
-# one cabinet file is a rescue team's.
+# The sport is the object's: None means the league (or team) the route is run against.
 OBJECT_SPORT_403: dict[str, tuple[Cap, str | None]] = {
     "cabinet:sport": (Cap.TEAM_RESOURCES, None),
     "cabinet:league": (Cap.TEAM_RESOURCES, None),
     "cabinet:team": (Cap.TEAM_RESOURCES, None),
-    "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
 }
 # The same for writes only: reading a checklist of another sport (to copy or assign it) stays
 # open, changing one does not. Taking back a calendar item stays with the leagues the caller
@@ -809,4 +811,7 @@ GLOBAL = {
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
     "soccer_api:match_events": G_API_TOKEN,
+    "live_api:events": G_API_TOKEN,
+    "live_api:matches": G_API_TOKEN,
+    "live_api:team": G_API_TOKEN,
 }

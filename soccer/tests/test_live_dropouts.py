@@ -17,6 +17,7 @@ from soccer.tests.live_page import live
 
 pytestmark = pytest.mark.django_db
 SECOND = dt.timedelta(seconds=1)
+CONTROLLER = {"source": LiveState.Source.CONTROLLER}
 
 
 @pytest.fixture
@@ -38,7 +39,8 @@ def test_hosts_and_the_soccer_committee_see_it_until_the_phone_is_back(
     for role in ("host", "soccer.committee"):
         client = client_for(role)
         text = client.get(page).content.decode()
-        assert title in text and "Field 2: " in text and "2\N{EN DASH}1 (first half)" in text
+        score = f"{match.home_team} 2\N{EN DASH}1 {match.away_team} (first half)"
+        assert title in text and "Field 2: the referee&#x27;s phone" in text and score in text
         assert len(client.get(asked).json()["dropouts"]) == 1
     others = client_for("rescue.committee")
     assert title not in others.get(page).content.decode()
@@ -85,6 +87,11 @@ def test_it_is_among_the_most_urgent_and_each_drop_out_is_a_new_one(tournament, 
         ({"game_stage": "half_time", "remaining_ms": 300_000}, 330, False),  # locked in the break
         ({"game_stage": "half_time", "remaining_ms": 300_000}, 370, True),
         ({}, 13 * 3600, False),
+        (CONTROLLER, 70, True),
+        # It sends before the start and in the break too, where it may not know the time left.
+        (CONTROLLER | {"game_stage": "pre"}, 70, False),
+        (CONTROLLER | {"game_stage": "half_time", "remaining_ms": 300_000}, 70, True),
+        (CONTROLLER | {"game_stage": "half_time", "remaining_ms": None}, 70, True),
     ],
 )
 def test_when_silence_counts(match, over, silent, counts):
@@ -93,11 +100,12 @@ def test_when_silence_counts(match, over, silent, counts):
 
 
 @pytest.mark.sweep
-def test_a_result_or_other_teams_end_it(match):
-    live(match, silent=90 * SECOND, home_team=match.home_team, away_team=match.away_team)
-    assert _dropped(match) == [match]
-    LiveState.objects.update(home_team=TeamFactory(league=match.stage.league))
-    assert _dropped(match) == []  # the score belongs to a team that does not play it any more
-    LiveState.objects.update(home_team=match.home_team)
+def test_a_result_ends_it_and_other_teams_are_named(match, tournament, host):
+    carol = TeamFactory(league=match.stage.league, name="Carol")
+    live(match, silent=90 * SECOND, home_team_id=carol.pk, **CONTROLLER)
+    ctx = TodoContext.load(tournament, staff=None, user=host)
+    (item,) = [i for i in todo.items(match.stage.league, ctx) if i.step == "live_dropout"]
+    assert "the controller has sent nothing" in item.hint
+    assert f"Carol 2\N{EN DASH}1 {match.away_team}" in item.hint
     report_match(match, 1, 0)
     assert _dropped(match) == []

@@ -1,7 +1,7 @@
 {% load tz ui %}
 {% comment %}The Timeline card of the match page (soccer.services.live_timeline).{% endcomment %}
 {% card id="timeline" heading=2 title="Timeline" flush=True %}
-  <p class="card-intro text-muted">What the referees' phones sent. All times in <strong>{{ tournament.timezone }}</strong>.</p>
+  <p class="card-intro text-muted">What the referees' phones or the controller of the match sent. All times in <strong>{{ tournament.timezone }}</strong>.</p>
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-labelledby="timeline-title">
       <thead><tr><th scope="col">Time</th><th scope="col" class="text-end">Match clock</th><th scope="col" class="text-end">Score</th><th scope="col">What happened</th></tr></thead>
