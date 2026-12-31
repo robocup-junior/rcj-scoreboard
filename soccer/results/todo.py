@@ -19,7 +19,13 @@ from soccer.models import ControllerUpdate, Match
 from soccer.services.live_timeline import clock, goal_text
 
 KINDS = (
-    TodoKind("kept_result", "A referee sent a result that the site did not save", urgent=True),
+    TodoKind(
+        "kept_result",
+        "A referee sent a result that the site did not save",
+        RESULTS,
+        urgent=True,
+        help="As soon as it arrives.",
+    ),
     TodoKind(
         "live_mismatch",
         "The live score ends on another result",
