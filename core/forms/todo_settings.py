@@ -15,6 +15,7 @@ from core.setup.todo_rules import (
     rows_of,
     save_rule,
 )
+from core.web.widgets import PickList
 
 _MINUTE_UNITS = (("minutes", 1), ("hours", 60), ("days", 1440))
 _SECOND_UNITS = (("seconds", 1), ("minutes", 60), ("hours", 3600), ("days", 86400))
@@ -26,6 +27,8 @@ def _units(kind):
 
 def _split(number: int, units) -> tuple[int, str]:
     """``(4, "hours")`` for 240 minutes: the largest unit that needs no fraction."""
+    if number == 0:
+        return 0, units[0][0]
     name, size = next(u for u in reversed(units) if number % u[1] == 0)
     return number // size, name
 
@@ -69,20 +72,21 @@ class TodoSettingsForm(forms.Form):
             units = _units(kind)
             number, unit = _split(now.number, units) if units else (now.number, "")
             self.fields[f"n_{kind.step}"] = forms.IntegerField(
-                label=kind.label, initial=number, min_value=1, required=False
+                label=kind.label, initial=number, min_value=0, required=False
             )
             if units:
                 self.fields[f"u_{kind.step}"] = forms.ChoiceField(
                     label=f"Unit of {kind.label}",
                     initial=unit,
                     choices=[(name, name) for name, _ in units],
+                    widget=PickList(single=True, label=f"Unit of {kind.label}"),
                 )
         self.fields["token"].initial = self._token()
         for field in self.fields.values():
-            css = {"CheckboxInput": "form-check-input", "Select": "form-select"}
-            field.widget.attrs["class"] = css.get(type(field.widget).__name__, "form-control")
-            if not isinstance(field.widget, forms.CheckboxInput):
-                field.widget.attrs["style"] = "width: 7rem"
+            if isinstance(field, forms.BooleanField):
+                field.widget.attrs["class"] = "form-check-input"
+            elif isinstance(field, forms.IntegerField):
+                field.widget.attrs |= {"class": "form-control", "style": "width: 7rem"}
 
     def _token(self) -> str:
         return snapshot_token(
@@ -116,6 +120,10 @@ class TodoSettingsForm(forms.Form):
     @property
     def stale(self) -> bool:
         return self.has_error("__all__", "stale")
+
+    @property
+    def has_site_kinds(self) -> bool:
+        return any(kind.site for kind in self.kinds)
 
     @property
     def rows(self) -> list[dict]:
