@@ -290,7 +290,7 @@ def test_earlier_tournaments_and_no_shows_follow_the_profile(
     volunteer, tournament, host_client, client_for, ends
 ):
     """Whoever reads the application sees the public ones; organizers and the LOC also where
-    someone did not show up, with the reason. The volunteer sees all their tournaments and no
+    someone did not show up, with the reason, organizers at private ones too. The volunteer sees all their tournaments and no
     no-show. Deleting the profile deletes it, and without an account it stays there."""
     before = tournament.start_date - datetime.timedelta(days=400)
     dates = {"start_date": before, "end_date": before}
@@ -339,7 +339,9 @@ def test_earlier_tournaments_and_no_shows_follow_the_profile(
     loc.force_login(loc_member(tournament))
     known = 0 if ends == "deleted" else 1
     reasons = ["Overslept"] if ends == "shown" else []
-    assert read(host_client, "applications_committee") == (known, reasons)
+    private_too = [] if ends == "deleted" else [*reasons, "Missed the train"]
+    seen, at_host = read(host_client, "applications_committee")
+    assert (seen, sorted(at_host)) == (known, sorted(private_too))
     assert read(loc, "applications_committee") == (known, reasons)
     assert read(client_for("rescue.committee"), "applications") == (known, [])
     assert NoShow.objects.exists() == (ends != "deleted")

@@ -4,7 +4,7 @@ who collected a food voucher on which day, and who did not show up.
 A point without a tournament is one of the site's default points; a tournament's points are
 copies of them (``source``) that its organizers rename, add to and delete
 (``core.people.onsite``). A point is checked in once per volunteer (arrival, a referee
-training), or once on each tournament day (``daily``). Check-ins and vouchers are tournament
+training), or once on each day (``daily``), set-up and tear-down days included. Check-ins and vouchers are tournament
 records: archiving keeps them, and a volunteer who has one has helped, so their application can
 no longer be retracted (``core.people.retract.helped``).
 

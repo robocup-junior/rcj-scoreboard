@@ -339,12 +339,27 @@ def test_undoing_the_no_show_of_someone_accepted_again_only_deletes_it(tour, vol
 
 @pytest.mark.parametrize(
     ("stated", "first"),
-    [((), 0), ((1,), 1), ((-2, 1), 1), ((-2,), 0), ((9,), 9)],
+    [((), 0), ((1,), 1), ((-2, 1), -2), ((-9,), 0), ((-9, 1), 1), ((9,), 9)],
 )
-def test_the_first_day_counts_tear_down_but_no_set_up(tour, stated, first):
+def test_the_first_day_counts_set_up_and_tear_down(tour, stated, first):
     tour.availability_days_before = 3
     picks = {_day(tour, index): None for index in stated}
     assert onsite.first_day(tour, picks) == _day(tour, first)
+
+
+def test_the_desk_checks_in_on_set_up_and_tear_down_days(tour, volunteer, host):
+    tour.availability_days_before = tour.availability_days_after = 1
+    tour.save()
+    point = CheckinPoint.objects.create(tournament=tour, name="Gate", daily=True)
+    last = (tour.end_date - tour.start_date).days
+    days = [_day(tour, -1), _day(tour, last + 1)]
+    for day in (_day(tour, -2), *days):  # the first is no day of the desk
+        shown = host.get(_page(tour), {"day": day.isoformat()}).context["day"]
+        assert (shown == day) == (day in days)
+    for day in days:
+        send = {"action": "checkin", "person": volunteer.pk, "point": point.pk}
+        _desk(host, tour, **send, day=day.isoformat())
+    assert sorted(volunteer.checkins.values_list("day", flat=True)) == days
 
 
 def test_the_reminders_to_check_in_go_out_once_to_who_still_has_to(tour, volunteer):
@@ -373,14 +388,13 @@ def test_the_reminders_to_check_in_go_out_once_to_who_still_has_to(tour, volunte
     assert [remind_due(tour, _noon(tour, 0, 10)) for _ in range(2)] == [1, 0]
     assert remind_due(tour, _noon(tour, 1, 10)) == 0  # not one of their days
 
-    # nobody checks in on a set-up day: no email about one
+    # a set-up day counts like the tournament's own
     tour.availability_days_before = 2
     tour.save()
     start = _noon(tour, -2)
     volunteer.availability.create(starts_at=start, ends_at=start + datetime.timedelta(hours=2))
     OutboundEmail.objects.all().delete()
-    assert [remind_due(tour, _noon(tour, index)) for index in (-3, -2, -1)] == [0, 0, 1]
-    assert "first day" not in OutboundEmail.objects.get().html_body
+    assert [remind_due(tour, _noon(tour, index, 13)) for index in (-4, -3, -2)] == [0, 1, 1]
 
 
 @pytest.mark.parametrize("off", ["checkin_enabled", "checkin_reminder_before"])

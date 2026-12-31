@@ -26,7 +26,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 
-from core.calendar.hours import day_label, tournament_days
+from core.calendar.hours import availability_days, day_label
 from core.models.hours import tournament_tz
 from core.people.availability import day_picks, whole_day_hours
 from core.people.models import Person
@@ -96,9 +96,9 @@ def local_today(tournament, now=None) -> datetime.date:
 
 
 def pick_day(tournament, value: str | None) -> datetime.date:
-    """The tournament day ``value`` names (``YYYY-MM-DD``); else today while the tournament runs,
-    its first day before it and its last day after it."""
-    days = tournament_days(tournament)
+    """The day ``value`` names (``YYYY-MM-DD``), set-up and tear-down days included; else today
+    while one of them is on, the first of them before it and the last after it."""
+    days = availability_days(tournament)
     try:
         day = datetime.date.fromisoformat(value or "")
     except ValueError:
@@ -109,12 +109,11 @@ def pick_day(tournament, value: str | None) -> datetime.date:
 
 
 def first_day(tournament, picks) -> datetime.date:
-    """The first day a volunteer with ``picks`` (``day_picks``) helps on from the tournament's
-    first day, tear-down days included; that first day when they stated none. Set-up days do not
-    count: nobody can check in on them, so nothing says whether the volunteer came."""
-    return min(
-        (day for day in picks if day >= tournament.start_date), default=tournament.start_date
-    )
+    """The first day a volunteer with ``picks`` (``day_picks``) helps, set-up and tear-down days
+    included; the tournament's first day when they stated none. A day before the set-up days (the
+    organizers took it away since) does not count: nobody can check in on it."""
+    opens = availability_days(tournament)[0]
+    return min((day for day in picks if day >= opens), default=tournament.start_date)
 
 
 def no_show_due(tournament, first, now=None) -> bool:

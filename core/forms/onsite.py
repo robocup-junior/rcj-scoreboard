@@ -5,7 +5,7 @@ import datetime
 
 from django import forms
 
-from core.calendar.hours import day_label, tournament_days
+from core.calendar.hours import availability_days, day_label
 from core.concurrency import ModelForm
 from core.people.onsite_models import CheckinPoint
 from core.web.widgets import PickList
@@ -34,7 +34,7 @@ class CheckinPointForm(ModelForm):
         else:
             self.fields["day"].choices = [
                 ("", "Any day"),
-                *((day.isoformat(), day_label(day)) for day in tournament_days(tournament)),
+                *((day.isoformat(), day_label(day)) for day in availability_days(tournament)),
             ]
             if self.instance.day:
                 self.initial["day"] = self.instance.day.isoformat()
