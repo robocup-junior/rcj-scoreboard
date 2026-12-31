@@ -31,16 +31,16 @@ REGION_FIELDS = (
 PROFILE_FIELDS = (*profiles.ACCOUNT_FIELDS, *profiles.PROFILE_FIELDS, "contact_public")
 
 #: States in which a region still takes founders and may be a duplicate of a new proposal.
-FORMING = (Region.State.FOUNDING, Region.State.ADMITTED)
+FORMING = (Region.State.FOUNDING, Region.State.CHECKED)
 
-LET_IN = "admit"
+CHECK = "check"
 DECLINE = "decline"
 ACCREDIT = "accredit"
 #: The review actions and the states each one is open in.
 REVIEW_ACTIONS = {
-    LET_IN: (Region.State.FOUNDING, Region.State.DECLINED),
-    DECLINE: (Region.State.FOUNDING, Region.State.ADMITTED),
-    ACCREDIT: (Region.State.ADMITTED,),
+    CHECK: (Region.State.FOUNDING, Region.State.DECLINED),
+    DECLINE: (Region.State.FOUNDING, Region.State.CHECKED),
+    ACCREDIT: (Region.State.CHECKED,),
 }
 
 
@@ -148,9 +148,9 @@ def decide(
     region: Region, user, action: str, *, note: str, accredited_on: datetime.date | None = None
 ) -> str:
     """Write a review decision and tell the founders; returns the sentence they are told."""
-    if action == LET_IN:
-        region.state = Region.State.ADMITTED
-        text = f"{region.name} was let in. You can now call elections."
+    if action == CHECK:
+        region.state = Region.State.CHECKED
+        text = f"A site admin has checked {region.name}. You can now call elections."
         level = PendingToast.Level.SUCCESS
     elif action == DECLINE:
         region.state = Region.State.DECLINED

@@ -106,7 +106,7 @@ class RegionView(RegionMixin, TemplateView):
             members = region.members.select_related("user__regional_profile")
             ctx["insider"] = True
             ctx["missing"] = (
-                region.missing_for_admission() if region.state == Region.State.FOUNDING else []
+                region.missing_for_check() if region.state == Region.State.FOUNDING else []
             )
             ctx["founders"] = members.filter(founder=Member.Founder.YES)
             ctx["asked"] = with_tokens(members.filter(founder=Member.Founder.ASKED))

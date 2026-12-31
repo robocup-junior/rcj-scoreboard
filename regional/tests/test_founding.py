@@ -1,4 +1,4 @@
-"""The founder path: starting a region, what it needs to be let in, and who may sign off."""
+"""The founder path: starting a region, what it needs to be checked, and who may sign off."""
 
 import pytest
 from django.urls import reverse
@@ -97,14 +97,14 @@ def test_a_second_region_for_the_same_area_starts_only_when_asked_for(
     ],
 )
 def test_a_region_needs_three_ready_institutions_and_a_confirmed_team(setup, missing):
-    assert len(_founding_region(**setup).missing_for_admission()) == missing
+    assert len(_founding_region(**setup).missing_for_check()) == missing
 
 
 @pytest.mark.parametrize(("ready", "valid"), [(2, False), (3, True)])
-def test_a_region_is_let_in_only_when_nothing_is_missing(ready, valid):
+def test_a_region_is_checked_only_when_nothing_is_missing(ready, valid):
     region = _founding_region(ready=ready, team=True)
 
-    form = ReviewForm({"note": ""}, region=region, action=founding.LET_IN)
+    form = ReviewForm({"note": ""}, region=region, action=founding.CHECK)
 
     assert form.is_valid() is valid
 

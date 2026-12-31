@@ -1,6 +1,6 @@
 """Invented regions for trying the founding path and a secret vote by hand.
 
-``regional.demo`` builds them: ``Lantern Coast``, let in and with three votes, and
+``regional.demo`` builds them: ``Lantern Coast``, checked and with three votes, and
 ``Marble Valley``, still being founded. The invented voters' keys can be worked out by anyone,
 which is why this refuses to run with DEBUG off. ``--vote`` lets them vote in whatever is open,
 after you have cast your own ballot in a browser.
@@ -48,7 +48,7 @@ class Command(BaseCommand):
         for area in (founding, institutions, elections, bylaws):
             area.build(demo)
         self.stdout.write(
-            "Built Lantern Coast (let in) and Marble Valley (being founded).\n"
+            "Built Lantern Coast (checked) and Marble Valley (being founded).\n"
             f"Sign in as {YOU} (founder, mentor of a Rescue team) or {ADMIN} (site admin):\n"
             "request a link on /accounts/login/ and read it from the server's output.\n"
             f"Vote at /regions/{COAST}/elections/{demo.open_election.pk}/, then run this command "

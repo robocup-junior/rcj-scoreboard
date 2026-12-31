@@ -16,7 +16,7 @@ class RegionFactory(factory.django.DjangoModelFactory):
     slug = factory.Sequence(lambda n: f"region-{n}")
     countries = ["AT"]
     leagues = ["junior-soccer", "junior-rescue"]
-    state = Region.State.ADMITTED
+    state = Region.State.CHECKED
     motivation = "Teams here travel far for every tournament."
     created_by = factory.SubFactory(UserFactory)
 

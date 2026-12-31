@@ -17,7 +17,7 @@
     </div>
     <div class="sub">
       Read the proposal and judge whether it is credible: real people, real institutions,
-      at least one real team. Letting the region in allows it to hold elections.
+      at least one real team. A region that is checked can hold elections.
     </div>
   </div>
 </div>
@@ -86,7 +86,7 @@
     <div class="panel-head"><div class="panel-title">Decision</div></div>
     <div class="panel-body">
       {% if missing %}
-        <p>Still missing before the region can be let in:</p>
+        <p>Still missing before the region can be marked as checked:</p>
         <ul>{% for item in missing %}<li>{{ item }}</li>{% endfor %}</ul>
       {% endif %}
       <form method="post" novalidate style="max-width:720px">
@@ -96,12 +96,12 @@
           {% include "tournament/_form_field.html" with field=field %}
         {% endif %}{% endfor %}
         <div class="d-flex gap-2">
-          {% if region.state == "admitted" %}
+          {% if region.state == "checked" %}
             <button type="submit" name="action" value="accredit" class="btn btn-primary">Record the accreditation</button>
           {% elif region.state != "accredited" %}
-            <button type="submit" name="action" value="admit" class="btn btn-primary">Let the region in</button>
+            <button type="submit" name="action" value="check" class="btn btn-primary">Mark the region as checked</button>
           {% endif %}
-          {% if region.state == "founding" or region.state == "admitted" %}
+          {% if region.state == "founding" or region.state == "checked" %}
             <button type="submit" name="action" value="decline" class="btn btn-outline-danger">Decline</button>
           {% endif %}
           <a href="{% url 'regional:region' region.slug %}" class="btn btn-outline-secondary">Back to the region</a>

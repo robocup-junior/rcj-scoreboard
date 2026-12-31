@@ -82,7 +82,7 @@ def test_each_circle_of_a_region_lies_inside_the_next(who, reaches):
     ("state", "open_to_all"),
     [
         (Region.State.FOUNDING, False),
-        (Region.State.ADMITTED, False),
+        (Region.State.CHECKED, False),
         (Region.State.DECLINED, False),
         (Region.State.ACCREDITED, True),
     ],

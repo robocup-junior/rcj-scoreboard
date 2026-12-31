@@ -82,7 +82,7 @@ def _coast(demo: Demo) -> None:
         leagues=["junior-soccer", "junior-rescue", "junior-onstage", "major-soccer-ssl"],
         motivation="Every team here travels a day to reach a qualifying tournament. A region "
         "of our own would let schools without a travel budget take part.",
-        state=Region.State.ADMITTED,
+        state=Region.State.CHECKED,
         reviewed_by=demo.admin,
         reviewed_at=timezone.now(),
         review_note="Three institutions with letters; the people are known from tournaments.",

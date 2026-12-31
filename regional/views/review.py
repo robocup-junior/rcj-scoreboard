@@ -1,4 +1,5 @@
-"""The plausibility review: a site admin reads the proposal and lets the region in or not."""
+"""The plausibility review: a site admin reads the proposal and marks the region as checked,
+or declines it."""
 
 from django.contrib import messages
 from django.db import transaction
@@ -48,7 +49,7 @@ class ReviewView(RegionMixin, FormView):
             teams=with_confirm(
                 region.teams.select_related("institution", "mentor"), self.request.user
             ),
-            missing=region.missing_for_admission(),
+            missing=region.missing_for_check(),
             **kwargs,
         )
 

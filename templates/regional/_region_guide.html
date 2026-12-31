@@ -4,12 +4,12 @@
     <div class="panel-head"><div class="panel-title">Declined by a site admin</div></div>
     <div class="panel-body">
       <p>{{ region.review_note|linebreaksbr }}</p>
-      <p class="mb-0 muted">Change what the note asks for; a site admin can then let the region in.</p>
+      <p class="mb-0 muted">Change what the note asks for; a site admin can then check the region again.</p>
     </div>
   </div>
 {% elif region.state == "founding" %}
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Before a site admin can let the region in</div></div>
+    <div class="panel-head"><div class="panel-title">Before a site admin can check the region</div></div>
     {% if missing %}
       <div class="panel-body">
         <ul class="mb-0">{% for item in missing %}<li>{{ item }}</li>{% endfor %}</ul>

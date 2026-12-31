@@ -237,11 +237,12 @@ class ReviewForm(forms.Form):
         cleaned = super().clean()
         if self.action not in self.open_actions:
             raise forms.ValidationError("Choose one of the actions below.")
-        if self.action == founding.LET_IN:
-            missing = self.region.missing_for_admission()
+        if self.action == founding.CHECK:
+            missing = self.region.missing_for_check()
             if missing:
                 raise forms.ValidationError(
-                    f"The region cannot be let in yet. Still missing: {'; '.join(missing)}."
+                    "The region cannot be marked as checked yet. "
+                    f"Still missing: {'; '.join(missing)}."
                 )
         if self.action == founding.DECLINE and not cleaned.get("note", "").strip():
             self.add_error("note", "Say why, so the founders know what to change.")

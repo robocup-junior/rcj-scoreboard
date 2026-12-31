@@ -118,7 +118,7 @@ It refuses to run with `DEBUG` off unless you pass `--force`, and `--reset` only
 ever deletes a tournament that `seed_demo` itself created.
 
 `seed_regional_demo` builds two invented regions for the regional committee prototype
-(`/regions/`): Lantern Coast, let in, with institutions, teams, a counted election, one whose
+(`/regions/`): Lantern Coast, checked, with institutions, teams, a counted election, one whose
 result does not stand and one open for voting; and Marble Valley, still being founded. It only
 runs with `DEBUG` on.
 

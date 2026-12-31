@@ -1,6 +1,6 @@
 """The invented regions of ``seed_regional_demo``, built area by area.
 
-``Lantern Coast`` is let in: institutions, teams, a counted election, one whose result does not
+``Lantern Coast`` is checked: institutions, teams, a counted election, one whose result does not
 stand because a key was replaced while ballots came in, and one that is being voted on.
 ``Marble Valley`` is still being founded. Rows are written through the functions the pages use.
 

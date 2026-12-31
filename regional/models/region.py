@@ -22,7 +22,7 @@ class Region(models.Model):
 
     class State(models.TextChoices):
         FOUNDING = "founding", "Being founded"
-        ADMITTED = "admitted", "Let in"
+        CHECKED = "checked", "Checked"
         ACCREDITED = "accredited", "Accredited"
         DECLINED = "declined", "Declined"
 
@@ -70,10 +70,11 @@ class Region(models.Model):
 
     @property
     def may_hold_elections(self) -> bool:
-        return self.state in (self.State.ADMITTED, self.State.ACCREDITED)
+        return self.state in (self.State.CHECKED, self.State.ACCREDITED)
 
-    def missing_for_admission(self) -> list[str]:
-        """What still keeps a site admin from letting the region in; empty when nothing does."""
+    def missing_for_check(self) -> list[str]:
+        """What still keeps the region from passing a site admin's check; empty when nothing
+        does."""
         ready = [
             institution
             for institution in self.institutions.all()

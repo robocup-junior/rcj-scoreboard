@@ -50,7 +50,7 @@ class ProposeView(RegionMixin, FormView):
     form_class = BylawsProposalForm
 
     def get_form_kwargs(self):
-        # Every request builds the form, so this is where a region not yet let in is turned away.
+        # Every request builds the form, so this is where a region not yet checked is turned away.
         if not self.region.may_hold_elections:
             raise Http404
         return {**super().get_form_kwargs(), "region": self.region}
