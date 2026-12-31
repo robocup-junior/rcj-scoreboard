@@ -6,6 +6,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TournamentMembership
+from core.scopes import StaffSnapshot
+from core.setup.todo import stage_step
 from core.tests.factories import StageEntryFactory, TeamFactory, UserFactory
 from soccer.models import Match
 from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
@@ -74,6 +76,19 @@ def facet_todo_items_remind_to_publish_the_final_ranking_only(public_tournament,
     assert stage.league_id == league.pk
 
 
+def facet_the_stage_row_link_stops_saying_publish_once_the_ranking_is_published(
+    public_tournament, league
+):
+    """The league page's stage row keeps its link to the standings, named for what is left."""
+    stage = _finished_stage(public_tournament, league)
+    staff = StaffSnapshot(everything=True)
+    assert stage_step(_items(league).values(), stage, staff).title == "Publish the final ranking"
+    league.final_ranking_published_at = timezone.now()
+    league.save(update_fields=["final_ranking_published_at"])
+    link = stage_step(_items(league).values(), stage, staff)
+    assert (link.title, link.url) == ("Final ranking", _urls(stage)[0])
+
+
 def facet_unpublish_says_knockout_rankings_stay_hidden(client, public_tournament, league, host):
     stage = _finished_stage(public_tournament, league)
     _page, publish = _urls(stage)
@@ -133,6 +148,7 @@ def test_the_overall_results(client, public_tournament, league, host):
         facet_only_schedule_editors_may_publish_the_final_ranking,
         facet_next_url_must_be_local,
         facet_todo_items_remind_to_publish_the_final_ranking_only,
+        facet_the_stage_row_link_stops_saying_publish_once_the_ranking_is_published,
         facet_unpublish_says_knockout_rankings_stay_hidden,
         facet_publish_says_who_sees_the_ranking,
         facet_publish_next_round_todo_is_there_even_without_times,

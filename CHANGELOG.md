@@ -17,6 +17,9 @@
 - **Fields** Add fields says before Save when a full name will be refused (a soccer field's name without a number, a name already in use, a name twice in the list, a name of more than 120 characters) and no longer previews it as created.
 - **Match page** After you save a result for teams whose robots were not cleared at inspection, the message says so in the past tense ("played without a robot cleared to play") and that the result is saved as entered. It used to say the teams "cannot play", as if the match were still to come.
 - **Public pages** An empty calendar on a public tournament, league or team page says "No schedule is published yet." It used to say "Nothing is published yet.", also while standings or the final ranking were public.
+- **Leagues** After the final ranking is published, the stage's row on the league page links to "Final ranking" instead of "Publish the final ranking".
+- **Stages** The sidebar lists a stage that Save made, renamed or removed right away, without a reload of the page.
+- **Progress** In a window 1280 px wide, the "Schedule" button of a match no longer reaches beyond the edge of the table.
 
 ## 2026-12-30
 

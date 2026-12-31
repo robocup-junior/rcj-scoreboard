@@ -1,5 +1,5 @@
-"""The wizard's Stages step in the browser: a new stage's name follows its type, and "the top K of
-each group" is offered only after a group phase."""
+"""The wizard's Stages step in the browser: a new stage's name follows its type, "the top K of
+each group" is offered only after a group phase, and the sidebar lists a stage that Save made."""
 
 import re
 
@@ -100,6 +100,29 @@ def test_a_new_stage_name_follows_its_type_and_the_last_round_box_keeps_its_choi
     block.locator('[name="add_stage"]').click()
     block.locator('[name="remove_row"][value="SER.1"]').click()
     expect(box).to_be_checked()
+
+
+def test_the_sidebar_lists_a_stage_made_by_save_with_its_fold_and_its_pin_star(host_page, smoke):
+    """Save swaps the league's block only, so the sidebar's league is drawn from the answer."""
+    league = LeagueFactory(tournament=smoke.tournament, abbrev="SER", name="Series")
+    series.apply_series(league, [series.Row(name="Swiss", kind="swiss", rounds=3)])
+    block = _open(host_page, smoke)
+    node = host_page.locator(f'#app-sidebar [data-nav-node="league-{league.pk}"]')
+    fold = node.locator(".side-toggle")
+    stages = node.locator("a[data-pin-key]")
+    fold.click()
+    expect(stages).to_have_text(["Swiss"])
+    host_page.locator("#add-stage-SER").click()
+    block.locator('input[name="s.SER.1.name"]').fill("Finals")
+    _save(host_page, block)
+    # The league stays open as the host left it, and the new link is there without a reload.
+    expect(stages).to_have_text(["Swiss", "Finals"])
+    expect(stages.last).to_be_visible()
+    # What the sidebar's scripts gave the old links, the new ones have too: a star and the fold.
+    node.get_by_role("button", name="Pin SER · Finals").click()
+    expect(host_page.locator("#nav-pinned a")).to_have_text(["SER · Finals"])
+    fold.click()
+    expect(stages.last).to_be_hidden()
 
 
 def test_preview_does_not_save_an_empty_league_on_continue(host_page, smoke):
