@@ -21,10 +21,10 @@ from soccer.services import live_push
 logger = logging.getLogger(__name__)
 
 PATH = "/live/"
-#: Whether this process serves ``PATH``; set by ``rcj_scoreboard.asgi``. Under any other server
-#: (runserver, the tests) pages ask for the scores instead.
+#: Whether this process serves ``PATH`` and the ways of ``soccer.services.live_http``; set by
+#: ``rcj_scoreboard.asgi``. Under any other server (runserver, the tests) pages ask Django instead.
 served = False
-#: More pages than this per process ask for the scores instead.
+#: More pages than this per process get the scores without a WebSocket.
 MAX_PAGES = 5000
 #: And more than this from one address, which could otherwise take every place. The visitors
 #: of a venue share one address.
@@ -42,9 +42,12 @@ GONE = {"type": "websocket.close", "code": 1012}
 #: The page asks ``soccer.views.live`` for a new pass, which checks its access.
 PASS_EXPIRED = {"type": "websocket.close", "code": 4401}
 
+#: How a page's connection ended: the page left, it has to come again, it needs a new pass.
+LEFT, DROPPED, EXPIRED = "left", "dropped", "expired"
+
 
 def pass_for(tournament) -> str:
-    """What a page sends first; empty where no WebSocket is served."""
+    """What a page shows to get the scores; empty where only Django serves them."""
     return live_push.live_pass(tournament) if served else ""
 
 
@@ -84,17 +87,38 @@ class Hub:
         self.heard: dict[int, set[int]] = {}
         self.places = Places()
         self.listening = asyncio.Event()
+        self.stopping = False
         self._task = None
 
     def start(self):
         if self._task is None:
             self._task = asyncio.create_task(self._run())
 
+    async def ready(self) -> bool:
+        """Whether the states are current. A page that comes just after the start waits."""
+        if connection.vendor != "postgresql":
+            return False
+        self.start()
+        try:
+            async with asyncio.timeout(10):
+                await self.listening.wait()
+        except TimeoutError:
+            return False
+        return not self.stopping
+
+    def stop(self):
+        """The server ends: so does every page's connection, or it would wait for them."""
+        self.stopping = True
+        self._drop_all()
+
     # --- Pages
+
+    def current(self, tournament) -> str:
+        return _dump(states=list(self.states.get(tournament, {}).values()), all=True)
 
     def join(self, tournament) -> asyncio.Queue:
         queue = asyncio.Queue(MAX_WAITING)
-        queue.put_nowait(_dump(states=list(self.states.get(tournament, {}).values()), all=True))
+        queue.put_nowait(self.current(tournament))
         self.pages.setdefault(tournament, set()).add(queue)
         return queue
 
@@ -206,19 +230,47 @@ def _load_states():
 hub = Hub()
 
 
+async def follow(tournament, receive, write) -> str:
+    """Give ``write`` every message for a page until it ends, and say why it did: ``LEFT``,
+    ``DROPPED`` or ``EXPIRED``."""
+    queue = hub.join(tournament)
+    reader = asyncio.create_task(_until_closed(receive))
+    writer = asyncio.create_task(_write(queue, write))
+    try:
+        over, _ = await asyncio.wait(
+            {reader, writer}, timeout=_lifetime(), return_when=asyncio.FIRST_COMPLETED
+        )
+    finally:
+        hub.leave(tournament, queue)
+        reader.cancel()
+        writer.cancel()
+        await asyncio.gather(reader, writer, return_exceptions=True)
+    if not over:
+        return EXPIRED
+    return LEFT if reader in over or writer.exception() else DROPPED
+
+
+async def _until_closed(receive):
+    while not (await receive())["type"].endswith(".disconnect"):
+        pass
+
+
+async def _write(queue, write):
+    while (text := await queue.get()) is not None:
+        await write(text)
+
+
 async def serve(scope, receive, send):
     """One page: it sends the pass from its HTML, then only listens."""
     await receive()  # websocket.connect
-    places, address = hub.places, socket_client_ip(scope)
-    if connection.vendor != "postgresql" or not places.take(
-        address, total=MAX_PAGES, per_address=MAX_PAGES_PER_ADDRESS
-    ):
+    address = socket_client_ip(scope)
+    if not hub.places.take(address, total=MAX_PAGES, per_address=MAX_PAGES_PER_ADDRESS):
         await send({"type": "websocket.close"})
         return
     try:
         await _serve(receive, send)
     finally:
-        places.give_back(address)
+        hub.places.give_back(address)
 
 
 async def _serve(receive, send):
@@ -235,35 +287,13 @@ async def _serve(receive, send):
     if tournament is None:
         await send(PASS_EXPIRED)
         return
-    hub.start()
-    try:
-        async with asyncio.timeout(10):
-            await hub.listening.wait()
-    except TimeoutError:
+    if not await hub.ready():
         await send(GONE)
         return
-    queue = hub.join(tournament)
-    reader = asyncio.create_task(_until_closed(receive))
-    writer = asyncio.create_task(_write(queue, send))
-    try:
-        over, _ = await asyncio.wait(
-            {reader, writer}, timeout=_lifetime(), return_when=asyncio.FIRST_COMPLETED
-        )
-    finally:
-        hub.leave(tournament, queue)
-        reader.cancel()
-        writer.cancel()
-        await asyncio.gather(reader, writer, return_exceptions=True)
-    if not over:
-        await send(PASS_EXPIRED)
 
-
-async def _until_closed(receive):
-    while (await receive())["type"] != "websocket.disconnect":
-        pass
-
-
-async def _write(queue, send):
-    while (text := await queue.get()) is not None:
+    async def write(text):
         await send({"type": "websocket.send", "text": text})
-    await send(GONE)
+
+    end = await follow(tournament, receive, write)
+    if end != LEFT:
+        await send(PASS_EXPIRED if end == EXPIRED else GONE)

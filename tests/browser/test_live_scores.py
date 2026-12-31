@@ -14,7 +14,7 @@ from soccer.services import live_socket
 from soccer.tests.factories import MatchFactory
 from soccer.tests.live_page import live
 from tests.browser.conftest import assert_no_console_errors
-from tests.browser.live_feed import connected, state
+from tests.browser.live_feed import STREAMS, connected, state
 
 
 def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
@@ -78,7 +78,115 @@ def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     assert_no_console_errors(page)
 
 
-def test_without_a_websocket_the_page_asks(page, public_tournament, league, stage):
+HIDE = """(hidden) => {
+  Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}"""
+
+
+def test_the_page_takes_the_next_way_when_one_is_blocked(page, feed, public_tournament, stage):
+    """A WebSocket, else a stream, else a question every 3 s. Slow: it loads the page three times."""
+    match = MatchFactory(stage=stage, scheduled_start=timezone.now())
+    url = reverse("soccer:schedule", args=[public_tournament.slug])
+    score = page.locator(f'[data-live="{match.pk}"] .live-score')
+    feed.block_sockets()
+    page.clock.install()
+    page.goto(url)
+    page.wait_for_function("window.streams.length === 1")
+    feed.stream(states=[state(feed, match)], all=True)
+    expect(score).to_have_text("2\N{EN DASH}1")
+    asked = feed.asked
+    feed.pass_time(4000)
+    feed.stream()
+    assert (feed.tries(), feed.asked) == (1, asked)
+
+    # The next page of this tab knows it. Its stream brings nothing: a proxy keeps it back.
+    feed.states = [state(feed, match, home=3)]
+    page.goto(url)
+    page.wait_for_function("window.streams.length === 1")
+    feed.pass_time(1000)
+    expect(score).to_have_text("3\N{EN DASH}1")  # it asked meanwhile
+    feed.pass_time(7000)
+    page.wait_for_function("!window.streams[0].open")
+    feed.states = [state(feed, match, home=4)]
+    feed.pass_time(3500)
+    expect(score).to_have_text("4\N{EN DASH}1")
+    page.wait_for_function("sessionStorage.getItem('live-way')?.startsWith('[2,')")
+
+    # From here on it only asks, and only while somebody sees it.
+    page.goto(url)
+    expect(score).to_have_text("4\N{EN DASH}1")
+    assert (feed.tries(), feed.streams()) == (1, [])
+    page.evaluate(HIDE, True)
+    asked = feed.asked
+    feed.pass_time(20_000)
+    page.wait_for_timeout(200)
+    assert feed.asked == asked
+    feed.states = [state(feed, match, home=5)]
+    page.evaluate(HIDE, False)
+    expect(score).to_have_text("5\N{EN DASH}1")
+    assert_no_console_errors(page)
+
+
+def test_a_stream_is_given_up_when_hidden_or_kept_back(page, feed, public_tournament, stage):
+    """Slow: it loads a page."""
+    match = MatchFactory(stage=stage, scheduled_start=timezone.now())
+    score = page.locator(f'[data-live="{match.pk}"] .live-score')
+    feed.block_sockets()
+    page.clock.install()
+    page.goto(reverse("soccer:schedule", args=[public_tournament.slug]))
+    page.wait_for_function("window.streams.length === 1")
+    feed.stream(states=[state(feed, match)], all=True)
+    expect(score).to_have_text("2\N{EN DASH}1")
+    page.evaluate(HIDE, True)
+    assert feed.streams() == [False]
+    page.evaluate(HIDE, False)
+    assert feed.streams() == [False, True]
+    feed.stream(states=[state(feed, match, home=3)], all=True)
+    expect(score).to_have_text("3\N{EN DASH}1")
+
+    # A proxy that sends the events on in bursts.
+    feed.states = [state(feed, match, home=4)]
+    feed.stream(late=5000, states=[state(feed, match, home=9)])
+    assert feed.streams() == [False, False]
+    feed.pass_time(3500)
+    expect(score).to_have_text("4\N{EN DASH}1")
+    assert_no_console_errors(page)
+
+
+def test_an_interrupted_websocket_gets_another_chance(page, feed, public_tournament, stage):
+    """Slow: it loads a page."""
+    match = MatchFactory(stage=stage, scheduled_start=timezone.now())
+    page.add_init_script(STREAMS)
+    page.clock.install()
+    page.goto(reverse("soccer:schedule", args=[public_tournament.slug]))
+    connected(page, feed)
+    feed.say(states=[state(feed, match)], all=True)
+    score = page.locator(f'[data-live="{match.pk}"] .live-score')
+    expect(score).to_have_text("2\N{EN DASH}1")
+    # It drops, and the next one is silent: the stream takes over.
+    feed.sockets[-1].close(code=1012)
+    connected(page, feed, 2)
+    feed.pass_time(7500)
+    page.wait_for_function("window.streams.length === 1")
+    feed.stream(states=[state(feed, match)], all=True)
+    feed.pass_time(6000)
+    feed.stream()
+    feed.pass_time(6000)
+    assert feed.streams() == [True]
+    for _ in range(12):  # within a minute
+        if len(feed.sockets) > 2:
+            break
+        feed.stream()
+        feed.pass_time(5000)
+        page.wait_for_timeout(100)
+    feed.say(states=[state(feed, match, home=3)], all=True)
+    expect(score).to_have_text("3\N{EN DASH}1")
+    assert feed.streams() == [False]
+    assert_no_console_errors(page)
+
+
+def test_without_the_entry_point_the_page_asks_django(page, public_tournament, league, stage):
     """Only the script fills in the score. Slow: it loads a page."""
     match = MatchFactory(
         stage=stage,

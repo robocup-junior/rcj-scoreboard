@@ -1,4 +1,5 @@
-"""The production server's entry point: Django as before, and the live scores' WebSockets.
+"""The production server's entry point: Django as before, and the live scores, which stay open or are
+asked for every few seconds and therefore never reach Django.
 
 Django stays a WSGI app on a fixed number of threads (per process ``WEB_THREADS``, and
 ``PHONE_THREADS`` for the referee app), so the number of database connections
@@ -12,7 +13,7 @@ from a2wsgi import WSGIMiddleware
 
 from rcj_scoreboard.wsgi import application as django_app
 from soccer.api import phone_socket
-from soccer.services import live_socket
+from soccer.services import live_http, live_socket
 
 #: Requests from the referees' phones never wait behind page views.
 PHONES = "/api/v1/soccer/"
@@ -79,7 +80,9 @@ def _headers(scope):
 
 
 async def application(scope, receive, send):
-    if scope["type"] != "websocket":
+    if scope["type"] == "http" and scope["path"] in live_http.PATHS:
+        await live_http.serve(scope, receive, send)
+    elif scope["type"] != "websocket":
         lane = phones if scope["path"].startswith(PHONES) else pages
         await lane({**scope, "headers": _headers(scope)}, _in_time(receive), _sent_in_time(send))
     elif scope["path"] == live_socket.PATH:

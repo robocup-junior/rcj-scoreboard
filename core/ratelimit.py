@@ -1,6 +1,7 @@
 """Rate-limit keys and connection limits shared across apps."""
 
 import ipaddress
+import time
 from collections import Counter
 
 from django.conf import settings
@@ -43,7 +44,8 @@ def client_ip(group, request):
 
 
 def socket_client_ip(scope):
-    """``client_ip`` for a WebSocket, whose handshake Django never sees as a request.
+    """``client_ip`` for what the entry point answers itself, so that Django never sees it: a
+    WebSocket, or a page that asks for the live scores.
 
     Repeated X-Forwarded-For headers are joined with a comma, as they are for Django.
     """
@@ -75,3 +77,21 @@ class Places:
         self._of[address] -= 1
         if not self._of[address]:
             del self._of[address]  # or the addresses seen once would stay for good
+
+
+class Requests:
+    """The requests of one kind in the current ``seconds``, counted per client address in the
+    memory of this process: for answers so cheap that a look into the cache would cost more."""
+
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self._span = None
+        self._of = Counter()
+
+    def take(self, address, *, limit) -> bool:
+        """Whether ``address`` may have one more answer now."""
+        span = time.monotonic() // self.seconds
+        if span != self._span:
+            self._span, self._of = span, Counter()
+        self._of[address] += 1
+        return self._of[address] <= limit
