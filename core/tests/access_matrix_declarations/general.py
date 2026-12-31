@@ -645,6 +645,9 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
+    "soccer:match_referee_app_open": Rule(
+        lambda c, w: c.assigned_referee, "the match's own referees"
+    ),
     "soccer:match_inspection_confirm": _MATCH_EDIT,
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
@@ -739,6 +742,7 @@ GLOBAL = {
     "core:apply_confirm": G_PUBLIC,  # the mailed token is the credential
     "accounts:logout": G_LOGOUT,
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
+    "core:app_start": G_SIGNED_IN,  # the referee app's start: a redirect to your own schedule
     "core:whats_new": G_SIGNED_IN,  # the changelog; any signed-in reader
     "core:organizer_request_create": G_SIGNED_IN,  # region admins are sent on to the create form
     "core:organizer_request_list": G_SIGNED_IN,  # your own requests, plus those you may decide

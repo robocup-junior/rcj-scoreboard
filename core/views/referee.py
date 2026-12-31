@@ -7,9 +7,11 @@ Mutations need ``referees.manage``; a conflict's ``reason`` is host-only
 from functools import cached_property
 
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView, RedirectView, TemplateView
 from django.views.generic.edit import UpdateView
@@ -35,6 +37,7 @@ from core.referees.schedule import (
 )
 from core.roles import Cap, Sport
 from core.web.crud import FormPageMixin
+from core.web.landing import post_login_url, refereed_tournament
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -43,7 +46,8 @@ from core.web.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
-from soccer.models import Referee, RefereePlanSettings
+from soccer.models import Match, Referee, RefereePlanSettings
+from soccer.permissions import active_assignments
 from soccer.referees.conflict_alerts import referee_notices
 
 
@@ -288,10 +292,31 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         # Only for the matches the list shows: an assignment not published yet has no notice.
         shown = {a.match_id for key in ("upcoming", "unscheduled", "past") for a in ctx[key]}
         ctx["conflict_notices"] = referee_notices(ctx["referee"], shown)
+        self.add_app_links([*ctx["upcoming"], *ctx["unscheduled"]])
         ctx["notify"] = own_toggle(self.request.user, self.tournament)
         ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
         ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
         return ctx
+
+    def add_app_links(self, assignments):
+        """``app_url`` on each assignment whose match the user can open in the referee app now.
+
+        By the working values, as the link itself decides: the list shows the published ones.
+        """
+        if self.tournament.is_archived:
+            return
+        numbers = dict(
+            active_assignments(self.request.user)
+            .filter(
+                match__in=[a.match_id for a in assignments],
+                match__status=Match.Status.SCHEDULED,
+                match__number__isnull=False,
+            )
+            .values_list("match_id", "match__number")
+        )
+        for assignment in assignments:
+            if number := numbers.get(assignment.match_id):
+                assignment.app_url = self.url("soccer:match_referee_app_open", number=number)
 
 
 class MyMatchesOldRedirect(LoginRequiredVisibleMixin, RedirectView):
@@ -306,6 +331,18 @@ class MyMatchesOldRedirect(LoginRequiredVisibleMixin, RedirectView):
         query = self.request.META.get("QUERY_STRING", "")
         target = self.url("tournament:my_matches")
         return f"{target}?{query}" if query else target
+
+
+class AppStartView(LoginRequiredMixin, RedirectView):
+    """``/app/``, the referee app's first page: My schedule in the tournament the user referees
+    in now, else the page sign-in would lead to."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get_redirect_url(self, *args, **kwargs):
+        if tournament := refereed_tournament(self.request.user):
+            return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+        return post_login_url(self.request.user)
 
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).
