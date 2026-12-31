@@ -44,7 +44,7 @@
           {% for line in interview_todo %}
             <li data-interview-todo>
               <span class="home-task-icon" aria-hidden="true">✎</span>
-              <a href="{{ line.url }}">{% blocktranslate trimmed count count=line.count %}You have {{ count }} team to interview{% plural %}You have {{ count }} teams to interview{% endblocktranslate %}</a>
+              <a href="{{ line.url }}">{% blocktranslate trimmed count count=line.count %}You have {{ count }} team to interview{% plural %}You have {{ count }} teams to interview{% endblocktranslate %}{% if line.over %} &middot; {% blocktranslate trimmed count count=line.over %}{{ count }} of them is over{% plural %}{{ count }} of them are over{% endblocktranslate %}{% endif %}</a>
               <span class="muted">{{ line.tournament.name }}</span>
             </li>
           {% endfor %}

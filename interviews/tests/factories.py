@@ -62,3 +62,24 @@ def score_by_title(interview, team, interviewer, points, *, submitted=True, assi
         submitted_at=timezone.now() if submitted else None,
         **extra,
     )
+
+
+def interview_item(interview, teams, start, *, minutes=15, users=(), linked=True):
+    """The calendar item the Schedule step makes for ``teams`` of ``interview``: it names
+    ``users`` and is linked to the interview. ``linked=False``: one entered by hand."""
+    import datetime
+
+    from core.models import TeamEvent
+
+    item = TeamEvent.objects.create(
+        tournament=interview.league.tournament,
+        kind="interview",
+        name=f"{interview.name}: {', '.join(team.name for team in teams)}",
+        starts_at=start,
+        ends_at=start + datetime.timedelta(minutes=minutes),
+    )
+    item.teams.set(teams)
+    item.staff_users.set(users)
+    if linked:
+        interview.calendar_items.add(item)
+    return item

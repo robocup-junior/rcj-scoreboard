@@ -18,10 +18,12 @@ from core.tests.factories import (
     make_applicant,
     make_rescue_league,
 )
-from core.web.landing import post_login_url
+from core.web.landing import interview_todo_lines, post_login_url
 from documents.tests.factories import (
     ReviewerFactory,
 )
+from interviews.models import InterviewAssignment
+from interviews.tests.factories import InterviewFactory, interview_item, interviewer_user
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission
 
@@ -133,3 +135,21 @@ def test_app_start_goes_to_my_schedule_of_the_current_tournament(client):
         target = client.get(url)["Location"]
         assert target == reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
     assert client.get(target).status_code == 200
+
+
+def test_the_home_line_of_an_interviewer_says_how_many_interviews_are_over(tournament, league):
+    """Of the teams still to score, those whose interview ended longer ago than the setting
+    (ten minutes): the interviewer's own to-do items, not a second rule."""
+    user = interviewer_user(tournament)
+    interview = InterviewFactory(league=league, interviewers_per_team=1)
+    now = timezone.now()
+    for minutes_ago in (40, 20, -30):
+        team = TeamFactory(league=league)
+        InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
+        interview_item(
+            interview, [team], now - datetime.timedelta(minutes=minutes_ago), users=[user]
+        )
+
+    (line,) = interview_todo_lines(user)
+
+    assert (line["count"], line["over"]) == (3, 1)
