@@ -1,6 +1,6 @@
 """The to-dos about results: one that the live events disagree with, a goal that came late from a
 replaced phone, two goals within seconds, a final score that waits for an organizer, a corrected
-one that changes who goes on, and a game controller whose access ends too early.
+one that changes who goes on, and a controller whose access ends too early.
 
 ``soccer.todo`` calls this where a league's stage items are built.
 """
@@ -26,7 +26,7 @@ KINDS = (
         highest=3600,
         unit="it arrived",
     ),
-    TodoKind("controller_access", "The access of a game controller ends before the tournament"),
+    TodoKind("controller_access", "The access of a controller ends before the tournament"),
     TodoKind("changed_qualifiers", "A corrected result changes who goes on"),
 )
 
@@ -270,15 +270,15 @@ def ending_access_items(ctx, tokens) -> list:
     over = first.expires_at <= ctx.now
     if len(tokens) == 1:
         title = (
-            f"The access of the game controller {first.label} has ended"
+            f"The access of the controller {first.label} has ended"
             if over
-            else f"The access of the game controller {first.label} ends before the last day is over"
+            else f"The access of the controller {first.label} ends before the last day is over"
         )
         hint = f"It {'ended' if over else 'ends'} {ends}. "
     else:
         labels = ", ".join(token.label for token in tokens[:3])
         more = f" and {len(tokens) - 3} more" if len(tokens) > 3 else ""
-        title = f"The access of {len(tokens)} game controllers ends before the last day is over"
+        title = f"The access of {len(tokens)} controllers ends before the last day is over"
         hint = f"{labels}{more}. The first {'ended' if over else 'ends'} {ends}. "
     return [
         ctx.item(
