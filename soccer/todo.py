@@ -242,7 +242,7 @@ def load(ctx: TodoContext) -> SoccerData:
             for league in leagues
         },
         note_reviews=pending_reviews(ctx.tournament) if reviews_results else [],
-        dropouts=dropped_out(ctx.tournament, ctx.now) if reviews_results else [],
+        dropouts=dropped_out(ctx.tournament, ctx.now, ctx.rules) if reviews_results else [],
         live_mismatches=result_mismatches(ctx.tournament) if reviews_results else [],
         late_goals=late_goals(ctx.tournament) if reviews_results else [],
         double_goals=possible_double_goals(ctx.tournament) if reviews_results else [],

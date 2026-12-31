@@ -12,6 +12,7 @@ from core.models import UserPreference
 from core.tests.factories import FieldFactory
 from soccer.models import LiveOutage, LiveState
 from soccer.services import live_outages
+from soccer.services.live_dropouts import dropped_out
 from soccer.tests.factories import MatchFactory, report_match
 from soccer.tests.live_controller import body, mint, send
 from soccer.tests.live_page import live
@@ -287,3 +288,22 @@ def test_now_shows_the_running_matches_and_their_senders(client_for, tournament,
     text = part.content.decode()
     assert "<html" not in text and text.count("<tr>") == 2
     assert "2\N{EN DASH}1" in text and "1 min 30 s ago · to-do" in text and "Phone " in text
+
+
+def test_hosts_choose_when_the_to_do_appears(client_for, tournament, match):
+    live(match, silent=90 * SECOND)
+    _record(match, 90, 600)
+    host, url = client_for("host"), reverse("soccer:live_settings", args=[tournament.slug])
+    old = host.get(url).context["form"]
+    posted = {name: old[name].value() for name in old.fields}
+    posted |= {"n_live_dropout": "2", "u_live_dropout": "minutes"}
+    assert host.post(url, posted).status_code == 302
+    assert not dropped_out(tournament, timezone.now())
+    assert [r.todo for r in _page(host, tournament).context["rows"]] == [False, False]
+    live(match, silent=130 * SECOND)
+    assert len(dropped_out(tournament, timezone.now())) == 1
+
+    assert host.post(url, posted).status_code == 409  # a page from before that save
+    seen = client_for("soccer.committee").get(url)
+    assert not seen.context["may_change"] and b"disabled" in seen.content
+    assert client_for("soccer.committee").post(url, posted).status_code == 403

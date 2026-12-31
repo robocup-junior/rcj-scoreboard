@@ -12,10 +12,22 @@ import datetime
 
 from django.utils import timezone
 
+from core.setup.todo_rules import TodoKind, TodoRules
 from soccer.models import LiveState, Match
 from soccer.services.live_push import FOLLOWED_FOR
 
-SILENCE = datetime.timedelta(seconds=60)
+KIND = TodoKind(
+    "live_dropout",
+    "The live score of a match stopped",
+    after_s=60,
+    lowest=45,
+    highest=900,
+    unit="the last update",
+    help="A phone tries again within 45 seconds after an outage, so a shorter time would raise "
+    "false alarms.",
+    urgent=True,
+)
+KINDS = (KIND,)
 
 
 def silent_since(state: LiveState) -> datetime.datetime:
@@ -28,21 +40,35 @@ def silent_since(state: LiveState) -> datetime.datetime:
     return max(state.last_seen, break_ends)
 
 
-def dropped_out(tournament, now) -> list[LiveState]:
-    """The live states of these matches, the longest silent first, whoever plays in them. After
-    ``FOLLOWED_FOR`` nobody waits for them any more."""
+def todo_after(league, rules: TodoRules) -> datetime.timedelta | None:
+    """How long a match of ``league`` is silent before that is a to-do; None: it never is."""
+    return rules.after(KIND.step, league) if rules.on(KIND.step, league) else None
+
+
+def dropped_out(tournament, now, rules: TodoRules | None = None) -> list[LiveState]:
+    """The live states of these matches, the longest silent first, whoever plays in them, each
+    with ``due``: since when it is a to-do. After ``FOLLOWED_FOR`` nobody waits for them any
+    more."""
+    rules = rules or TodoRules.load(tournament)
     silent = (
         LiveState.objects.filter(
             match__stage__league__tournament=tournament,
             match__status=Match.Status.SCHEDULED,
-            last_seen__lt=now - SILENCE,
+            last_seen__lt=now - datetime.timedelta(seconds=KIND.lowest),
             last_seen__gt=now - FOLLOWED_FOR,
         )
         .exclude(game_stage__in=(LiveState.Stage.PRE, LiveState.Stage.FULL_TIME))
         .select_related("match__stage__league", "match__field", "home_team", "away_team")
         .order_by("last_seen")
     )
-    return [state for state in silent if silent_since(state) < now - SILENCE]
+    found = []
+    for state in silent:
+        after = todo_after(state.match.stage.league, rules)
+        if after is not None:
+            state.due = silent_since(state) + after
+            if state.due < now:
+                found.append(state)
+    return found
 
 
 def keys(tournament) -> list[str]:

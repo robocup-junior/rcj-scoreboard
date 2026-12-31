@@ -214,6 +214,7 @@ urlpatterns = [
     path("live/", live_section.LiveNowView.as_view(), name="live_now"),
     path("live/outages/", live_section.LiveOutagesView.as_view(), name="live_outages"),
     path("live/reliability/", live_section.LiveReliabilityView.as_view(), name="live_reliability"),
+    path("live/settings/", live_section.LiveSettingsView.as_view(), name="live_settings"),
     path("live-dropouts.json", live.LiveDropoutsView.as_view(), name="live_dropouts"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
     path("matches/<int:number>/", include(match_patterns)),

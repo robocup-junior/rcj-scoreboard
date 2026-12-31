@@ -1,5 +1,5 @@
-"""The Live section: matches being played now, outages, and how reliable each field and sender
-was. The page of the game controllers
+"""The Live section: matches being played now, outages, how reliable each field and sender was,
+and after how long a silent live score is a to-do. The page of the game controllers
 (``soccer.views.live_feed``) is its last tab."""
 
 from __future__ import annotations
@@ -14,11 +14,13 @@ from django.utils.functional import cached_property
 from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
 
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import Field
 from core.models.hours import tournament_tz
 from core.numbering import natural_name_key
 from core.roles import Cap
+from core.setup.todo_rules import TodoRules
+from core.views.todo_settings import TodoSettingsPage
 from core.web.saved_filters import FilterSpec, filter_bar_context, resolve_filters
 from core.web.ui import tab_items
 from soccer.models import LiveState, Match
@@ -28,6 +30,7 @@ _TABS = (
     ("now", "Now", "soccer:live_now"),
     ("outages", "Outages", "soccer:live_outages"),
     ("reliability", "Reliability", "soccer:live_reliability"),
+    ("settings", "Settings", "soccer:live_settings"),
 )
 _CONTROLLERS = ("controllers", "Controllers", "tournament:live_feed")
 _SENDERS = {"phone": "Phones", "controller": "Controllers"}
@@ -103,10 +106,12 @@ class _LivePage(CapabilityRequiredMixin):
     def dressed(self, rows) -> list:
         """The outages with what the page says about each."""
         names = live_outages.sender_names(self.tournament, [row.key for row in rows])
+        rules = TodoRules.load(self.tournament)
         for row in rows:
             seconds = row.length.total_seconds()
             row.sender, row.lasted_text = names[row.key], _length(seconds)
-            row.todo = row.length >= live_dropouts.SILENCE
+            after = live_dropouts.todo_after(row.match.stage.league, rules)
+            row.todo = after is not None and row.length >= after
             row.kind = "todo" if row.todo else "outage" if live_outages.is_outage(row) else "gap"
             row.title = f"{row.began_at.astimezone(self.tz):%H:%M:%S}, {row.lasted_text}"
         return rows
@@ -331,3 +336,24 @@ class LiveReliabilityView(_LivePage, TemplateView):
             "outages": outages + (silent if share.outages else ""),
             "where": ", ".join(sorted(share.where, key=natural_name_key)),
         }
+
+
+class LiveSettingsView(TournamentLockedPostMixin, _LivePage, TodoSettingsPage):
+    """The line of this to-do from the tournament's to-do settings. The soccer committee sees it,
+    hosts change it."""
+
+    required_caps = {"GET": Cap.RESULTS_CORRECT, "POST": Cap.TOURNAMENT_SETTINGS}
+    template_name = "soccer/live/settings.html"
+    steps = (live_dropouts.KIND.step,)
+    tab = "settings"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        may_change = self.holds(Cap.TOURNAMENT_SETTINGS) and not self.tournament.is_archived
+        if not may_change:
+            for field in context["form"].fields.values():
+                field.disabled = True
+        return context | {"may_change": may_change}
+
+    def locked_post(self, request, *args, **kwargs):
+        return self._save(request, self.url("soccer:live_settings"))

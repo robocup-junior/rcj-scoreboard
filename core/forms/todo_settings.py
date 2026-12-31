@@ -43,15 +43,16 @@ def words(kind, number) -> str:
 
 class TodoSettingsForm(forms.Form):
     """One line per kind. ``tournament`` None: the site's own to-dos and the defaults of every
-    tournament."""
+    tournament. ``steps``: only these kinds, for a page about one subject."""
 
     token = forms.CharField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, data=None, *, tournament):
+    def __init__(self, data=None, *, tournament, steps=()):
         super().__init__(data)
         self.tournament = tournament
-        self.kinds = editable_kinds(tournament)
-        self.saved = list(rows_of(tournament).order_by("pk"))
+        self.kinds = [k for k in editable_kinds(tournament) if not steps or k.step in steps]
+        categories = [kind.category for kind in self.kinds]
+        self.saved = list(rows_of(tournament).filter(category__in=categories).order_by("pk"))
         rules, base = TodoRules.load(tournament), TodoRules.load(None)
         self.inherited = {
             k.step: default_value(k) if tournament is None else base.value(k.step)

@@ -207,6 +207,7 @@ READ_ONLY = frozenset(
 LOCKED = frozenset(
     {
         "tournament:live_feed",
+        "soccer:live_settings",
         "tournament:registration",
         "tournament:visa_letters",
         "tournament:accommodation",

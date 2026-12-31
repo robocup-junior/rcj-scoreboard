@@ -39,7 +39,7 @@ def dropout_items(league, ctx, states) -> list:
             league=league,
             stage=state.match.stage,
             phase=PHASE_STAGES,
-            step="live_dropout",
+            step=live_dropouts.KIND.step,
             title=f"No live score from match {state.match.code} any more",
             hint=_dropout_hint(state, ctx.tz),
             url=reverse(
@@ -50,7 +50,7 @@ def dropout_items(league, ctx, states) -> list:
             required=True,
             during_event=True,
             match_running=True,
-            due=live_dropouts.silent_since(state) + live_dropouts.SILENCE,
+            due=state.due,
             done=False,
         )
         for state in states

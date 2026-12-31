@@ -252,6 +252,9 @@ CAPABILITIES = {
     "soccer:live_now": CapabilityRule(Cap.RESULTS_CORRECT, "soccer"),
     "soccer:live_outages": CapabilityRule(Cap.RESULTS_CORRECT, "soccer"),
     "soccer:live_reliability": CapabilityRule(Cap.RESULTS_CORRECT, "soccer"),
+    "soccer:live_settings": CapabilityRule(
+        Cap.RESULTS_CORRECT, "soccer", post=Cap.TOURNAMENT_SETTINGS
+    ),
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "inspection:checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
