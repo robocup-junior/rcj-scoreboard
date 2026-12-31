@@ -4,8 +4,8 @@ calendar item in the way, and a knockout match without its teams.
 ``soccer.todo`` calls this where a league's stage items are built. Each check reads the one list of
 matches it loaded (``problems.matches_to_play``). Many of a kind are one line with a number. A line
 is dismissed under one key per problem (``TodoItem.covers``), so it stays away when some of them
-are solved and comes back with a new one. The same problem, solved and then there again, stays
-dismissed.
+are solved and comes back with a new one. Once a problem is solved its dismissal lapses, with the
+next timed work (``core.setup.todo.lapse_solved``).
 """
 
 from __future__ import annotations
@@ -190,7 +190,7 @@ def _referee_items(league, ctx, rows, league_pks) -> list:
                 step="few_referees",
                 group=day.isoformat(),
                 # One key for each empty seat: the line stays dismissed when a referee is added,
-                # and comes back when one more drops out.
+                # and comes back when one more drops out, or that one again.
                 covers=[
                     f"{match.pk}:{seat}"
                     for match, has, needs in group

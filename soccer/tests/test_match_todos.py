@@ -7,8 +7,9 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.management.commands.generate_regular_notifications import run_timed_work
 from core.models import StageEntry, TeamEvent, TodoDismissal
-from core.setup.todo import TodoContext, Urgency
+from core.setup.todo import TodoContext, Urgency, lapse_solved
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import todo
 from soccer.models import ControllerUpdate, Match
@@ -81,12 +82,31 @@ def test_matches_that_start_next_with_too_few_referees(tournament, stage, league
     MatchRefereeFactory(match=first, referee=referee)
     assert found("few_referees")[0].dismissed
 
+    # The dismissal lapses once a match has enough referees: then the same gap is news again.
+    second = MatchRefereeFactory(match=first, referee=eligible_referee(league))
+    assert run_timed_work(tournament.pk, at(tournament, 8))
+    second.delete()
+    assert not found("few_referees")[0].dismissed
+
     # Several matches of a day are one line.
     scheduled_match(stage, start=at(tournament, 15))
     (item,) = found("few_referees")
     assert not item.dismissed and item.title == "2 matches today have too few referees"
     SoccerStageConfigFactory(stage=stage, referees_per_match=0)
     assert found("few_referees") == []
+
+
+def test_only_solved_problems_lapse(tournament, stage, found, dismiss, host):
+    """An unsolved one stays dismissed, and so does any other to-do."""
+    semi = MatchFactory(stage=stage, status=Match.Status.CANCELLED)
+    final = MatchFactory(stage=stage, home_team=None, home_placeholder=f"Winner of {semi.code}")
+    dismiss(found("unfilled_match")[0])
+    other = f"league:{stage.league_id}:plan"
+    TodoDismissal.objects.create(tournament=tournament, key=other, dismissed_by=host)
+    assert lapse_solved(tournament, timezone.now()) == 0
+    _change(final, home_team=TeamFactory(league=stage.league))
+    assert lapse_solved(tournament, timezone.now()) == 1
+    assert [row.key for row in TodoDismissal.objects.all()] == [other]
 
 
 def test_a_referee_in_two_matches_at_once(tournament, stage, league, found, dismiss):

@@ -6,7 +6,8 @@
   accommodation mail (``core.people.accommodation_change``);
 - queue the pending digest to the approvers, once per day of the tournament;
 - queue the reminder for each draft that is due;
-- unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
+- unassign each enquiry whose reply is overdue (``core.enquiries.overdue``);
+- let the dismissals of solved problems lapse (``core.setup.todo.lapse_solved``).
 
 First it deletes the applications whose address nobody confirmed in time
 (``core.people.unconfirmed``), on the whole site; a failure there holds back nothing else either.
@@ -37,6 +38,7 @@ from core.people.approval import expire_holds
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts
 from core.people.unconfirmed import delete_expired
+from core.setup.todo import lapse_solved
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +66,7 @@ STEPS = (
     ("approval digest", _queue_digest),
     ("draft reminders", remind_due_drafts),
     ("overdue enquiries", release_overdue_assignments),
+    ("solved to-dos", lapse_solved),
 )
 
 
@@ -88,7 +91,7 @@ def run_timed_work(tournament_id, now) -> bool:
 class Command(BaseCommand):
     help = (
         "Expire application holds and waiting bed changes, queue the timed volunteer mail and "
-        "unassign overdue enquiries; delete the applications nobody confirmed (idempotent)."
+        "unassign overdue enquiries, let dismissals of solved to-dos lapse; delete the applications nobody confirmed (idempotent)."
     )
 
     def add_arguments(self, parser):

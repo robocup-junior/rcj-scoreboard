@@ -924,4 +924,17 @@ def _seeded_from(target: Stage, source: Stage) -> bool:
     return config is not None and config.seed_source_stage_id == source.pk
 
 
-SPORT = TodoSport(load=load, items=items)
+SPORT = TodoSport(
+    load=load,
+    items=items,
+    lapsing=frozenset(
+        {
+            "few_referees",
+            "referee_overlap",
+            "calendar_overlap",
+            "unfilled_match",
+            "changed_qualifiers",
+            "controller_final",
+        }
+    ),
+)

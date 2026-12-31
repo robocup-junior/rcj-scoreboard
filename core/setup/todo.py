@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from django.db.models import Count
 from django.utils import timezone
 
+from core.activity.audit import audit_context
 from core.models import League, Stage, Team, TodoDismissal, Tournament
 from core.roles import Cap
 
@@ -175,6 +176,9 @@ class TodoSport:
 
     load: Callable[[TodoContext], object]
     items: Callable[[League, TodoContext], list[TodoItem]]
+    #: The steps whose dismissals lapse once their problem is solved (``lapse_solved``). Their keys
+    #: read ``league:<id>:<step>:...``.
+    lapsing: frozenset[str] = frozenset()
 
 
 _SPORT_MODULES = {"soccer": "soccer.todo", "rescue": "rescue.todo"}
@@ -355,6 +359,35 @@ def tournament_todo(
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
     return grouped
+
+
+def lapse_solved(tournament, now) -> int:
+    """Delete the dismissals of problems that are solved, so that the same problem comes back when
+    it happens again: the reason why somebody lived with it may not hold any more. Part of the
+    timed work (``generate_regular_notifications``), as opening a page writes nothing and not
+    everybody's page has every item. One query when there is nothing to look at."""
+    sports = {kind: sport for kind in _SPORT_MODULES if (sport := sport_for(kind)).lapsing}
+    steps = frozenset().union(*(sport.lapsing for sport in sports.values()))
+    dismissed = [
+        row
+        for row in TodoDismissal.objects.filter(tournament=tournament)
+        if row.key.startswith("league:") and row.key.split(":")[2] in steps
+    ]
+    if not dismissed:
+        return 0
+    leagues = tournament.leagues.filter(league_type__in=sports)
+    ctx = TodoContext.load(tournament, staff=None, now=now, leagues=leagues)
+    unsolved = {
+        key
+        for league in ctx.leagues
+        for item in sports[league.league_type].items(league, ctx)
+        for key in item.covers or (item.key,)
+    }
+    solved = [row for row in dismissed if row.key not in unsolved]
+    with audit_context(additional_data={"reason": "The problem was solved."}):
+        for row in solved:
+            row.delete()  # one by one, so each reaches the audit trail
+    return len(solved)
 
 
 def visible_items(items: Iterable[TodoItem], staff) -> list[TodoItem]:
