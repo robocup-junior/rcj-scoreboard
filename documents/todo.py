@@ -16,6 +16,7 @@ the teams' values are worked out is the Ranking page's to tell.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.db.models import Count, Exists, OuterRef
@@ -118,24 +119,49 @@ def _load_rows(ctx: TodoContext, out) -> None:
 
 def _load_scoring(ctx: TodoContext, out) -> None:
     """The check of each league's stored graph: its errors, and the parts that do not count.
-    A league without a stored graph or without a part is left out."""
-    from documents.graphs import adopt, library, overall
+    A league without a stored graph or without a part is left out. The documents and interviews
+    of all those leagues are read at once, so the cost does not grow with the leagues."""
+    from documents.graphs import adopt, library, overall, templates
+    from interviews.models import Interview
 
-    leagues = [lg for lg in ctx.leagues if lg.league_type in _GRAPH_EDITORS]
-    stored = library.stored_graphs(leagues)
-    for league in leagues:
+    stored = library.stored_graphs(lg for lg in ctx.leagues if lg.league_type in _GRAPH_EDITORS)
+    if not stored:
+        return
+    # What ``parts_of`` and ``templates.made_from`` would read for each league.
+    documents, interviews = defaultdict(list), defaultdict(list)
+    for document in (
+        Document.objects.filter(league_id__in=stored)
+        .select_related("type")
+        .prefetch_related("review_blocks__questions")
+    ):
+        documents[document.league_id].append(document)
+    for interview in (
+        Interview.objects.filter(league_id__in=stored)
+        .select_related("template")
+        .prefetch_related("review_blocks__questions")
+    ):
+        interviews[interview.league_id].append(interview)
+    for league in ctx.leagues:
         own = stored.get(league.pk)
-        parts = overall.parts_of(league) if own is not None else []
+        if own is None:
+            continue
+        parts = overall.parts_of(
+            league,
+            stages=ctx.stages_by_league.get(league.pk, []),
+            documents=documents[league.pk],
+            interviews=interviews[league.pk],
+        )
         if not parts:
             continue
+        made = templates.made_from(league, documents[league.pk], interviews[league.pk])
         data = out[league.pk]
         try:
-            graph = adopt.bind(graph_model.read(own.definition), league, parts)
+            graph = adopt.bind(graph_model.read(own.definition), league, parts, made)
         except graph_model.GraphFormatError as error:
             # The sentence of ``overall.graph_and_problem``, which the Ranking page shows.
             data.scoring_errors = [f"The scoring graph cannot be read: {error}"]
             continue
-        found, notes = overall.graph_problems(graph, league, parts)
+        found, notes = overall.graph_problems(graph, league, parts, made)
         data.scoring_errors = [problem.message for problem in found]
         if not overall.result_is_wired(graph):
             # No score at all (an error of the check): the notes would say so once per part.

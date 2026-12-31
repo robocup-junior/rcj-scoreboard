@@ -32,18 +32,26 @@ PLACEHOLDER = re.compile(r"^(Document|Interview)( \d+)?$")
 KIND_NAMES = {DOCUMENT: "document", INTERVIEW: "interview"}
 
 
-def made_from(league) -> dict[tuple[str, str], list]:
+def made_from(league, documents=None, interviews=None) -> dict[tuple[str, str], list]:
     """``{(kind, template uid): [the league's documents or interviews made from it]}``, every one
-    of them, counting or not."""
+    of them, counting or not. ``documents`` and ``interviews``: every one of the league, on or
+    off, in the models' own order and with ``type`` / ``template`` selected, when the caller
+    already has them (saves the queries)."""
+    if documents is None:
+        documents = Document.objects.filter(league=league, type__isnull=False).select_related(
+            "type"
+        )
+    if interviews is None:
+        interviews = Interview.objects.filter(league=league, template__isnull=False).select_related(
+            "template"
+        )
     out: dict = {}
-    for document in Document.objects.filter(league=league, type__isnull=False).select_related(
-        "type"
-    ):
-        out.setdefault((DOCUMENT, str(document.type.uid)), []).append(document)
-    for interview in Interview.objects.filter(league=league, template__isnull=False).select_related(
-        "template"
-    ):
-        out.setdefault((INTERVIEW, str(interview.template.uid)), []).append(interview)
+    for document in documents:
+        if document.type_id is not None:
+            out.setdefault((DOCUMENT, str(document.type.uid)), []).append(document)
+    for interview in interviews:
+        if interview.template_id is not None:
+            out.setdefault((INTERVIEW, str(interview.template.uid)), []).append(interview)
     return out
 
 
@@ -221,13 +229,14 @@ def _why(node, part, made, counting, named) -> tuple[str, str, str]:
     return "", "", ""
 
 
-def unlinked_problems(graph, league, parts=None) -> list[Problem]:
+def unlinked_problems(graph, league, parts=None, made=None) -> list[Problem]:
     """Errors for the document, interview and competition nodes of a league's graph that are not
     linked to a part of the league: set to None, naming a position the league has no part for, or
     naming a template it has no single counting document of. The node stays; it adds 0 points for
     every team and never stops the ranking or a Save. Making the document links it the next time
-    the graph is read. ``parts``: the league's ``parts_of``, when the caller has read them."""
-    made = made_from(league)
+    the graph is read. ``parts``: the league's ``parts_of``, and ``made``: its ``made_from``,
+    when the caller has read them."""
+    made = made if made is not None else made_from(league)
     parts = parts if parts is not None else parts_of(league)
     counting = {(p.kind, p.item.pk) for p in parts if p.judged}
     named = Counter(_part(n) for n in graph["nodes"] if n["type"] in ITEMS)

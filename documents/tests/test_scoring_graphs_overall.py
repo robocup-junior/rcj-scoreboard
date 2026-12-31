@@ -117,8 +117,9 @@ def test_the_todo_names_each_part_that_does_not_count_and_makes_no_graph(graph_w
     ctx = TodoContext.load(rescue.tournament, staff=None)
     with CaptureQueriesContext(connection) as queries:
         todo._load_scoring(ctx, ctx.data["documents"])
-    # One for the stored graphs of every league, the rest for this league's parts and templates.
-    assert len(queries) == 10, [q["sql"].split(" FROM ")[1][:40] for q in queries]
+    # The stored graphs, then the documents and the interviews with their rubrics, each for
+    # all leagues at once (``core/tests/test_dashboard_timeline.py`` proves it does not grow).
+    assert len(queries) == 5, [q["sql"].split(" FROM ")[1][:40] for q in queries]
 
     StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Final", order=2)
     key = next(part.key for part in parts_of(rescue) if part.label == "Final")

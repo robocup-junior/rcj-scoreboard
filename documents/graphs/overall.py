@@ -427,12 +427,13 @@ def part_problems(graph, parts) -> list[Problem]:
     return problems
 
 
-def graph_problems(graph, league, parts) -> tuple[list[Problem], list[Problem]]:
+def graph_problems(graph, league, parts, made=None) -> tuple[list[Problem], list[Problem]]:
     """``(errors, notes)`` of a league's bound graph, from its check alone: nothing is scored
     and nothing written. Errors stop the ranking: what ``check`` finds, or one "graph-unreadable"
     problem for a graph that cannot be read (then there are no notes). Notes do not: the
     ``part_problems`` and the nodes not linked to a part of the league. The Scoring graph tab
-    counts both; the to-do list reads them apart."""
+    counts both; the to-do list reads them apart. ``made``: the league's ``templates.made_from``,
+    when the caller has read it."""
     from documents.graphs import templates
 
     try:
@@ -441,7 +442,9 @@ def graph_problems(graph, league, parts) -> tuple[list[Problem], list[Problem]]:
         return [
             Problem("error", "graph-unreadable", f"The scoring graph cannot be read: {error}")
         ], []
-    return found, part_problems(graph, parts) + templates.unlinked_problems(graph, league, parts)
+    return found, part_problems(graph, parts) + templates.unlinked_problems(
+        graph, league, parts, made
+    )
 
 
 def _question_problems(graph, part) -> list[Problem]:
