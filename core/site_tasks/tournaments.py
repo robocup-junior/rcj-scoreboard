@@ -1,7 +1,86 @@
-"""Site tasks: see core.site_tasks."""
+"""Site tasks about tournaments and the site's questions: see core.site_tasks."""
 
-KINDS = ()
+from __future__ import annotations
+
+from django.template.defaultfilters import pluralize
+from django.urls import reverse
+
+from core.site_tasks import SiteTask
+from core.site_tasks.limits import SiteKind
+
+ARCHIVED = "archived_personal_data"
+QUESTION = "orphan_question"
+
+KINDS = (
+    SiteKind(ARCHIVED, "Archived tournaments that still hold personal data"),
+    SiteKind(
+        QUESTION,
+        "Questions without a tournament waiting for an answer",
+        after_s=3600,
+        lowest=60,
+        highest=86400,
+        unit="s",
+    ),
+)
 
 
-def tasks(now, rules):
-    return []
+def _archived_items() -> list[SiteTask]:
+    """One item per archived tournament from which ``purge_kept_data`` would still delete
+    something. About nine queries per archived tournament, and none while deleting is off."""
+    from core.models import SiteSettings, Tournament
+    from core.teams.contact_retention import kept_data
+
+    if not SiteSettings.deletes_data():
+        return []
+    items = []
+    for tournament in Tournament.objects.filter(is_archived=True).order_by("pk"):
+        kept = kept_data(tournament)
+        if not any(kept):
+            continue
+        items.append(
+            SiteTask(
+                key=f"{ARCHIVED}:{tournament.pk}",
+                title=f"{tournament.name} is archived but still holds personal data.",
+                action=f"Delete {kept.listing()} on its Archive page.",
+                url=reverse("tournament:archive", kwargs={"slug": tournament.slug}),
+                link_text="Archive page",
+            )
+        )
+    return items
+
+
+def _question_item(now, rules) -> list[SiteTask]:
+    """One item for every question without a tournament that has waited longer than the limit."""
+    from core.enquiries.access import awaiting_reply, with_waiting_since, without_tournament
+
+    limit = rules.after(QUESTION)
+    waiting = with_waiting_since(awaiting_reply(without_tournament())).filter(
+        waiting_since__lt=now - limit
+    )
+    pks = sorted(waiting.values_list("pk", flat=True))
+    if not pks:
+        return []
+    count = len(pks)
+    minutes = int(limit.total_seconds() // 60)
+    return [
+        SiteTask(
+            key=QUESTION,
+            title=(
+                f"{count} question{pluralize(count)} without a tournament"
+                f" {pluralize(count, 'has,have')} waited over {minutes} minutes for an answer."
+            ),
+            action="Answer them or hand them to a tournament.",
+            url=reverse("core:question_list"),
+            link_text="Questions",
+            covers=tuple(f"{QUESTION}:{pk}" for pk in pks),
+        )
+    ]
+
+
+def tasks(now, rules) -> list[SiteTask]:
+    items = []
+    if rules.on(ARCHIVED):
+        items.extend(_archived_items())
+    if rules.on(QUESTION):
+        items.extend(_question_item(now, rules))
+    return items
