@@ -27,6 +27,9 @@ _ORGANIZERS = Rule(
     "the organizers: a committee and the LOC only change templates of their own group",
 )
 
+# Capability views the LOC opens too: pinned by an EXCEPTIONS rule instead.
+ANY_OF_CAPS = frozenset({"tournament:mail_outgoing", "tournament:mail_detail"})
+
 EXCEPTIONS = {
     "tournament:mail_outgoing": _OUTGOING,
     "tournament:mail_detail": _OUTGOING,
