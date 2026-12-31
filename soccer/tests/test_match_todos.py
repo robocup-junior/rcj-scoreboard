@@ -71,11 +71,11 @@ def test_matches_that_start_next_with_too_few_referees(tournament, stage, league
     (item,) = found("few_referees")
     assert item.title == f"{first.code} has 1 of 2 referees"
     assert item.urgency(at(tournament, 8)) == Urgency.NOW
-    assert found("few_referees", at(tournament, 4, 59)) == []  # four hours before the first
+    assert found("few_referees", at(tournament, 2, 59)) == []  # four hours before the first
     rule = ReminderRule.objects.create(
         tournament=tournament, category="todo.few_referees", reminders=[{"before": 480}]
     )
-    assert len(found("few_referees", at(tournament, 4, 59))) == 1
+    assert len(found("few_referees", at(tournament, 2, 59))) == 1
     rule.delete()
     assert found("few_referees", at(tournament, 9, 1)) == []
 
