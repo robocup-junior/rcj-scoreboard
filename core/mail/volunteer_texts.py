@@ -63,6 +63,8 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.ACCOMMODATION_CONFIRMED,
     Purpose.BED_WAITLISTED,
     Purpose.VISA_LETTER,
+    Purpose.CHECKIN_TOMORROW,
+    Purpose.CHECKIN_MISSING,
 )
 #: ``${my_page_url}`` of a mail about an application, and of one about a role or the approval
 #: digest.

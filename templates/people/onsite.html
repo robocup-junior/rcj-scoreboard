@@ -1,0 +1,9 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui %}
+{# The page Check-in (core.views.onsite.OnsiteDeskView). Needs tabs (empty for a league committee), runs, opens_people and what _onsite.html needs. #}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Check-in</h2>
+{% if tabs %}{% page_tabs tabs label="Check-in" %}{% endif %}
+{% include "people/_onsite.html" %}
+{% endblock %}

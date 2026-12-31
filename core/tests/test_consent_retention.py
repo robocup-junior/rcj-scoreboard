@@ -19,6 +19,7 @@ from core.people.approval_models import (
 )
 from core.people.consent import record_answers
 from core.people.models import Person
+from core.people.onsite_models import NoShow
 from core.people.qualifications import PersonQualification, Qualification
 from core.people.service import referee_role
 from core.tests.factories import (
@@ -155,6 +156,8 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     kept_details = {**DETAILS, "external_id": "ext-8"}
     kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), **kept_details)
     kept_warnings = _decide(kept).warnings
+    for person in (plain, kept):
+        NoShow.objects.create(person=person, reason="Ill", told_us=True)
     choice = Person.objects.create(
         tournament=tournament, first_name="Cy", last_name="C", dietary=["vegan"]
     )
@@ -180,6 +183,9 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     kept.refresh_from_db()
     assert {name: getattr(kept, name) for name in DETAILS} == kept_details
     assert kept.application_decisions.get().warnings == kept_warnings
+    plain.no_show.refresh_from_db()
+    assert (plain.no_show.reason, plain.no_show.told_us) == ("", True)
+    assert kept.no_show.reason == "Ill"
     choice.refresh_from_db()
     other.refresh_from_db()
     assert choice.dietary == []  # a diet alone is a detail to clear

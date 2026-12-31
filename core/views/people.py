@@ -72,7 +72,7 @@ from core.people.visa_models import detach_letter
 from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
-from core.views.onsite import PeopleLayoutMixin, onsite_context
+from core.views.onsite import PeopleLayoutMixin
 from core.web.crud import ConfirmDeleteView, FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
 from core.web.saved_filters import (
@@ -197,8 +197,7 @@ PAGE_SIZE = 50
 
 class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
     """Everyone: the organizers, then every approved person with their roles (table or grid,
-    saved as they are ticked), :data:`PAGE_SIZE` to a page; organizers also get the On site layout,
-    check-ins and food vouchers (``core.views.onsite``). Its POST adds and removes organizers
+    saved as they are ticked), :data:`PAGE_SIZE` to a page. Its POST adds and removes organizers
     (``core.people.appointing``) and says what an exec looks after."""
 
     required_caps = {"GET": Cap.VOLUNTEERS_MANAGE, "POST": Cap.TOURNAMENT_HOSTS_MANAGE}
@@ -257,8 +256,6 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
 
     def get_queryset(self):
         """Everyone the filters leave, on every page: the badges print them all."""
-        if self.layout == "onsite":  # it lists its own rows
-            return Person.objects.none()
         filters = self.filters
         qs = self.tournament.people.filter(status=Person.Status.APPROVED)
         if filters["q"]:
@@ -313,7 +310,13 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
     def get(self, request, *args, **kwargs):
         """Next names the person it starts from (``from``): a role saved on the open page can take
         people out of the filter, and the page number alone would then skip as many. The address
-        ends up with the number of the page that lists that person, without ``from``."""
+        ends up with the number of the page that lists that person, without ``from``.
+        ``?view=onsite`` is where the page Check-in was."""
+        if request.GET.get("view") == "onsite":
+            params = request.GET.copy()
+            del params["view"]
+            query = f"?{params.urlencode()}" if params else ""
+            return redirect(self.url("tournament:onsite") + query)
         if "from" not in request.GET:
             return super().get(request, *args, **kwargs)
         params = request.GET.copy()
@@ -370,10 +373,7 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
             .order_by("user__email")
         )
         ctx["layout"], ctx["layout_queries"] = self.layout, self.layout_queries()
-        ctx["onsite_offered"] = self.onsite_offered
         ctx.update(assignment_stats(self.tournament, sport=self.sport))
-        if self.layout == "onsite":
-            return ctx | onsite_context(self)
         ctx["filters"] = self.filters
         ctx["filter_league_types"] = League.Type.ordered_choices()
         discipline_pick = [*League.Type.ordered_choices(), (NOT_SET, "Not set")]

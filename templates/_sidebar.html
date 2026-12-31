@@ -74,6 +74,11 @@
           <span class="icon">📡</span><span>{% translate "Modules" %}</span>
         </a>
       {% endif %}
+      {% if nav_check_in %}
+        <a class="side-item{% if nav_section_key == 'check_in' %} active{% endif %}" href="{% url 'tournament:onsite' slug=tournament.slug %}">
+          <span class="icon">✓</span><span>{% translate "Check-in" %}</span>
+        </a>
+      {% endif %}
       {% if "schedule.view" in nav_caps %}
         <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
           <span class="icon">▤</span><span>{% translate "Calendar" %}</span>

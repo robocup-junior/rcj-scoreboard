@@ -9,8 +9,8 @@ preferences, application note, why they volunteer, what they wrote about themsel
 reason, the wishes and referee answers (and the copies a decider last saw), the past tournaments
 they have been to, when they can help, their custom qualifications, the warnings and notes recorded
 with their decisions, whether they asked for accommodation support, what did not match in Cvent,
-and the note, room and way of travelling of their request for a bed. What stays: the name, the
-sign-in account, the status and roles
+the reason of a no-show, and the note, room and way of travelling of their request for a bed. What
+stays: the name, the sign-in account, the status and roles
 they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
 collected, their Cvent registration (asked for, sent, registered), the visa letter the organizers
@@ -50,6 +50,7 @@ from core.people.approval_models import (
     UnconfirmedApplication,
 )
 from core.people.models import Person, PersonAvailability
+from core.people.onsite_models import NoShow
 from core.people.qualifications import PersonQualification
 from core.people.registration_models import RegistrationCase
 
@@ -110,6 +111,7 @@ def people_to_blank(tournament):
         | Q(application_decisions__in=_decisions_with_details())
         | UNRETAINED_DETAILS
         | Q(registration__problem__gt="")
+        | Q(no_show__reason__gt="")
     )
     for name, blank in BLANK.items():
         if blank is None:
@@ -154,6 +156,9 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         for case in RegistrationCase.objects.filter(person__in=people).exclude(problem=""):
             case.problem = ""
             case.save(update_fields=["problem", "updated_at"])
+        for no_show in NoShow.objects.filter(person__in=people).exclude(reason=""):
+            no_show.reason = ""
+            no_show.save(update_fields=["reason"])
         # The warnings quote the age, the English level and the qualification values.
         for decision in _decisions_with_details().filter(person__in=people):
             decision.warnings, decision.note = [], ""

@@ -163,6 +163,18 @@ def mark_steps(user, tournament, staff, person, *, regions=None, local=None) -> 
     ]
 
 
+def _sees_no_shows(regions, person) -> bool:
+    """Whether the viewer reads where ``person`` did not show up before: the organizers and the
+    LOC (``regions``), never about themselves."""
+    return person.viewer.reads and (person.viewer.organizer or regions() is not None)
+
+
+def _sees_private(person) -> bool:
+    """Whether the viewer also reads of a no-show at a private tournament: organizers, not the
+    LOC."""
+    return person.viewer.organizer
+
+
 def _notice_rank(person) -> int:
     """Open notices first, the skipped ones before the rest."""
     notice = person.rejection_notice
@@ -208,7 +220,7 @@ def mark_rows(view, people: list, tab: str) -> None:
         # Who came off the waiting list is settled before a committee sees them.
         person.shows_late = person.applied_late and (viewer.organizer or regions() is not None)
         person.day_strip = _day_strip(person, days, whole)
-    mark_history(people, tournament)
+    mark_history(people, tournament, partial(_sees_no_shows, regions), _sees_private)
     if tab == "declined":
         people.sort(key=_notice_rank)
 
@@ -242,7 +254,8 @@ def person_panels(view, person) -> dict:
     person.viewer = viewer
     person.may_note = True
     mark_steps(user, tournament, staff, person)
-    mark_history([person], tournament)
+    regions = cache(partial(loc_regions, user, tournament))
+    mark_history([person], tournament, partial(_sees_no_shows, regions), _sees_private)
     if person.can_approve or person.can_choose or person.can_league:
         add_group_picks(tournament, staff, [person])
     return {

@@ -36,7 +36,7 @@
       <div class="d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-primary">{% if next_url %}{% translate "Save and continue" context "button" %}{% else %}{% translate "Save" context "button" %}{% endif %}</button>
         {% if has_profile and not next_url %}<button type="submit" name="delete" value="1" class="btn btn-outline-danger"
-          data-confirm-button="{% translate "Delete your profile? Its answers go, and whoever reads your application no longer sees your earlier tournaments. Your name and your applications stay as they are." %}"
+          data-confirm-button="{% translate "Delete your profile? Its answers go, with every record that you did not show up at a tournament, and whoever reads your application no longer sees your earlier tournaments. Your name and your applications stay as they are." %}"
           data-confirm-label="{% translate "Delete profile" context "button" %}" data-confirm-danger>{% translate "Delete profile" context "button" %}</button>{% endif %}
       </div>
     {% endcard %}

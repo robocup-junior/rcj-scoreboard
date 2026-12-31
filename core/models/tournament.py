@@ -219,7 +219,7 @@ class Tournament(models.Model):
         "The organizers: the page Visa letters opens under People, where they upload a letter for "
         "each volunteer who asked.",
     )
-    # On site (Shape 6): each is off until the organizers turn it on; People > On site shows
+    # On site (Shape 6): each is off until the organizers turn it on; the page Check-in shows
     # what is on. db_default: the previous release leaves these columns out of its INSERT while
     # a deploy or a rollback runs.
     checkin_enabled = models.BooleanField(
@@ -229,11 +229,24 @@ class Tournament(models.Model):
         help_text="On: volunteers are checked in at the tournament's check-in points (arrival, "
         "each day, referee training).",
     )
+    checkin_reminder_before = models.BooleanField(
+        "Email volunteers the day before they first check in",
+        default=True,
+        db_default=True,
+        help_text="Says where and when to check in. Only while check-in is on.",
+    )
+    checkin_reminder_at = models.TimeField(
+        "Email volunteers who are not checked in at",
+        null=True,
+        blank=True,
+        help_text="On each day they said they help, in the tournament's time zone. Someone who "
+        "starts later gets it half an hour after their start. Empty: no email.",
+    )
     vouchers_enabled = models.BooleanField(
         "Food vouchers",
         default=False,
         db_default=False,
-        help_text="On: the On site page records who collected their food voucher on each day.",
+        help_text="On: the page Check-in records who collected their food voucher on each day.",
     )
     asks_dietary = models.BooleanField(
         "Ask for dietary and special requirements",

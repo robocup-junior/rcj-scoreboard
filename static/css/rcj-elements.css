@@ -301,11 +301,16 @@ textarea.form-control { line-height: 1.5; }
 .application-facts { display: grid; grid-template-columns: minmax(9rem, 14rem) 1fr; gap: 6px 16px; font-size: 14px; }
 .application-facts dt, .application-facts dd { margin: 0; }
 @media (max-width: 600px) { .application-facts { grid-template-columns: 1fr; } .application-facts dd { margin-bottom: 8px; } }
-.support-icon { justify-content: center; min-width: 24px; min-height: 24px; padding: 0; }
+/* "Did not show up" at an earlier tournament: opens the full application, which has the details. */
+.no-show-flag, .no-show-mark, .support-icon { justify-content: center; min-width: 24px; min-height: 24px; padding: 0; }
+.no-show-flag, .no-show-mark { font-weight: 700; vertical-align: middle; }
+.no-show-flag { cursor: pointer; }
+.no-show-box { border: 1.5px solid color-mix(in srgb, var(--danger) 45%, var(--line)); border-radius: 8px; background: var(--danger-soft); padding: 10px 14px; margin-bottom: 14px; font-weight: 600; }
 /* What a colleague wrote about the application: not part of it. */
 .staff-box { border: 1.5px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: 8px; background: var(--warn-soft); padding: 10px 14px; margin-bottom: 14px; }
 .staff-box .h6 { margin: 0; font-weight: 700; }
 .staff-box-who { font-size: 12px; color: color-mix(in srgb, var(--ink) 70%, var(--surface)); margin-bottom: 6px; }
+.no-show-box .h6 { margin: 0 0 4px; font-weight: 700; }
 .conversation { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .conversation > li { max-width: 85%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 .conversation > .from-them { align-self: flex-start; background: var(--bg); }

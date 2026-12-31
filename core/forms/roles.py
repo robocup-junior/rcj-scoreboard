@@ -134,7 +134,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position", "description"]
+        fields = ["league", "sport", "name", "position", "description", "checks_in"]
         help_texts = {"sport": SPORT_HELP}
         widgets = {
             "sport": PickList(single=True, label="League committee"),
@@ -146,7 +146,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
         self._add_acceptance_text()
         self.add_translations(tournament)
         if self.instance.is_referee or self.instance.permission:
-            for name in ("league", "sport", "merge_into"):
+            for name in ("league", "sport", "merge_into", "checks_in"):
                 del self.fields[name]
             return
         names = role_names(tournament)
@@ -227,7 +227,8 @@ def _builtin_name(name: str, tournament, *, exclude) -> str:
 class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
     """One custom role name across any number of leagues: a role per ticked league, or
     one general role. Custom roles only label who does what; the built-in roles (with an
-    effect) exist in every tournament already.
+    effect) exist in every tournament already. The one right a custom role can carry is checking
+    volunteers in.
     """
 
     name = forms.CharField(
@@ -255,6 +256,11 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
         help_text=Role._meta.get_field("description").help_text,
+    )
+    checks_in = forms.BooleanField(
+        required=False,
+        label=Role._meta.get_field("checks_in").verbose_name,
+        help_text=Role._meta.get_field("checks_in").help_text,
     )
 
     def __init__(self, *args, tournament, **kwargs):
@@ -295,6 +301,7 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
                 name=data["name"],
                 position=data["position"],
                 description=data["description"],
+                checks_in=data["checks_in"],
             )
             for league in (list(data["leagues"]) or [None])
         ]

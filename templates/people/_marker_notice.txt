@@ -1,1 +1,1 @@
-{% load i18n %}{% translate "If you retract your application or don't show up, the organizers of this tournament keep your name, email, the date and the reason you gave." context "consent" %}
+{% load i18n %}{% translate "If you retract your application, the organizers of this tournament keep your name, email, the date and the reason you gave. If you don't show up, the organizers and the local organizing committee keep the date, the reason and whether you told them in advance." context "consent" %}

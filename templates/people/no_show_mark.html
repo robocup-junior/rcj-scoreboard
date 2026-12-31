@@ -1,0 +1,25 @@
+{% extends "tournament/_base_confirm.html" %}
+{# Mark as no-show (core.views.onsite.NoShowMarkView): what is freed, whether they told us and the reason. confirm_refused when they cannot be marked. #}
+
+{% block confirm_heading %}Mark {{ person.full_name }} as a no-show?{% endblock %}
+
+{% block confirm_lead %}
+  {% if confirm_refused %}<div class="alert alert-danger" role="alert">{{ confirm_refused }}</div>{% endif %}
+{% endblock %}
+
+{% block confirm_warning %}
+  Their application stays, as withdrawn. They lose their roles and any place on the local organizing committee. The matches, runs, reviews, interviews and calendar items they still have are freed. A confirmed bed stays theirs until you free it on the Accommodation page. They get no email.
+  You can undo this under No-shows, but only the roles come back. Add them to the local organizing committee again yourself, and check a referee's leagues and conflicts.
+{% endblock %}
+
+{% block confirm_form_extra %}
+  {% if not confirm_refused %}
+    {% include "_error_summary.html" %}
+    {% include "tournament/_form_field.html" with field=form.told_us %}
+    {% include "tournament/_form_field.html" with field=form.reason %}
+  {% endif %}
+{% endblock %}
+
+{% block confirm_submit_label %}Mark as no-show{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'tournament:onsite' slug=tournament.slug %}{% endblock %}

@@ -4,16 +4,16 @@ caterer's counts.
 Check-in points follow the site library pattern of the scoring graphs (#665): a point without a
 tournament is one of the site's defaults, bundled in code (:data:`BUNDLED`) and loaded into an
 empty list; a tournament gets a copy of each (``source`` names it) the first time its organizers
-turn check-in on (``core.forms.application_rules``), then renames, adds and deletes its own.
+turn check-in on (``core.forms.application_settings``), then renames, adds and deletes its own.
 Changing the site's list later changes no tournament's copy.
 
-The desk (:func:`desk_rows`, Everyone's On site layout) lists the tournament's accepted
+The desk (:func:`desk_rows`, the page Check-in) lists the tournament's accepted
 volunteers for one day: where they were checked in, whether they arrived at all, their voucher of
 the day (only after the registration desk, :func:`registration_desk`), and whether they said
 they would help that day (a volunteer checked in outside their stated times
-is checked in all the same, with a warning). From the day after the first tournament day a
-volunteer who never arrived is offered for "Did not show up" (``core.people.retract``); nobody
-is ever marked by itself.
+is checked in all the same, with a warning). From the day after their first day a volunteer who
+never arrived is offered for "Mark as no-show" (``core.people.no_show``); nobody is ever marked
+by itself. The reminders to check in are in ``core.people.checkin_reminders``.
 
 The callers hold the tournament lock (``core.archive.lock_tournament``) for every write.
 """
@@ -26,15 +26,18 @@ from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 
-from core.calendar.hours import day_label, tournament_days
+from core.calendar.hours import availability_days, day_label
 from core.models.hours import tournament_tz
 from core.people.availability import day_picks, whole_day_hours
-from core.people.models import Person
+from core.people.models import Person, RoleAssignment
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
-from core.people.retract import ONSITE_WORK, deletable_application_ids, helped
+from core.people.retract import ONSITE_WORK, helped, without_work
 
 #: The site's default points while its list is empty: (name, checked in each day).
 BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
+
+#: How long after their own start a volunteer has to check in before they count as late.
+GRACE = datetime.timedelta(minutes=30)
 
 #: Why a check-in is outside the volunteer's stated times (:func:`outside_stated`).
 DAY_NOT_STATED = "is not one of their stated days"
@@ -91,14 +94,24 @@ def copy_site_points(tournament) -> int:
     return len(rows)
 
 
+def checks_in(user, tournament) -> bool:
+    """Whether a role of ``user`` lets them check volunteers in (``Role.checks_in``)."""
+    return RoleAssignment.objects.filter(
+        person__user=user,
+        person__tournament=tournament,
+        person__status=Person.Status.APPROVED,
+        role__checks_in=True,
+    ).exists()
+
+
 def local_today(tournament, now=None) -> datetime.date:
     return timezone.localdate(now, timezone=tournament_tz(tournament))
 
 
 def pick_day(tournament, value: str | None) -> datetime.date:
-    """The tournament day ``value`` names (``YYYY-MM-DD``); else today while the tournament runs,
-    its first day before it and its last day after it."""
-    days = tournament_days(tournament)
+    """The day ``value`` names (``YYYY-MM-DD``), set-up and tear-down days included; else today
+    while one of them is on, the first of them before it and the last after it."""
+    days = availability_days(tournament)
     try:
         day = datetime.date.fromisoformat(value or "")
     except ValueError:
@@ -108,10 +121,18 @@ def pick_day(tournament, value: str | None) -> datetime.date:
     return min(max(local_today(tournament), days[0]), days[-1])
 
 
-def no_show_offered(tournament, now=None) -> bool:
-    """Whether the desk offers "Did not show up" for those who never arrived: from the day after
-    the first tournament day, while check-in is on."""
-    return tournament.checkin_enabled and local_today(tournament, now) > tournament.start_date
+def first_day(tournament, picks) -> datetime.date:
+    """The first day a volunteer with ``picks`` (``day_picks``) helps, set-up and tear-down days
+    included; the tournament's first day when they stated none. A day before the set-up days (the
+    organizers took it away since) does not count: nobody can check in on it."""
+    opens = availability_days(tournament)[0]
+    return min((day for day in picks if day >= opens), default=tournament.start_date)
+
+
+def no_show_due(tournament, first, now=None) -> bool:
+    """Whether someone whose first day is ``first`` may be marked as a no-show: from the day
+    after it, while check-in is on."""
+    return tournament.checkin_enabled and local_today(tournament, now) > first
 
 
 def stated_hours(picks, day) -> tuple[bool | None, str]:
@@ -176,14 +197,49 @@ class DeskRow:
     voucher_offered: bool  # checked in at the registration desk, or check-in is off
     expected: bool | None  # stated they help that day; None: stated no days
     hours: str  # their hours that day when they help part of it
+    first_day: datetime.date  # the first day they help (:func:`first_day`)
+    late: bool = False  # should have arrived by now (:func:`late_ids`), when the list asks
 
 
 def no_show_ids(tournament, rows, now=None) -> set[int]:
-    """The volunteers of ``rows`` the desk offers "Did not show up" for (:func:`no_show_offered`):
-    who never arrived and whose application may be deleted. Only they are checked."""
-    if not no_show_offered(tournament, now):
+    """The volunteers of ``rows`` the desk offers "Mark as no-show" for: who never arrived, whose
+    first day is over (:func:`no_show_due`) and who have no work recorded."""
+    return without_work(
+        [
+            row.person.pk
+            for row in rows
+            if not row.arrived and no_show_due(tournament, row.first_day, now)
+        ]
+    )
+
+
+def late_ids(tournament, now=None) -> set[int]:
+    """The accepted volunteers who should have arrived by ``now``, never checked in anywhere and
+    have no work recorded: half an hour after they start on their first day, or from the day after
+    the tournament's first for someone who stated no days. Empty while check-in is off, and until
+    somebody was checked in: a desk nobody uses says nothing."""
+    today = local_today(tournament, now)
+    if not tournament.checkin_enabled or today < availability_days(tournament)[0]:
         return set()
-    return deletable_application_ids(row.person for row in rows if not row.arrived)
+    checkins = Checkin.objects.filter(person__tournament=tournament)
+    if not checkins.exists():
+        return set()
+    clock = timezone.localtime(now, tournament_tz(tournament)).replace(tzinfo=None)
+    whole = whole_day_hours(tournament)
+    late = []
+    for person in (
+        Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED)
+        .exclude(pk__in=checkins.values("person"))
+        .prefetch_related("availability")
+    ):
+        person.tournament = tournament
+        picks = day_picks(person, whole=whole)
+        first = first_day(tournament, picks)
+        hours = picks.get(first) or whole
+        starts = datetime.datetime.combine(first, hours[0] if hours else datetime.time())
+        if today > first or (picks and clock >= starts + GRACE):
+            late.append(person.pk)
+    return without_work(late)
 
 
 def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
@@ -214,7 +270,8 @@ def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
     rows = []
     for person in people:
         person.tournament = tournament
-        expected, hours = stated_hours(day_picks(person, whole=whole), day)
+        picks = day_picks(person, whole=whole)
+        expected, hours = stated_hours(picks, day)
         rows.append(
             DeskRow(
                 person=person,
@@ -225,6 +282,7 @@ def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
                 or (desk is not None and (desk.pk, person.pk) in here),
                 expected=expected,
                 hours=hours,
+                first_day=first_day(tournament, picks),
             )
         )
     return rows
@@ -301,7 +359,7 @@ def onsite_delete_refusal(person) -> str | None:
         return None
     return (
         f"{person.full_name} {' and '.join(work)}, so they cannot be deleted. Take those back "
-        "on the On site desk first."
+        "on the page Check-in first."
     )
 
 
@@ -320,9 +378,8 @@ def catering_counts(tournament) -> tuple[list[tuple[str, int]], list[tuple[str, 
     with its count (most first), their own entries the same way (one row for all of a volunteer's
     entries, so "nut allergy, not even traces" stays together; alike in any case count together),
     how many stated any and how many are accepted."""
-    rows = Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED).values_list(
-        "dietary", "dietary_note"
-    )
+    people = Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED)
+    rows = people.order_by("pk").values_list("dietary", "dietary_note")
     labels = dict(Person.Diet.choices)
     counts, own, spelled, stated, total = Counter(), Counter(), {}, 0, 0
     for picked, note in rows:

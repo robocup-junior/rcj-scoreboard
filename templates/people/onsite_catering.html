@@ -3,8 +3,8 @@
 {# What the caterer needs (core.views.onsite.OnsiteCateringView): counts of the accepted volunteers, never their names. Needs tabs, and counts, own, stated and total while the tournament asks for dietary requirements. #}
 
 {% block tournament_content %}
-<h2 class="h4 mb-3">On site</h2>
-{% page_tabs tabs label="On site" %}
+<h2 class="h4 mb-3">Check-in</h2>
+{% page_tabs tabs label="Check-in" %}
 {% if not tournament.asks_dietary %}
 <p class="small">This tournament does not ask for dietary requirements.</p>
 {% else %}

@@ -663,6 +663,7 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 "description": role.description,
                 "translations": deepcopy(role.translations),
                 "on_volunteer_form": role.on_volunteer_form,
+                "checks_in": role.checks_in,
             },
         )
         roles[role.pk] = copy

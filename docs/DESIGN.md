@@ -461,7 +461,7 @@ Every filtered list and every table behaves the same way:
 - **In place, no page reload.** `static/js/tab_swap.js` catches every filter form submit and
   every `data-filter-swap` link (chips, Clear filters), swaps the page region in and replaces
   the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
-  never `form.submit()`. A layout switch (the Table/Grid links on Everyone and On site) marks its links
+  never `form.submit()`. A layout switch (the Table/Grid links on Everyone) marks its links
   `data-view-swap`: they fetch the same page in the other layout and swap only the
   `[data-swap-part]` element around the list, pushing the URL.
 - **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams".
@@ -487,7 +487,7 @@ Every filtered list and every table behaves the same way:
   to the right end. Every control is `btn-field` height. On phones: count, Unselect all and the
   destructive action on the first row, one pair per row below, 44 px targets. A bulk bar may hold more
   than one `btn-primary`: each apply button is primary for its own field.
-- **The volunteer lists** (applications, Registration, Accommodation, Groups, On site and their tabs) are one table
+- **The volunteer lists** (applications, Registration, Accommodation, Groups, Check-in and their tabs) are one table
   layout, `.volunteer-table` (`rcj-pages.css`): the same columns stand in the same place on every page (tick, name,
   league on the left; status, actions on the right) and every row has one height. A cell holds at most two lines; what
   needs more opens in a pop-up, and an action used rarely sits under "More".
@@ -595,6 +595,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
 | `●`  | Active dot                    |
 | `○`  | Inactive dot                  |
 | `!`  | Role requirement not met (`.role-mark`) |
+| `!`  | Did not show up at an earlier tournament (`.no-show-flag`, opens the application) |
 
 Two icons are drawn as inline SVG in the text colour, because their characters show as coloured
 emoji on some systems: the bed (would like accommodation support) and the passport (needs a visa

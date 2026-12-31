@@ -238,6 +238,34 @@ VOLUNTEER_DEFAULTS = {
             "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
         ),
     ),
+    Purpose.CHECKIN_TOMORROW: (
+        "Check-in tomorrow",  # not translated
+        _("Tomorrow at ${tournament_name}: where to check in"),
+        _(
+            "<p>Dear ${first_name},</p>"
+            "<p>You said you would help at ${tournament_name} tomorrow, ${dates}. Please check in "
+            "when you arrive.</p>"
+            "<p>Where: ${place}<br>When: ${check_in}</p>"
+            "<p>Your volunteer page: ${my_page_url}</p>"
+            "<p>If you can no longer come, please reply to this email so that we can find someone "
+            "else.</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
+        ),
+    ),
+    Purpose.CHECKIN_MISSING: (
+        "Not checked in yet",  # not translated
+        _("${tournament_name}: please check in"),
+        _(
+            "<p>Dear ${first_name},</p>"
+            "<p>You said you would help at ${tournament_name} today, ${dates}, and you are not "
+            "checked in yet.</p>"
+            "<p>If you are here, please check in now. If you are on your way, check in when you "
+            "arrive.</p>"
+            "<p>Where: ${place}</p>"
+            "<p>If you can't come, please reply to this email as soon as you can.</p>"
+            "<p>Best regards,<br>The ${tournament_name} volunteer team</p>"
+        ),
+    ),
     Purpose.PENDING_APPROVALS: (
         "Applications waiting",  # not translated
         _("Applications waiting for you (${count}): ${tournament_name}"),

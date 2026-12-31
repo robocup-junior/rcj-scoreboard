@@ -11,8 +11,10 @@ from django.urls import reverse
 
 from core.forms.referee_card import card_initial
 from core.models import JoinLink, Person
+from core.people.approval_models import ApprovalMode
 from core.people.approvers import deciding_regions, loc_regions
 from core.people.drafts import save_draft
+from core.people.onsite_models import NoShow
 from core.people.profile import VolunteerProfile, keep_answers, profile_answers, save_profile
 from core.tests.factories import (
     LeagueFactory,
@@ -20,6 +22,7 @@ from core.tests.factories import (
     RoleFactory,
     TournamentFactory,
     UserFactory,
+    loc_member,
     make_applicant,
 )
 from core.tests.volunteer_form_helpers import TICK, sent, volunteer_url, wishes
@@ -272,37 +275,63 @@ def test_a_draft_from_before_the_profile_takes_what_it_left_open(
     assert profile_answers(volunteer)["region"] == "austria"
 
 
-@pytest.mark.parametrize("deleted", [False, True])
-def test_earlier_tournaments_follow_the_profile(
-    volunteer, tournament, host_client, client_for, deleted
+@pytest.mark.parametrize("ends", ["shown", "deleted", "no account"])
+def test_earlier_tournaments_and_no_shows_follow_the_profile(
+    volunteer, tournament, host_client, client_for, ends
 ):
-    """Whoever reads the application sees the public ones, as long as the volunteer keeps their
-    profile; the volunteer sees all."""
+    """Whoever reads the application sees the public ones; organizers and the LOC also where
+    someone did not show up, with the reason, organizers at private ones too. The volunteer sees all their tournaments and no
+    no-show. Deleting the profile deletes it, and without an account it stays there."""
     before = tournament.start_date - datetime.timedelta(days=400)
     dates = {"start_date": before, "end_date": before}
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    tournament.save()
     VolunteerProfile.objects.get_or_create(user=volunteer)
     dates["is_public"] = True
     helped, missed = TournamentFactory(name="Helped", **dates), TournamentFactory(**dates)
     PersonFactory(tournament=helped, user=volunteer)
-    PersonFactory(tournament=missed, user=volunteer, status=Person.Status.WITHDRAWN)
+    gone = PersonFactory(
+        tournament=missed,
+        user=None if ends == "no account" else volunteer,
+        email=volunteer.email,
+        status=Person.Status.WITHDRAWN,
+    )
+    late = PersonFactory(
+        tournament=TournamentFactory(**dates), user=volunteer, status=Person.Status.WITHDRAWN
+    )
+    NoShow.objects.create(person=gone, reason="Overslept", told_us=False, had_account=True)
+    # Recorded when they had no account: it stays there, although they have signed in since.
+    NoShow.objects.create(person=late, reason="No answer", told_us=False)
     private = TournamentFactory(name="Private", **{**dates, "is_public": False})
     PersonFactory(tournament=private, user=volunteer)
-    tournament.committees_accept = True
-    tournament.save()
+    hidden = PersonFactory(
+        tournament=TournamentFactory(**{**dates, "is_public": False}),
+        user=volunteer,
+        status=Person.Status.WITHDRAWN,
+    )
+    NoShow.objects.create(person=hidden, reason="Missed the train", told_us=True, had_account=True)
     league = LeagueFactory(tournament=tournament, league_type="rescue")
     make_applicant(tournament=tournament, user=volunteer, group_league=league)
     own = Client()
     own.force_login(volunteer)
     page = own.get(PAGE)
     assert [row.tournament for row in page.context["earlier"]] == [helped, private]
-    if deleted:
+    assert "Overslept" not in page.content.decode()
+    if ends == "deleted":
         own.post(PAGE, {"delete": "1", "token": page.context["form"].initial["token"]})
 
     def read(reader, tab):
         url = reverse(f"tournament:{tab}", kwargs={"slug": tournament.slug})
         [person] = reader.get(url).context["people"]
-        return [row.tournament for row in person.earlier_tournaments]
+        return len(person.earlier_tournaments), [row.reason for row in person.earlier_no_shows]
 
-    known = [] if deleted else [helped]
-    assert read(host_client, "applications_committee") == known
-    assert read(client_for("rescue.committee"), "applications") == known
+    loc = Client()
+    loc.force_login(loc_member(tournament))
+    known = 0 if ends == "deleted" else 1
+    reasons = ["Overslept"] if ends == "shown" else []
+    private_too = [] if ends == "deleted" else [*reasons, "Missed the train"]
+    seen, at_host = read(host_client, "applications_committee")
+    assert (seen, sorted(at_host)) == (known, sorted(private_too))
+    assert read(loc, "applications_committee") == (known, reasons)
+    assert read(client_for("rescue.committee"), "applications") == (known, [])
+    assert NoShow.objects.exists() == (ends != "deleted")

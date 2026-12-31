@@ -611,6 +611,7 @@ def reach_world(public: bool):
     * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``);
     * accommodation on: the volunteer links show "Accommodation" (``volunteer_accommodation``).
     * visa letters on: the People menu shows "Visa letters".
+    * the tournament began two days ago: Check-in offers "Mark as no-show" (``onsite_no_show``).
     """
     from django.utils import timezone
 
@@ -627,7 +628,11 @@ def reach_world(public: bool):
         world.stage_tile.save(update_fields=["labels"])
     world.tournament.accommodation_enabled = True
     world.tournament.visa_letters_offered = True
-    world.tournament.save(update_fields=["accommodation_enabled", "visa_letters_offered"])
+    # Check-in offers "Mark as no-show" from the day after a volunteer's first day.
+    world.tournament.start_date = timezone.localdate() - datetime.timedelta(days=2)
+    world.tournament.save(
+        update_fields=["accommodation_enabled", "visa_letters_offered", "start_date"]
+    )
     league = world.league[SOCCER]
     # A document edited after it was made from its template: the hub's "Update from template".
     changed = world.item[SOCCER]
@@ -729,8 +734,7 @@ def _crawl(client, world, sports_by_abbrev):
                 continue
             # The sport tools of the sidebar open a page through ``?sport=``: that is a
             # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
-            # So is Everyone's On site layout (``?view=onsite``), which links its own pages.
-            keep_query = any(q in parts.query for q in ("sport=", "earlier=1", "view=onsite"))
+            keep_query = any(q in parts.query for q in ("sport=", "earlier=1"))
             fetch = f"{target}?{parts.query}" if keep_query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.

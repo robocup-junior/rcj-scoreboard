@@ -414,6 +414,8 @@ class MailTemplate(models.Model):
         ACCOMMODATION_CONFIRMED = "accommodation_confirmed", "Accommodation confirmed"
         BED_WAITLISTED = "bed_waitlisted", "No bed"
         VISA_LETTER = "visa_letter", "Visa letter"
+        CHECKIN_TOMORROW = "checkin_tomorrow", "Check-in tomorrow"
+        CHECKIN_MISSING = "checkin_missing", "Not checked in yet"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

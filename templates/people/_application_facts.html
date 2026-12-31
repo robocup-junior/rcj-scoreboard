@@ -1,4 +1,10 @@
 {# What an application says, for the pop-ups, in sections. Needs person (core.views.application_panels.mark_application; the rows of Volunteer applications also have the referee card, notes and past tournaments); sees_diet for the personal needs. #}
+{% if person.earlier_no_shows %}
+<section class="no-show-box">
+  <h3 class="h6"><span class="pill danger no-show-mark" aria-hidden="true">!</span> Did not show up</h3>
+  {% include "people/_earlier_no_shows.html" with plain=True %}
+</section>
+{% endif %}
 {% for step in person.said %}
 <section class="staff-box">
   <h3 class="h6">{{ step.title }}{% if step.seat %} by the {{ step.seat }}{% endif %}</h3>
