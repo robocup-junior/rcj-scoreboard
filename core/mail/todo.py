@@ -26,11 +26,11 @@ from core.mail.models import OutboundEmail
 from core.mail.scope import visible_emails
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
-from core.setup.todo_rules import GENERAL, TodoKind
+from core.setup.todo_rules import MESSAGES, TodoKind
 
 STEP = "mail_failed"
 KINDS = (
-    TodoKind(STEP, "An e-mail could not be sent", GENERAL, help="As soon as an e-mail fails."),
+    TodoKind(STEP, "An e-mail could not be sent", MESSAGES, help="As soon as an e-mail fails."),
 )
 
 
