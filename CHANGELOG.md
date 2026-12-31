@@ -9,6 +9,9 @@
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
 - **Displays** A to-do when a TV at the venue goes silent during the tournament's hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the match clock.
 
+### Fixed
+- **Create tournament** Region no longer starts as "None": it says "Choose a region", and a region admin of one region starts with that region picked. The same on Import from CatiGoal and on the organizer request.
+
 ## 2026-12-29
 
 ### Added
