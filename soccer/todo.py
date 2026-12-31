@@ -57,6 +57,46 @@ from soccer.stages.withdrawals import open_matches_of
 
 
 @dataclass
+class Problems:
+    """What asks to be fixed, or to be dismissed because it is fine. A dismissal lapses once its
+    problem is solved (``TodoSport.lapsing``)."""
+
+    #: Referees, calendar items and missing teams of the matches still to play.
+    matches: schedule_todo.MatchProblems = field(default_factory=schedule_todo.MatchProblems)
+    #: Final scores of game controllers that an organizer has to decide on.
+    controller_finals: list = field(default_factory=list)
+    #: Stages whose teams no longer are the ones that qualified, after a corrected result.
+    changed_qualifiers: list = field(default_factory=list)
+
+
+def _load_problems(ctx, stages, summaries, to_play) -> Problems:
+    prefetch_related_objects(to_play, "match_referees")
+    decides_finals = ctx.staff is None or Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
+    # Without fixtures, Advance still asks for the teams; once all is played it is too late.
+    running = [s for s in stages if (summary := summaries.get(s.pk)) and not summary.is_complete]
+    return Problems(
+        matches=schedule_todo.load(ctx.tournament, to_play, now=ctx.now, tz=ctx.tz),
+        controller_finals=finals_to_decide(ctx.tournament, ctx.now) if decides_finals else [],
+        changed_qualifiers=changed_qualifiers(running),
+    )
+
+
+def _problem_items(league, ctx, problems: Problems) -> list[TodoItem]:
+    return [
+        *controller_final_items(league, ctx, problems.controller_finals),
+        *changed_qualifier_items(league, ctx, problems.changed_qualifiers),
+        *schedule_todo.items(league, ctx, problems.matches),
+    ]
+
+
+def _lapsing_items(ctx: TodoContext) -> list[TodoItem]:
+    stages = [s for g in ctx.stages_by_league.values() for s in g if s.league_app == "soccer"]
+    summaries = fixture_summaries(stages, with_changes=False)
+    problems = _load_problems(ctx, stages, summaries, matches_to_play(ctx.tournament))
+    return [item for league in ctx.leagues for item in _problem_items(league, ctx, problems)]
+
+
+@dataclass
 class SoccerData:
     summaries: dict[int, FixtureSummary]
     entry_counts: dict[int, int]
@@ -84,12 +124,8 @@ class SoccerData:
     late_goals: list = field(default_factory=list)
     #: ``(earlier, later)`` goals of one team that may be one goal counted twice.
     double_goals: list = field(default_factory=list)
-    #: Referees, calendar items and missing teams of the matches still to play.
-    match_problems: schedule_todo.MatchProblems = field(default_factory=schedule_todo.MatchProblems)
-    #: Final scores of game controllers that an organizer has to decide on.
-    controller_finals: list = field(default_factory=list)
-    #: Stages whose teams no longer are the ones that qualified, after a corrected result.
-    changed_qualifiers: list = field(default_factory=list)
+    #: What asks to be fixed or dismissed.
+    problems: Problems = field(default_factory=Problems)
     #: Referee conflicts of interest standing after a change (D-V1-14).
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
@@ -246,9 +282,6 @@ def load(ctx: TodoContext) -> SoccerData:
     to_play = matches_to_play(ctx.tournament)
     # These are never a stage's next step, so pages that only pick one skip them.
     watches = setup and not ctx.tournament.is_archived
-    if watches:
-        prefetch_related_objects(to_play, "match_referees")
-    decides_finals = watches and (ctx.staff is None or Cap.TOURNAMENT_SETTINGS in ctx.staff.caps())
     return SoccerData(
         next_rounds=next_rounds_to_publish(soccer_stages),
         # Published, and no place changed by hand since (a change reopens the item).
@@ -260,18 +293,7 @@ def load(ctx: TodoContext) -> SoccerData:
         live_mismatches=result_mismatches(ctx.tournament) if reviews_results else [],
         late_goals=late_goals(ctx.tournament) if reviews_results else [],
         double_goals=possible_double_goals(ctx.tournament) if reviews_results else [],
-        match_problems=(
-            schedule_todo.load(ctx.tournament, to_play, now=ctx.now, tz=ctx.tz)
-            if watches
-            else schedule_todo.MatchProblems()
-        ),
-        controller_finals=finals_to_decide(ctx.tournament, ctx.now) if decides_finals else [],
-        # Without fixtures, Advance still asks for the teams; once all is played it is too late.
-        changed_qualifiers=changed_qualifiers(
-            [s for s in stages if (summary := summaries.get(s.pk)) and not summary.is_complete]
-        )
-        if watches
-        else [],
+        problems=_load_problems(ctx, stages, summaries, to_play) if watches else Problems(),
         clash_notices=clash_notices(ctx.tournament, to_play),
         closed_hours=outside_hours(ctx.tournament, to_play),
         # Optional items only: never a next step, so pages that only pick one skip it.
@@ -509,9 +531,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(live_mismatch_items(league, ctx, data.live_mismatches))
     out.extend(late_goal_items(league, ctx, data.late_goals))
     out.extend(double_goal_items(league, ctx, data.double_goals))
-    out.extend(controller_final_items(league, ctx, data.controller_finals))
-    out.extend(changed_qualifier_items(league, ctx, data.changed_qualifiers))
-    out.extend(schedule_todo.items(league, ctx, data.match_problems))
+    out.extend(_problem_items(league, ctx, data.problems))
 
     for match in data.note_reviews:
         if match.stage.league_id == league.pk:
@@ -927,6 +947,7 @@ def _seeded_from(target: Stage, source: Stage) -> bool:
 SPORT = TodoSport(
     load=load,
     items=items,
+    lapsing_items=_lapsing_items,
     lapsing=frozenset(
         {
             "few_referees",

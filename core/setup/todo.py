@@ -179,6 +179,8 @@ class TodoSport:
     #: The steps whose dismissals lapse once their problem is solved (``lapse_solved``). Their keys
     #: read ``league:<id>:<step>:...``.
     lapsing: frozenset[str] = frozenset()
+    #: The items of these steps alone, for a context without ``data``.
+    lapsing_items: Callable[[TodoContext], list[TodoItem]] | None = None
 
 
 _SPORT_MODULES = {"soccer": "soccer.todo", "rescue": "rescue.todo"}
@@ -219,7 +221,9 @@ class TodoContext:
         leagues: Iterable[League] | None = None,
         setup: bool = True,
         user=None,
+        data: bool = True,
     ):
+        """``data=False`` leaves out what the providers read (``lapsing_items`` read their own)."""
         now = now or timezone.now()
         leagues = list(
             leagues if leagues is not None else tournament.leagues.order_by("order", "name")
@@ -254,6 +258,8 @@ class TodoContext:
             setup=setup,
             user=user,
         )
+        if not data:
+            return ctx
         for league_type in {league.league_type for league in leagues}:
             sport = sport_for(league_type)
             if sport is not None:
@@ -365,7 +371,8 @@ def lapse_solved(tournament, now) -> int:
     """Delete the dismissals of problems that are solved, so that the same problem comes back when
     it happens again: the reason why somebody lived with it may not hold any more. Part of the
     timed work (``generate_regular_notifications``), as opening a page writes nothing and not
-    everybody's page has every item. One query when there is nothing to look at."""
+    everybody's page has every item. It runs under the tournament's lock, so it reads only these
+    problems, and with nothing dismissed it is one query."""
     sports = {kind: sport for kind in _SPORT_MODULES if (sport := sport_for(kind)).lapsing}
     steps = frozenset().union(*(sport.lapsing for sport in sports.values()))
     dismissed = [
@@ -375,14 +382,18 @@ def lapse_solved(tournament, now) -> int:
     ]
     if not dismissed:
         return 0
-    leagues = tournament.leagues.filter(league_type__in=sports)
-    ctx = TodoContext.load(tournament, staff=None, now=now, leagues=leagues)
-    unsolved = {
-        key
-        for league in ctx.leagues
-        for item in sports[league.league_type].items(league, ctx)
-        for key in item.covers or (item.key,)
-    }
+    unsolved = set()
+    for league_type, sport in sports.items():
+        ctx = TodoContext.load(
+            tournament,
+            staff=None,
+            now=now,
+            leagues=tournament.leagues.filter(league_type=league_type),
+            setup=False,
+            data=False,
+        )
+        for item in sport.lapsing_items(ctx):
+            unsolved.update(item.covers or (item.key,))
     solved = [row for row in dismissed if row.key not in unsolved]
     with audit_context(additional_data={"reason": "The problem was solved."}):
         for row in solved:
