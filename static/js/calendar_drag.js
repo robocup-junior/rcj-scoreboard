@@ -325,7 +325,7 @@
     if (hours && refused.length) { toast('Nothing moved: ' + refused.length + ' match' + (refused.length === 1 ? '' : 'es') + ' cannot go to ' + j.target + ' · ' + refused.join(' · '), 'bad'); return; }
     if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
     // One confirmation: the hours go along only when the tick (off by default) says so.
-    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false };
+    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: j.confirm.some((r) => r.level === 'red') };
     if (hours) {
       const src = C.TBL[hours.source], at = hours.since.slice(11);
       opts.tick = { label: 'Also move ' + src.name + "'s hours from " + at + ' on to ' + j.target + ': ' + j.target + ' gets them from then on and ' + src.name + ' has none from then on.' };

@@ -310,7 +310,7 @@ def facet_a_referee_can_be_assigned_only_inside_their_persons_availability(publi
         scheduled_start=start,
         duration=datetime.timedelta(minutes=25),
     )
-    with pytest.raises(ValidationError, match="availability"):
+    with pytest.raises(ValidationError, match="no hours that cover"):
         MatchReferee(match=match, referee=referee).full_clean()
     save_days(referee.person, {_day(tournament): None})
     MatchReferee(match=match, referee=referee).full_clean()  # the whole day covers 10:00

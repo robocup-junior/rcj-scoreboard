@@ -20,6 +20,10 @@ ADVISORY_NAMESPACE = 382
 MAX_SCOPE_MATCHES = 200
 
 
+#: Kept referees outside their hours that the preview names; the rest are a number.
+NAMED_OUTSIDE_HOURS = 5
+
+
 class PlanTooBig(Exception):
     """The chosen day or stage has more matches than one run takes."""
 
@@ -104,6 +108,12 @@ def result_json(snapshot: Snapshot, result: planner.PlanResult, mode: str) -> di
         warnings.append(
             f"{snapshot.unrated} referee{'s have' if snapshot.unrated != 1 else ' has'} no "
             "experience level, so they count as newcomers."
+        )
+    if outside := snapshot.outside_hours:
+        more = len(outside) - NAMED_OUTSIDE_HOURS
+        warnings.append(
+            f"The plan keeps them: {' '.join(outside[:NAMED_OUTSIDE_HOURS])}"
+            + (f" And {more} more." if more > 0 else "")
         )
     return {
         "matches": matches,

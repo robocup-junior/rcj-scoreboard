@@ -17,6 +17,7 @@ from django.core.validators import validate_email
 from django.utils.translation import gettext
 
 from core.affiliation import name_key, region_name
+from core.calendar.availability import covers
 from core.csv_io import (
     EXTRA_CELLS_KEY as _EXTRA_CELLS_KEY,
 )
@@ -825,7 +826,7 @@ def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict)
         start = match.scheduled_start
         if start is not None:
             end = start + effective_match_duration(match)
-            if not any(w_start <= start and w_end >= end for w_start, w_end in windows):
+            if not covers(windows, start, end):
                 tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
                 # Volunteers read this one too, when they send their form again.
                 text = gettext(

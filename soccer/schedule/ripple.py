@@ -49,6 +49,10 @@ EXPIRED_NOTE = "The plan you confirmed is more than 10 minutes old. Check it aga
 CHANGED_NOTE = "The shift changed since you confirmed it. Check it again."
 MAX_ROUNDS = 100
 OFF_GRID = registry.OFF_GRID
+#: Without another match in the way, these say their whole sentence: a referee's names them.
+_SENTENCE_KINDS = frozenset(
+    {registry.REFEREE_HOURS, registry.REFEREE_OVERLAP, registry.OUTSIDE_TOURNAMENT_DATES}
+)
 
 
 @dataclass(frozen=True)
@@ -235,6 +239,11 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         if blocked_overlaps(placement, state):
             problems.add(kinds.BLOCKED_PERIOD)
         for kind in sorted(problems | set(by_kind)):
+            if kind in _SENTENCE_KINDS and kind not in by_kind:
+                ripple.collisions += [
+                    Collision(match, kind, message) for of, message in found if of == kind
+                ]
+                continue
             for other in by_kind.get(kind) or [None]:
                 ripple.collisions.append(Collision(match, kind, _label(kind, other), other))
         for label in team_event_overlaps(placement, state, tz):

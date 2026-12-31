@@ -122,6 +122,13 @@ def facet_fill_never_touches_assigned_referees(world):
     assert kept.pk in [p["referee"] for p in entry["proposed"]]
     apply_draft(draft, [match.pk], None)
     assert kept.pk in _rows(match) and better.pk is not None
+    # One it keeps outside their hours is named before anything is applied.
+    away = world.referee(2, available=False)
+    assign_referee(match, away)
+    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    assert draft.result["warnings"] == [
+        f"The plan keeps them: {match.code}: {away} has no hours that cover this match."
+    ]
 
 
 def facet_replan_moves_unpinned_but_keeps_pinned_assignments(world, host):

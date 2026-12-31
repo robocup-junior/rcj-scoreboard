@@ -135,7 +135,7 @@ def _a_closed_new_table_asks_unless_the_playing_times_come_along(tournament, sta
     )
     match = _on(stage, broken, 10)
     plan = _swap(tournament, broken, closed, mode="none", apply=False)
-    assert plan.rows[0].status == NEEDS_CONFIRM
+    assert (plan.rows[0].status, plan.rows[0].level) == (NEEDS_CONFIRM, "red")
     plan = _swap(tournament, broken, closed, mode="move", apply=True)
     assert plan.rows[0].status == MOVED
     match.refresh_from_db()
@@ -196,7 +196,7 @@ def _a_soft_warning_needs_the_hosts_confirmation_per_match(tournament, stage, ta
         kind="soft",
     )
     plan = _swap(tournament, broken, spare, apply=True)
-    assert plan.rows[0].status == NEEDS_CONFIRM
+    assert (plan.rows[0].status, plan.rows[0].level) == (NEEDS_CONFIRM, "amber")
     warned.refresh_from_db()
     assert warned.field == broken
     plan = _swap(tournament, broken, spare, apply=True, confirm_pks=[warned.pk])

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from django.utils import timezone
 
+from core.calendar.availability import covers
 from core.models import PersonAvailability, TeamEvent
 from core.team_events.service import venue_events
 from soccer.importance import ImportanceContext, match_importance
@@ -27,6 +28,7 @@ from soccer.models import (
 )
 from soccer.referees.conflicts import conflict_map
 from soccer.refplan.model import LunchWindow, PlanInput, PMatch, PRef, Weights
+from soccer.schedule import warnings as registry
 from soccer.schedule.timing import effective_match_duration, referee_staffing_for
 
 SCOPE_ALL, SCOPE_DAY, SCOPE_STAGE = "all", "day", "stage"
@@ -65,7 +67,8 @@ class Snapshot:
     referees: dict[int, Referee]
     fingerprint: str = ""
     unrated: int = 0
-    warnings: list[str] = field(default_factory=list)
+    #: A sentence for each kept referee whose hours do not cover the match.
+    outside_hours: list[str] = field(default_factory=list)
 
 
 def scope_matches(tournament, scope: dict):
@@ -182,7 +185,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         for ref_id in referees:
             if m.stage.league_id not in eligible.get(ref_id, ()):
                 continue
-            if not any(ws <= start and we >= end for ws, we in windows.get(ref_id, ())):
+            if not covers(windows.get(ref_id, ()), start, end):
                 continue
             hit = conflicts.get(ref_id, {})
             if m.home_team_id in hit or m.away_team_id in hit:
@@ -194,6 +197,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     # Existing rows: "fill" keeps all of them; "replan" keeps pinned rows and rows whose
     # conflict a host confirmed (they conflict now and are still assigned).
     kept, roles, movable = {}, {}, set()
+    outside_hours = []
     matches_by_pk = {x.pk: x for x in matches}
     row_conflicts = conflict_map(
         {row.referee_id for row in rows}, team_ids, tournament_id=tournament.pk
@@ -207,6 +211,10 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         if keep:
             kept[pair] = row.role
             referees.setdefault(row.referee_id, row.referee)
+            hours = windows.get(row.referee_id, ())
+            if (hours or row.hours_covered) and not covers(hours, *spans[m.pk]):
+                sentence = registry.sentence(registry.REFEREE_HOURS, referee=row.referee)
+                outside_hours.append(f"{m.code}: {sentence}")
         else:
             roles[pair] = row.role
             movable.add(pair)
@@ -274,6 +282,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         infos=infos,
         referees=referees,
         unrated=sum(1 for r in referees.values() if r.experience_level is None),
+        outside_hours=outside_hours,
     )
     snapshot.fingerprint = _fingerprint(snapshot, scope, mode)
     return snapshot
