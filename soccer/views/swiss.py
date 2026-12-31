@@ -129,6 +129,15 @@ def _previous_round_check(stage, target_round_index, checks):
         checks.ok(label)
 
 
+def _bye_name(preview, drawn) -> str | None:
+    """Who the bye sentence names: the team in the preview's bye row, which the host may have
+    swapped; without a preview (a failed check), the team the draw gives the bye."""
+    if preview is not None:
+        bye_match = next((m for m in preview.proposal.matches if m.is_bye), None)
+        drawn = preview.proposal.team_at(bye_match.home_seat) if bye_match else None
+    return drawn.name if drawn is not None else None
+
+
 def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
     """Pure read: the canonical "can the next Swiss round be generated now?" predicate."""
     config = getattr(stage, "soccer_config", None)
@@ -220,7 +229,7 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
         swiss_rounds_max=rounds_max,
         active_entry_count=active,
         predicted_match_count=(active + 1) // 2 if active >= 2 else 0,
-        bye_recipient_name=bye.name if bye is not None else None,
+        bye_recipient_name=_bye_name(preview, bye),
         top_standings=[
             _StandingsLine(rank=row.rank, team_name=row.team.name, points=row.points)
             for row in active_rows[:3]

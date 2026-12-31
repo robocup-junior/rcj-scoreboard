@@ -508,6 +508,12 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
     def get_form_title(self):
         return f"New team in {self.league.name}"
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if response.status_code == 302:
+            messages.success(self.request, f"Created the team {self.object.name}.")
+        return response
+
 
 class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
     form_class = TeamEditForm
