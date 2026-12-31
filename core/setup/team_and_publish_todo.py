@@ -5,6 +5,7 @@ came late has no match. For the tournament: it starts soon and is still private 
 date, and calendar items start soon that nobody outside the organizers sees as they are now.
 
 Whether each shows, and how long before, is the tournament's setting (``core.setup.todo_rules``).
+The list leaves out what is off; it is asked here only where that saves the queries.
 """
 
 from __future__ import annotations
@@ -186,24 +187,23 @@ def league_items(league: League, ctx) -> list:
     kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
     team_list = reverse("tournament:team_list", kwargs=kw)
     out = []
-    if ctx.rules.on("teams", league):
-        count = ctx.team_counts.get(league.pk, 0)
-        out.append(
-            ctx.item(
-                key=f"league:{league.pk}:teams",
-                league=league,
-                stage=None,
-                phase=PHASE_TEAMS,
-                step="teams",
-                title="Add the teams",
-                hint=f"{count} team{'s' if count != 1 else ''} so far.",
-                url=team_list,
-                cap=Cap.LEAGUE_CONFIGURE,
-                required=True,
-                due=ctx.event_start,
-                done=count > 0,
-            )
+    count = ctx.team_counts.get(league.pk, 0)
+    out.append(
+        ctx.item(
+            key=f"league:{league.pk}:teams",
+            league=league,
+            stage=None,
+            phase=PHASE_TEAMS,
+            step="teams",
+            title="Add the teams",
+            hint=f"{count} team{'s' if count != 1 else ''} so far.",
+            url=team_list,
+            cap=Cap.LEAGUE_CONFIGURE,
+            required=True,
+            due=ctx.event_start,
+            done=count > 0,
         )
+    )
     if teams := data.no_contact.get(league.pk):
         n = len(teams)
         out.append(
@@ -276,8 +276,7 @@ def tournament_items(ctx) -> list:
     host = ctx.staff is None or Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
 
     def before_start(step) -> bool:
-        soon = ctx.event_start - ctx.rules.before(step)
-        return host and ctx.rules.on(step) and ctx.now >= soon
+        return host and ctx.now >= ctx.event_start - ctx.rules.before(step)
 
     def add(step, **kwargs):
         items.append(

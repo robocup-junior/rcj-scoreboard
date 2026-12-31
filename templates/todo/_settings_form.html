@@ -1,35 +1,13 @@
-{% load ui %}
 {# The form of todo/settings.html. #}
 {% if tournament %}{% include "_back_link.html" %}{% endif %}
 <h1 class="h4 mb-3">To-do settings</h1>
-{% card %}
+<div class="panel mb-3"><div class="panel-body">
   <p class="card-intro">{% if tournament %}Which to-dos this tournament's list shows, and when they appear. A line you leave at the default follows the site's default.{% else %}The defaults for every tournament, and the to-dos of the site admins. A tournament's hosts can change the lines that are not marked &ldquo;Site&rdquo;.{% endif %}</p>
   <form method="post" novalidate>
     {% csrf_token %}{{ form.token }}
     {% include "_error_summary.html" with latest_url=request.path %}
-    <div class="table-wrap">
-      <table class="table table-sm align-middle stack">
-        <thead><tr><th scope="col">To-do</th><th scope="col">Shows</th><th scope="col">When</th><th scope="col">E-mail at once</th><th scope="col">Default</th></tr></thead>
-        <tbody>
-          {% for row in form.rows %}
-            <tr data-todo-kind="{{ row.kind.step }}">
-              <td class="stack-title">{{ row.kind.label }}{% if row.kind.site %} <span class="pill">Site</span>{% endif %}{% if row.kind.help %}<div class="form-text">{{ row.kind.help }}</div>{% endif %}</td>
-              <td data-label="Shows">{% if row.on %}<label class="visually-hidden" for="{{ row.on.id_for_label }}">Show: {{ row.kind.label }}</label>{{ row.on }}{% else %}Always{% endif %}</td>
-              <td data-label="When">
-                {% if row.number %}
-                  <label class="visually-hidden" for="{{ row.number.id_for_label }}">{{ row.kind.label }}</label>
-                  <div class="input-group input-group-sm">{{ row.number }}{% if row.unit %}<label class="visually-hidden" for="{{ row.unit.id_for_label }}">{{ row.unit.label }}</label>{{ row.unit }}{% endif %}<span class="input-group-text">{% if row.kind.entry_key == "before" %}before {% elif row.kind.entry_key == "after_s" %}after {% endif %}{{ row.kind.unit }}</span></div>
-                  {% for error in row.number.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-                {% else %}<span class="text-muted">As soon as it applies</span>{% endif %}
-              </td>
-              <td data-label="E-mail at once">{% if row.urgent %}<label class="visually-hidden" for="{{ row.urgent.id_for_label }}">{{ row.urgent.label }}</label>{{ row.urgent }}{% endif %}</td>
-              <td data-label="Default" class="text-muted">{{ row.default }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% include "todo/_settings_table.html" %}
     <button class="btn btn-primary" type="submit">Save</button>
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Back</a>
   </form>
-{% endcard %}
+</div></div>

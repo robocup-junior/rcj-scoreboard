@@ -7,7 +7,8 @@ A row of the league wins over its sport's, the tournament's and the site's (a ro
 tournament); without any row the default in the code counts.
 
 A new kind is one :class:`TodoKind` in a ``KINDS`` tuple of the module that builds the to-do,
-and that module's name in :data:`MODULES`. The settings pages (``core.views.todo_settings``)
+and that module's name in :data:`MODULES`. The to-do list leaves out what is off
+(``core.setup.todo.TodoContext.shows``); a number is read where the item is built. The settings pages (``core.views.todo_settings``)
 follow from it.
 """
 
@@ -22,7 +23,11 @@ from functools import cache
 from core.models import ReminderRule
 
 #: Modules with a ``KINDS`` tuple, in the order of the settings pages.
-MODULES = ("core.setup.todo_rules", "core.setup.team_and_publish_todo")
+MODULES = (
+    "core.setup.todo_rules",
+    "core.setup.team_and_publish_todo",
+    "core.calendar.screen_todo",
+)
 
 PREFIX = "todo."
 BEFORE, AFTER, LIMIT, URGENT = "before", "after_s", "limit", "urgent"
@@ -194,24 +199,27 @@ def editable_kinds(tournament) -> list[TodoKind]:
     return [kind for kind in kinds().values() if tournament is None or not kind.site]
 
 
-def inherited(tournament, step: str) -> Value:
-    """The setting that counts at ``tournament`` (None: the site) without a row of its own."""
+def inherited(tournament) -> dict[str, Value]:
+    """By step, the setting that counts at ``tournament`` (None: the site) without a row of its
+    own. One query."""
     if tournament is None:
-        return default_value(kinds()[step])
-    return TodoRules.load(None).value(step)
+        return {step: default_value(kind) for step, kind in kinds().items()}
+    site = TodoRules.load(None)
+    return {step: site.value(step) for step in kinds()}
 
 
-def save_rule(tournament, step: str, value: Value, *, by) -> None:
+def save_rule(tournament, step: str, value: Value, *, by, base: Value | None = None) -> None:
     """Store ``value`` for ``tournament`` (None: the site). A value equal to the inherited one
     leaves no row, so the place follows a later change of the default. The caller holds the
-    write lock and has checked what the page had read."""
+    write lock and has checked what the page had read; ``base`` is the inherited value if it has
+    that too."""
     kind = kinds()[step]
     rows = rows_of(tournament).filter(
         category=kind.category, league=None, team=None, discipline="", item_key=""
     )
     number = None if value.number is None else kind.clamp(value.number)
     value = Value(value.on or not kind.can_be_off, number, value.urgent)
-    base = inherited(tournament, step)
+    base = base or inherited(tournament)[step]
     row = rows.first()
     # A to-do that is off keeps nothing else.
     if value == base or (not value.on and not base.on):
