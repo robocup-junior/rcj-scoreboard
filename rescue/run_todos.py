@@ -238,10 +238,10 @@ class _Lines:
         )
         return f"{url}?{urlencode(query)}" if query else url
 
-    def _runs_page(self, runs, **query) -> str:
-        """The Runs page of the first run's stage. ``once``: the link leaves the filter somebody
-        saved there alone."""
-        return self._url("stage_runs", runs[0].stage, **query, once=1)
+    def _runs_page(self, stage, **query) -> str:
+        """The list on the stage's Runs page. ``once``: the link leaves the filter somebody saved
+        there alone."""
+        return self._url("stage_runs", stage, **query, once=1) + "#runs"
 
     def _run_page(self, run) -> str:
         return reverse(
@@ -285,7 +285,7 @@ class _Lines:
                 else f"{len(runs)} runs of {self.league.abbrev} have no judge"
             ),
             hint=f"{self._named(runs)}.",
-            url=self._run_page(runs[0]) if one else self._runs_page(runs, judge="none"),
+            url=self._run_page(runs[0]) if one else self._runs_page(runs[0].stage, judge="none"),
             cap=Cap.SCHEDULE_EDIT,
             due=runs[0].start_time,
         )
@@ -447,7 +447,7 @@ class _Lines:
             problems,
             title=f"Complete the runs of {self.league.abbrev}",
             hint=f"{'; '.join(parts)}. Dismiss this if a round is for some teams only.",
-            url=self._url("stage_runs", stage, status=RescueRun.Status.PENDING, once=1),
+            url=self._runs_page(stage, status=RescueRun.Status.PENDING),
             cap=Cap.SCHEDULE_EDIT,
             required=False,
             due=start,

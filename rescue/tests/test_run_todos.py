@@ -122,7 +122,7 @@ def test_runs_without_a_judge_are_one_line_for_the_hours_ahead(add_run, find, da
     )
     item = find(todos.NO_JUDGE)
     assert item.title == "2 runs of RL have no judge"
-    assert item.url.endswith("?judge=none&once=1")
+    assert item.url.endswith("?judge=none&once=1#runs")
     # Once it has started, "Score the runs" asks for it.
     assert find(todos.NO_JUDGE, day(10, 1)).url.endswith(f"/{later.pk}/")
 
