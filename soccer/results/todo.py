@@ -19,7 +19,7 @@ KINDS = (
         "live_mismatch",
         "The live score ends on another result",
         RESULTS,
-        help="As soon as the result is saved.",
+        help="When a live score after the result differs from it.",
     ),
     TodoKind(
         "late_goal",
@@ -28,7 +28,10 @@ KINDS = (
         help="As soon as it arrives.",
     ),
     TodoKind(
-        "double_goal", "Two goals within seconds", RESULTS, help="As soon as the match is over."
+        "double_goal",
+        "Two goals of one team within seconds",
+        RESULTS,
+        help="As soon as the second goal arrives.",
     ),
 )
 
