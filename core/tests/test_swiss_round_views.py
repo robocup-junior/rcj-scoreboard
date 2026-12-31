@@ -180,7 +180,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
         play_round(stage, 2, [teams[:2]], completed=False)
         resp = _post(host_client, stage)
         assert resp.status_code == 200
-        assert "Round 2 has 1 scheduled match" in resp.content.decode()
+        assert "Round 2 has 1 match without a result" in resp.content.decode()
         assert not StageRound.objects.filter(stage=stage, index=3).exists()
 
     with facet("the max rounds refuse the post and offer no stage edit"):
@@ -345,7 +345,7 @@ def test_the_preconditions_and_where_each_failing_row_links_to_its_fix(league, s
         play_round(stage, 1, [teams[:2]], completed=False)
         row = row_in("Previous round complete")
         assert row.status == "fail"
-        assert "Round 1 has 1 scheduled match outstanding" in row.detail
+        assert "Round 1 has 1 match without a result" in row.detail
     with facet("a hand-created round has no matches and no host fix"):
         StageRoundFactory(stage=stage, index=1)
         row = row_in("Previous round complete")

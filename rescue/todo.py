@@ -161,7 +161,9 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             0,
             title=f"Ranking settings for {stage.name}",
             hint="Defaults are used until you change them.",
-            url=reverse("rescue:stage", kwargs=kw),
+            # The settings are on the Runs tab of the Ranking page, in the league's card.
+            url=reverse("rescue:ranking_runs", kwargs={"slug": league_kw["slug"]})
+            + f"?league={league.pk}&once=1",
             cap=Cap.LEAGUE_CONFIGURE,
             required=False,
             due=ctx.event_start,

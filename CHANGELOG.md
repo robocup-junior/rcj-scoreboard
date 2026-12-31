@@ -20,6 +20,11 @@
 - **Leagues** After the final ranking is published, the stage's row on the league page links to "Final ranking" instead of "Publish the final ranking".
 - **Stages** The sidebar lists a stage that Save made, renamed or removed right away, without a reload of the page.
 - **Progress** In a window 1280 px wide, the "Schedule" button of a match no longer reaches beyond the edge of the table.
+- **Teams** "Withdraw from tournament" on a Rescue team says that Rescue teams are not entered in stages, and links the team's runs, where a run can be set to No show.
+- **To-dos** "Ranking settings for …" of a Rescue stage opens the Runs tab of Ranking, where the settings are.
+- **Rescue ranking** A stage's Ranking page tells the committee where the ranking settings and the public rounds are set, with a link. The paragraph was never shown.
+- **Referees** On a person's page, a league unticked under "Can referee" is unticked under "Wants to referee" too when you save. Before, the league came back.
+- **Fixtures** Generate next round says how many matches of the round before have no result. It used to call them "scheduled", also when they had no time.
 
 ## 2026-12-30
 
