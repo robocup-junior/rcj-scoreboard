@@ -908,7 +908,7 @@ unarchiving restores cleared answers.
 ## Notes for the check-in and no-shows release (migration core 0035_checkin_and_no_shows)
 
 - **Reminders start at once.** A tournament with check-in on now emails its accepted volunteers the
-  day before their first tournament day, from 9:00 in the tournament's time zone. To stop that,
+  day before their first day, set-up days included, from 9:00 in the tournament's time zone. To stop that,
   untick "Email volunteers the day before they first check in" on Volunteer applications →
   Settings right after the deploy: the setting does not exist before. The email to those who are
   not checked in goes out only once a time is set there.

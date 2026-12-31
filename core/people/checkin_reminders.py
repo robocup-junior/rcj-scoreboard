@@ -1,9 +1,8 @@
 """The check-in reminders to accepted volunteers, while check-in is on: one the day before their
-first tournament day (``Tournament.checkin_reminder_before``), and one on each tournament day they
+first day (``Tournament.checkin_reminder_before``), and one on each day they
 said they help while they are not checked in at the registration desk, nor anywhere that day
 (``checkin_reminder_at``). Each goes out once per person and day. Someone who stated no days gets
-none: nobody knows when they come. Nobody checks in on a set-up or tear-down day, so no reminder is
-about one: who helps to set up gets the first the day before their first tournament day.
+none: nobody knows when they come. Set-up and tear-down days count like the tournament's own.
 """
 
 import datetime
@@ -13,7 +12,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext
 
-from core.calendar.hours import tournament_days
+from core.calendar.hours import availability_days
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose, queue, volunteer_mail
 from core.models.hours import tournament_tz
@@ -60,7 +59,7 @@ def remind_due(tournament, now) -> int:
         return 0
     local = timezone.localtime(now, tournament_tz(tournament))
     today, tomorrow = local.date(), local.date() + datetime.timedelta(days=1)
-    days = set(tournament_days(tournament))
+    days = set(availability_days(tournament))
     opens = {desk.day} if desk.day else days  # a desk with its own day checks in on that one
     before = before and tomorrow in days & opens and local.time() >= MORNING
     missing = at is not None and today in days & opens

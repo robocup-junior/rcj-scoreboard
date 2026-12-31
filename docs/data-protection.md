@@ -240,9 +240,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     the page Check-in): the application stays, as withdrawn, with the date, who marked it, the
     reason and whether the volunteer said so in advance. The organizers, those who manage all
     volunteers and the LOC mark it, undo it and see the list; league committees do not.
-    The organizers and the LOC of later tournaments the volunteer applies to see it with the
-    application, unless the tournament they missed is private, or they had no account when it was
-    recorded (then it stays at that tournament). Undoing it deletes the record. A volunteer who
+    The organizers of later tournaments the volunteer applies to see it with the application, and
+    the LOC does unless the tournament they missed is private. If they had no account when it was
+    recorded, it stays at that tournament. Undoing it deletes the record. A volunteer who
     deletes their profile deletes every no-show recorded for their account, at whichever
     tournament; one without a profile asks the organizers of that tournament to delete it, who undo
     it. The reason is masked in the audit log and
@@ -403,7 +403,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     record and see them on the page Check-in, for every accepted volunteer: any desk checks anyone
     in. A committee sees names, days, check-ins and vouchers there, no e-mail address and no
     dietary requirements, as on the Groups page. Volunteers get a reminder the day before their
-    first tournament day, and one on a day they are not checked in, if the organizers set a time. A check-in or a voucher counts as having helped: the application can no longer be
+    first day, set-up days included, and one on a day they are not checked in, if the organizers set a time. A check-in or a voucher counts as having helped: the application can no longer be
     deleted, as retracted or as did not show up. Archiving keeps them, like the status and roles.
   - *Dietary requirements* (`Person.dietary`, a list of fixed choices, and `dietary_note`, the
     volunteer's own entries, up to 200 characters) *and special requirements* (`other_limitations`, up

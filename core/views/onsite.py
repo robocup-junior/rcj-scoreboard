@@ -9,7 +9,7 @@ from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
-from core.calendar.hours import day_label, tournament_days
+from core.calendar.hours import availability_days, day_label
 from core.forms.no_show import NoShowForm
 from core.forms.onsite import CheckinPointForm
 from core.ids import parse_pk as _int
@@ -125,7 +125,7 @@ def onsite_context(view) -> dict:
     return {
         "day": day,
         "day_value": day.isoformat(),
-        "day_choices": [(d.isoformat(), day_label(d)) for d in tournament_days(tournament)],
+        "day_choices": [(d.isoformat(), day_label(d)) for d in availability_days(tournament)],
         "points": points,
         "desk": desk,
         "show": show,
