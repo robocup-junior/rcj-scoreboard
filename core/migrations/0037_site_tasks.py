@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0031_screen_last_seen_at'),
+        ('core', '0032_todo_settings'),
     ]
 
     operations = [

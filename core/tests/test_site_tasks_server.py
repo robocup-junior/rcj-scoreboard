@@ -11,15 +11,13 @@ from django.utils import timezone
 from core.backups.models import BackupRun
 from core.management.commands import backup_nightly
 from core.site_tasks import server
-from core.site_tasks.limits import SiteKind, SiteRules
+from tests.helpers import site_rules
 
 pytestmark = pytest.mark.django_db
 
 
 def _rules(disk_limit=10):
-    kinds = {kind.name: kind for kind in server.KINDS}
-    kinds["disk_full"] = SiteKind("disk_full", "", limit=disk_limit)
-    return SiteRules(kinds)
+    return site_rules(disk_full=disk_limit)
 
 
 def _keys(**kwargs):

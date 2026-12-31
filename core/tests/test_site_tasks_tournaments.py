@@ -6,18 +6,18 @@ from django.utils import timezone
 from core.enquiries.models import Enquiry
 from core.models import TeamContact
 from core.site_tasks import tournaments
-from core.site_tasks.limits import SiteRules, rules
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from tests.helpers import site_rules
 
 pytestmark = pytest.mark.django_db
 
 
 def _kinds(*off):
-    return SiteRules({k.name: k for k in tournaments.KINDS if k.name not in off})
+    return site_rules(*off)
 
 
-def _keys(now, site_rules=None):
-    return [item.key for item in tournaments.tasks(now, site_rules or rules())]
+def _keys(now, rules=None):
+    return [item.key for item in tournaments.tasks(now, rules or site_rules())]
 
 
 def _contact(tournament, **fields):
@@ -66,7 +66,7 @@ def _after(enquiry, seconds):
 @pytest.mark.parametrize(("waited", "shown"), [(3601, True), (3600, False)])
 def test_orphan_question_after_limit(waited, shown):
     enquiry = _question()
-    items = tournaments.tasks(_after(enquiry, waited), rules())
+    items = tournaments.tasks(_after(enquiry, waited), site_rules())
     if shown:
         assert [item.covers for item in items] == [(f"orphan_question:{enquiry.pk}",)]
     else:
@@ -90,7 +90,7 @@ def test_orphan_question_not_waiting(tournament, fields):
 
 def test_orphan_question_covers_each_question():
     first, second = _question(), _question()
-    [item] = tournaments.tasks(_after(second, 7200), rules())
+    [item] = tournaments.tasks(_after(second, 7200), site_rules())
     assert set(item.covers) == {f"orphan_question:{first.pk}", f"orphan_question:{second.pk}"}
 
 

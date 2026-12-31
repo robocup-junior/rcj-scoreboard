@@ -15,17 +15,19 @@ from django.urls import reverse
 from django.utils.dateformat import format as date_format
 
 from core.models import TimedWorkStreak
+from core.setup.todo_rules import TodoKind
 from core.site_tasks import SiteTask
-from core.site_tasks.limits import SiteKind
 
 KINDS = (
-    SiteKind(
+    TodoKind(
         "timed_work_failing",
         "The timed work for volunteers keeps failing",
         limit=3,
         lowest=1,
         highest=20,
         unit="runs in a row",
+        site=True,
+        urgent=True,
     ),
 )
 

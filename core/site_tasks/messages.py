@@ -11,20 +11,22 @@ from django.urls import reverse
 from core.management.commands.backup_nightly import tournament_requested
 from core.models import NotifierStatus, OutboundEmail, SiteSettings
 from core.notifications.models import base_url_missing_in_production
+from core.setup.todo_rules import TodoKind
 from core.site_tasks import SiteTask
-from core.site_tasks.limits import SiteKind
 
 KINDS = (
-    SiteKind("messages_stopped", "Messages are not going out"),
-    SiteKind(
+    TodoKind("messages_stopped", "Messages are not going out", site=True, urgent=True),
+    TodoKind(
         "mail_refused",
         "The mail server refuses messages",
         limit=5,
         lowest=2,
         highest=50,
         unit="attempts in a row",
+        site=True,
+        urgent=True,
     ),
-    SiteKind("sending_off", "Sending is off during a tournament"),
+    TodoKind("sending_off", "Sending is off during a tournament", site=True),
 )
 
 LINK_TEXT = "Sending messages"

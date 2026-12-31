@@ -7,8 +7,8 @@ import pytest
 from django.utils import timezone
 
 from core.management.commands import generate_regular_notifications as command
-from core.site_tasks.limits import SiteRules, rules
 from core.site_tasks.timed_work import tasks
+from tests.helpers import site_rules
 
 pytestmark = pytest.mark.django_db
 
@@ -29,8 +29,8 @@ def _runs(monkeypatch, tournament, start, count, step=_broken):
         command.run_timed_work(tournament.pk, start + n * RUN)
 
 
-def _keys(now, site_rules=None):
-    return [item.key for item in tasks(now, site_rules or rules())]
+def _keys(now, rules=None):
+    return [item.key for item in tasks(now, rules or site_rules())]
 
 
 @pytest.mark.parametrize(("failed", "shown"), [(2, False), (3, True)])
@@ -62,10 +62,10 @@ def test_a_run_where_every_step_works_ends_the_streak_and_a_new_one_is_a_new_cas
 def test_no_item_when_switched_off_or_for_an_archived_tournament(monkeypatch, tournament, why):
     start = timezone.now()
     _runs(monkeypatch, tournament, start, 3)
-    site_rules = rules()
+    rules = site_rules()
     if why == "switched off":
-        site_rules = SiteRules({})
+        rules = site_rules("timed_work_failing")
     else:
         tournament.is_archived = True
         tournament.save()
-    assert _keys(start, site_rules) == []
+    assert _keys(start, rules) == []

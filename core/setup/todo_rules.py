@@ -37,6 +37,10 @@ MODULES = (
     "inspection.todo",
     "core.people.todo",
     "core.calendar.screen_todo",
+    "core.site_tasks.messages",
+    "core.site_tasks.server",
+    "core.site_tasks.timed_work",
+    "core.site_tasks.tournaments",
 )
 
 #: The areas of the settings page, in their order. A kind names one of them.

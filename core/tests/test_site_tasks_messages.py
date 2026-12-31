@@ -1,6 +1,5 @@
 """The site tasks about messages (``core.site_tasks.messages``): when each one appears."""
 
-from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -8,8 +7,8 @@ from django.utils import timezone
 
 from core.models import NotifierStatus, OutboundEmail, SiteSettings
 from core.site_tasks import messages
-from core.site_tasks.limits import SiteRules
 from core.tests.factories import TournamentFactory
+from tests.helpers import site_rules
 
 pytestmark = pytest.mark.django_db
 
@@ -17,10 +16,7 @@ Status = OutboundEmail.Status
 
 
 def _rules(*off, **limits):
-    kinds = {k.name: k for k in messages.KINDS if k.name not in off}
-    for name, limit in limits.items():
-        kinds[name] = replace(kinds[name], limit=limit)
-    return SiteRules(kinds)
+    return site_rules(*off, **limits)
 
 
 def _keys(now, site_rules=None):

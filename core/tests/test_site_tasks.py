@@ -6,12 +6,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import SiteTaskAck
+from core.setup import todo_rules
+from core.setup.todo_rules import TodoKind
 from core.site_tasks import SiteTask, lapse_solved, site_tasks
-from core.site_tasks.limits import SiteKind
+from tests.helpers import get_home, site_rules
 
 pytestmark = pytest.mark.django_db
 
-KINDS = (SiteKind("fake", "A fake problem"),)
+KINDS = (TodoKind("fake", "A fake problem", site=True),)
 #: What this module's provider reports now; the tests set it.
 OPEN: list[SiteTask] = []
 
@@ -23,7 +25,11 @@ def tasks(now, rules):
 @pytest.fixture(autouse=True)
 def _only_this_provider(monkeypatch):
     monkeypatch.setattr("core.site_tasks.PROVIDERS", (__name__,))
+    monkeypatch.setattr(todo_rules, "MODULES", (*todo_rules.MODULES, __name__))
+    todo_rules.kinds.cache_clear()
     OPEN.clear()
+    yield
+    todo_rules.kinds.cache_clear()
 
 
 def _task(key="disk", persistent=False, covers=()):
@@ -41,7 +47,7 @@ def _task(key="disk", persistent=False, covers=()):
 
 def _home(client):
     # From inside the site, so the start page does not send the caller to their landing page.
-    return client.get(reverse("core:home"), HTTP_REFERER="http://testserver/")
+    return get_home(client)
 
 
 def test_only_site_admins_see_the_site_tasks(client, admin_client, user):
@@ -88,7 +94,7 @@ def test_the_acknowledgement_of_a_solved_problem_lapses(admin_client):
     assert not next(item for item in site_tasks(timezone.now()) if item.key == "mail").acked
 
 
-def test_a_kind_switched_off_builds_no_item(monkeypatch):
+def test_a_kind_switched_off_by_the_site_admins_builds_no_item():
     OPEN.append(_task())
-    monkeypatch.setattr("core.site_tasks.limits.SiteRules.on", lambda self, name: False)
+    site_rules("fake")
     assert site_tasks(timezone.now()) == []

@@ -15,19 +15,21 @@ from django.urls import reverse
 
 from core.backups.health import current_health
 from core.management.commands import backup_nightly
+from core.setup.todo_rules import TodoKind
 from core.site_tasks import SiteTask
-from core.site_tasks.limits import SiteKind
 
 KINDS = (
-    SiteKind("backups_late", "Scheduled backups fall behind"),
-    SiteKind("backups_never", "No backup has ever run"),
-    SiteKind(
+    TodoKind("backups_late", "Scheduled backups fall behind", site=True),
+    TodoKind("backups_never", "No backup has ever run", site=True),
+    TodoKind(
         "disk_full",
         "The server's disk is almost full",
         limit=10,
         lowest=1,
         highest=50,
         unit="percent free",
+        site=True,
+        urgent=True,
     ),
 )
 

@@ -5,21 +5,22 @@ from __future__ import annotations
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 
+from core.setup.todo_rules import TodoKind
 from core.site_tasks import SiteTask
-from core.site_tasks.limits import SiteKind
 
 ARCHIVED = "archived_personal_data"
 QUESTION = "orphan_question"
 
 KINDS = (
-    SiteKind(ARCHIVED, "Archived tournaments that still hold personal data"),
-    SiteKind(
+    TodoKind(ARCHIVED, "Archived tournaments that still hold personal data", site=True),
+    TodoKind(
         QUESTION,
         "Questions without a tournament waiting for an answer",
         after_s=3600,
         lowest=60,
         highest=86400,
         unit="s",
+        site=True,
     ),
 )
 

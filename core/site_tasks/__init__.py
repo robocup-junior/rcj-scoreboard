@@ -65,9 +65,9 @@ class SiteTask:
 def current_tasks(now: datetime) -> list[SiteTask]:
     """Every item whose problem exists now, without acknowledgements. A provider builds no item
     for a kind the site's rules switch off (``rules.on``)."""
-    from core.site_tasks.limits import rules
+    from core.setup.todo_rules import TodoRules
 
-    site_rules = rules()
+    site_rules = TodoRules.load(None)
     items = []
     for path in PROVIDERS:
         items.extend(import_module(path).tasks(now, site_rules))
