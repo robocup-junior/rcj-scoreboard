@@ -67,17 +67,9 @@ NO_LOG_NEEDED = {
         "clears the 'sending is switched off' reason from queued outbox rows once sending is on "
         "again; the outbox row is itself the record and is not audit-registered"
     ),
-    "core/notifications/push/drain.py::_requeue_stale": (
-        "puts push rows of an unfinished attempt back in the queue or ends them; the push row is "
-        "itself the record and is not audit-registered"
-    ),
     "core/notifications/archive.py::drop_queued_mail": (
         "ends the unsent messages of an archived tournament; archiving is logged, and each "
         "outbox row is itself the record"
-    ),
-    "core/notifications/push/drain.py::_settle": (
-        "writes the result of sending a push row onto the row, which is itself the record, as "
-        "the mail outbox does"
     ),
     "core/notifications/push/drain.py::drain_push": (
         "sets and clears the 'sending is switched off' reason on queued push rows; the push row "
