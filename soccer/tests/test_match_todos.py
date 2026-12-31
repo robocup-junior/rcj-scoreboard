@@ -12,6 +12,7 @@ from core.setup.todo import TodoContext, Urgency
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import todo
 from soccer.models import ControllerUpdate, Match
+from soccer.services.auto_seed import auto_seed_from_source
 from soccer.services.stage_source import changed_qualifiers
 from soccer.tests.factories import (
     MatchFactory,
@@ -106,7 +107,7 @@ def test_a_referee_in_two_matches_at_once(tournament, stage, league, found, dism
     third = scheduled_match(stage, start=at(tournament, 9, 20))
     MatchRefereeFactory(match=third, referee=referee)
     (item,) = found(step)
-    assert not item.dismissed and item.title.startswith("2 matches of ")
+    assert not item.dismissed and item.title.startswith("3 overlapping matches share")
     # Over, or a result is in: nobody can change it any more.
     assert found(step, at(tournament, 12)) == []
     report_match(first, 1, 0)
@@ -158,22 +159,24 @@ def test_a_knockout_match_whose_feeder_gave_it_no_team(tournament, stage, league
 
 @pytest.fixture
 def advanced(league):
-    """Three teams played a round robin; the best two are in the final."""
+    """Three teams played a round robin, and Advance took the best two into the final."""
     source = StageFactory(league=league, name="Groups", stage_type="round_robin", order=1)
     SoccerStageConfigFactory(stage=source)
     target = StageFactory(league=league, name="Final", stage_type="single_elim", order=2)
     SoccerStageConfigFactory(stage=target, se_bracket_size=2, seed_source_stage=source)
-    teams = [TeamFactory(league=league, name=name) for name in ("Ada", "Bob", "Cem")]
-    for team in teams:
+    ada, bob, cem = (TeamFactory(league=league, name=name) for name in ("Ada", "Bob", "Cem"))
+    for team in (ada, bob, cem):
         StageEntryFactory(stage=source, team=team)
-    ada, bob, cem = teams
     report_match(MatchFactory(stage=source, home_team=ada, away_team=bob), 3, 0)
     report_match(MatchFactory(stage=source, home_team=ada, away_team=cem), 3, 0)
     decider = report_match(MatchFactory(stage=source, home_team=bob, away_team=cem), 2, 0)
-    for team in (ada, bob):
-        StageEntryFactory(stage=target, team=team)
-    MatchFactory(stage=target, home_team=ada, away_team=bob)
-    return target, teams, decider
+
+    def advance(*teams):
+        auto_seed_from_source(target, selected_team_ids=[team.pk for team in teams])
+        MatchFactory(stage=target, home_team=teams[0], away_team=teams[1])
+        return target.league.stages.select_related("soccer_config").get(pk=target.pk)
+
+    return advance, (ada, bob, cem), decider
 
 
 def _correct(match, home, away):
@@ -189,10 +192,9 @@ def _correct(match, home, away):
 
 
 def test_a_corrected_result_that_changes_who_goes_on(advanced, found, dismiss):
-    target, (_ada, bob, cem), decider = advanced
+    advance, (ada, bob, cem), decider = advanced
+    target = advance(ada, bob)
     step = "changed_qualifiers"
-    # A team that somebody picked by hand is no news as long as no result changes.
-    entry = StageEntry.objects.get(stage=target, team=bob)
     assert found(step) == []
     _correct(decider, 3, 0)  # another score, the same teams go on
     assert found(step) == []
@@ -202,21 +204,20 @@ def test_a_corrected_result_that_changes_who_goes_on(advanced, found, dismiss):
     assert "Cem now qualifies but is not in it; Bob is in it" in item.hint
     dismiss(item)
     assert found(step)[0].dismissed
-    entry.delete()
+    StageEntry.objects.get(stage=target, team=bob).delete()
     StageEntryFactory(stage=target, team=cem)
     assert found(step) == []
 
 
-def test_teams_picked_by_hand_and_withdrawn_ones_raise_nothing(advanced, django_assert_num_queries):
-    target, (_ada, bob, cem), decider = advanced
-    StageEntry.objects.filter(stage=target, team=bob).delete()
-    StageEntryFactory(stage=target, team=cem)  # picked by hand, after every result
-    stages = [target.league.stages.select_related("soccer_config").get(pk=target.pk)]
-    with django_assert_num_queries(2):  # nothing is ranked
-        assert changed_qualifiers(stages) == []
-    _change(StageEntry.objects.get(stage=decider.stage, team=bob), status="withdrawn")
+def test_teams_picked_by_hand_raise_nothing(advanced, django_assert_num_queries):
+    advance, (ada, _bob, cem), decider = advanced
+    target = advance(ada, cem)  # Bob qualified, the host took Cem
+    with django_assert_num_queries(1):  # nothing is ranked
+        assert changed_qualifiers([target]) == []
     _correct(decider, 4, 0)
-    assert changed_qualifiers(stages) == []
+    assert changed_qualifiers([target]) == []
+    _correct(decider, 0, 4)  # now Cem qualifies, who is in it
+    assert changed_qualifiers([target]) == []
 
 
 @pytest.mark.parametrize(

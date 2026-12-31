@@ -209,75 +209,71 @@ def expected_team_ids(stage: Stage):
 
 @dataclass(frozen=True)
 class ChangedQualifiers:
-    """The teams that qualified for ``stage`` are not the ones in it, after a result of
-    ``source`` was corrected."""
+    """Other teams qualify for ``stage`` than when it was seeded, after a later result of
+    ``source``."""
 
     stage: Stage
     source: Stage
+    #: They qualify only now, and are not in the stage.
     missing: list[Team]
-    #: The stage's active teams that did not qualify.
+    #: The stage's active teams that qualified then and do not any more.
     extra: list[Team]
 
 
 def changed_qualifiers(stages) -> list[ChangedQualifiers]:
-    """For each of ``stages`` (with their ``soccer_config``) whose source got a result after the
-    teams entered it: the teams that Advance would take now and that are not in it.
+    """The changes for each of ``stages`` (with their ``soccer_config``) whose source got a result
+    after Advance or Reset to source filled the stage.
 
-    Without such a result nothing is compared, so teams that somebody picked by hand raise
-    nothing, and the ranking is computed only where there is something to find. Teams that are
-    level at the cut and withdrawn ones are left out: a person decided about those.
+    The teams that qualify now are compared with those that qualified then
+    (``SoccerStageConfig.qualified_team_ids``), so teams that somebody picked by hand raise
+    nothing. A ranking is computed only where a result is newer than the seeding. Teams that are
+    level at the cut are left out: a person decides about those.
     """
-    by_pk = {stage.pk: stage for stage in stages}
-    source_of = {
-        stage.pk: config.seed_source_stage_id
+    seeded = [
+        (stage, config)
         for stage in stages
-        if (config := getattr(stage, "soccer_config", None)) and config.seed_source_stage_id
-    }
-    if not source_of:
+        if (config := getattr(stage, "soccer_config", None))
+        and config.seed_source_stage_id
+        and config.auto_seeded_at
+        and config.qualified_team_ids is not None
+    ]
+    if not seeded:
         return []
-    entered = dict(
-        StageEntry.objects.filter(stage__in=source_of)
-        .order_by()
-        .values_list("stage_id")
-        .annotate(Max("entered_at"))
-    )
     reported = dict(
         Match.objects.filter(
-            stage__in={source_of[pk] for pk in entered}, status__in=Match.REPORTED_STATUSES
+            stage__in={config.seed_source_stage_id for _, config in seeded},
+            status__in=Match.REPORTED_STATUSES,
         )
         .order_by()
         .values_list("stage_id")
         .annotate(Max("reported_at"))
     )
     found = []
-    for pk, last_entered in entered.items():
-        last_reported = reported.get(source_of[pk])
-        if last_reported is None or last_reported <= last_entered:
+    for stage, config in seeded:
+        last_reported = reported.get(config.seed_source_stage_id)
+        if last_reported is None or last_reported <= config.auto_seeded_at:
             continue
-        stage = by_pk[pk]
-        source = stage.soccer_config.seed_source_stage
+        source = config.seed_source_stage
         if not source_is_complete(source):
             continue
         try:
             plan = selection_plan(stage, source)
         except AutoSeedError:
             continue
-        entries = list(stage.entries.select_related("team"))
-        present = {entry.team_id for entry in entries}
+        before = set(config.qualified_team_ids)
+        now = {row.team.pk for row in plan.suggested}
         level = {team.pk for team in plan.tied_run}
-        qualified = {row.team.pk for row in plan.suggested}
+        entries = {entry.team_id: entry for entry in stage.entries.select_related("team")}
         missing = [
             row.team
             for row in plan.suggested
-            if row.team.pk not in present and row.team.pk not in level
+            if row.team.pk not in before | level and row.team.pk not in entries
         ]
         if missing:
             extra = [
                 entry.team
-                for entry in entries
-                if entry.status == StageEntry.Status.ACTIVE
-                and entry.team_id not in qualified
-                and entry.team_id not in level
+                for team_id, entry in entries.items()
+                if entry.status == StageEntry.Status.ACTIVE and team_id in before - now - level
             ]
             found.append(ChangedQualifiers(stage, source, missing, extra))
     return found

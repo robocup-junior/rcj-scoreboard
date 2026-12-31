@@ -183,9 +183,11 @@ def _final_hint(event) -> str:
     if event.home_score is None or event.away_score is None:
         return "The controller sent no score with it."
     sent = f"The controller sent {event.home_score}:{event.away_score}"
+    if match.status == Match.Status.SCHEDULED:
+        return f"{sent}. The match has no result yet."
     if match.status == Match.Status.COMPLETED:
         return f"{sent}, the saved result is {match.home_goals}:{match.away_goals}."
-    return f"{sent}. The match has no result yet."
+    return f"{sent}, but the match is {match.get_status_display().lower()}."
 
 
 def changed_qualifier_items(league, ctx, changes) -> list:

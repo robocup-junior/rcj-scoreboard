@@ -531,7 +531,8 @@ def _seed_selection(
     with audit_context(additional_data=data):
         entries = _replace_target_entries(target, resolved)
         config.auto_seeded_at = timezone.now()
-        config.save(update_fields=["auto_seeded_at"])
+        config.qualified_team_ids = list(pre_ticked)
+        config.save(update_fields=["auto_seeded_at", "qualified_team_ids"])
     logger.info(
         "Auto-seed (host selection): target=%s source=%s selected=%d actor=%s",
         target.pk,

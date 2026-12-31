@@ -4,7 +4,8 @@ calendar item in the way, and a knockout match without its teams.
 ``soccer.todo`` calls this where a league's stage items are built. Each check reads the one list of
 matches it loaded (``problems.matches_to_play``). Many of a kind are one line with a number. A line
 is dismissed under one key per problem (``TodoItem.covers``), so it stays away when some of them
-are solved and comes back with a new one.
+are solved and comes back with a new one. The same problem, solved and then there again, stays
+dismissed.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ class MatchProblems:
 
     #: ``(match, referees it has, referees it needs)`` of the matches that start next.
     short_of_referees: list = field(default_factory=list)
+    #: Every league of the tournament, for a link that shows only one of them.
+    league_pks: list = field(default_factory=list)
     referee_overlaps: list = field(default_factory=list)
     #: ``{referee id: name}`` of the referees in ``referee_overlaps``.
     referee_names: dict = field(default_factory=dict)
@@ -49,8 +52,10 @@ def load(tournament, matches, *, now, tz) -> MatchProblems:
     ahead = [m for m in matches if m.scheduled_start and problems.end_of(m) > now]
     overlaps = problems.referee_clashes(ahead)
     referees = {pk for problem in overlaps for pk in problem.referee_ids}
+    short = _short_of_referees(ahead, now, tz)
     return MatchProblems(
-        short_of_referees=_short_of_referees(ahead, now, tz),
+        short_of_referees=short,
+        league_pks=list(tournament.leagues.values_list("pk", flat=True)) if short else [],
         referee_overlaps=overlaps,
         referee_names={
             referee.pk: str(referee)
@@ -80,7 +85,7 @@ def _short_of_referees(matches, now, tz) -> list[tuple[Match, int, int]]:
 
 def items(league, ctx, found: MatchProblems) -> list:
     return [
-        *_referee_items(league, ctx, found.short_of_referees),
+        *_referee_items(league, ctx, found.short_of_referees, found.league_pks),
         *_overlap_items(league, ctx, found),
         *_calendar_items(league, ctx, found.item_overlaps),
         *_unfilled_items(league, ctx, found.unfilled),
@@ -154,12 +159,12 @@ def _on(moment: datetime.datetime, tz) -> str:
 # --- The four kinds ----------------------------------------------------------------------
 
 
-def _referee_items(league, ctx, rows) -> list:
+def _referee_items(league, ctx, rows, league_pks) -> list:
     """One line for each day, so a tournament that assigns referees at the field dismisses it
     once a day."""
     out = []
     today = ctx.now.astimezone(ctx.tz).date()
-    others = ",".join(f"l:{other.pk}" for other in ctx.leagues if other.pk != league.pk)
+    others = ",".join(f"l:{pk}" for pk in league_pks if pk != league.pk)
     by_day = _by(rows, league, lambda m: m.scheduled_start.astimezone(ctx.tz).date())
     for day, group in by_day.items():
         first, assigned, required = group[0]
@@ -219,10 +224,8 @@ def _overlap_items(league, ctx, found) -> list:
             )
             url = _url(ctx, "soccer:match_edit", match=first.match)
         else:
-            title = (
-                f"{len({p.match.pk for _, p in group})} matches of {league.abbrev} {stage.name} "
-                "share a referee with another match at the same time"
-            )
+            matches = {m.pk for _, p in group for m in (p.other, p.match)}
+            title = f"{len(matches)} overlapping matches share a referee ({stage.name})"
             hint = f"{names}. Assign somebody else to one of the matches, or move it."
             url = _problems_url(ctx, stage)
         out.append(
