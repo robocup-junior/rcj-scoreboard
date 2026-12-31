@@ -8,11 +8,19 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 from django.views.generic.edit import FormView
 
-from regional import founding, institutions
+from regional import founding, institutions, notices
 from regional.forms.founding import profile_values
 from regional.forms.teams import TeamForm
 from regional.models import StandInTeam
 from regional.views.base import OpenRegionMixin
+
+
+def with_confirm(teams, user) -> list:
+    """The teams for a page, each saying whether ``user`` ``may_confirm`` it."""
+    teams = list(teams)
+    for team in teams:
+        team.may_confirm = institutions.may_confirm_team(team, user)
+    return teams
 
 
 class TeamAddView(OpenRegionMixin, FormView):
@@ -35,8 +43,8 @@ class TeamAddView(OpenRegionMixin, FormView):
             team.save()
             if self.standing.member is None:
                 founding.ensure_member(self.region, user, profile_values(form.cleaned_data))
-            founding.tell(
-                [team.institution.account],
+            notices.tell(
+                institutions.admins_of(team.institution),
                 f"{team.name} was registered as a team of {team.institution.name}. Confirm it "
                 f"on the page of {self.region.name}.",
                 by=user,

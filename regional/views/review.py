@@ -6,11 +6,13 @@ from django.shortcuts import redirect
 from django.views.generic.edit import FormView
 
 from core.concurrency import Stale, check_token, token_for
-from regional import access, founding
+from regional import access, founding, institutions
 from regional.forms.founding import ReviewForm
 from regional.models import Member, Region
 from regional.views.base import RegionMixin, with_tokens
 from regional.views.founding import answers
+from regional.views.institutions import with_admins
+from regional.views.teams import with_confirm
 
 
 class ReviewView(RegionMixin, FormView):
@@ -34,9 +36,16 @@ class ReviewView(RegionMixin, FormView):
             answers=answers(region),
             people=region.members.exclude(founder=Member.Founder.NO).select_related("user"),
             institutions=with_tokens(
-                region.institutions.select_related("account", "letter_signed_by")
+                with_admins(
+                    institutions.with_admins(
+                        region.institutions.select_related("letter_signed_by")
+                    ),
+                    self.request.user,
+                )
             ),
-            teams=region.teams.select_related("institution", "mentor"),
+            teams=with_confirm(
+                region.teams.select_related("institution", "mentor"), self.request.user
+            ),
             missing=region.missing_for_admission(),
             **kwargs,
         )

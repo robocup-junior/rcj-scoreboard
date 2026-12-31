@@ -14,7 +14,7 @@ from django.views.generic.edit import FormView
 
 from core.concurrency import Stale, check_token, token_for
 from core.storage import delete_storage_file_on_commit
-from regional import access, founding, institutions
+from regional import access, founding, institutions, notices
 from regional.forms.founding import profile_values
 from regional.forms.institutions import SCAN_TYPES, InstitutionForm, LetterForm, ScanForm
 from regional.models import Institution
@@ -41,7 +41,7 @@ class InstitutionAddView(OpenRegionMixin, FormView):
             institution.save()
             if self.standing.member is None:
                 founding.ensure_member(self.region, user, profile_values(form.cleaned_data))
-            founding.tell(
+            notices.tell(
                 founding.founder_users(self.region),
                 f"{institution.name} was registered in {self.region.name}.",
                 by=user,
@@ -52,6 +52,16 @@ class InstitutionAddView(OpenRegionMixin, FormView):
             "it from the region's page.",
         )
         return redirect("regional:institution_letter", slug=self.region.slug, pk=institution.pk)
+
+
+def with_admins(rows, user) -> list:
+    """The institutions for a page: each with its ``admins`` and whether ``user`` ``acts`` for
+    it."""
+    rows = list(rows)
+    for row in rows:
+        row.admins = institutions.admins_of(row)
+        row.acts = institutions.acts_for(row, user)
+    return rows
 
 
 class LetterSignView(AtomicPostMixin, FormView):
@@ -67,8 +77,9 @@ class LetterSignView(AtomicPostMixin, FormView):
             Institution.objects.select_related("region"),
             pk=kwargs["pk"],
             region__slug=kwargs["slug"],
-            account=request.user,
         )
+        if not institutions.acts_for(self.institution, request.user):
+            raise Http404
         return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
@@ -82,7 +93,7 @@ class LetterSignView(AtomicPostMixin, FormView):
     def form_valid(self, form):
         institution = form.save(commit=False)
         institutions.sign_letter(institution, self.request.user)
-        founding.tell(
+        notices.tell(
             founding.founder_users(institution.region),
             f"{institution.name} signed its letter of intent.",
             by=self.request.user,
@@ -133,7 +144,7 @@ class LetterScanView(_InstitutionMixin, View):
 
     def get(self, request, *args, **kwargs):
         institution = self.institution
-        allowed = self.standing.insider or institution.account_id == request.user.pk
+        allowed = self.standing.insider or institutions.acts_for(institution, request.user)
         if not allowed or not institution.letter_scan:
             raise Http404
         suffix = PurePath(institution.letter_scan.name).suffix.lower()

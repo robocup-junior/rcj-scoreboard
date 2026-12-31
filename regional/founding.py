@@ -1,4 +1,4 @@
-"""Founding a region: starting one, joining it, letters of intent, and the review decisions."""
+"""Founding a region: starting one, joining it, and the review decisions."""
 
 import datetime
 
@@ -8,7 +8,9 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core.models import PendingToast
+from regional import institutions
 from regional.models import Member, Region
+from regional.notices import tell
 
 #: First path parts of ``regional/urls.py`` that a region's address must not take.
 RESERVED_SLUGS = frozenset({"start", "ballot"})
@@ -69,7 +71,11 @@ def regions_of(user):
     if user.is_superuser:
         return Region.objects.all()
     founder = Q(members__user=user, members__founder=Member.Founder.YES)
-    part = Q(members__user=user) | Q(institutions__account=user) | Q(teams__mentor=user)
+    part = (
+        Q(members__user=user)
+        | Q(institutions__in=institutions.acted_for_by(user))
+        | Q(teams__mentor=user)
+    )
     return Region.objects.filter(
         Q(part) & ~Q(state=Region.State.DECLINED) | Q(founder, state=Region.State.DECLINED)
     ).distinct()
@@ -78,14 +84,6 @@ def regions_of(user):
 def founder_users(region: Region) -> list:
     members = region.members.filter(founder=Member.Founder.YES).select_related("user")
     return [member.user for member in members]
-
-
-def tell(users, text: str, level=PendingToast.Level.INFO, *, by=None) -> None:
-    """A toast each of ``users`` sees on their next page. ``by`` did the thing and is told
-    by the page that saved it, so gets no toast."""
-    PendingToast.objects.bulk_create(
-        PendingToast(recipient=user, level=level, text=text) for user in users if user != by
-    )
 
 
 @transaction.atomic

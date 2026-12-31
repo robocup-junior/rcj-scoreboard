@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import UserFactory
-from regional import board, electorate, founding, leagues
+from regional import board, electorate, leagues, notices
 from regional.ballot import lsag, service, tally
 from regional.bylaws import template
 from regional.models import Ballot, BylawsVersion, Election, KeyCopy, Seat
@@ -467,7 +467,7 @@ def test_an_election_is_called_for_a_seat_the_region_fills_by_vote(values, calle
 def test_whoever_did_it_is_not_told_about_it(user):
     other = UserFactory()
 
-    founding.tell([user, other], "Ada confirmed the team.", by=user)
+    notices.tell([user, other], "Ada confirmed the team.", by=user)
 
     assert not user.pending_toasts.exists()
     assert other.pending_toasts.get().text == "Ada confirmed the team."

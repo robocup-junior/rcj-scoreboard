@@ -1,4 +1,4 @@
-{# Stand-in teams. Expects ``teams``, ``region``, ``standing``; ``insider`` adds the mentor's address. #}
+{# Stand-in teams. Expects ``teams`` (each with ``may_confirm``) and ``region``; ``insider`` adds the mentor's address. #}
 <table class="table table-sm table-borderless" aria-label="Teams">
   <thead><tr><th scope="col">Team</th><th scope="col">League</th><th scope="col">Institution</th>{% if insider %}<th scope="col">Mentor</th>{% endif %}<th scope="col">Confirmed</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
   <tbody>
@@ -13,7 +13,7 @@
           {% else %}<span class="pill warn">Waiting for the institution</span>{% endif %}
         </td>
         <td class="text-end">
-          {% if not team.confirmed_at %}{% if team.institution.account_id == request.user.pk or standing.admin %}
+          {% if not team.confirmed_at %}{% if team.may_confirm %}
             <form method="post" action="{% url 'regional:team_confirm' region.slug team.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Confirm</button></form>
           {% endif %}{% endif %}
         </td>

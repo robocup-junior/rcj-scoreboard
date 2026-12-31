@@ -21,7 +21,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from regional.models import Institution, Member, Region, Seat, StandInTeam
+from regional import institutions
+from regional.models import Member, Region, Seat, StandInTeam
 
 PUBLIC = "public"
 PARTICIPANT = "participant"
@@ -85,7 +86,7 @@ def standing(region: Region, user) -> Standing:
         founder=bool(member and member.is_founder),
         chair=any(seat.role == Seat.Role.CHAIR for seat in seats),
         seated=bool(seats),
-        institution_account=Institution.objects.filter(region=region, account=user).exists(),
+        institution_account=institutions.institutions_of(region, user).exists(),
         mentor=StandInTeam.objects.filter(region=region, mentor=user).exists(),
     )
 

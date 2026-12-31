@@ -8,7 +8,7 @@ from django.views import View
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView
 
-from regional import access, board, founding
+from regional import access, board, founding, institutions
 from regional.forms.founding import ProfileForm, RegionForm, StartForm, profile_values
 from regional.models import Election, Member, Region
 from regional.views.base import (
@@ -18,6 +18,8 @@ from regional.views.base import (
     with_tokens,
     write_if_current,
 )
+from regional.views.institutions import with_admins
+from regional.views.teams import with_confirm
 
 
 def answers(region: Region) -> list[tuple[str, str]]:
@@ -94,7 +96,8 @@ class RegionView(RegionMixin, TemplateView):
             ctx["seats"] = board.current_seats(region)
             ctx["elections"] = region.elections.filter(state=Election.State.CLOSED)
             return ctx
-        institutions = region.institutions.select_related("account", "letter_signed_by")
+        own = institutions.institutions_of(region, user)
+        shown = institutions.with_admins(region.institutions.select_related("letter_signed_by"))
         teams = region.teams.select_related("institution", "mentor")
         if standing.insider:
             members = region.members.select_related("user")
@@ -106,11 +109,13 @@ class RegionView(RegionMixin, TemplateView):
             ctx["asked"] = with_tokens(members.filter(founder=Member.Founder.ASKED))
             ctx["answers"] = answers(region)
         else:
-            institutions = institutions.filter(account=user)
-            ctx["to_confirm"] = teams.filter(institution__account=user, confirmed_at__isnull=True)
+            shown = shown.filter(pk__in=own)
+            ctx["to_confirm"] = with_confirm(
+                teams.filter(institution__in=own, confirmed_at__isnull=True), user
+            )
             teams = teams.filter(mentor=user)
-        ctx["institutions"] = institutions
-        ctx["teams"] = teams
+        ctx["institutions"] = with_admins(shown, user)
+        ctx["teams"] = with_confirm(teams, user)
         ctx["elections"] = region.elections.all()
         return ctx
 
