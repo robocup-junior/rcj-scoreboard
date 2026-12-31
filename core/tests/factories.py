@@ -57,6 +57,29 @@ class OrganizerRequestFactory(factory.django.DjangoModelFactory):
     timezone = "Europe/Berlin"
 
 
+# Where the numbers of factory-made rows start that are unique under a parent (a league's order
+# in its tournament, a stage's order in its league, a match's sequence in its stage): above every
+# number a test or the site's own code gives one, so a test may set ``order=1`` beside a
+# factory-made row.
+FACTORY_NUMBER_START = 1_000_000
+
+
+def free_number(siblings, field, n):
+    """The factory's ``n``-th number for ``field``, or the next one free among ``siblings`` (the
+    parent's rows of the same kind, or None while the parent is not saved)."""
+    number = FACTORY_NUMBER_START + n
+    if siblings is None:
+        return number
+    taken = set(siblings.filter(**{f"{field}__gte": number}).values_list(field, flat=True))
+    while number in taken:
+        number += 1
+    return number
+
+
+def _saved(parent, siblings):
+    return getattr(parent, siblings) if parent.pk else None
+
+
 class LeagueFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.League"
@@ -68,7 +91,11 @@ class LeagueFactory(factory.django.DjangoModelFactory):
     points_win = 3
     points_draw = 1
     points_loss = 0
-    order = factory.Sequence(lambda n: n)
+    # The counter runs over all tournaments of a test session, so a low start would meet a
+    # test's own ``order=1`` in whichever test the counter happens to pass that number.
+    order = factory.LazyAttributeSequence(
+        lambda o, n: free_number(_saved(o.tournament, "leagues"), "order", n)
+    )
 
 
 class StageFactory(factory.django.DjangoModelFactory):
@@ -77,8 +104,9 @@ class StageFactory(factory.django.DjangoModelFactory):
 
     league = factory.SubFactory(LeagueFactory)
     name = factory.Sequence(lambda n: f"Stage {n}")
-    # From 1000 on, so that it never meets an order a test sets by hand (1, 2, …).
-    order = factory.Sequence(lambda n: 1000 + n)
+    order = factory.LazyAttributeSequence(
+        lambda o, n: free_number(_saved(o.league, "stages"), "order", n)
+    )
     league_app = "soccer"
     stage_type = "round_robin"
 
