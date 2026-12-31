@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="{% static 'css/live_section.css' %}">
 {% page_tabs tabs label="Live" %}
 {% include "soccer/live/_days.html" with all_days=True %}
-<p class="text-muted">The share of the playing time in which updates came. Breaks, and the time before the start and after full time, do not count.</p>
+<p class="text-muted">How much of each match had updates. Breaks, and the time before the start and after full time, do not count.</p>
 {% card title="Fields" %}
   {% if fields %}{% include "soccer/live/_shares.html" with rows=fields %}{% else %}{% card_empty "No match was reported live yet." %}{% endif %}
 {% endcard %}
