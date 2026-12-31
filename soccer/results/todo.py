@@ -10,8 +10,27 @@ from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
+from core.setup.todo_rules import RESULTS, TodoKind
 from soccer.models import Match
 from soccer.services.live_timeline import clock, goal_text
+
+KINDS = (
+    TodoKind(
+        "live_mismatch",
+        "The live score ends on another result",
+        RESULTS,
+        help="As soon as the result is saved.",
+    ),
+    TodoKind(
+        "late_goal",
+        "A goal of a replaced phone arrived late",
+        RESULTS,
+        help="As soon as it arrives.",
+    ),
+    TodoKind(
+        "double_goal", "Two goals within seconds", RESULTS, help="As soon as the match is over."
+    ),
+)
 
 
 def live_mismatch_items(league, ctx, matches) -> list:

@@ -19,7 +19,7 @@ from django.urls import reverse
 from core.models import League
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES, TodoContext, TodoItem
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import INSPECTION, TodoKind
 from core.web.saved_filters import ONCE_PARAM
 from inspection.models import InspectionPoint, LeagueInspection
 from inspection.rules import NEED_TEXT, Need, worst_status
@@ -30,6 +30,12 @@ DUE, BLOCKED, TODAY = "inspection_due", "inspection_blocked", "inspection_today"
 
 #: The to-dos of this module with settings (``core.setup.todo_rules``).
 KINDS: tuple[TodoKind, ...] = (
+    TodoKind(
+        DUE,
+        "Robots need an inspection before they play",
+        INSPECTION,
+        due="the next match or run",
+    ),
     TodoKind(
         BLOCKED,
         "A robot failed the inspection or has open conditions, and its team plays soon",

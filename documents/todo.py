@@ -26,7 +26,7 @@ from core.models import League
 from core.roles import Cap
 from core.rule_graph import model as graph_model
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
-from core.setup.todo_rules import TodoKind
+from core.setup.todo_rules import DOCUMENTS, TodoKind
 from documents.models import Document, ReviewBlock, Reviewer
 
 UNREVIEWED = "unreviewed_handin"
@@ -39,6 +39,11 @@ PART_NOT_COUNTED = "part_not_counted"
 
 #: The to-dos of this module with settings (``core.setup.todo_rules``).
 KINDS: tuple[TodoKind, ...] = (
+    TodoKind("item_deadline", "A document has no deadline", DOCUMENTS, due="the first day"),
+    TodoKind("item_rubric", "A document has no rubric", DOCUMENTS, due="the first day"),
+    TodoKind(
+        "item_reviewers", "Documents to review but no reviewers", DOCUMENTS, due="the first day"
+    ),
     TodoKind(UNREVIEWED, "A hand-in has no reviewer"),
     TodoKind(
         CONFLICT_GAP,

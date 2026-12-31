@@ -30,7 +30,7 @@ from core.models import League, Team, tournament_tz
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
-from core.setup.todo_rules import TodoKind, TodoRules
+from core.setup.todo_rules import INTERVIEWS, TodoKind, TodoRules
 from core.team_events.models import TeamEvent
 from core.team_events.overlaps import event_warnings, summarise
 from core.team_events.service import (
@@ -56,6 +56,13 @@ SCORE_MISSING = "interview_score_missing"
 #: The to-dos of this module with settings (``core.setup.todo_rules``). The conflict and the
 #: reopen to-dos share their kinds with the documents (``documents.todo.KINDS``).
 KINDS: tuple[TodoKind, ...] = (
+    TodoKind(
+        "interview_interviewers", "No interviewers for a sport", INTERVIEWS, due="the first day"
+    ),
+    TodoKind("interview_rubric", "An interview has no rubric", INTERVIEWS, due="the first day"),
+    TodoKind(
+        "interview_assign", "Interviews have too few interviewers", INTERVIEWS, due="the first day"
+    ),
     TodoKind(NO_TIME, "Teams have no time for their interview"),
     TodoKind(NAMES_STALE, "The calendar names people who no longer interview the team"),
     TodoKind(OVERLAP, "An interview overlaps a run or another duty"),
