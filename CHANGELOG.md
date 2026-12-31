@@ -11,6 +11,8 @@
 - **Match page** With JavaScript switched off, the red warning in the Teams card is shown before you press Change teams.
 - **Fixtures** On Generate round of a Swiss stage with an odd number of teams, the sentence about the bye names the team in the bye row, also after you gave the bye to another team.
 - **Teams** Create team now says which team was created.
+- **Schedule automatically** When no field lists the stage's league under "Leagues that play here", the page says so and links a field where you can pick the league. It used to say that field hours were missing.
+- **Standings** After "Publish final ranking", the message says that everyone who can see the tournament sees the ranking, and that visitors do not while the tournament is private. It used to say "now public".
 
 ## 2026-12-30
 
