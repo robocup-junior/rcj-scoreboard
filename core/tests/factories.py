@@ -77,7 +77,8 @@ class StageFactory(factory.django.DjangoModelFactory):
 
     league = factory.SubFactory(LeagueFactory)
     name = factory.Sequence(lambda n: f"Stage {n}")
-    order = factory.Sequence(lambda n: n)
+    # From 1000 on, so that it never meets an order a test sets by hand (1, 2, …).
+    order = factory.Sequence(lambda n: 1000 + n)
     league_app = "soccer"
     stage_type = "round_robin"
 
