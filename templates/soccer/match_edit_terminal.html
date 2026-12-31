@@ -25,6 +25,8 @@
       {% include "soccer/_match_edit_result_rows.html" %}
   </table>
 
+  {% if kept_results %}{% include "soccer/_kept_results.html" %}{% endif %}
+
   <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Back to dashboard</a>
 </div>
 {% endblock %}

@@ -353,6 +353,7 @@ LOCKED = frozenset(
         "soccer:referee_plan_apply",
         "soccer:match_result_json",
         "soccer:match_note_review",
+        "soccer:match_kept_result",
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",
         "soccer:advance_confirm",
