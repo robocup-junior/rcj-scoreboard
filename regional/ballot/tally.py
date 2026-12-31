@@ -6,6 +6,9 @@ A voter who lost a key gets a second one. If ballots came in while the first key
 the roll, nobody can rule out that the first key voted too, so each such reissue may have added
 one ballot. A result is *valid* only if it stays the same with that many ballots taken away
 from the winning side; otherwise the vote is run again.
+
+An open vote has no keys, so nothing in it is in doubt. What it can have instead is the chair's
+casting vote: where the bylaws give the chair one, the chair's own vote decides a tie.
 """
 
 SIMPLE = "simple"
@@ -24,14 +27,17 @@ def contestable_reissues(reissues: list[tuple[int, int]], ballot_positions: list
     )
 
 
-def plurality(counts: dict[int, int], contestable: int) -> dict:
-    """The option with the most ballots wins; a tie for first decides nothing."""
+def plurality(counts: dict[int, int], contestable: int, casting: int | None = None) -> dict:
+    """The option with the most ballots wins; a tie for first decides nothing, unless
+    ``casting`` (the option the chair's casting vote names) is one of the tied."""
     ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
     if not ranked or ranked[0][1] == 0:
         return _result(False, False, None, "No ballots were cast.")
     top = ranked[0][1]
     second = ranked[1][1] if len(ranked) > 1 else 0
     if top == second:
+        if counts.get(casting) == top:
+            return {**_result(True, True, casting, ""), "casting": True}
         return _result(False, False, None, f"A tie at {top} for first place.")
     if top - second <= contestable:
         return _result(
@@ -51,10 +57,18 @@ def passes(yes: int, no: int, majority: str) -> bool:
     return yes > no
 
 
-def motion(yes: int, no: int, contestable: int, majority: str = SIMPLE) -> dict:
-    """Whether a motion passed, and whether that would hold without the contestable ballots."""
+def motion(
+    yes: int, no: int, contestable: int, majority: str = SIMPLE, casting_yes: bool = False
+) -> dict:
+    """Whether a motion passed, and whether that would hold without the contestable ballots.
+
+    A simple majority that is tied goes the way of the chair's casting vote: with
+    ``casting_yes`` it passes. Without one a tie is not more Yes than No, so it fails.
+    """
     if yes + no == 0:
         return {**_result(False, False, None, "No Yes or No ballots were cast."), "passed": False}
+    if casting_yes and yes == no and majority == SIMPLE:
+        return {**_result(True, True, None, ""), "passed": True, "casting": True}
     passed = passes(yes, no, majority)
     if passed:
         valid = passes(max(yes - contestable, 0), no, majority)

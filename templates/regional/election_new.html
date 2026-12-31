@@ -1,40 +1,72 @@
 {% extends "base.html" %}
+{% load static %}
 
-{% block title %}Call a vote · {{ region.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}Call votes · {{ region.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "regional/_founding_crumbs.html" with page="Call a vote" %}
+  {% include "regional/_founding_crumbs.html" with page="Call votes" %}
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
     <div class="eyebrow">{{ region.name }} · regional committee</div>
-    <h1>Call a vote</h1>
+    <h1>Call votes</h1>
     <div class="sub">
-      A vote is announced first, so that candidates can come forward and voters can enter their
-      keys. You open the voting when you are ready, and you close it to count. Terms come from
-      the bylaws in force.
+      A vote is announced first, so that candidates can come forward. You open the voting when
+      you are ready, and you close it to count. Tick several votes to announce them together:
+      each keeps its own candidates, voters and count.
     </div>
   </div>
 </div>
 
-<div class="page" style="max-width:720px">
-  <form method="post" novalidate>
+<div class="page">
+  <form method="post" novalidate data-call-votes>
     {% csrf_token %}
 
     {% if form.non_field_errors %}
       <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
     {% endif %}
+    {% if form.votes.errors %}
+      <div class="alert alert-danger" role="alert">{{ form.votes.errors }}</div>
+    {% endif %}
 
-    {% for field in form %}
-      {% include "tournament/_form_field.html" with field=field %}
-    {% endfor %}
-
-    <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Announce</button>
-      <a href="{% url 'regional:region' region.slug %}" class="btn btn-outline-secondary">Cancel</a>
+    <div class="panel">
+      <table class="table table-sm table-borderless" aria-label="Votes that can be called">
+        <thead><tr><th scope="col"><span class="visually-hidden">Call</span></th><th scope="col">What is voted on</th><th scope="col">Who votes</th><th scope="col">Ballot</th></tr></thead>
+        <tbody>
+          {% for row in form.rows %}
+            <tr>
+              <td><input class="form-check-input" type="checkbox" name="votes" value="{{ row.value }}" id="vote-{{ forloop.counter }}"{% if row.value in form.votes.value %} checked{% endif %}{% if row.blocked %} disabled{% endif %}></td>
+              <td>
+                <label for="vote-{{ forloop.counter }}">{{ row.label }}</label>
+                {% if row.running %}
+                  <div class="small muted"><a href="{% url 'regional:election' region.slug row.running.pk %}">This vote is under way.</a></div>
+                {% elif row.blocked %}
+                  <div class="small muted">{{ row.blocked }}</div>
+                {% endif %}
+                {% if row.value == "motion" %}
+                  <div class="mt-2" style="max-width:720px">
+                    {% include "tournament/_form_field.html" with field=form.title %}
+                    {% include "tournament/_form_field.html" with field=form.text %}
+                  </div>
+                {% endif %}
+              </td>
+              <td>{{ row.who }}</td>
+              <td><span class="pill {% if row.is_secret %}ok{% else %}accent{% endif %}">{% if row.is_secret %}Secret{% else %}Open{% endif %}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="panel-body">
+        <p class="small muted">{{ how_cast }} A change of the bylaws is called from <a href="{% url 'regional:bylaws' region.slug %}">the bylaws page</a>.</p>
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-primary" data-announce>Announce</button>
+          <a href="{% url 'regional:region' region.slug %}" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+      </div>
     </div>
   </form>
 </div>
+<script src="{% static 'js/regional_call_votes.js' %}" defer></script>
 {% endblock %}

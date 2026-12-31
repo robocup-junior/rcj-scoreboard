@@ -13,6 +13,7 @@ from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from interviews.score_views import _ScoreMixin
 from regional.views.base import OpenRegionMixin, RegionMixin
+from regional.views.elections import ElectionPageMixin
 from soccer.views.match_edit import MatchEditAccessMixin
 
 
@@ -43,6 +44,7 @@ GATES = (
     RolesPageGate,
     CventCasesGate,
     BedConfirmersGate,
+    ElectionPageMixin,
     RegionMixin,
     OpenRegionMixin,
     mixins.CapabilityRequiredMixin,
@@ -563,13 +565,17 @@ EXPECTED_GATES = {
         "regional:region",
         "regional:committee",
         "regional:bylaws",
-        "regional:election",
         "regional:member_picture",
     },
+    # A vote's own page: the public rule signed out; signed in, every region not declined,
+    # because anybody with an account may endorse a candidate. The view then shows people
+    # outside the region closed votes and elections of people only.
+    "ElectionPageMixin": {"regional:election"},
     "RegionMixin(participant)": {
         "regional:contact_public",
         "regional:institution_scan",
         "regional:election_stand",
+        "regional:election_vote",
         "regional:election_key",
         "regional:election_key_register",
         "regional:election_key_copy",
@@ -591,6 +597,7 @@ EXPECTED_GATES = {
         "regional:join",
         "regional:institution_add",
         "regional:team_add",
+        "regional:election_endorse",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",

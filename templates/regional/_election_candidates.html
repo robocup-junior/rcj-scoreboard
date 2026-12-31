@@ -1,0 +1,59 @@
+{# The candidates of an election with their endorsements; expects ``options`` (each with ``endorsers``, ``endorsed_by_me``, ``is_mine``), ``can_endorse`` and ``show_pictures``. #}
+<div class="panel" id="candidates">
+  <div class="panel-head">
+    <div class="panel-title">Candidates <span class="muted">· {{ options|length }}</span></div>
+    <span class="muted">In the order in which they came forward</span>
+  </div>
+  {% if options %}
+    <table class="table table-sm table-borderless" aria-label="Candidates">
+      <thead><tr><th scope="col">Candidate</th><th scope="col">Why they stand, in this election</th><th scope="col">Endorsements, highest rank first</th></tr></thead>
+      <tbody>
+        {% for option in options %}
+          <tr>
+            <td>
+              <div class="d-flex gap-2 align-items-start">
+                {% if show_pictures and option.member.picture %}
+                  <img src="{% url 'regional:member_picture' region.slug option.member.pk %}" alt="" width="44" height="44" style="border-radius:50%;object-fit:cover;flex:none">
+                {% endif %}
+                <div>
+                  <div class="fw-semibold">{{ option.label }}</div>
+                  <div class="muted">{{ option.member.affiliation }}</div>
+                  {% if option.member.bio %}<div class="small">{{ option.member.bio|linebreaksbr }}</div>{% endif %}
+                </div>
+              </div>
+            </td>
+            <td>{% if option.statement %}{{ option.statement|linebreaksbr }}{% else %}<span class="muted">No statement</span>{% endif %}</td>
+            <td>
+              {% if option.endorsers %}
+                Endorsed by {{ option.endorsers|length }}
+                <ul class="small mb-1 ps-3">
+                  {% for endorser in option.endorsers %}
+                    <li{% if endorser.user_id == request.user.pk %} class="fw-semibold"{% endif %}>{{ endorser.name }}{% if endorser.group_name %}, {{ endorser.group_name }}{% endif %}</li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <div class="muted">Nobody yet</div>
+              {% endif %}
+              {% if can_endorse and not option.is_mine %}
+                <form method="post" action="{% url 'regional:election_endorse' region.slug election.pk %}">
+                  {% csrf_token %}<input type="hidden" name="option" value="{{ option.pk }}">
+                  {% if option.endorsed_by_me %}
+                    <button type="submit" name="take_back" value="1" class="btn btn-sm btn-outline-secondary" aria-label="Take back your endorsement of {{ option.label }}">Take back</button>
+                  {% else %}
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="Endorse {{ option.label }}">Endorse</button>
+                  {% endif %}
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="panel-body small muted">
+      An endorsement is public and carries your name. Anybody with an account can endorse a candidate.
+      {% if not election.is_closed %}You can take yours back until the vote closes.{% endif %}
+    </div>
+  {% else %}
+    <div class="panel-empty">Nobody stands yet.</div>
+  {% endif %}
+</div>

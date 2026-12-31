@@ -1,0 +1,49 @@
+{# An open vote once voting has opened: the viewer's own votes to cast, and who voted how. Expects ``open_votes`` (the fixed voters, each with ``vote``) and ``my_open_votes`` (the viewer's, each with ``choices``). #}
+{% if my_open_votes and election.is_open %}
+  <div class="panel" id="your-vote">
+    <div class="panel-head"><div class="panel-title">Your vote{{ my_open_votes|length|pluralize }}</div></div>
+    {% for voter in my_open_votes %}
+      <div class="panel-body">
+        {% if voter.team %}<div class="fw-semibold">{{ voter.name }}</div>{% endif %}
+        {% if voter.vote %}
+          <p class="mb-0">You voted {{ voter.vote.option.label }} on {{ voter.vote.cast_at|date:"j F Y, H:i" }} UTC. It cannot be changed.</p>
+        {% else %}
+          <p>Your vote is shown to everybody who can see this page, with your name, and it is written to the log.</p>
+          <form method="post" action="{% url 'regional:election_vote' region.slug election.pk %}" class="d-flex gap-2 flex-wrap">
+            {% csrf_token %}<input type="hidden" name="slot" value="{{ voter.slot }}">
+            {% for option in voter.choices %}
+              <button type="submit" name="option" value="{{ option.pk }}" class="btn {% if forloop.first and election.kind == 'motion' %}btn-primary{% else %}btn-outline-secondary{% endif %}" data-confirm-button="Vote {{ option.label }} on “{{ election.title }}”? Your vote is shown with your name and cannot be changed." data-confirm-label="Vote {{ option.label }}">{{ option.label }}…</button>
+            {% endfor %}
+          </form>
+          {% if election.kind != "motion" %}<div class="form-text">The candidates are in a new random order for each voter.</div>{% endif %}
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<div class="panel" id="votes">
+  <div class="panel-head">
+    <div class="panel-title">Votes <span class="muted">· {{ open_votes|length }}</span></div>
+    <span class="muted">Fixed list of voters: {% if election.kind == "league_rep" %}the confirmed teams{% else %}the board{% endif %} when voting opened</span>
+  </div>
+  <table class="table table-sm table-borderless" aria-label="Votes">
+    <thead><tr><th scope="col">{% if election.kind == "league_rep" %}Team{% else %}Board member{% endif %}</th><th scope="col">Vote</th><th scope="col">When</th></tr></thead>
+    <tbody>
+      {% for voter in open_votes %}
+        <tr>
+          <td>{{ voter.name }}</td>
+          <td>{% if voter.vote %}{{ voter.vote.option.label }}{% elif election.is_closed %}<span class="muted">Did not vote</span>{% else %}<span class="muted">Not yet</span>{% endif %}</td>
+          <td>{% if voter.vote %}{{ voter.vote.cast_at|date:"j F Y, H:i" }} UTC{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="panel-body small muted">
+    The list of voters does not change while the vote is open.
+    {% if election.kind != "league_rep" %}
+      A board member whose seat ends during the vote still votes, and a member whose seat starts during it does not.
+      If an open vote ends in a tie and the bylaws give the chair a casting vote, the chair's vote decides.
+    {% endif %}
+  </div>
+</div>

@@ -1,5 +1,38 @@
-{# The roll of keys with the name of each vote; expects ``roll``, ``without_key``, ``min_ring`` and ``election``. Only for people who take part in the region. #}
-<div class="panel" id="roll">
+{# The voters fixed at opening (``voter_rows``, once voting has opened) and the roll of keys with the name of each vote; expects ``roll``, ``without_key``, ``min_ring`` and ``election``. Only for people who take part in the region. The page's script fetches this part alone and puts it in place of the element with the id "roll". #}
+<div id="roll">
+{% if voter_rows %}
+  <div class="panel" id="voters">
+    <div class="panel-head">
+      <div class="panel-title">Voters <span class="muted">· {{ voter_rows|length }}</span></div>
+      <span class="muted">Fixed when voting opened</span>
+    </div>
+    <table class="table table-sm table-borderless" aria-label="Voters">
+      <thead><tr><th scope="col">Vote</th><th scope="col">Cast by</th><th scope="col">Key on the roll</th></tr></thead>
+      <tbody>
+        {% for row in voter_rows %}
+          <tr>
+            <td>{{ row.voter.name }}</td>
+            <td>{{ row.cast_by }}</td>
+            <td>
+              {% if row.entry and row.entry.late %}
+                Position {{ row.entry.seq }}, {{ row.entry.created_at|date:"j F Y, H:i" }} UTC <span class="pill warn">after opening</span>
+              {% elif row.entry %}
+                Position {{ row.entry.seq }}, before opening
+              {% else %}
+                <span class="muted">No key yet</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="panel-body small muted">
+      The list of voters does not change while the vote is open: {% if election.kind == "league_rep" %}a team that is confirmed later does not vote in this election{% else %}a board member whose seat ends during the vote still votes, and a member whose seat starts during it does not{% endif %}.
+      The roll is the public list of the keys that the voters' browsers made for this election, and a voter can still enter a key on it while the vote is open.
+    </div>
+  </div>
+{% endif %}
+<div class="panel">
   <div class="panel-head">
     <div class="panel-title">Roll of keys <span class="muted">· {{ roll|length }}</span></div>
   </div>
@@ -20,10 +53,15 @@
             <td class="mono">{{ entry.seq }}</td>
             <td>{{ entry.voter_name }}</td>
             <td class="mono" title="{{ entry.public_key }}">{{ entry.public_key|slice:":16" }}…</td>
-            <td>{{ entry.created_at|date:"j M Y, H:i" }} UTC</td>
+            <td>{{ entry.created_at|date:"j F Y, H:i" }} UTC</td>
             <td>
               {% if entry.reissued %}<span class="pill warn">Second key</span>{% endif %}
-              {% if entry.revoked_seq %}<span class="pill mute">Replaced at position {{ entry.revoked_seq }}</span>{% endif %}
+              {% if entry.late %}<span class="pill warn">After opening</span>{% endif %}
+              {% if entry.never_counted %}
+                <span class="pill mute">No vote when voting opened</span>
+              {% elif entry.revoked_seq %}
+                <span class="pill mute">Replaced at position {{ entry.revoked_seq }}</span>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}
@@ -32,10 +70,11 @@
   {% else %}
     <div class="panel-empty">No key has been entered yet.</div>
   {% endif %}
-  {% if without_key and not election.is_closed %}
+  {% if without_key and election.state == "announced" %}
     <div class="panel-body">
       <span class="muted">No key yet:</span> {{ without_key|join:", " }}.
       A vote gets its key when the person who casts it first opens this page.
     </div>
   {% endif %}
+</div>
 </div>

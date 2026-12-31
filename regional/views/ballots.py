@@ -7,6 +7,8 @@ request carries nothing that names the voter either.
 
 Until an election is closed the ballots stay in the box: the only question answered is whether
 a ballot with a given tag is in it, which a voter's own key can ask and nobody else can.
+
+An open vote has no roll and no ballot box, so it is not found at any of the three.
 """
 
 import re
@@ -24,7 +26,9 @@ _TAG = re.compile(r"[0-9a-f]{64}")
 
 
 def _election(uid) -> Election:
-    return get_object_or_404(Election.objects.select_related("region"), uid=uid)
+    return get_object_or_404(
+        Election.objects.select_related("region"), uid=uid, ballot=Election.Mode.SECRET
+    )
 
 
 @require_GET

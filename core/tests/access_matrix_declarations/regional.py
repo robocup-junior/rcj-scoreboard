@@ -45,6 +45,8 @@ GLOBAL = {
     "regional:bylaws_propose": G_REGION_PEOPLE,
     "regional:election_new": G_REGION_PEOPLE,
     "regional:election_stand": G_REGION_PEOPLE,
+    "regional:election_endorse": G_REGION_PEOPLE,  # anybody with an account, in a region
+    "regional:election_vote": G_REGION_PEOPLE,  # an open vote, cast by its fixed voters
     "regional:election_open": G_REGION_PEOPLE,
     "regional:election_close": G_REGION_PEOPLE,
     "regional:election_key": G_REGION_PEOPLE,

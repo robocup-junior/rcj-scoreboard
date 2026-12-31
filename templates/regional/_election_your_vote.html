@@ -1,0 +1,55 @@
+{# The viewer's own votes in a secret ballot: the key in this browser and the ballot. Expects ``page_data`` (its ``votes`` each with ``choices`` in this voter's own random order), ``small``, ``voters``. #}
+{% load picklist_tags %}
+{% if page_data.votes and not election.is_closed %}
+  <div class="panel" id="your-vote">
+    <div class="panel-head">
+      <div class="panel-title">Your vote{{ page_data.votes|length|pluralize }}</div>
+      <a href="{% url 'regional:election_key' region.slug election.pk %}">Manage your key</a>
+    </div>
+    <div class="panel-body">
+      <p>
+        Your ballot is secret. This browser holds a key made for this election alone; with it the
+        ballot proves that it comes from somebody on the roll below, without showing from whom.
+        The ballot is sent without your sign-in, and nothing is stored with it that names you.
+      </p>
+      <p class="mb-0">
+        The key lives in this browser's storage for this site. Clearing the site's data removes it.
+        To vote from another device, or to be safe, keep a copy under “Manage your key”.
+      </p>
+      {% if election.state == "announced" %}
+        <p class="mt-2 mb-0">
+          Enter your key before voting opens: opening this page does it. A key that comes later
+          is still taken, but it can make your ballot easier to trace.
+        </p>
+      {% endif %}
+      {% if small %}
+        <p class="mt-2 mb-0"><span class="pill warn">Small vote</span> With {{ voters }} vote{{ voters|pluralize }}, the counts alone can show how somebody voted.</p>
+      {% endif %}
+    </div>
+    {% for vote in page_data.votes %}
+      <div class="panel-body" data-vote="{{ vote.slot }}">
+        <div class="fw-semibold">{{ vote.name }}</div>
+        <p data-vote-status role="status">Checking the key in this browser…</p>
+        {% if election.is_open %}
+          <div class="alert alert-danger" data-vote-late hidden>
+            <strong>Your ballot may be traced.</strong>
+            A ballot shows how many keys were on the roll when it was cast.
+            <span data-vote-late-text></span>
+            If you are the only one who votes from now on, anybody who counts the ballots again can see which ballot is yours.
+          </div>
+          <form data-vote-form hidden style="max-width:720px">
+            {% with name="option-"|add:vote.slot %}
+              {% picklist name vote.choices single=True label="Your choice" id=name %}
+            {% endwith %}
+            {% if election.kind != "motion" %}<div class="form-text">The candidates are in a new random order for each voter.</div>{% endif %}
+            <div class="d-flex gap-2 mt-3">
+              <button type="submit" class="btn btn-primary" data-cast-label>Cast ballot…</button>
+              <a class="btn btn-outline-secondary" href="{% url 'regional:region' region.slug %}" data-vote-later hidden>Not now</a>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+    {% endfor %}
+    <noscript><div class="panel-body">Voting needs JavaScript: the ballot is signed in your browser.</div></noscript>
+  </div>
+{% endif %}

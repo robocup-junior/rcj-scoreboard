@@ -81,7 +81,12 @@
       if (answer.ok || answer.body.code === "has_key") {
         vote.key = answer.body.key;
         vote.seq = answer.body.seq;
-        if (answer.ok) vote.copy = false;
+        if (answer.ok) {
+          vote.copy = false;
+          // Entered after voting opened: the voter is warned before casting (showVote).
+          vote.late = answer.body.late === true;
+          vote.earlier = answer.body.earlier || 0;
+        }
       }
       return answer;
     }
@@ -158,6 +163,21 @@
       return { done: false, message: "The ballot was sent, but the box does not show it. Reload the page to check." };
     }
 
+    // A key that came after voting opened: the ballots cast before it cannot be this voter's,
+    // so the fewer vote from now on, the easier this ballot is to pick out. Say so first.
+    function warnLate(box, vote, form) {
+      const warning = box.querySelector("[data-vote-late]");
+      if (!warning || !vote.late || !vote.earlier) return;
+      warning.querySelector("[data-vote-late-text]").textContent =
+        (vote.earlier === 1 ? "1 ballot was" : vote.earlier + " ballots were") +
+        " cast before your key was on the roll, so " +
+        (vote.earlier === 1 ? "it cannot" : "none of them can") +
+        " be yours.";
+      warning.hidden = false;
+      form.querySelector("[data-cast-label]").textContent = "Cast ballot anyway…";
+      form.querySelector("[data-vote-later]").hidden = false;
+    }
+
     async function castBallot(key, form, status) {
       const choice = form.querySelector("input[type=radio]:checked");
       if (!choice) {
@@ -211,7 +231,11 @@
         status.textContent = "Your key is on the roll" + position(vote) + ". " + wait;
         return;
       }
-      status.textContent = "Your key is on the roll" + position(vote) + ". Choose, then cast your ballot.";
+      status.textContent =
+        "Your key is on the roll" + position(vote) + ". " +
+        (vote.late ? "It was entered after voting opened. " : "") +
+        "Choose, then cast your ballot.";
+      warnLate(box, vote, form);
       form.hidden = false;
       form.addEventListener("submit", (event) => {
         event.preventDefault();

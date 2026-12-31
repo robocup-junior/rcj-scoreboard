@@ -1,0 +1,25 @@
+{# Coming forward as a candidate while a vote is announced. The election's rules are asked first (``standing_bar``: empty when the person may stand, else the reason); expects ``stand_form`` and ``my_candidacy`` too. #}
+<div class="panel" id="stand">
+  <div class="panel-head">
+    <div class="panel-title">Stand as a candidate</div>
+    <span class="muted">Until voting opens</span>
+  </div>
+  <div class="panel-body">
+    {% if standing_bar %}
+      <p class="mb-0"><span class="pill danger">You may not stand</span> {{ standing_bar }}</p>
+    {% else %}
+      <p>
+        <span class="pill ok">You may stand</span>
+        {% if my_candidacy %}You stand in this election. You can change your statement or withdraw until voting opens.{% else %}The rules of this election let you come forward.{% endif %}
+      </p>
+      <form method="post" action="{% url 'regional:election_stand' region.slug election.pk %}" novalidate style="max-width:720px">
+        {% csrf_token %}
+        {% include "tournament/_form_field.html" with field=stand_form.statement %}
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-primary">{% if my_candidacy %}Save{% else %}Stand as a candidate{% endif %}</button>
+          {% if my_candidacy %}<button type="submit" name="withdraw" value="1" class="btn btn-outline-danger">Withdraw</button>{% endif %}
+        </div>
+      </form>
+    {% endif %}
+  </div>
+</div>

@@ -10,11 +10,13 @@ from django.contrib.auth import get_user_model
 
 from regional import electorate
 from regional.ballot import lsag, service
-from regional.models import Election, Option
+from regional.models import BylawsVersion, Election, Option
 from regional.tests.factories import (
     ElectionFactory,
     InstitutionFactory,
     MemberFactory,
+    RegionFactory,
+    SeatFactory,
     StandInTeamFactory,
 )
 
@@ -29,20 +31,42 @@ def key(number: int) -> str:
 
 def league_election(teams: int, *, keys: int | None = None) -> tuple[Election, Option, Option]:
     """A league election being voted on by ``teams`` teams with two candidates. The first
-    ``keys`` teams (all of them unless told) have their key on the roll: team ``n`` key ``n``."""
+    ``keys`` teams (all of them unless told) entered their key before voting opened: team
+    ``n`` key ``n``."""
     election = ElectionFactory()
     institution = InstitutionFactory(region=election.region)
     StandInTeamFactory.create_batch(teams, institution=institution)
     first, second = (
         service.stand(election, MemberFactory(region=election.region), "") for _ in range(2)
     )
-    service.open_voting(election)
     for number, slot in enumerate(electorate.slots(election)[:keys]):
         enter(election, slot, number)
+    service.open_voting(election)
     return election, first, second
 
 
-def enter(election: Election, slot: electorate.Slot, number: int, *, replace: bool = False):
+def open_motion(voters: int, **settings) -> tuple[Election, list]:
+    """A motion being voted on in the open by a board of ``voters`` members, the first of
+    them a chair; returns it with the members' accounts. The region's bylaws in force say
+    that motions are decided by open vote, plus ``settings``."""
+    region = RegionFactory()
+    BylawsVersion.objects.create(
+        region=region,
+        number=1,
+        settings={"ballot_motion": Election.Mode.OPEN, **settings},
+        text="",
+        state=BylawsVersion.State.ADOPTED,
+        proposed_by=region.created_by,
+    )
+    seats = [SeatFactory(member=MemberFactory(region=region)) for _ in range(voters)]
+    seats[0].role = seats[0].Role.CHAIR
+    seats[0].save()
+    motion = service.call_motion(region, title="Budget", text="", user=region.created_by)
+    service.open_voting(motion)
+    return motion, [seat.member.user for seat in seats]
+
+
+def enter(election: Election, slot, number: int, *, replace: bool = False):
     user = get_user_model().objects.get(pk=slot.user_id)
     return service.enter_key(election, user, slot.key, key(number), replace=replace)
 

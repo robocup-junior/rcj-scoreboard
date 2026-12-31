@@ -457,6 +457,7 @@ def test_voting_opens_once_somebody_stands():
 def test_an_election_is_called_for_a_seat_the_region_fills_by_vote(values, called):
     region = RegionFactory(leagues=["junior-soccer", "junior-rescue"])
     ElectionFactory(region=region)
+    SeatFactory(member=MemberFactory(region=region))  # somebody to elect the Junior chair
 
     with contextlib.suppress(service.Refused):
         service.call_election(region, user=region.created_by, **values)

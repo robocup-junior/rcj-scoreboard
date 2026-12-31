@@ -1,4 +1,10 @@
-"""The board of Lantern Coast and its three votes, with the invented voters' ballots.
+"""The board of Lantern Coast and its votes, with the invented voters' ballots.
+
+Two elections are closed: one whose result stands, and one whose result does not because a key
+was replaced while ballots came in. Three votes were then called together and share one
+announcement: the Rescue representative (announced, with candidates and endorsements), the
+Junior chair (a secret ballot being voted on, where your own key will come late) and a motion
+(an open vote being voted on).
 
 The invented voters' ballots are signed here, in Python, so the count check in the browser
 verifies signatures made by the other implementation. Their keys are derived from the
@@ -13,17 +19,18 @@ import json
 from django.utils import timezone
 
 from core.models import User
-from regional import electorate, leagues
-from regional.ballot import lsag, ristretto, service
-from regional.demo import COAST, YOU, Demo
+from core.people import profile as volunteer_profiles
+from regional import electorate, endorsements, leagues
+from regional.ballot import lsag, open_vote, ristretto, service
+from regional.demo import COAST, YOU, Demo, user
 from regional.models import Election, Seat
 
 
-def issued_keys(election: Election, slot: electorate.Slot) -> int:
+def issued_keys(election: Election, slot) -> int:
     return election.roll.filter(user_id=slot.user_id, team=slot.team).count()
 
 
-def demo_secret(election: Election, slot: electorate.Slot, number: int) -> int:
+def demo_secret(election: Election, slot, number: int) -> int:
     """An invented voter's ``number``-th key for this election (counted from 0). Anyone can
     work it out; that is the point."""
     # A board member's slot is "me" for everyone, so the voter is part of the name too.
@@ -62,20 +69,24 @@ def build(demo: Demo) -> None:
     _board(demo)
     _soccer(demo)
     _onstage(demo)
-    demo.open_election = _rescue(demo)
+    _announcement(demo)
 
 
 def _board(demo: Demo) -> None:
+    """The board members entered by hand: two of the Major branch, three of the Junior one."""
     today = timezone.localdate()
-    for email, role, league in (
-        ("hana@example.org", Seat.Role.LEAGUE_REP, "major-soccer-ssl"),
-        ("omar@example.org", Seat.Role.MEMBER, ""),
+    for email, role, branch, league in (
+        ("hana@example.org", Seat.Role.LEAGUE_REP, leagues.MAJOR, "major-soccer-ssl"),
+        ("omar@example.org", Seat.Role.MEMBER, leagues.MAJOR, ""),
+        (YOU, Seat.Role.MEMBER, leagues.JUNIOR, ""),
+        ("cleo@example.org", Seat.Role.MEMBER, leagues.JUNIOR, ""),
+        ("dara@example.org", Seat.Role.MEMBER, leagues.JUNIOR, ""),
     ):
         Seat.objects.create(
             region=demo.coast,
             member=demo.members[email],
             role=role,
-            branch=leagues.MAJOR,
+            branch=branch,
             league=league,
             starts_on=today - datetime.timedelta(days=20),
             ends_on=today + datetime.timedelta(days=710),
@@ -83,14 +94,18 @@ def _board(demo: Demo) -> None:
         )
 
 
+def _stand(demo: Demo, election: Election, candidates) -> list:
+    return [
+        service.stand(election, demo.members[email], statement) for email, statement in candidates
+    ]
+
+
 def _election(demo: Demo, league, candidates):
     region = demo.coast
     election = service.call_election(
         region, kind=Election.Kind.LEAGUE_REP, user=region.created_by, league=league
     )
-    options = [
-        service.stand(election, demo.members[email], statement) for email, statement in candidates
-    ]
+    options = _stand(demo, election, candidates)
     service.open_voting(election)
     return election, options
 
@@ -105,7 +120,7 @@ def _soccer(demo: Demo) -> None:
             ("dara@example.org", "More referees from our own teams."),
         ),
     )
-    slots = electorate.slots(election)
+    slots = service.slots(election)
     first = [_enter(election, slot) for slot in slots]
     secrets = [_enter(election, slots[0], replace=True), *first[1:4]]
     for secret, option in zip(secrets, (ben, ben, dara, ben), strict=True):
@@ -123,7 +138,7 @@ def _onstage(demo: Demo) -> None:
             ("tomas@example.org", "Shared technical checks with the neighboring regions."),
         ),
     )
-    slots = electorate.slots(election)
+    slots = service.slots(election)
     secrets = [_enter(election, slot) for slot in slots]
     _cast(election, secrets[0], ilse)
     _cast(election, secrets[1], tomas)
@@ -131,55 +146,139 @@ def _onstage(demo: Demo) -> None:
     service.close(election)
 
 
-def _rescue(demo: Demo) -> Election:
-    """Being voted on: the two invented mentors have keys, yours is made in your browser."""
-    election, _options = _election(
+def _announcement(demo: Demo) -> None:
+    """Three votes called at once: they share the announcement and nothing else."""
+    region = demo.coast
+    rescue, chair, motion = service.call_votes(
+        region,
+        user=region.created_by,
+        elections=[
+            {"kind": Election.Kind.LEAGUE_REP, "league": "junior-rescue"},
+            {"kind": Election.Kind.CHAIR, "branch": leagues.JUNIOR},
+        ],
+        motion={
+            "title": "Hold the regional open in Malmö in 2027",
+            "text": "The Regional Committee holds its first regional open in Malmö in spring "
+            "2027, in the sports hall that Lantern Coast Technical School offers.",
+        },
+    )
+    _rescue(demo, rescue)
+    demo.open_election = _chair(demo, chair)
+    _motion(demo, motion)
+
+
+def _rescue(demo: Demo, election: Election) -> None:
+    """Announced: two candidates with their endorsements, and one of the three keys entered.
+    You open the voting; the team that is not confirmed by then does not vote."""
+    ilse, tomas = _stand(
         demo,
-        "junior-rescue",
+        election,
         (
             ("ilse@example.org", "Line and Maze fields that schools can borrow."),
             ("tomas@example.org", "A training day for new mentors every autumn."),
         ),
     )
+    # Vera is known to the scoreboard as a volunteer, so she is listed before the others.
+    vera = user("vera@example.org")
+    volunteer_profiles.save_profile(volunteer_profiles.lock_account(vera), {})
+    for option, email in (
+        (ilse, "omar@example.org"),
+        (ilse, "gus@example.org"),
+        (tomas, "hana@example.org"),
+        (tomas, "vera@example.org"),
+    ):
+        endorsements.endorse(option, user(email))
     you = User.objects.get(email=YOU)
-    for slot in electorate.slots(election):
-        if slot.user_id != you.pk:
-            _enter(election, slot)
+    others = [slot for slot in service.slots(election) if slot.user_id != you.pk]
+    _enter(election, others[0])
+
+
+def _chair(demo: Demo, election: Election) -> Election:
+    """A secret ballot being voted on by the four Junior board members. The three invented
+    ones have their keys on the roll and two of them have voted, so the key your browser
+    makes comes late and you are warned before you cast your ballot."""
+    cleo, ben = _stand(
+        demo,
+        election,
+        (
+            ("cleo@example.org", "One calendar for all three Junior leagues."),
+            ("ben@example.org", "A referee course before every season."),
+        ),
+    )
+    you = User.objects.get(email=YOU)
+    invented = [slot for slot in service.slots(election) if slot.user_id != you.pk]
+    secrets = [_enter(election, slot) for slot in invented]
+    service.open_voting(election)
+    _cast(election, secrets[0], cleo)
+    _cast(election, secrets[1], ben)
     return election
 
 
+def _motion(demo: Demo, election: Election) -> None:
+    """An open vote of the whole board, with two of the votes cast. It is open whatever the
+    bylaws in force say about motions, so that there is always one to try."""
+    election.ballot = Election.Mode.OPEN
+    election.save(update_fields=["ballot"])
+    service.open_voting(election)
+    for email, label in (("hana@example.org", service.YES), ("omar@example.org", service.NO)):
+        option = election.options.get(label=label)
+        open_vote.cast(election, user(email), electorate.OWN_SLOT, option)
+
+
+def _vote_in_secret(election: Election, write) -> int:
+    options = list(election.options.all())
+    base = lsag.election_base(str(election.uid))
+    # Every key goes on the roll before the first ballot, as a ballot needs company.
+    voters = []
+    for number, slot in enumerate(service.slots(election)):
+        if User.objects.get(pk=slot.user_id).email == YOU:
+            continue
+        entry = service.entry_of(election, slot)
+        if entry is None:
+            voters.append((number, slot, _enter(election, slot)))
+        else:
+            secret = demo_secret(election, slot, issued_keys(election, slot) - 1)
+            if lsag.public_key(secret).hex() == entry.public_key:
+                voters.append((number, slot, secret))
+            # else a key made in a browser: not ours to vote with
+    cast = 0
+    for number, slot, secret in voters:
+        if service.is_counted(election, lsag.key_tag(secret, base).hex()):
+            continue
+        try:
+            _cast(election, secret, _choice(election, options, number))
+        except service.Refused as refusal:
+            write(f"{election.title}: {slot.name}: {refusal.message}")
+        else:
+            cast += 1
+    return cast
+
+
+def _vote_in_open(election: Election) -> int:
+    options = list(election.options.all())
+    cast = 0
+    for number, voter in enumerate(open_vote.votes(election)):
+        if voter.vote or voter.user.email == YOU:
+            continue
+        open_vote.cast(election, voter.user, voter.slot, _choice(election, options, number))
+        cast += 1
+    return cast
+
+
+def _choice(election: Election, options: list, number: int):
+    if election.kind == Election.Kind.MOTION:
+        return options[number % 3 == 2]  # two in three say Yes, the third No
+    return options[number % len(options)]
+
+
 def vote(write) -> None:
-    """Every invented voter without a ballot casts one in each open election of Lantern Coast;
-    ``write`` prints a line."""
+    """Every invented voter without a ballot or vote casts one in each vote of Lantern Coast
+    that is open; ``write`` prints a line."""
     elections = Election.objects.filter(region__slug=COAST, state=Election.State.VOTING)
     cast = 0
     for election in elections:
-        options = list(election.options.all())
-        base = lsag.election_base(str(election.uid))
-        # Every key goes on the roll before the first ballot, as a ballot needs company.
-        voters = []
-        for number, slot in enumerate(electorate.slots(election)):
-            if User.objects.get(pk=slot.user_id).email == YOU:
-                continue
-            entry = service.entry_of(election, slot)
-            if entry is None:
-                voters.append((number, slot, _enter(election, slot)))
-            else:
-                secret = demo_secret(election, slot, issued_keys(election, slot) - 1)
-                if lsag.public_key(secret).hex() == entry.public_key:
-                    voters.append((number, slot, secret))
-                # else a key made in a browser: not ours to vote with
-        for number, slot, secret in voters:
-            if service.is_counted(election, lsag.key_tag(secret, base).hex()):
-                continue
-            if election.kind == Election.Kind.MOTION:
-                option = options[number % 3 == 2]  # two in three say Yes, the third No
-            else:
-                option = options[number % len(options)]
-            try:
-                _cast(election, secret, option)
-            except service.Refused as refusal:
-                write(f"{election.title}: {slot.name}: {refusal.message}")
-            else:
-                cast += 1
-    write(f"{cast} ballots cast by invented voters.")
+        if election.is_secret:
+            cast += _vote_in_secret(election, write)
+        else:
+            cast += _vote_in_open(election)
+    write(f"{cast} ballots and votes cast by invented voters.")

@@ -59,6 +59,31 @@ def test_a_motion_needs_its_majority_of_yes_and_no(yes, no, majority, passed):
     assert (result["decided"], result["valid"], result["passed"]) == (True, True, passed)
 
 
+@pytest.mark.parametrize(
+    ("counts", "casting", "winner"),
+    [
+        ({1: 2, 2: 2}, 2, 2),
+        ({1: 2, 2: 2}, None, None),
+        ({1: 2, 2: 2, 3: 1}, 3, None),  # the chair voted for none of the tied
+        ({1: 3, 2: 1}, 2, 1),  # no tie, nothing to decide
+    ],
+)
+def test_a_casting_vote_decides_a_tie_for_first_place_and_nothing_else(counts, casting, winner):
+    assert tally.plurality(counts, 0, casting)["winner"] == winner
+
+
+@pytest.mark.parametrize(
+    ("yes", "no", "majority", "passed"),
+    [
+        (2, 2, tally.SIMPLE, True),
+        (1, 2, tally.SIMPLE, False),
+        (2, 2, tally.TWO_THIRDS, False),  # a tie is not what two thirds fall short by
+    ],
+)
+def test_a_casting_vote_for_a_tied_motion_passes_it_by_simple_majority(yes, no, majority, passed):
+    assert tally.motion(yes, no, 0, majority, casting_yes=True)["passed"] is passed
+
+
 def test_a_motion_with_abstentions_only_decides_nothing():
     result = tally.motion(0, 0, 0)
 
