@@ -17,7 +17,8 @@ from core.mixins import RoleRequiredMixin, SiteAdminRequiredMixin, TournamentLoc
 from core.people import no_show
 from core.people.accommodation import kept_beds
 from core.people.approvers import on_loc
-from core.people.models import Person, in_leagues
+from core.people.groups import in_leagues
+from core.people.models import Person
 from core.people.onsite import (
     OnsiteRefused,
     catering_counts,

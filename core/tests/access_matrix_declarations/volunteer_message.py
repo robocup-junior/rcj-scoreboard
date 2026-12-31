@@ -15,6 +15,10 @@ _TEMPLATES = Rule(
     lambda c, w: holds(c, Cap.MAIL_TEMPLATES_MANAGE, None) or loc_member(c, w),
     "mail.templates.manage holders, and the LOC",
 )
+_OUTGOING = Rule(
+    lambda c, w: holds(c, Cap.MAIL_SEND, None) or loc_member(c, w),
+    "mail.send holders, and the LOC (the emails to volunteers)",
+)
 #: The template of the world is the organizers'.
 _ORGANIZERS = Rule(
     lambda c, w: (
@@ -24,6 +28,8 @@ _ORGANIZERS = Rule(
 )
 
 EXCEPTIONS = {
+    "tournament:mail_outgoing": _OUTGOING,
+    "tournament:mail_detail": _OUTGOING,
     "tournament:mail_volunteers": Rule(
         lambda c, w: holds(c, Cap.VOLUNTEERS_MANAGE, None) or loc_member(c, w),
         "the organizers, the LOC and the league committees",

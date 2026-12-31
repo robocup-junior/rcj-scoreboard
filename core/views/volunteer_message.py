@@ -17,6 +17,8 @@ from core.people.approvers import is_exec, on_loc
 from core.people.messages import (
     NOT_TOLD,
     VALUES,
+    committee_sports,
+    is_closed,
     quick_groups,
     reachable,
     send,
@@ -24,6 +26,7 @@ from core.people.messages import (
     writes_to_volunteers,
     written,
 )
+from core.people.rejection_notice import open_rejection_notices
 from core.roles import Cap
 from core.web.widgets import PickGroup
 
@@ -38,10 +41,20 @@ class VolunteerMessageView(RoleRequiredMixin, TemplateView):
     ``edit`` goes back to writing."""
 
     template_name = "people/message.html"
-    required_role = "the organizers, the league committees and the LOC"
+    required_role = "the organizers, the league committees, the LOC and those with a role that emails volunteers"
 
     def has_required_role(self, user, tournament) -> bool:
         return writes_to_volunteers(user, tournament, self.staff)
+
+    @cached_property
+    def everyone(self) -> bool:
+        return is_exec(self.staff) or on_loc(self.request.user, self.tournament)
+
+    @cached_property
+    def own_templates(self) -> bool:
+        """Whether they keep templates; whoever only has a role that emails volunteers uses the
+        organizers'."""
+        return self.everyone or bool(committee_sports(self.staff))
 
     @cached_property
     def people(self):
@@ -58,9 +71,10 @@ class VolunteerMessageView(RoleRequiredMixin, TemplateView):
         return sorted(rows, key=lambda t: (order[t.topic], t.name.casefold()))
 
     def picked(self, ids) -> list[int]:
-        """Those of ``ids`` the user may write to. The others are counted and not named: why
-        someone is left out can be news to the reader."""
-        kept = [person.pk for person in self.people if person.pk in ids]
+        """Those of ``ids`` the user may write to; someone not accepted or withdrawn only alone.
+        The others are counted and not named: why someone is left out can be news to the reader."""
+        alone = len(ids) == 1
+        kept = [p.pk for p in self.people if p.pk in ids and (alone or not is_closed(p))]
         self.tell_left_out(len(ids) - len(kept))
         return kept
 
@@ -116,7 +130,8 @@ class VolunteerMessageView(RoleRequiredMixin, TemplateView):
             topic_choices=[(topic.value, topic.label) for topic in VOLUNTEER_TOPICS],
             quick_groups=quick_groups(self.request.user, self.tournament, self.staff, self.people),
             values=[(f"${{{name}}}", words) for name, words in VALUES.items()],
-            to_league_only=not (is_exec(self.staff) or on_loc(self.request.user, self.tournament)),
+            to_league_only=self.own_templates and not self.everyone,
+            own_templates=self.own_templates,
         )
         return render(self.request, self.template_name, context, status=status)
 
@@ -132,6 +147,8 @@ class VolunteerMessageView(RoleRequiredMixin, TemplateView):
             empty_values=[(VALUES[name], count) for name, count in empty.items()],
             not_told=sum(person.standing == NOT_TOLD for person in people),
             failed=failed,
+            closed=is_closed(people[0]),
+            notice_open=open_rejection_notices(self.tournament).filter(person=people[0]).exists(),
         )
         return render(self.request, "people/message_preview.html", context)
 
@@ -159,7 +176,7 @@ class VolunteerMessageView(RoleRequiredMixin, TemplateView):
         if done.failed:
             failed = {person.pk for person in done.failed}
             return self.preview(form, failed=[p for p in self.people if p.pk in failed])
-        log = Cap.MAIL_SEND in self.staff.caps()
+        log = Cap.MAIL_SEND in self.staff.caps() or on_loc(self.request.user, self.tournament)
         page = "tournament:mail_outgoing" if log else "tournament:mail_volunteers"
         return redirect(page, slug=self.tournament.slug)
 

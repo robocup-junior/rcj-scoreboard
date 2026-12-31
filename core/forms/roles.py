@@ -136,7 +136,16 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
 
     class Meta:
         model = Role
-        fields = ["league", "sport", "name", "position", "description", "checks_in"]
+        fields = [
+            "league",
+            "sport",
+            "name",
+            "position",
+            "description",
+            "checks_in",
+            "emails_volunteers",
+        ]
+        labels = {"sport": "League committee"}
         help_texts = {"sport": SPORT_HELP}
         widgets = {
             "sport": PickList(single=True, label="League committee"),
@@ -148,7 +157,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
         self._add_acceptance_text()
         self.add_translations(tournament)
         if self.instance.is_referee or self.instance.permission:
-            for name in ("league", "sport", "merge_into", "checks_in"):
+            for name in ("league", "sport", "merge_into", "checks_in", "emails_volunteers"):
                 del self.fields[name]
             return
         names = role_names(tournament)
@@ -229,8 +238,8 @@ def _builtin_name(name: str, tournament, *, exclude) -> str:
 class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
     """One custom role name across any number of leagues: a role per ticked league, or
     one general role. Custom roles only label who does what; the built-in roles (with an
-    effect) exist in every tournament already. The one right a custom role can carry is checking
-    volunteers in.
+    effect) exist in every tournament already. The rights a custom role can carry are checking
+    volunteers in and emailing them.
     """
 
     name = forms.CharField(
@@ -252,7 +261,10 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
         help_text=Role._meta.get_field("position").help_text,
     )
     sport = forms.ChoiceField(
-        required=False, help_text=SPORT_HELP, widget=PickList(single=True, label="League committee")
+        required=False,
+        label="League committee",
+        help_text=SPORT_HELP,
+        widget=PickList(single=True, label="League committee"),
     )
     description = forms.CharField(
         required=False,
@@ -263,6 +275,11 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
         required=False,
         label=Role._meta.get_field("checks_in").verbose_name,
         help_text=Role._meta.get_field("checks_in").help_text,
+    )
+    emails_volunteers = forms.BooleanField(
+        required=False,
+        label=Role._meta.get_field("emails_volunteers").verbose_name,
+        help_text=Role._meta.get_field("emails_volunteers").help_text,
     )
 
     def __init__(self, *args, tournament, **kwargs):
@@ -304,6 +321,7 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
                 position=data["position"],
                 description=data["description"],
                 checks_in=data["checks_in"],
+                emails_volunteers=data["emails_volunteers"],
             )
             for league in (list(data["leagues"]) or [None])
         ]

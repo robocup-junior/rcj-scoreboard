@@ -24,7 +24,8 @@
     if (body._quill) body._quill.clipboard.dangerouslyPasteHTML(text.html_body);
   });
 
-  byId("new-template-save").addEventListener("click", function () {
+  var save = byId("new-template-save");
+  if (save) save.addEventListener("click", function () {
     var topic = form.querySelector('input[name="new_template_topic"]:checked');
     var status = byId("new-template-status");
     fetch(form.dataset.saveUrl, {

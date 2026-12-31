@@ -1,16 +1,16 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static picklist_tags %}
-{# Email volunteers (core.views.volunteer_message.VolunteerMessageView). Needs form, template_choices, template_picked, template_texts, topic_choices, quick_groups, values and to_league_only. #}
+{# Email volunteers (core.views.volunteer_message.VolunteerMessageView). Needs form, template_choices, template_picked, template_texts, topic_choices, quick_groups, values, to_league_only and own_templates (they keep templates). #}
 
 {% block title %}Email volunteers · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_heading %}Email volunteers{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
+  {% if own_templates %}<a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>{% endif %}
 {% endblock %}
 
 {% block tournament_content %}
-<p class="text-muted">Everyone you pick gets their own email. {% if to_league_only %}You can write to the volunteers who were sent to your league or are in it. {% endif %}To accept someone or tell them they were not accepted, use Volunteer applications, not this page.</p>
+<p class="text-muted">Everyone you pick gets their own email. {% if to_league_only %}You can write to the volunteers who were sent to your league or are in it. {% elif not own_templates %}You can write to the accepted volunteers. {% endif %}To accept someone or tell them they were not accepted, use Volunteer applications, not this page.</p>
 <form method="post" class="panel" id="volunteer-message" novalidate data-save-url="{% url 'tournament:mail_template_save_as' slug=tournament.slug %}">
   <div class="panel-body">
     {% csrf_token %}{{ form.key }}
@@ -27,7 +27,7 @@
       {% if template_choices %}
       {% picklist "template_pick" template_choices selected=template_picked single=True submit=False empty="Write your own" label="Template" id="message-template" %}
       <p class="form-text">Picking a template replaces the subject and the message below.</p>
-      {% else %}<p class="form-text mt-0">No templates for volunteers yet. Write the email below, then choose "Save this email as a template".</p>{% endif %}
+      {% else %}<p class="form-text mt-0">No templates for volunteers yet. {% if own_templates %}Write the email below, then choose "Save this email as a template".{% endif %}</p>{% endif %}
     </div>
     {% include "tournament/_form_field.html" with field=form.subject %}
     {% include "tournament/_form_field.html" with field=form.html_body %}
@@ -35,6 +35,7 @@
       <summary>What the email can fill in for each volunteer</summary>
       <ul class="small mt-2 mb-0">{% for value, words in values %}<li><code>{{ value }}</code> {{ words }}</li>{% endfor %}</ul>
     </details>
+    {% if own_templates %}
     <details class="mb-3">
       <summary>Save this email as a template</summary>
       <div class="mt-2">
@@ -46,6 +47,7 @@
         <p class="small mt-2 mb-0" role="status" aria-live="polite" id="new-template-status"></p>
       </div>
     </details>
+    {% endif %}
     <button type="submit" class="btn btn-primary" name="step" value="preview">Preview</button>
   </div>
 </form>

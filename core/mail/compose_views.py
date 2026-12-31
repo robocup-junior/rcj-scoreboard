@@ -24,6 +24,7 @@ from core.mail.html_text import html_to_text
 from core.mail.template_access import TemplateAccess, topic_of
 from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
 from core.mail.views import (
+    ReadsVolunteerMailMixin,
     _MailScopeMixin,
     _report_compose_result,
     send_outbound_email,
@@ -775,7 +776,7 @@ class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):
         )
 
 
-class MailDetailView(_MailScopeMixin, DetailView):
+class MailDetailView(ReadsVolunteerMailMixin, DetailView):
     """One email's rendered ``html_body``/``plain_body`` + its event log."""
 
     model = OutboundEmail
@@ -783,4 +784,4 @@ class MailDetailView(_MailScopeMixin, DetailView):
     context_object_name = "email"
 
     def get_queryset(self):
-        return self.detail_emails().select_related("team")
+        return self.readable_emails().select_related("team")

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 
-from core.mail.models import Mailing, OutboundEmail
+from core.mail.models import Mailing, MailTemplate, OutboundEmail
 from core.models import Team
 from core.notifications.planner import plan_tournament, short_notice_minutes
 from core.notifications.wording import fmt_when
@@ -60,6 +60,12 @@ class MailRow:
     actions: bool = False  # Send now / Don't send
     #: A waiting row whose body links to the test-mode address (Rewrite links to this server).
     rewritable: bool = False
+
+    @property
+    def type_labels(self) -> list[str]:
+        """``mail_types`` in words: a tag is a type or the purpose of the text it was sent with."""
+        words = dict(MailTemplate.Purpose.choices) | dict(OutboundEmail.Kind.choices)
+        return [words.get(tag, category_label(tag)) for tag in self.mail_types]
 
 
 def category_label(category: str) -> str:

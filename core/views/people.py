@@ -41,7 +41,8 @@ from core.people.applications import wishes_changed
 from core.people.appointing import may_appoint
 from core.people.approval_models import ApprovalMode
 from core.people.approvers import leave_loc
-from core.people.models import in_discipline, in_leagues
+from core.people.groups import in_leagues
+from core.people.models import in_discipline
 from core.people.onsite import onsite_delete_refusal
 from core.people.referee_loss import (
     referee_delete_loss,

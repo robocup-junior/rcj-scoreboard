@@ -160,10 +160,9 @@ class RolePermissionsView(RolesPageGate, RolesTabsMixin, TemplateView):
             for sport in SPORTS_ORDERED
         ]
         ctx["role_groups"] = role_groups
-        ctx["check_in_roles"] = [
-            role.label
-            for role in self.tournament.roles.filter(checks_in=True).select_related("league")
-        ]
+        own = self.tournament.roles.filter(permission="").select_related("league")
+        ctx["check_in_roles"] = [role.label for role in own if role.checks_in]
+        ctx["email_roles"] = [role.label for role in own if role.emails_volunteers]
         ctx["capability_rows"] = [
             {
                 "label": CAP_LABELS[cap],

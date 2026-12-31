@@ -944,7 +944,10 @@ unarchiving restores cleared answers.
   change those. The emails the app sends to volunteers by itself are the organizers' to change.
 - The local organizing committee now opens Templates and has its own there. Under Send a message it
   is offered no templates, because those are for teams.
-- `0036` adds the purpose and the owner of a template, fills in the purpose of the templates named
+- **Outgoing messages shows more people more.** The LOC opens it and reads the emails to
+  volunteers. A league committee also sees which automatic emails went to its volunteers.
+- Nobody new can email volunteers until an organizer ticks "Can email volunteers" on a role.
+- `0036` adds a column to roles, adds the purpose and the owner of a template, fills in the purpose of the templates named
   above and changes no other data.
 - **Going back:** roll forward (AGENTS.md § Migrations). Before the revert PR drops the two columns,
   look through the templates for volunteers and those of one group: the old code offers every

@@ -8,7 +8,7 @@ from django import forms
 from django.utils.html import strip_tags
 
 from core.mail.compose_views import localhost_links
-from core.people.messages import VALUES, unknown_values
+from core.people.messages import ONE_BY_ONE, VALUES, is_closed, unknown_values
 from core.richtext import sanitize_host_html
 from core.web.widgets import PickGroup, PickList
 
@@ -49,6 +49,14 @@ class VolunteerMessageForm(forms.Form):
         for person in people:
             groups.setdefault(person.standing, []).append((person.pk, person.full_name))
         self.fields["to"].choices = [(PickGroup(name), rows) for name, rows in groups.items()]
+        if any(is_closed(person) for person in people):
+            self.fields["to"].help_text = ONE_BY_ONE
+
+    def clean_to(self):
+        picked = self.cleaned_data["to"]
+        if len(picked) > 1 and any(is_closed(p) for p in self.people if p.pk in picked):
+            raise forms.ValidationError(ONE_BY_ONE)
+        return picked
 
     def clean_html_body(self):
         html = sanitize_host_html(self.cleaned_data["html_body"])

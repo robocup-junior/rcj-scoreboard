@@ -38,6 +38,7 @@ import re
 import secrets
 import smtplib
 from contextlib import suppress
+from functools import cached_property
 
 from django.conf import settings
 from django.contrib import messages
@@ -326,6 +327,45 @@ class _MailScopeMixin(CapabilityRequiredMixin):
     def detail_emails(self):
         """Use the same recipient boundary for the table, details and row actions."""
         return self.mail_emails()
+
+    @cached_property
+    def loc(self) -> bool:
+        from core.people.approvers import on_loc  # Circular: it imports the volunteers' mail code.
+
+        return on_loc(self.request.user, self.tournament)
+
+    def volunteer_emails(self):
+        """The emails to volunteers that Outgoing messages lists beside :meth:`detail_emails`: all
+        of them for the LOC, and for a league committee the automatic ones to the volunteers it may
+        write to. The committee sees that they went out and not what they say, which can be about a
+        bed or a visa."""
+        from core.people.messages import committee_sports, reachable
+
+        emails = OutboundEmail.objects.filter(
+            tournament=self.tournament, kind=OutboundEmail.Kind.VOLUNTEER, person__isnull=False
+        )
+        if self.loc:
+            return emails
+        if self.staff.everything or not committee_sports(self.staff):
+            return emails.none()
+        people = [p.pk for p in reachable(self.request.user, self.tournament, self.staff)]
+        by_hand = Q(types__has_tag=MailTemplate.Purpose.VOLUNTEER_MESSAGE)
+        return emails.filter(person__in=people).exclude(by_hand)
+
+
+class ReadsVolunteerMailMixin(_MailScopeMixin):
+    """Outgoing messages and one message, to read: open to the LOC too, without ``mail.send``."""
+
+    def has_required_role(self, user, tournament) -> bool:
+        return super().has_required_role(user, tournament) or self.loc
+
+    def readable_emails(self):
+        """The emails they may open."""
+        emails = self.detail_emails()
+        if not self.loc:
+            return emails
+        seen = Q(pk__in=emails.values("pk")) | Q(pk__in=self.volunteer_emails().values("pk"))
+        return OutboundEmail.objects.filter(seen)
 
 
 # ---------------------------------------------------------------------------

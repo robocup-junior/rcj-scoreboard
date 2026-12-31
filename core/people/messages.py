@@ -2,9 +2,10 @@
 and what it fills in. The automatic emails of the volunteer flow are ``core.mail.volunteer_texts``.
 
 Organizers, execs and the LOC write to every volunteer of the tournament, and a league
-committee to those who were sent to its league or are in it; judges, referees and other volunteers
-write to nobody. Someone who was not accepted or withdrew is written to only by the emails about
-that.
+committee to those who were sent to its league or are in it. Whoever has a role that emails
+volunteers (``Role.emails_volunteers``) writes to the accepted ones; other judges, referees and
+volunteers write to nobody. Someone who was not accepted or withdrew is written to by organizers, execs and the
+LOC only, in an email to them alone.
 """
 
 import hashlib
@@ -28,7 +29,7 @@ from core.people.accommodation import UNANSWERED
 from core.people.accommodation_models import AccommodationRequest
 from core.people.approvers import is_exec, on_loc, viewer_rights
 from core.people.groups import group_label
-from core.people.models import Person, share_leagues
+from core.people.models import Person, RoleAssignment, share_leagues
 from core.people.names import shown_role_label
 from core.people.registration import case_rows, works_cases
 from core.people.wish_groups import preferred_leagues
@@ -40,6 +41,7 @@ PURPOSE = MailTemplate.Purpose.VOLUNTEER_MESSAGE
 ACCEPTED, WAITING, WAITLIST = "Accepted", "Waiting for a decision", "Waiting list"
 #: The league committee accepted them, and the acceptance email is still to be sent.
 NOT_TOLD = "Accepted, not told yet"
+REFUSED, WITHDREW = "Not accepted", "Withdrawn"
 #: What an email to volunteers can fill in, with the words the page says beside each.
 VALUES = {
     "first_name": "their first name",
@@ -51,24 +53,49 @@ VALUES = {
 }
 _VALUE = re.compile(r"\$\{(\w+)\}")
 _STATUSES = (Person.Status.APPROVED, Person.Status.APPLIED, Person.Status.WAITLISTED)
+#: Where the application ended: these get an email of their own, never one to a group.
+CLOSED = {Person.Status.DECLINED: REFUSED, Person.Status.WITHDRAWN: WITHDREW}
+ONE_BY_ONE = "Email someone who was not accepted or withdrew on their own: pick only them."
 
 
 def committee_sports(staff) -> list[str]:
     return [sport.value for sport in Sport if Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport)]
 
 
+def emails_by_role(user, tournament) -> bool:
+    """Whether a role of ``user`` lets them email volunteers (``Role.emails_volunteers``)."""
+    return RoleAssignment.objects.filter(
+        person__user=user,
+        person__tournament=tournament,
+        person__status=Person.Status.APPROVED,
+        role__emails_volunteers=True,
+    ).exists()
+
+
 def writes_to_volunteers(user, tournament, staff) -> bool:
-    return bool(is_exec(staff) or committee_sports(staff) or on_loc(user, tournament))
+    return bool(
+        is_exec(staff)
+        or committee_sports(staff)
+        or on_loc(user, tournament)
+        or emails_by_role(user, tournament)
+    )
+
+
+def is_closed(person) -> bool:
+    return person.status in CLOSED
 
 
 def reachable(user, tournament, staff) -> list[Person]:
     """The volunteers ``user`` may write to, by name, each with ``standing``: where they are in
     the application. A league committee gets those sent to a league of its
-    sport or placed in one: a wish or a discipline of someone without a league is not enough."""
+    sport or placed in one: a wish or a discipline of someone without a league is not enough.
+    Those not accepted or withdrawn (:func:`is_closed`) come last."""
     everyone = is_exec(staff) or on_loc(user, tournament)
     sports = committee_sports(staff)
+    accepted = not everyone and emails_by_role(user, tournament)
+    statuses = (*_STATUSES, *CLOSED) if everyone else _STATUSES
     people = share_leagues(
-        tournament.people.filter(status__in=_STATUSES)
+        tournament.people.filter(status__in=statuses)
         .filter(Q(user__isnull=False) | ~Q(email=""))
         .select_related("user", "group_league")
         .prefetch_related("assignments__role__league")
@@ -79,14 +106,16 @@ def reachable(user, tournament, staff) -> list[Person]:
     for person in people:
         if person.user_id == user.pk:
             continue
-        if not everyone:
+        if not everyone and not (accepted and person.status == Person.Status.APPROVED):
             if person.status == Person.Status.WAITLISTED or not person.group_league_id:
                 continue
             if person.group_league.league_type not in sports:
                 continue
             if not viewer_rights(user, tournament, staff, person, regions=lambda: None).reads:
                 continue
-        if person.status == Person.Status.WAITLISTED:
+        if is_closed(person):
+            person.standing = CLOSED[person.status]
+        elif person.status == Person.Status.WAITLISTED:
             person.standing = WAITLIST
         elif person.status == Person.Status.APPROVED:
             person.standing = ACCEPTED
@@ -95,13 +124,13 @@ def reachable(user, tournament, staff) -> list[Person]:
         else:
             person.standing = WAITING
         found.append(person)
-    return found
+    return sorted(found, key=is_closed)
 
 
 def quick_groups(user, tournament, staff, people) -> list[dict]:
     """The groups one click picks: ``{"label", "ids"}``, without the empty ones. Registration is
     the organizers' to see, and beds are theirs and the LOC's."""
-    here = {person.pk for person in people}
+    here = {person.pk for person in people if not is_closed(person)}
     groups = [
         (label, [p.pk for p in people if p.standing == label])
         for label in (ACCEPTED, NOT_TOLD, WAITING, WAITLIST)
@@ -185,7 +214,10 @@ def drop_reason(row) -> str:
     writing and sending, the application can be deleted, withdrawn or not accepted. The reason
     says nothing of which: a committee reads it under Outgoing messages."""
     status = Person.objects.filter(pk=row.person_id).values_list("status", flat=True).first()
-    return "" if status in _STATUSES else "This volunteer can no longer be emailed."
+    meant = row.payload.get("closed")  # written to them as someone whose application had ended
+    if status in _STATUSES or (status and status == meant):
+        return ""
+    return "This volunteer can no longer be emailed."
 
 
 @dataclass
@@ -220,6 +252,8 @@ def _rows(ids, tournament_id, *, subject, html, key, by, result) -> list[Outboun
         people = {
             person.pk: person for person in reachable(by, tournament, staff) if person.pk in ids
         }
+        if len(set(ids)) > 1:
+            people = {pk: person for pk, person in people.items() if not is_closed(person)}
         result.left_out = len(set(ids) - set(people))
         # The text is part of the key: an email edited after it was sent is another one.
         text = hashlib.sha256(f"{subject}\n{html}".encode()).hexdigest()[:16]
@@ -262,6 +296,8 @@ def _rows(ids, tournament_id, *, subject, html, key, by, result) -> list[Outboun
                 created_by=by,
             )
             row.mailing = mailing
+            if is_closed(person):
+                row.payload = {"closed": person.status}
             if person.group_league_id and person.group_league.league_type in sports:
                 row.sport = person.group_league.league_type
             if queue(row):

@@ -55,6 +55,11 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.AddField(
+            model_name='role',
+            name='emails_volunteers',
+            field=models.BooleanField(db_default=False, default=False, help_text='Whoever has this role writes to every accepted volunteer on the page Email volunteers. Only the organizers and the LOC can give someone a role with this ticked.', verbose_name='Can email volunteers'),
+        ),
+        migrations.AddField(
             model_name='mailtemplate',
             name='owner',
             field=models.CharField(blank=True, db_default='', default='', max_length=16),
