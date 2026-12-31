@@ -644,7 +644,10 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
                 version=version,
                 unpaired_round=unpaired_round(match),
                 # Somebody reports the match now, with other teams than it is about to have.
+                # Not when a seat is emptied: the live score has no team to show there.
                 asks_live=live is not None
+                and not (match.home_team_id and home is None)
+                and not (match.away_team_id and away is None)
                 and set(live.teams) != {home and home.pk, away and away.pk},
             )
             return render(request, "soccer/match_teams_confirm.html", context)
