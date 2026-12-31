@@ -14,7 +14,7 @@ from core.models import NotificationSettings, ReminderRule, StageEntry, TeamCont
 from core.notifications import optin as optins
 from core.notifications import reminders
 from core.teams.withdrawal import consequences
-from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match
@@ -142,6 +142,21 @@ def test_the_withdrawal_page_lists_what_changes_and_withdraws_from_every_stage(
     assert "is not active in any stage, so there is nothing to withdraw" in page
     assert 'name="team_code"' not in page
 
+    # A Rescue team has runs and no stage entries: the page links its runs, stage by stage.
+    rescue = LeagueFactory(tournament=league.tournament, league_type="rescue")
+    runs_stage = StageFactory(league=rescue, league_app="rescue", stage_type="line")
+    rower = TeamFactory(league=rescue, name="Rower")
+    RescueRunFactory(stage=runs_stage, team=rower)
+    RescueRunFactory(stage=runs_stage, team=rower, status=RescueRun.Status.NO_SHOW)
+    page = host_client.get(_url("team_withdraw", rower)).content.decode()
+    assert "is not active in any stage" not in page and 'name="team_code"' not in page
+    runs_url = reverse(
+        "rescue:stage_runs",
+        kwargs={"slug": league.tournament.slug, "abbrev": rescue.abbrev, "pk": runs_stage.pk},
+    )
+    assert f'href="{runs_url}?team={rower.pk}"' in page
+    assert "2 runs, 1 not played yet." in page
+
 
 def _team_with_a_published_match(league):
     """A team with one opted-in contact, a published match tomorrow and a 30-minute match
@@ -172,8 +187,6 @@ def _team_with_a_published_match(league):
 
 
 def test_withdraw_reminders_follow_the_published_schedule_and_the_settings(host_client, league):
-    from core.tests.factories import LeagueFactory
-
     def page_for(team):
         return " ".join(host_client.get(_url("team_withdraw", team)).content.decode().split())
 

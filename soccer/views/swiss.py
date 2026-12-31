@@ -112,8 +112,9 @@ def _previous_round_check(stage, target_round_index, checks):
     elif prev.state == "incomplete":
         checks.fail(
             label,
-            f"Round {prev.previous_index} has {prev.outstanding} scheduled "
-            f"match{pluralize(prev.outstanding, 'es')} outstanding.",
+            # "Scheduled" is the status of a match without a result, with or without a time.
+            f"Round {prev.previous_index} has {prev.outstanding} "
+            f"match{pluralize(prev.outstanding, 'es')} without a result.",
             **fix_link(stage, "soccer:stage_progress", "Open stage progress"),
         )
     elif prev.withdrawn_open:

@@ -5,6 +5,13 @@
 ### Added
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
+### Fixed
+- **Teams** "Withdraw from tournament" on a Rescue team says that Rescue teams are not entered in stages, and links the team's runs, where a run can be set to No show.
+- **To-dos** "Ranking settings for …" of a Rescue stage opens the Runs tab of Ranking, where the settings are.
+- **Rescue ranking** A stage's Ranking page tells the committee where the ranking settings and the public rounds are set, with a link. The paragraph was never shown.
+- **Referees** On a person's page, a league unticked under "Can referee" is unticked under "Wants to referee" too when you save. Before, the league came back.
+- **Fixtures** Generate next round says how many matches of the round before have no result. It used to call them "scheduled", also when they had no time.
+
 ## 2026-12-30
 
 ### Added

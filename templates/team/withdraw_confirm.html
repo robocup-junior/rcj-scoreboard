@@ -7,7 +7,21 @@
 {% block confirm_heading %}Withdraw {{ team.name }} from {{ tournament.name }}?{% endblock %}
 
 {% block confirm_lead %}
-  {% if confirm_refused %}
+  {% if confirm_refused and rescue_team %}
+    <p id="withdraw-rescue">
+      A Rescue team is not entered in a stage, so there is no withdrawal to record for {{ team.name }}.
+      Its runs stay as they are: on the Runs page, set a run the team will not start to No show, or delete it.
+    </p>
+    {% if rescue_stages %}
+      <ul id="withdraw-rescue-runs">
+        {% for row in rescue_stages %}
+          <li><a href="{{ row.url }}">{{ row.stage__name }}</a>: {{ row.total }} run{{ row.total|pluralize }}, {{ row.open }} not played yet.</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>{{ team.name }} has no runs.</p>
+    {% endif %}
+  {% elif confirm_refused %}
     <p id="withdraw-nothing">{{ team.name }} is not active in any stage, so there is nothing to withdraw.</p>
   {% endif %}
 {% endblock %}
