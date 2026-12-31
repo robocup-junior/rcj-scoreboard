@@ -22,6 +22,8 @@ def _keys(now, site_rules=None):
 
 def _contact(tournament, **fields):
     team = TeamFactory(league=LeagueFactory(tournament=tournament))
+    if fields.get("phone") or fields.get("keep_after_archive"):
+        fields.setdefault("consent_at", timezone.now())
     return TeamContact.objects.create(team=team, email="c@example.org", **fields)
 
 
@@ -52,19 +54,19 @@ def test_archived_personal_data_switched_off(archive_deletes_data):
     assert _keys(timezone.now(), _kinds("archived_personal_data")) == []
 
 
-def _question(created, **fields):
-    enquiry = Enquiry.objects.create(
-        source=Enquiry.Source.FORM, from_email="a@example.org", **fields
-    )
-    Enquiry.objects.filter(pk=enquiry.pk).update(created_at=created)
-    return enquiry
+def _question(**fields):
+    """A question; the tests look at it from ``_after`` it was asked."""
+    return Enquiry.objects.create(source=Enquiry.Source.FORM, from_email="a@example.org", **fields)
+
+
+def _after(enquiry, seconds):
+    return enquiry.created_at + timedelta(seconds=seconds)
 
 
 @pytest.mark.parametrize(("waited", "shown"), [(3601, True), (3600, False)])
 def test_orphan_question_after_limit(waited, shown):
-    now = timezone.now()
-    enquiry = _question(now - timedelta(seconds=waited))
-    items = tournaments.tasks(now, rules())
+    enquiry = _question()
+    items = tournaments.tasks(_after(enquiry, waited), rules())
     if shown:
         assert [item.covers for item in items] == [(f"orphan_question:{enquiry.pk}",)]
     else:
@@ -82,19 +84,16 @@ def test_orphan_question_after_limit(waited, shown):
 def test_orphan_question_not_waiting(tournament, fields):
     if "tournament" in fields:
         fields = {"tournament": tournament}
-    _question(timezone.now() - timedelta(days=1), **fields)
-    assert _keys(timezone.now()) == []
+    enquiry = _question(**fields)
+    assert _keys(_after(enquiry, 86400)) == []
 
 
 def test_orphan_question_covers_each_question():
-    now = timezone.now()
-    first = _question(now - timedelta(hours=2))
-    second = _question(now - timedelta(hours=3))
-    [item] = tournaments.tasks(now, rules())
+    first, second = _question(), _question()
+    [item] = tournaments.tasks(_after(second, 7200), rules())
     assert set(item.covers) == {f"orphan_question:{first.pk}", f"orphan_question:{second.pk}"}
 
 
 def test_orphan_question_switched_off():
-    now = timezone.now()
-    _question(now - timedelta(days=1))
-    assert _keys(now, _kinds("orphan_question")) == []
+    enquiry = _question()
+    assert _keys(_after(enquiry, 86400), _kinds("orphan_question")) == []
