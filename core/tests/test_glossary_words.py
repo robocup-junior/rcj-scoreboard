@@ -58,6 +58,13 @@ ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
     (r"Rewrite links", ("core/views/outgoing_mails.py",)): (
         "the confirmation of the backlogged action; RUL-26 removed its button, the view stays"
     ),
+    (
+        r"LOC Requirements Editors?",
+        ("templates/locreq/overview.html", "templates/locreq/setup.html"),
+    ): (
+        "the owner's name for the editor of a level's list (#858, his answer of 29 December "
+        '2026): the role, not the section, which stays "Venue requirements"'
+    ),
     (r"RoboCup and related events", ("core/people/consent.py",)): (
         'the owner\'s words for the "Notify me" box (#692, owner OK): RoboCup and other '
         "volunteering events beyond one tournament, not calendar items"

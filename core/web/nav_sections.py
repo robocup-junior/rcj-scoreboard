@@ -39,6 +39,7 @@ _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields & rooms", "tournament:locations")
 _DISPLAYS = Section("displays", "Displays", "tournament:screens")
+_VENUE = Section("venue", "Venue requirements", "tournament:locreq")
 _INSPECTION = Section("inspection", "Inspection", "inspection:hub")
 _INTERVIEWS = Section("interviews", "Interviews", "interviews:hub")
 _MODULES = Section("modules", "Modules", "soccer:modules")
@@ -110,6 +111,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("onstage:", _ONSTAGE),
     ("tournament:field_", _FIELDS),
     ("tournament:screen", _DISPLAYS),  # the Displays page and its forms
+    ("tournament:locreq", _VENUE),
     ("soccer:award_", _SOCCER),
     ("soccer:ranking_", _SOCCER),
     ("soccer:stage_", _LEAGUES),

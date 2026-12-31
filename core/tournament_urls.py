@@ -843,6 +843,7 @@ urlpatterns = [
         enquiry_public_views.VolunteerAskRedirectView.as_view(),
         name="volunteer_ask",
     ),
+    path("venue/", include("core.locreq.urls")),
     path("contact/", enquiry_public_views.ContactRedirectView.as_view(), name="contact"),
     path("mail/enquiries/", enquiry_views.EnquiryListView.as_view(), name="mail_enquiries"),
     path(
