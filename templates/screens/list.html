@@ -185,7 +185,7 @@
 {% if overlays and can_edit %}
 {% card id="overlays" heading=2 title="Livestream overlays (OBS)" count=overlays|length flush=True %}
   <p class="card-intro text-muted">
-    For the video of a field: the teams, the live score and the game time of the match being played there, on a transparent background. In OBS, add a source of the type Browser, paste the field's link as its URL and set 1920 × 1080. The link stays the same all day; between matches it shows nothing.
+    For the video of a field: the teams, the live score and the clock of the match being played there, on a transparent background. In OBS, add a source of the type Browser, paste the field's link as its URL and set 1920 × 1080. The link stays the same all day; between matches it shows nothing.
     {% if not tournament.is_public %}While the tournament is private, OBS gets the sign-in page instead. Refresh the source in OBS once the tournament is public.{% endif %}
   </p>
   <div class="table-wrap">

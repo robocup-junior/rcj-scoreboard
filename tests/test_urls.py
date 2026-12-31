@@ -52,6 +52,9 @@ GATES = (
 )
 
 EXPECTED_GATES = {
+    "RoleRequiredMixin(has_required_role=MatchRefereeAppOpenView)": {
+        "soccer:match_referee_app_open",
+    },
     "RoleRequiredMixin(has_required_role=JumpView)": {"soccer:dashboard_jump_to_match"},
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=TOURNAMENT_SETTINGS)": {
         "tournament:event_categories",
@@ -540,6 +543,7 @@ EXPECTED_GATES = {
         "tournament:people_peer_roles",
     },
     "LoginRequiredMixin": {
+        "core:app_start",
         "core:profile",
         "core:organizer_request_create",
         "core:organizer_request_list",

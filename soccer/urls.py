@@ -40,6 +40,11 @@ match_patterns = [
         name="match_referee_app",
     ),
     path(
+        "referee-app/open/",
+        match_edit.MatchRefereeAppOpenView.as_view(),
+        name="match_referee_app_open",
+    ),
+    path(
         "referee-app/revoke/",
         match_edit.MatchCapabilityTokenRevokeView.as_view(),
         name="match_referee_app_revoke",
