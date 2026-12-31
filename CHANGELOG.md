@@ -4,7 +4,7 @@
 
 ### Added
 - **To-dos** New to-dos: a team has no contact with an e-mail address, a soccer team has no match although matches are planned, the tournament starts soon and is still private or has no go-live date, and calendar items start soon that are not published. OnStage leagues are asked for their teams, too. Choose which ones show, and how early, on Notification settings.
-- **To-do list** To-do settings, linked from Notification settings: hosts choose which of these to-dos show and when they appear, for example how long a TV may be silent. Site admins set the defaults for every tournament.
+- **To-do list** Hosts can set when a to-do moves to Now, and whether and after how long a silent TV causes a to-do (To-do settings, linked from Notification settings). Site admins set the defaults for every tournament.
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
 ## 2026-12-30

@@ -24,11 +24,11 @@ STEP = "dead_screen"
 KINDS = (
     TodoKind(
         STEP,
-        "A TV at the venue shows nothing any more",
+        "A TV at the venue has stopped loading its page",
         after_s=180,  # three reloads of the slowest page
         lowest=120,
         highest=3600,
-        unit="its last sign of life",
+        unit="it last loaded its page",
     ),
 )
 
