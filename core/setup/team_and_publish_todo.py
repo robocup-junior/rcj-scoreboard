@@ -349,19 +349,21 @@ def _unpublished_items(ctx):
         return None
     leagues = [lg.pk for lg in ctx.leagues if Cap.SCHEDULE_EDIT in ctx.staff.caps(lg)]
     until = ctx.now + ctx.rules.before("items_unpublished")
-    waiting = [
-        row
-        for row, _drawn in publishable_events(
-            ctx.tournament,
-            leagues,
-            host=Cap.TOURNAMENT_SETTINGS in ctx.staff.caps(),
-            between=(ctx.now, until),
-        )
-    ]
-    if not waiting:
+    found = publishable_events(
+        ctx.tournament,
+        leagues,
+        host=Cap.TOURNAMENT_SETTINGS in ctx.staff.caps(),
+        between=(ctx.now, until),
+    )
+    if not found:
         return None
-    waiting.sort(key=lambda row: (row.event.starts_at, row.event.pk))
+    found.sort(key=lambda pair: (pair[0].event.starts_at, pair[0].event.pk))
+    waiting = [row for row, _drawn in found]
     first, n = waiting[0].event, len(waiting)
+    query = {"review": 1}
+    # An item for named people is on no calendar: it counts, but the link cannot show it.
+    if on_calendar := [row.event for row, drawn in found if drawn is None or drawn]:
+        query["focus"] = f"event:{on_calendar[0].pk}"
     drafts = sum(row.state == publish_state.DRAFT for row in waiting)
     parts = []
     if drafts:
@@ -389,7 +391,7 @@ def _unpublished_items(ctx):
             + ("them as they are now" if n != 1 else "it as it is now")
             + (f": {', '.join(parts)}. The first is {first.name}." if n != 1 else ".")
         ),
-        url=f"{calendar}?{urlencode({'review': 1, 'focus': f'event:{first.pk}'})}",
+        url=f"{calendar}?{urlencode(query)}",
         cap=None,
         required=True,
         during_event=True,
