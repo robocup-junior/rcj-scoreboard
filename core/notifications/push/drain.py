@@ -28,6 +28,7 @@ from core.notifications.audience import push_audience
 from core.notifications.items import all_items
 from core.notifications.models import CHANNEL_PUSH
 from core.notifications.push import fcm, message
+from core.notifications.push.result import end
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ Status = OutboundEmail.Status
 
 #: How the reason starts when only the person's phones are the problem.
 TOKEN_REFUSED = "The phone no longer takes notifications"
+#: Accepted for a phone whose app gave no key: it shows only that there is news.
+SENT_NEUTRAL = "sent without the text"
 #: How long a pass may take: the scheduler sends mail again after it. A Run now waits in a request.
 PASS_SECONDS = 40
 MANUAL_SECONDS = 10
@@ -98,9 +101,9 @@ def last_problem() -> str:
 
 def _requeue_stale(now) -> None:
     stale = _push().filter(status=Status.SENDING, claimed_at__lt=now - outbox.CLAIM_TTL)
-    stale.filter(attempts__gte=outbox.MAX_ATTEMPTS).update(
-        status=Status.ERROR, reason=f"Did not finish {outbox.MAX_ATTEMPTS} times; giving up."
-    )
+    for row in stale.filter(attempts__gte=outbox.MAX_ATTEMPTS):
+        reason = f"Did not finish {outbox.MAX_ATTEMPTS} times; giving up."
+        _settle(row, **end(row, Status.ERROR, reason))
     stale.update(status=Status.QUEUED, reason="Earlier attempt did not finish; trying again.")
 
 
@@ -123,19 +126,25 @@ def _claim(now) -> OutboundEmail | None:
     return row
 
 
+def _claimed(row):
+    """The row, as long as this pass still holds it."""
+    return _push().filter(pk=row.pk, status=Status.SENDING, claimed_at=row.claimed_at)
+
+
 def _settle(row, **fields) -> None:
     """Close the claim. A row somebody else closed meanwhile (the person signed out, the
     tournament was archived) keeps what it says."""
-    _push().filter(pk=row.pk, status=Status.SENDING, claimed_at=row.claimed_at).update(**fields)
+    _claimed(row).update(**fields)
 
 
 def _drop(row, reason) -> None:
-    fields = {"status": Status.DROPPED, "reason": reason}
+    fields = end(row, Status.DROPPED, reason)
     expires = row.payload.get("expires_at")
     with transaction.atomic():
         if (
             row.kind == OutboundEmail.Kind.REMINDER
             and expires
+            and not row.reached_a_phone
             and reason in outbox.REPLANNED_REASONS
         ):
             # As for mail: an item that comes back is due its reminder again.
@@ -177,7 +186,6 @@ def _sent(row, reason="") -> None:
         status=Status.SENT,
         sent_at=now,
         reason=reason,
-        plain_body=message.text(row),
         events=[*row.events, {"time": now.isoformat(), "event": "sent"}],
     )
 
@@ -204,23 +212,23 @@ class _Pass:
             .order_by("pk")
             if str(device.pk) not in done
         ]
-        if fcm.SENT not in done.values():
-            reason = self.checks.drop_reason(row, self.now)
-            if not reason and not phones and not done:
-                reason = devices.NO_PHONE
-            if reason:
-                _drop(row, reason)
-                self.result.dropped += 1
-                return
-            # The check brings a waiting notice up to date: keep the log at what is sent.
-            _settle(
-                row,
-                kind=row.kind,
-                types=row.types,
-                subject=row.subject,
-                payload=row.payload,
-                for_referee=row.for_referee,
-            )
+        reason = self.checks.drop_reason(row, self.now)
+        if not reason and not phones and not done:
+            reason = devices.NO_PHONE
+        if reason:
+            self.result.sent += row.reached_a_phone
+            self.result.dropped += not row.reached_a_phone
+            _drop(row, reason)
+            return
+        # The check brings a waiting notice up to date: keep the log at what is sent.
+        _settle(
+            row,
+            kind=row.kind,
+            types=row.types,
+            subject=row.subject,
+            payload=row.payload,
+            for_referee=row.for_referee,
+        )
         if settings.MAIL_TEST_MODE:
             _sent(row, TEST_MODE_REASON)
             self.result.sent += 1
@@ -230,17 +238,25 @@ class _Pass:
             if index and time.monotonic() > self.stop:
                 waiting += [(None, None)] * (len(phones) - index)
                 break
+            if not _claimed(row).exists():  # stopped meanwhile: the row says why
+                self.result.dropped += 1
+                return
+            if not AppDevice.objects.taking_push().filter(
+                pk=device.pk, push_token=device.push_token
+            ):
+                continue  # signed out or switched off while the phones before it were tried
             try:
                 outcome = self._send(row, device)
             except fcm.NotConfigured as exc:
                 logger.warning("Push %s failed: %s", row.pk, exc)
-                _settle(row, status=Status.ERROR, reason=str(exc))
+                _settle(row, **end(row, Status.ERROR, str(exc)))
                 self.result.failed += 1
                 return
             if outcome.kind == fcm.RETRY:
                 waiting.append((outcome.code, outcome.retry_after))
                 continue
-            done[str(device.pk)] = fcm.SENT if outcome.kind == fcm.SENT else outcome.code
+            taken = fcm.SENT if device.push_key else SENT_NEUTRAL
+            done[str(device.pk)] = taken if outcome.kind == fcm.SENT else outcome.code
             if outcome.kind == fcm.DEAD:
                 done[str(device.pk)] = f"{TOKEN_REFUSED} ({outcome.code})"
                 devices.forget_push_token(device.pk, device.push_token)
@@ -252,7 +268,7 @@ class _Pass:
 
     def _finish(self, row, done, waiting) -> None:
         """The row's result over all phones: sent when one of them took it."""
-        reached = fcm.SENT in done.values()
+        reached = row.reached_a_phone
         if waiting:
             codes = [code for code, _wait in waiting if code]
             if not codes:  # only the pass's time was up
@@ -265,11 +281,19 @@ class _Pass:
                 self.result.retried += again
                 self.result.failed += not again
                 return
-        problems = [text for text in done.values() if text != fcm.SENT]
+        if not done and not waiting:
+            _drop(row, devices.NO_PHONE)
+            self.result.dropped += 1
+            return
+        problems = [text for text in done.values() if text not in (fcm.SENT, SENT_NEUTRAL)]
         problems += [code for code, _wait in waiting if code]
         if reached:
             total = len(done) + len(waiting)
-            _sent(row, f"{len(problems)} of {total} phones did not take it." if problems else "")
+            neutral = list(done.values()).count(SENT_NEUTRAL)
+            notes = [f"{len(problems)} of {total} phones did not take it."] if problems else []
+            if neutral:
+                notes.append(f"{neutral} of {total} phones show only that there is news.")
+            _sent(row, " ".join(notes))
             self.result.sent += 1
             return
         # What is about the service comes first: the admin's page shows it.

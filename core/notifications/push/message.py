@@ -103,7 +103,7 @@ def for_row(row, device, now) -> dict:
 
 
 def text(row) -> str:
-    """What the phones show, for the page of the message."""
+    """The text of the message, for its page."""
     with speaking(row.payload):
         title, body = _text(row)
     return f"{cut(title, TITLE_BYTES)}\n{cut(body, BODY_BYTES)}"
@@ -113,7 +113,7 @@ def _text(row) -> tuple[str, str]:
     from core.models import OutboundEmail
 
     payload = row.payload
-    parts = payload.get("parts") or []
+    parts = payload.get("parts") or [{"line": line} for line in payload.get("lines") or []]
     if row.kind == OutboundEmail.Kind.REMINDER:
         title = payload.get("heading") or row.subject
         lines = [part["line"] for part in parts[:1]]

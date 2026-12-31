@@ -492,7 +492,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     it off or signing out deletes the push token at once.
   - *Who receives it:* Google (Firebase Cloud Messaging) gets the push token and the message, and
     for an iPhone passes both on to Apple. The text is encrypted for the phone, so Google and
-    Apple see only that there is news and when. No setting switches that off. An app that gave no
+    Apple see only that there is news, when it was sent and until when it is of use. For a
+    reminder that is the start of the match or task. No setting switches that off. An app that gave no
     key gets only the news that there is something to read. The text names the match or task, its
     time and its place. It holds no results of others, contacts or notes.
   - *Who reads it here:* the same people who may read the notification mails of that person in
@@ -513,6 +514,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     secret, the session and the push token are never written there or to the application logs.
     A change of the push settings is logged too, for the service account key only its account and
     the start of its key ID.
+
 ## Tournament downloads
 
 Hosts can download a private ZIP from Tournament settings before or after archiving.

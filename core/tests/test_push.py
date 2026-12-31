@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from core.app_api import devices
 from core.models import AppDevice, NotificationOptIn, OutboundEmail
+from core.notifications.archive import drop_queued_mail
 from core.notifications.optin import record_optin
 from core.notifications.planner import plan_tournament
 from core.notifications.push import fcm, message, webpush
@@ -104,7 +105,7 @@ def test_a_reminder_goes_once_to_each_phone_without_the_email_opt_in(world, phon
         drain_push(at(13, 31), sender=sender(google))
     assert google.tokens == ["one", "two"]
     row.refresh_from_db()
-    assert (row.status, row.reason) == ("sent", "") and "Away FC" in row.plain_body
+    assert (row.status, row.reason) == ("sent", "")
     sent = google.messages[0]
     read = PHONE.read(sent)
     assert "Away FC" in read["body"]
@@ -213,12 +214,66 @@ def test_a_phone_that_fails_does_not_hold_back_or_repeat_the_other(
 
     if waits:  # once the first takes it, the message is sent; the second gets no other one
         google.answers.clear()
-        drain_push(row.send_after, sender=sender(google))
+        rows().update(send_after=at(13, 40))
+        drain_push(at(13, 40), sender=sender(google))
         assert google.tokens == ["one", "two", "one"]
         row.refresh_from_db()
         assert (row.status, row.reason) == ("sent", "")
     else:
         assert row.reason == "1 of 2 phones did not take it."
+
+
+@pytest.mark.parametrize("end", ["late", "off", "dont_send", "archived"])
+def test_a_retry_that_no_longer_fits_stays_sent_for_the_phone_that_took_it(
+    world, phones, client, end
+):
+    queue_reminder(world)
+    google = Google({"one": refusal(503, "UNAVAILABLE")})
+    drain_push(at(13, 31), sender=sender(google))
+    [row] = rows()
+    assert row.status == "queued" and row.reached_a_phone
+    google.answers.clear()
+    if end == "off":
+        for device in phones:
+            devices.set_push_token(device, None)
+    elif end == "dont_send":
+        client.force_login(make_caller("host", world.tournament))
+        url = reverse("tournament:mail_outgoing_action", args=[world.tournament.slug])
+        client.post(url, {"row": f"mail-{row.pk}", "do": "dont_send"})
+    elif end == "archived":
+        drop_queued_mail(world.tournament)
+    drain_push(at(14, 40), sender=sender(google))
+    assert google.tokens == ["one", "two"], "the match has started, or the person said no"
+    row.refresh_from_db()
+    assert row.status == "sent" and row.reason.startswith("Not sent to the person's other phones")
+
+
+@pytest.mark.parametrize("stopped", ["phone", "row"])
+def test_what_is_stopped_while_the_first_phone_is_tried_does_not_reach_the_second(
+    world, phones, stopped
+):
+    queue_reminder(world)
+
+    class Slow(Google):
+        def request(self, *args, **kwargs):
+            if stopped == "phone":
+                devices.revoke(AppDevice.objects.filter(pk=phones[1].pk))
+            else:
+                rows().update(status="dropped", reason="Stopped.")
+            return super().request(*args, **kwargs)
+
+    google = Slow()
+    drain_push(at(13, 31), sender=sender(google))
+    assert google.tokens == ["one"]
+    [row] = rows()
+    assert row.status == ("sent" if stopped == "phone" else "dropped")
+
+
+def test_a_phone_without_a_key_is_named_on_the_message(world, phones):
+    queue_reminder(world)
+    devices.set_push_token(phones[0], "one")
+    drain_push(at(13, 31), sender=sender(Google()))
+    assert [r.reason for r in rows()] == ["1 of 2 phones show only that there is news."]
 
 
 def test_a_message_no_phone_took_is_not_shown_as_sent(world, phones):

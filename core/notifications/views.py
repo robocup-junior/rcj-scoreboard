@@ -35,6 +35,7 @@ from core.mixins import (
     TournamentLockedPostMixin,
 )
 from core.models import (
+    AppDevice,
     NotificationOptIn,
     NotificationSettings,
     NotifierStatus,
@@ -510,6 +511,9 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             optin=optin,
             preferences=recipient.optin if recipient else optin,
             can_view_consent=can_view_consent,
+            phones=AppDevice.objects.taking_push().filter(user__email__iexact=email).count()
+            if can_view_consent
+            else None,
             reasons=reasons,
             rows=rows,
             held=held,

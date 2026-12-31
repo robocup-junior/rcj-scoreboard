@@ -1050,18 +1050,18 @@ In addition to Django request counts and latencies, use these PromQL queries.
   - *iPhones* also need an APNs key (`.p8`) in the Firebase console → Project settings → Cloud
     Messaging. It has to come from the Apple developer team that signs the app, so another
     team's Firebase project can reach Android phones but not iPhones with the app from the App Store.
-  - *Limit:* `PUSH_SEND_PER_MINUTE` (300). The switch for sending mail and the test mode above
+  - *Limit:* `PUSH_SEND_PER_MINUTE` (300) messages, each to all phones of one person. The switch for sending mail and the test mode above
     also hold for push. The server must reach `fcm.googleapis.com` and `oauth2.googleapis.com`.
   - *Check it:* "Send a test message to my phones" in Site settings sends one message to each phone
     of your own account on which notifications are on, and says whether the push service accepted
     it. `python manage.py send_test_push referee@example.org` does the same for another account.
     Both send in test mode too.
-  - *Reverting it:* stop the `scheduler` service first. The older code would send waiting push
-    messages as e-mail, so drop them, and remove the table of phones, whose rows would block
-    deleting an account. In `python manage.py dbshell`, still with the newer image:
-    `UPDATE core_outboundemail SET status='dropped', reason='Push was removed.' WHERE
-    channel='push' AND status IN ('queued', 'sending');`, then `python manage.py migrate core
-    0031_screen_last_seen_at`, then deploy the older image.
+  - *Going back:* roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds
+    a migration with these steps, in this order: set the status of the rows of
+    `core_outboundemail` with the channel `push` that are `queued` or `sending` to `dropped`,
+    because the old code would send them as e-mail; delete the table `core_appdevice`, whose rows
+    would block deleting an account; remove the nine `push_*` columns from `core_sitesettings`.
+    Messages that were sent cannot be taken back.
 - **Archive reminders** use the same notifier. On day 30 after the tournament
   ends in its local time zone, a pass queues a reminder for each active host
   with email. It links to the archive confirmation page. Hosts decide whether

@@ -55,9 +55,9 @@
 {% endif %}
 
 <div class="panel">
-  <div class="panel-head"><div class="panel-title">{% if email.channel == "push" %}Text on the phone{% else %}Plain-text body{% endif %}</div></div>
+  <div class="panel-head"><div class="panel-title">{% if email.channel == "push" %}Text of the message{% else %}Plain-text body{% endif %}</div></div>
   <div class="panel-body">
-    <pre class="mb-0" style="white-space: pre-wrap;">{{ email.plain_body }}</pre>
+    <pre class="mb-0" style="white-space: pre-wrap;">{{ text }}</pre>
   </div>
 </div>
 {% endblock %}

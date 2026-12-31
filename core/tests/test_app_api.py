@@ -169,6 +169,25 @@ def test_a_phone_with_notifications_off_stays_in_the_list_until_it_is_signed_out
     assert not AppDevice.objects.filter(pk=forgotten.pk).exists()
 
 
+def test_a_new_token_for_the_same_phone_keeps_its_waiting_messages(client, user, tournament):
+    client.force_login(user)
+    old = register(client)
+    set_push(old, "tok")
+    waiting = waiting_push(tournament, user)
+    new = register(client)
+    waiting.refresh_from_db()
+    assert waiting.status == "queued" and AppDevice.objects.count() == 1
+    assert [as_device(s).status_code for s in (old, new)] == [401, 200]
+
+
+def test_a_phone_whose_page_had_ended_leaves_the_list_with_its_token(client, user):
+    client.force_login(user)
+    secret = register(client)
+    client.session.flush()
+    assert as_device(secret, "delete", "device/").status_code == 204
+    assert not devices.listed(user).exists()
+
+
 def test_an_app_not_used_for_a_year_still_works_at_the_next_robocup(client, user):
     client.force_login(user)
     secret = register(client)

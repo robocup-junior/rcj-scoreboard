@@ -9,7 +9,7 @@
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
 
 First it deletes the applications whose address nobody confirmed in time
-(``core.people.unconfirmed``) and last the old devices of the app and old push records
+(``core.people.unconfirmed``) and last the old devices of the app
 (``core.app_api.devices.prune``), both on the whole site; a failure there holds back nothing else
 either.
 
@@ -117,7 +117,7 @@ class Command(BaseCommand):
         try:
             prune(now)
         except Exception:
-            logger.exception("Deleting old app devices and push records failed")
+            logger.exception("Deleting old app devices failed")
             self.stderr.write("Old app devices were not deleted; see the server log.")
         if not options["manual"]:  # the scheduler's healthcheck reads this
             NotifierStatus.objects.update_or_create(

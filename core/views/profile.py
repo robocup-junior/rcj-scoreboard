@@ -67,6 +67,9 @@ def data_sections(request, posted=None) -> list[dict]:
 #: Shown in the card with the phones, where the page is after the button there.
 PHONE_NOTES = {
     "signed-out": gettext_lazy("The app is signed out on that phone."),
+    "several": gettext_lazy(
+        "The app is signed out on that phone and on your other phones without notifications."
+    ),
     "gone": gettext_lazy("That phone was already signed out."),
 }
 
@@ -127,5 +130,5 @@ class DeviceSignOutView(LoginRequiredMixin, View):
             logout(request)  # the phone in their hand
             return redirect("core:profile")
         done = devices.sign_out_phone(request.user, pk, request.session.session_key)
-        query = "?phone=" + ("signed-out" if done else "gone")
+        query = "?phone=" + ("gone" if not done else "signed-out" if done == 1 else "several")
         return redirect(reverse("core:profile") + query + "#app-devices")

@@ -33,6 +33,7 @@ from core.notifications.audience import audience, push_audience
 from core.notifications.models import CHANNEL_CHOICES, CHANNEL_EMAIL, CHANNEL_PUSH
 from core.notifications.outbox import _expand
 from core.notifications.planner import plan_tournament
+from core.notifications.push.result import end
 from core.notifications.wording import fmt_when
 from core.web.picklists import league_options, team_groups
 
@@ -437,6 +438,8 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 new = {"send_after": now, "reason": "Sent now by " + request.user.email}
             else:
                 new = {"status": Status.DROPPED, "reason": f"Dropped by {request.user.email}."}
+                if mail.reached_a_phone:
+                    new = end(mail, Status.DROPPED, new["reason"])
             # By hand: the send log is audit-scoped but not auditlog-registered.
             changes = {name: [str(getattr(mail, name)), str(value)] for name, value in new.items()}
             if not OutboundEmail.objects.filter(pk=mail.pk, status=Status.QUEUED).update(**new):
@@ -527,6 +530,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             elsewhere = NotifiedItemState.objects.filter(
                 tournament=self.tournament,
                 email__iexact=email,
+                item_key__in=[s.item_key for s in states],
                 pending_since__isnull=False,
             ).exclude(pk__in=[s.pk for s in states])
             for state in [*states, *elsewhere]:
