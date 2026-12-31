@@ -8,7 +8,9 @@
       <span>{{ kind.label }}</span><div class="form-text mt-0">Always on. {{ kind.always }}</div>
     {% endif %}
     {% if kind.site %}<span class="pill">Site</span>{% endif %}
-    {% if row.own %}<div class="todo-set-own"><span class="pill accent">Changed</span> <span class="text-muted small">Default: {{ row.default }}</span> <button class="btn btn-sm" type="submit" name="reset" value="{{ kind.step }}" aria-label="Use the default: {{ kind.label }}">Use the default</button></div>{% endif %}
+    {% if row.own %}<div class="todo-set-own"><span class="pill accent">{% if form.place.league or form.place.sport %}Set here{% else %}Changed{% endif %}</span> <span class="text-muted small">{% if row.source %}From {{ row.source }}{% else %}Default{% endif %}: {{ row.default }}</span> <button class="btn btn-sm" type="submit" name="reset" value="{{ kind.step }}" aria-label="{% if row.source %}Use the value from {{ row.source }}{% else %}Use the default{% endif %}: {{ kind.label }}">{% if row.source %}Use this value{% else %}Use the default{% endif %}</button></div>
+    {% elif row.source %}<div class="todo-set-own"><span class="text-muted small">From {{ row.source }}: {{ row.default }}</span></div>{% endif %}
+    {% if row.narrower %}<div class="text-muted small">Different for: {{ row.narrower|join:", " }}</div>{% endif %}
   </div>
   <div class="todo-set-times">
     <div class="todo-set-time">

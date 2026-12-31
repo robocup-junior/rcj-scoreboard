@@ -43,6 +43,7 @@ KINDS = (
         "A soccer team has no match although matches are planned",
         FIXTURES,
         due="the league's next match",
+        sports=("soccer",),
     ),
     TodoKind(
         "still_private",
@@ -51,6 +52,7 @@ KINDS = (
         before=7 * _DAY,
         lowest=60,
         due="the first day",
+        whole=True,
     ),
     TodoKind(
         "items_unpublished",
@@ -60,6 +62,7 @@ KINDS = (
         lowest=15,
         highest=14 * _DAY,
         due="the item",
+        whole=True,
         help="Matches and runs have to-dos of their own.",
     ),
     TodoKind(
@@ -69,6 +72,7 @@ KINDS = (
         before=14 * _DAY,
         lowest=60,
         due="the first day",
+        whole=True,
     ),
 )
 
