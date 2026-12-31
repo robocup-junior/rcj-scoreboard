@@ -44,12 +44,16 @@ def test_a_daily_backup_missed_shows_on_the_start_page(admin_client, hours, show
 
 
 @pytest.mark.usefixtures("_plenty_of_disk")
-@pytest.mark.parametrize(("test_copy", "keys"), [(False, ["backups_never"]), (True, [])])
-def test_no_backup_ever_counts_only_on_the_real_server(settings, test_copy, keys):
+@pytest.mark.parametrize(
+    ("test_copy", "keys", "after_a_failure"),
+    [(False, ["backups_never"], ["backups_never"]), (True, [], ["backups_late"])],
+)
+def test_no_backup_ever_counts_only_on_the_real_server(settings, test_copy, keys, after_a_failure):
     settings.MAIL_TEST_MODE = test_copy
     assert _keys() == keys
+    # A failed run is no backup; a test copy says only what it always said: none is recent.
     BackupRun.objects.create(kind="daily", status="error", started_at=timezone.now())
-    assert _keys() == keys  # a failed run is no backup
+    assert _keys() == after_a_failure
     _daily(hours=1)
     assert _keys() == []
 
