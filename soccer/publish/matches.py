@@ -10,6 +10,8 @@ Rules, all in this module:
   match that is cancelled later is the exception: its cancellation is published like any change.
 * A match without a start time may be published: teams see it under "to be scheduled", a
   planned round reads "not yet scheduled" (the host decides, nothing is refused).
+* A match that starts before the one that decides its teams has ended is published only with the
+  committee's clearance (``soccer.schedule.clearance``).
 * One ``UPDATE`` per action under the tournament lock; ``Match.version`` is not bumped
   (visibility is not result data, a bump would make live scoring see false conflicts). One
   audit entry per match is written with ``log_bulk``.
@@ -37,7 +39,8 @@ from core.activity.audit import log_bulk
 from core.archive import lock_tournament
 from core.visibility import Visibility
 from soccer.models import Match
-from soccer.publish.snapshot import CHANGED, snapshot_of
+from soccer.publish.snapshot import CHANGED, PUBLISHED, snapshot_of
+from soccer.schedule import clearance
 from soccer.services import live_teams
 from soccer.stages.sections import sections
 
@@ -124,8 +127,15 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
         rows = list(
             rows.select_related("stage__league").prefetch_related("match_referees").order_by("pk")
         )
+        early = clearance.uncleared(tournament, rows) if action != UNPUBLISH else {}
         todo = []
         for match in rows:
+            if match.pk in early and match.publish_state != PUBLISHED:
+                result.skipped.append(
+                    f"{_label(match)}: starts before {_label(early[match.pk])} has ended, and "
+                    "nobody cleared that in the to-dos"
+                )
+                continue
             if action == UNPUBLISH:
                 if match.is_published:
                     todo.append(match)

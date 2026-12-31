@@ -15,6 +15,7 @@ from core.setup.todo import TodoContext, Urgency, lapse_solved
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import todo
 from soccer.models import ControllerUpdate, Match
+from soccer.publish.matches import set_visibility
 from soccer.services.auto_seed import auto_seed_from_source
 from soccer.services.stage_source import changed_qualifiers
 from soccer.tests.factories import (
@@ -167,6 +168,79 @@ def test_a_calendar_item_in_the_way_of_a_match(tournament, stage, found, dismiss
     for moved in (match, second):
         _change(moved, scheduled_start=at(tournament, 11))
     assert found("calendar_overlap") == []
+
+
+def test_two_matches_on_one_field_at_once(tournament, stage, found, dismiss):
+    field = open_field(tournament, name="Field 7")
+    first = scheduled_match(stage, start=at(tournament, 9), field=field)
+    second = scheduled_match(stage, start=at(tournament, 9, 10), field=field)
+    scheduled_match(stage, start=at(tournament, 9, 10), field=open_field(tournament))
+    (item,) = found("field_overlap")
+    assert item.title == f"{first.code} and {second.code} are on Field 7 at the same time"
+    dismiss(item)
+    third = scheduled_match(stage, start=at(tournament, 9, 20), field=field)
+    (item,) = found("field_overlap")
+    assert not item.dismissed and item.title.startswith("3 overlapping matches share a field")
+    for moved in (second, third):
+        _change(moved, field=None)
+    assert found("field_overlap") == []
+
+
+def test_a_match_before_its_feeder_is_not_published_without_clearance(
+    tournament, stage, league, found, host, client_for
+):
+    semi = scheduled_match(stage, start=at(tournament, 9))
+    final = scheduled_match(
+        stage,
+        start=at(tournament, 9, 10),
+        home_team=None,
+        home_placeholder=f"Winner of {semi.code}",
+        visibility="internal",
+    )
+
+    def publish():
+        result = set_visibility(tournament, [final.pk], "publish", actor=host)
+        final.refresh_from_db()
+        return result.skipped
+
+    (item,) = found("early_start")
+    assert item.title == f"{final.code} starts before {semi.code} has ended"
+    (skipped,) = publish()
+    assert "nobody cleared that" in skipped and not final.is_published
+
+    dismissal = reverse("tournament:todo_dismiss", args=[tournament.slug])
+    page = reverse("tournament:dashboard", args=[tournament.slug])
+    assert client_for("referee").post(dismissal, {"key": item.key}).status_code == 403
+    committee = client_for("soccer.committee")
+    # The page's own clock: the first day has not begun.
+    assert committee.post(dismissal, {"key": item.key}).status_code == 302
+    assert "Cleared by " in committee.get(page).content.decode()
+    assert publish() == [] and final.is_published
+
+    # The clearance was for these times: another one asks again, and holds the change back.
+    _change(final, scheduled_start=at(tournament, 9, 15))
+    assert not found("early_start")[0].dismissed
+    assert publish() and final.publish_state == "changed"
+    # The earlier match has its result: nothing holds it back any more.
+    report_match(semi, 1, 0)
+    assert found("early_start") == [] and publish() == []
+
+
+def test_the_access_of_a_controller_that_ends_too_early(tournament, stage, league, found, host):
+    token, _secret = mint(tournament, host)
+    _change(token, expires_at=at(tournament, 20))
+    assert found("controller_access") == []  # nobody uses it
+    _change(token, last_used_at=at(tournament, 7))
+    (item,) = found("controller_access")
+    assert "ends before the last day is over" in item.title and item.league is None
+    assert "has ended" in found("controller_access", at(tournament, 21))[0].title
+    after = at(tournament, 1) + (tournament.end_date - tournament.start_date) + dt.timedelta(days=1)
+    assert found("controller_access", after) == []
+    other, _secret = mint(tournament, host, league=league)
+    _change(other, expires_at=after)
+    assert found("controller_access")  # it is limited to one league
+    _change(mint(tournament, host)[0], expires_at=after)
+    assert found("controller_access") == []
 
 
 def test_a_knockout_match_whose_feeder_gave_it_no_team(tournament, stage, league, found):

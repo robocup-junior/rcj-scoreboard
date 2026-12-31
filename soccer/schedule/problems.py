@@ -349,6 +349,30 @@ def referee_clashes(matches) -> list[Problem]:
     return sorted(found.values(), key=lambda p: (p.match.scheduled_start, p.match.pk))
 
 
+def field_clashes(matches) -> list[Problem]:
+    """Two of ``matches`` on one field at once: one problem per pair, on the later match, with the
+    earlier as ``other``. ``matches`` have a time and are in start order."""
+    by_field: dict[int, list[Match]] = {}
+    for match in matches:
+        if match.field_id is not None:
+            by_field.setdefault(match.field_id, []).append(match)
+    found = []
+    for rows in by_field.values():
+        for index, earlier in enumerate(rows):
+            end = end_of(earlier)
+            for later in rows[index + 1 :]:
+                if later.scheduled_start >= end:
+                    break
+                found.append(Problem(FIELD_OVERLAP, later, earlier, registry.detail(FIELD_OVERLAP)))
+    return sorted(found, key=lambda p: (p.match.scheduled_start, p.match.pk))
+
+
+def early_starts(matches) -> list[Problem]:
+    """A match that starts before one that decides its teams (``other``) has ended, by their
+    planned times. Only pairs that are both in ``matches`` (with a time) are found."""
+    return _before_feeders(matches)
+
+
 def calendar_item_clashes(tournament, matches) -> list[Problem]:
     """A calendar item in the way of one of ``matches`` (with a time): one of a team, one on the
     match's field, or a time to avoid. Items marked "Try to avoid" are left out."""

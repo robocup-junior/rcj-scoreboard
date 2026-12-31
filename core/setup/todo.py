@@ -98,6 +98,8 @@ class TodoItem:
     during_event: bool = False
     #: Requires a decision on its own page, even when the dashboard card is folded.
     requires_confirmation: bool = False
+    #: Something is held back until a person allows it: its dismissal is that clearance.
+    clearance: bool = field(default=False, compare=False, repr=False)
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
     #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
@@ -149,7 +151,11 @@ class TodoItem:
 
     @property
     def state_label(self) -> str:
-        return {State.OPEN: "To do", State.DONE: "Done", State.DISMISSED: "Dismissed"}[self.state]
+        return {
+            State.OPEN: "To do",
+            State.DONE: "Done",
+            State.DISMISSED: "Cleared" if self.clearance else "Dismissed",
+        }[self.state]
 
     @property
     def need_label(self) -> str:

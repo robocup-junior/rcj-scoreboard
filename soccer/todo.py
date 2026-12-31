@@ -40,6 +40,7 @@ from soccer.results.todo import (
     changed_qualifier_items,
     controller_final_items,
     double_goal_items,
+    ending_access_items,
     late_goal_items,
     live_mismatch_items,
 )
@@ -50,7 +51,7 @@ from soccer.schedule.problems import matches_to_play, outside_hours
 from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services.advance import advance_state
 from soccer.services.live_events import late_goals, possible_double_goals, result_mismatches
-from soccer.services.live_feed import finals_to_decide
+from soccer.services.live_feed import ending_access, finals_to_decide
 from soccer.services.stage_source import changed_qualifiers
 from soccer.stages import series
 from soccer.stages.withdrawals import open_matches_of
@@ -65,6 +66,8 @@ class Problems:
     matches: schedule_todo.MatchProblems = field(default_factory=schedule_todo.MatchProblems)
     #: Final scores of game controllers that an organizer has to decide on.
     controller_finals: list = field(default_factory=list)
+    #: Feed tokens of game controllers that end before the tournament does.
+    ending_access: list = field(default_factory=list)
     #: Stages whose teams no longer are the ones that qualified, after a corrected result.
     changed_qualifiers: list = field(default_factory=list)
 
@@ -77,6 +80,7 @@ def _load_problems(ctx, stages, summaries, to_play) -> Problems:
     return Problems(
         matches=schedule_todo.load(ctx.tournament, to_play, now=ctx.now, tz=ctx.tz),
         controller_finals=finals_to_decide(ctx.tournament, ctx.now) if decides_finals else [],
+        ending_access=ending_access(ctx.tournament, ctx.now) if decides_finals else [],
         changed_qualifiers=changed_qualifiers(running),
     )
 
@@ -84,6 +88,8 @@ def _load_problems(ctx, stages, summaries, to_play) -> Problems:
 def _problem_items(league, ctx, problems: Problems) -> list[TodoItem]:
     return [
         *controller_final_items(league, ctx, problems.controller_finals),
+        # The tournament's, so every league gives the same one (``league`` is None).
+        *ending_access_items(ctx, problems.ending_access),
         *changed_qualifier_items(league, ctx, problems.changed_qualifiers),
         *schedule_todo.items(league, ctx, problems.matches),
     ]
@@ -952,6 +958,8 @@ SPORT = TodoSport(
         {
             "few_referees",
             "referee_overlap",
+            "field_overlap",
+            "early_start",
             "calendar_overlap",
             "unfilled_match",
             "changed_qualifiers",
