@@ -8,6 +8,7 @@ and no database connection.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from urllib.parse import parse_qs
 
@@ -23,12 +24,15 @@ PATHS = frozenset({live_socket.PATH, STREAM, NOW})
 
 #: Streams per process, far fewer than WebSockets: they are for the proxy that nobody has set up,
 #: and each takes two of the 768 or 1,024 connections that nginx has by default. When those are
-#: gone, nobody reaches the site any more. Further pages ask instead.
+#: used up, nginx refuses most visitors of the whole site. Further pages ask instead.
 MAX_STREAMS = 150
 MAX_STREAMS_PER_ADDRESS = 100
 #: Answers for one address in ``ASKS.seconds`` and per process. Pages ask every 3 s, and the
 #: visitors of a venue share one address: this is enough for 1,200 of them in each process.
 MAX_ASKS_PER_ADDRESS = 4000
+#: Seconds that a refusal takes, or whoever asks without end would be refused without end too:
+#: 10,000 times a second in a test, which kept both processes busy.
+REFUSAL = 1
 
 streams = Places()
 ASKS = Requests(seconds=10)
@@ -45,7 +49,8 @@ async def serve(scope, receive, send):
         return
     address = socket_client_ip(scope)
     if not ASKS.take(address, limit=MAX_ASKS_PER_ADDRESS):
-        await _answer(send, 429, headers=[(b"retry-after", b"%d" % ASKS.seconds)])
+        await asyncio.sleep(REFUSAL)
+        await _answer(send, 429, headers=[(b"connection", b"close")])
         return
     query = parse_qs(scope["query_string"].decode("latin-1"))
     tournament = live_push.tournament_of_pass(query.get("pass", [""])[0])

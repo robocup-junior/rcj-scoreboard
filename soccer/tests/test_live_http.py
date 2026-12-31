@@ -131,6 +131,7 @@ def test_one_address_cannot_take_all_streams_or_answers(application, run, monkey
     monkeypatch.setattr(live_http, "MAX_STREAMS", 3)
     monkeypatch.setattr(live_http, "MAX_STREAMS_PER_ADDRESS", 2)
     monkeypatch.setattr(live_http, "MAX_ASKS_PER_ADDRESS", 5)
+    monkeypatch.setattr(live_http, "REFUSAL", 0.01)
 
     async def scenario(hub):
         async def status(path, client):

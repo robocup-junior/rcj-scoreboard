@@ -1,5 +1,10 @@
 # What changed
 
+## 2026-12-31
+
+### Changed
+- **Matches** Live scores show a goal within a second also where a network does not let the page's usual connection through, and within about 3 seconds in the worst case. Before, it could take 20 seconds.
+
 ## 2026-12-30
 
 ### Added
