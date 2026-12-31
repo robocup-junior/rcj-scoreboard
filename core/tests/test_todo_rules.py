@@ -16,6 +16,7 @@ from core.scopes import staff_snapshot
 from core.setup import todo_rules, wizard
 from core.setup.todo import TodoContext, Urgency, next_step, visible_items
 from core.setup.todo_rules import GROUPS, NOW, TodoKind, TodoRules, Value, kind_of, save_rule
+from core.tests.factories import LeagueFactory
 from soccer.schedule import clash_notices
 
 pytestmark = pytest.mark.django_db
@@ -229,3 +230,37 @@ def test_a_host_goes_from_a_to_do_to_its_settings(tournament, league, host_clien
     settings_page = reverse("tournament:todo_settings", args=[tournament.slug])
     page = host_client.get(settings_page + "?kind=teams")
     assert page.context["open_group"] == kind_of("teams").group
+
+
+def test_a_league_has_settings_of_its_own(kinds, tournament, host_client, host):
+    """Set for all of soccer, then for one league of it; the page says where a value comes from."""
+    soccer, other = (LeagueFactory(tournament=tournament, abbrev=code) for code in ("SV", "SL"))
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    page = reverse("tournament:todo_settings", args=[tournament.slug])
+
+    def lines(where):
+        rows = host_client.get(page, {"where": where}).context["form"].rows
+        return {row["kind"].step: row for row in rows}
+
+    def save(where, **changes):
+        url = f"{page}?where={where}"
+        response = host_client.post(url, _posted(host_client.get(url)) | changes)
+        assert response.status_code == 302 and response["Location"] == url
+
+    save("soccer", n_t_referees="8")
+    save(soccer.pk, n_t_referees="1")
+    rules = TodoRules.load(tournament)
+    hours = [rules.before("t_referees", lg) / timedelta(hours=1) for lg in (soccer, other, rescue)]
+    assert hours == [1, 8, 4] and rules.before("t_referees") == timedelta(hours=4)
+
+    line = lines(soccer.pk)["t_referees"]
+    assert (line["source"], line["default"], line["own"]) == ("Soccer", "8 hours", True)
+    assert lines("")["t_referees"]["narrower"] == ["Soccer", "SV"]
+    # Only what a league of that sport has.
+    assert "swiss_round" in lines("soccer") and "swiss_round" not in lines(rescue.pk)
+    assert not {"wizard_basics", "volunteer_held", "dead_screen", "referees", "t_mail"} & set(
+        lines("soccer")
+    )
+    save(soccer.pk, reset="t_referees")
+    assert TodoRules.load(tournament).before("t_referees", soccer) == timedelta(hours=8)
+    assert host_client.get(page, {"where": "0"}).status_code == 404

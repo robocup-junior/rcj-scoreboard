@@ -80,7 +80,9 @@ KINDS = (
         RESULTS,
         help="When the last stage is over.",
     ),
-    TodoKind("referees", "No referees with availability", REFEREES, due="the first day"),
+    TodoKind(
+        "referees", "No referees with availability", REFEREES, whole=True, due="the first day"
+    ),
     TodoKind(
         "referee_conflict",
         "A referee has a conflict of interest in a match",

@@ -1,10 +1,13 @@
 """The to-do settings of a tournament or of the site (``core.setup.todo_rules``)."""
 
+from collections import defaultdict
+from functools import cached_property
+
 from auditlog.models import LogEntry
 from django import forms
 
 from core.concurrency import FORM_STALE, posted_token_matches, snapshot_token
-from core.models import ReminderRule
+from core.models import League, ReminderRule
 from core.setup.todo_rules import (
     AFTER,
     BEFORE,
@@ -17,6 +20,9 @@ from core.setup.todo_rules import (
     inherited,
     rows_of,
     save_rule,
+)
+from core.setup.todo_rules import (
+    kinds as all_kinds,
 )
 from core.web.widgets import PickList
 
@@ -58,21 +64,28 @@ class TodoSettingsForm(forms.Form):
 
     token = forms.CharField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, data=None, *, tournament, steps=()):
+    def __init__(self, data=None, *, tournament, steps=(), league=None, sport=""):
         super().__init__(data)
         self.tournament = tournament
-        self.kinds = [k for k in editable_kinds(tournament) if not steps or k.step in steps]
+        self.place = {"league": league, "sport": sport}
+        kinds = editable_kinds(tournament, league.league_type if league else sport)
+        self.kinds = [k for k in kinds if not steps or k.step in steps]
         categories = [kind.category for kind in self.kinds]
-        self.saved = list(rows_of(tournament).filter(category__in=categories).order_by("pk"))
+        rows = list(rows_of(tournament).filter(category__in=categories).order_by("pk"))
+        here = league and league.pk, sport
+        self.saved = [row for row in rows if (row.league_id, row.discipline) == here]
+        #: By category, the narrower places with a row of their own: "SV", "Soccer".
+        self.narrower = self._narrower(rows)
         rules = TodoRules.load(tournament)
-        self.inherited = inherited(tournament)
+        self.inherited = inherited(tournament, **self.place)
+        common_number = rules.at(all_kinds()[NOW], **self.place).number
         #: "4 hours": the common start of Now.
-        self.common_now = _span(rules.value(NOW).number, _MINUTES)
-        common, common_unit = _split(rules.value(NOW).number, _MINUTES)
+        self.common_now = _span(common_number, _MINUTES)
+        common, common_unit = _split(common_number, _MINUTES)
         # How it is e-mailed is not on the page yet: nothing sends mail about to-dos.
         self.mail = {}
         for kind in self.kinds:
-            now = rules.value(kind.step)
+            now = rules.at(kind, **self.place)
             self.mail[kind.step] = now.mail
             if not kind.always:
                 self.fields[f"on_{kind.step}"] = forms.BooleanField(
@@ -103,6 +116,23 @@ class TodoSettingsForm(forms.Form):
                 widget=PickList(single=True, label=f"Unit of {kind.label}{what}"),
             )
 
+    def _narrower(self, rows) -> dict[str, list[str]]:
+        if self.tournament is None or self.place["league"]:
+            return {}
+        found = defaultdict(list)
+        for row in rows:
+            if row.discipline and not self.place["sport"]:
+                found[row.category].append(str(League.Type(row.discipline).label))
+        for row in rows:
+            league = self._leagues.get(row.league_id)
+            if league and self.place["sport"] in ("", league.league_type):
+                found[row.category].append(league.abbrev)
+        return found
+
+    @cached_property
+    def _leagues(self) -> dict:
+        return {league.pk: league for league in self.tournament.leagues.order_by("order", "name")}
+
     def _token(self) -> str:
         shown = {kind.step for kind in self.kinds}
         return snapshot_token(
@@ -112,7 +142,7 @@ class TodoSettingsForm(forms.Form):
                 # A line left alone must not pin the default the page was opened with.
                 "inherited": [
                     [step, value.on, value.number, value.now, value.mail]
-                    for step, value in self.inherited.items()
+                    for step, (value, _source) in self.inherited.items()
                     if step in shown
                 ],
             },
@@ -163,6 +193,8 @@ class TodoSettingsForm(forms.Form):
                 "kind": kind,
                 "default": self.default_text(kind),
                 "own": kind.category in own,
+                "source": self.inherited[kind.step][1],
+                "narrower": self.narrower.get(kind.category, []),
                 "errors": any(field and field.errors for field in fields.values()),
             }
 
@@ -186,7 +218,7 @@ class TodoSettingsForm(forms.Form):
         return found
 
     def default_text(self, kind) -> str:
-        value = self.inherited[kind.step]
+        value, _source = self.inherited[kind.step]
         if not value.on:
             return "Off"
         text = words(kind, value.number) or "As soon as it applies"
@@ -235,7 +267,7 @@ class TodoSettingsForm(forms.Form):
 
     def save(self, *, by) -> None:
         for kind in self.kinds:
-            base = self.inherited[kind.step]
+            base, _source = self.inherited[kind.step]
             on = self.cleaned_data.get(f"on_{kind.step}", True)
             value = Value(
                 on,
@@ -245,4 +277,4 @@ class TodoSettingsForm(forms.Form):
             )
             if self.data.get("reset") == kind.step:
                 value = base
-            save_rule(self.tournament, kind.step, value, by=by, base=base)
+            save_rule(self.tournament, kind.step, value, by=by, base=base, **self.place)
