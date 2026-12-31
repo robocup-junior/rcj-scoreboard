@@ -395,7 +395,7 @@ def lapse_solved(tournament, now) -> int:
         for item in sport.lapsing_items(ctx):
             unsolved.update(item.covers or (item.key,))
     solved = [row for row in dismissed if row.key not in unsolved]
-    with audit_context(additional_data={"reason": "The problem was solved."}):
+    with audit_context(additional_data={"reason": "The to-do no longer applies."}):
         for row in solved:
             row.delete()  # one by one, so each reaches the audit trail
     return len(solved)
