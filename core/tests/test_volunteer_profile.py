@@ -11,7 +11,6 @@ from django.urls import reverse
 
 from core.forms.referee_card import card_initial
 from core.models import JoinLink, Person
-from core.people.applications import Guest, Rejected, record_application
 from core.people.approval_models import ApprovalMode
 from core.people.approvers import deciding_regions, loc_regions
 from core.people.drafts import save_draft
@@ -274,15 +273,6 @@ def test_a_draft_from_before_the_profile_takes_what_it_left_open(
     client.post(volunteer_url(public_tournament), {**TICK, **wishes(role), "region": ""})
     assert Person.objects.get(user=volunteer).status == "applied"
     assert profile_answers(volunteer)["region"] == "austria"
-
-
-def test_a_guest_cannot_leave_a_second_application_nobody_can_open(public_tournament):
-    make_applicant(tournament=public_tournament, user=UserFactory(email="ada@example.test"))
-    with pytest.raises(Rejected), transaction.atomic():
-        record_application(
-            public_tournament, Guest("ada@example.test"), first_name="Ada", last_name="L"
-        )
-    assert public_tournament.people.count() == 1
 
 
 @pytest.mark.parametrize("ends", ["shown", "deleted", "no account"])

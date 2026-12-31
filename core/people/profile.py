@@ -1,9 +1,10 @@
 """A volunteer's own profile (issue #848): the answers about themselves that a new application
-takes over, so it only asks what the profile does not answer (``core.forms.join``). It belongs to the account, not to a tournament, so archiving a tournament leaves it.
+takes over, so it only asks what the profile does not answer (``core.forms.join``). It belongs to
+the account, not to a tournament, so archiving a tournament leaves it.
 
-It is only kept for someone who wants that: they save the profile page, or send a new
-application with "Retain my data" ticked (:func:`keep_answers`). An application already sent
-keeps its own answers whatever happens here. The names are the account's own.
+Everyone who applies has one: they save the profile page, or their first application makes it
+(:func:`keep_answers`). They can delete it on that page. An application already sent keeps its own
+answers whatever happens here. The names are the account's own.
 
 Lives beside ``core.models`` like ``core.people.consent``.
 """
@@ -124,18 +125,17 @@ def save_profile(user, answers) -> None:
 
 
 def keep_answers(user, answers, *, day=None) -> None:
-    """After a new application: its answers become the profile's, if there is a profile or the
-    volunteer asked to keep their data. One filled in signed out showed neither the profile nor
-    that box, so it changes nothing. A question left blank keeps its answer there.
+    """After a new application: its answers become the profile's, and make one if there is none.
+    One filled in signed out did not show the profile, so it leaves an existing one alone.
+    A question left blank keeps its answer there.
     The age is the one on ``day``; it gives a missing year of birth and never corrects one."""
-    if answers.get("filled_in_signed_out"):
-        return
     lock_account(user)
     profile = profile_of(user)
+    if profile is not None and answers.get("filled_in_signed_out"):
+        return
     answers = dict(answers)
     if day and answers.get("age") and not (profile and profile.birth_year):
         answers["birth_year"] = day.year - answers["age"]
-    keep = answers.get("retain_data") or profile is not None
     if profile is not None:
         # The first dietary answer counts when it is "none" too.
         first = ("dietary",) if profile.dietary is None else ()
@@ -144,5 +144,4 @@ def keep_answers(user, answers, *, day=None) -> None:
             for name, value in answers.items()
             if value not in (None, "", []) or name in first
         }
-    if keep:
-        save_profile(user, answers)
+    save_profile(user, answers)

@@ -298,7 +298,10 @@ def test_only_the_registered_get_a_bed_at_an_international_event(tour):
     tour.save()
     request = answered(accepted(tour))
     form = OutboundEmail.objects.get(types__has_tag=Purpose.ACCOMMODATION_FORM)
-    assert "registration for the tournament must be complete" in form.html_body
+    assert (
+        "registration in Cvent, RoboCup&#x27;s registration system, must be complete"
+        in form.html_body
+    )
     with pytest.raises(Refused):
         confirm(request, by=UserFactory())
     RegistrationCase.objects.create(person=request.person, state="registered")

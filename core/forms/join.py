@@ -221,12 +221,6 @@ def _in_words(field, value) -> str:
     )
 
 
-GUEST_BOXES_HELP = _(
-    "This is your choice. To change it later, or to see your application, sign in with the same "
-    "email address."
-)
-
-
 class VolunteerForm(
     QualificationFieldsMixin,
     ReviewCountsMixin,
@@ -352,11 +346,9 @@ class VolunteerForm(
         super().__init__(*args, **kwargs)
         if not signed_out:
             del self.fields["email"]
-        # Typed signed out and sent with an account: neither the profile nor "Retain my data" was
-        # shown, so nothing is taken from the one and the other stays not asked, also when the
+        # Typed signed out: the profile was not shown, so nothing is taken from it, also when the
         # form is shown again (that is the same application).
-        typed_signed_out = bool(self["filled_in_signed_out"].value())
-        if typed_signed_out:
+        if self["filled_in_signed_out"].value():
             profile = None
         # A page opened before the tournament asked for these posts none of them; neither does one
         # that left out what the profile answers, which _take_from_profile fills in.
@@ -417,10 +409,6 @@ class VolunteerForm(
             tournament, roles, join_link or (person.join_link if waits else None)
         )
         self.add_consent_fields(tournament, person)
-        if signed_out or typed_signed_out:
-            # Without an account nothing is kept for a next time.
-            del self.fields["retain_data"]
-            self.boxes_help = GUEST_BOXES_HELP
         # The order of the cards on the page (people/_application_cards.html), which is also the
         # order of ``error_fields``.
         about = self.field_order.index("english_proficiency") + 1

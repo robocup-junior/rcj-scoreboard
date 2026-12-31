@@ -275,7 +275,7 @@ def test_an_unticked_role_is_not_offered_but_a_wish_for_it_stays(
     runner.refresh_from_db()
     keeper.refresh_from_db()
     assert (runner.on_volunteer_form, keeper.on_volunteer_form) == (False, True)
-    page = Client().get(volunteer_url(tour), {"guest": "1"})
+    page = Client().get(volunteer_url(tour), {"form": "1"})
     names = re.sub(r"\s+", " ", str(page.context["form"]["wish_roles"]))
     assert "Timekeeper" in names and "Runner" not in names
     client.force_login(UserFactory())

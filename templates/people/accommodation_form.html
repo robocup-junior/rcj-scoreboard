@@ -16,13 +16,13 @@
         {% if bed.block.details %}<dt>{% translate "Room and shuttle" %}</dt><dd>{{ bed.block.details|linebreaksbr }}</dd>{% endif %}
         {% if bed.decision_note %}<dt>{% translate "Note from the organizers" %}</dt><dd>{{ bed.decision_note|linebreaksbr }}</dd>{% endif %}
       </dl>
-      <p class="form-text mb-0">{% translate "To change something, write to the organizers: they can open the form for you again." %}</p>
+      <p class="form-text mb-0">{% translate "You can't change the form now. If something changed, tell the organizers: they can open it for you again." %} <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}&amp;step=accommodation">{% translate "Ask a question about this" %}</a></p>
     {% endcard %}
   {% elif bed.state == "declined" %}
-    <div class="alert alert-warning">{% translate "We can't offer you a volunteer bed." %}{% if bed.decision_note %} {{ bed.decision_note }}{% endif %}</div>
+    <div class="alert alert-warning">{% translate "We can't offer you a volunteer bed." %}{% if bed.decision_note %} {{ bed.decision_note }}{% endif %} <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}&amp;step=accommodation">{% translate "Ask a question about this" %}</a></div>
   {% endif %}
   {% if form %}
-    {% if awaits_registration %}<div class="alert alert-warning" role="status" id="registration-first"><strong>{% translate "Your registration must be complete before we can confirm your bed." %}</strong> {% translate "It isn't complete yet. You can answer this form now; your checklist says how to register." %}</div>{% endif %}
+    {% if awaits_registration %}<div class="alert alert-warning" role="status" id="registration-first"><strong>{% translate "Your Cvent registration must be complete before we can confirm your bed." %}</strong> {% translate "Cvent is RoboCup's registration system, and only international volunteers register there. Your registration isn't complete yet. You can answer this form now; your checklist says how to register." %}</div>{% endif %}
     {% if bed.state == "waitlist" %}<div class="alert alert-info">{% translate "All volunteer beds are taken at the moment, so you are on the waiting list for a bed. You are still a volunteer. If you have booked a room yourself, please keep it until we write to you." %}</div>{% endif %}
     {% if bed.state == "rework" %}<div class="alert alert-warning">{% translate "The organizers sent your form back:" %} {{ bed.decision_note|linebreaksbr }}</div>{% endif %}
     <p>{% blocktranslate trimmed %}Shared volunteer accommodation is offered for {{ offered }}.{% endblocktranslate %}{% if bed.due_on and bed.state == 'form' or bed.due_on and bed.state == 'rework' %} <strong>{% blocktranslate trimmed with day=bed.due_on|date:"DATE_FORMAT" %}Please answer by {{ day }}.{% endblocktranslate %}</strong>{% endif %}</p>

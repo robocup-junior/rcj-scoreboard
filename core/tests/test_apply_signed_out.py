@@ -58,65 +58,46 @@ def _apply(client, url, answers):
     return _mailed_link()
 
 
-def test_an_account_comes_first_and_applying_without_one_is_the_other_way(
-    client, public_tournament
-):
+def test_signing_in_comes_first_and_the_form_first_is_the_other_way(client, public_tournament):
     url = volunteer_url(public_tournament)
-    start = client.get(url)
-    assert "form" not in start.context and start.context["guest_url"] == f"{url}?guest=1"
-    form = client.get(start.context["guest_url"]).context["form"]
-    # Every question the organizers ask, except what only a next time would need.
-    assert {"email", "first_name", "region", "english_proficiency", "age"} <= set(form.fields)
-    assert "retain_data" not in form.fields
     link = JoinLink.create_for(
         public_tournament,
         label="At once",
         auto_approve=True,
         roles=roles(public_tournament, "soccer.inspector"),
     )
-    at_once = client.get(f"{reverse('core:join_code', args=[link.code])}?guest=1")
-    assert "form" not in at_once.context, "a role at once needs an account"
-    assert at_once.context["guest_url"] is None
+    for page in (url, reverse("core:join_code", args=[link.code])):
+        start = client.get(page)
+        assert "form" not in start.context and start.context["next_url"] == page
+        form = client.get(start.context["form_first_url"]).context["form"]
+        # Every question about themselves too, as nobody knows their profile yet.
+        assert {"email", "first_name", "region", "age", "retain_data"} <= set(form.fields)
 
 
 @pytest.mark.parametrize("through_link", [False, True])
-def test_opening_the_link_sends_the_application_without_an_account(
+def test_opening_the_link_makes_the_account_and_profile_and_sends_the_application(
     client, public_tournament, answers, through_link
 ):
     url = volunteer_url(public_tournament)
     if through_link:
         link = JoinLink.create_for(public_tournament, label="Helpers")
         url = reverse("core:join_code", args=[link.code])
-    link = _apply(client, url, answers)
-    assert mail.outbox[-1].to == [ADA] and "do not make an account" in mail.outbox[-1].body
-    assert not Person.objects.exists()
+    link = _apply(client, url, answers | {"region": "france"})
+    assert mail.outbox[-1].to == [ADA]
+    assert not Person.objects.exists() and not User.objects.filter(email=ADA).exists()
     assert b"not sent yet" in client.get(SENT).content
 
-    done = client.get(link)
-    assert done.url == reverse("core:apply_done")
+    client.get(link)
     person = Person.objects.get()
-    assert (person.first_name, person.status, person.email) == ("Ada", "applied", ADA)
-    assert person.user is None and not get_user(client).is_authenticated
-    assert not User.objects.filter(email=ADA).exists() and not VolunteerProfile.objects.exists()
+    assert (person.first_name, person.status, person.user.email) == ("Ada", "applied", ADA)
+    assert person.user == get_user(client)
+    assert person.retain_data_at is None  # not ticked, and still there is a profile
+    assert VolunteerProfile.objects.get(user=person.user).region == "france"
+    entries = LogEntry.objects.get_for_object(person)
+    assert entries and {entry.actor for entry in entries} == {person.user}
     assert not UnconfirmedApplication.objects.exists()
     assert client.get(link).status_code == 400  # used
-    assert mail.outbox[-1].to == [ADA]
-
-    # Signing in later with the address makes the account and brings the application along.
-    client.post(reverse("accounts:login"), {"email": ADA, "next": url})
-    client.get(_mailed_link())
-    person.refresh_from_db()
-    assert person.user == get_user(client) and person.user.email == ADA
-
-
-def test_without_an_account_a_second_application_changes_nothing(
-    client, public_tournament, answers
-):
-    url = volunteer_url(public_tournament)
-    client.get(_apply(client, url, answers))
-    page = client.get(_apply(client, url, answers | {"first_name": "Eve"}), follow=True)
-    assert "so this application was not sent" in " ".join(page.content.decode().split())
-    assert Person.objects.get().first_name == "Ada"
+    assert Person.objects.count() == 1
 
     # Site admins can trace the waiting application; the organizers' Activity never shows it.
     waiting = {"content_type__model": "unconfirmedapplication"}
@@ -127,21 +108,11 @@ def test_without_an_account_a_second_application_changes_nothing(
     assert seen.exists() and not seen.filter(**waiting).exists()
 
 
-def test_another_browser_only_sends_after_the_button(client, public_tournament, answers):
-    """A mail scanner that opens the link sends nothing and does not use it up."""
-    link = _apply(client, volunteer_url(public_tournament), answers)
-    other = Client()
-    assert b"Send my application" in other.get(link).content
-    assert not Person.objects.exists()
-    other.post(CONFIRM, {"token": link.partition("token=")[2]})
-    assert Person.objects.get().user is None and not get_user(other).is_authenticated
-
-
-def test_with_an_account_another_browser_signs_in_first_and_sends_after_the_button(
+def test_another_browser_signs_in_first_and_sends_after_the_button(
     client, public_tournament, answers
 ):
-    """A forwarded link lets nobody into the account."""
-    UserFactory(email=ADA)
+    """A mail scanner that opens the link sends nothing and does not use it up, and a forwarded
+    link lets nobody into the account."""
     link = _apply(client, volunteer_url(public_tournament), answers)
     token = {"token": link.partition("token=")[2]}
     other = Client()
@@ -190,11 +161,6 @@ def test_a_link_opened_while_somebody_else_is_signed_in_asks_first(
     client.force_login(somebody)
     assert b"Send my application" in client.get(link).content
     assert get_user(client) == somebody and not Person.objects.exists()
-    client.post(CONFIRM, {"token": link.partition("token=")[2]})
-    person = Person.objects.get()
-    assert person.user is None and not get_user(client).is_authenticated
-    entries = LogEntry.objects.get_for_object(person)
-    assert entries and {entry.actor for entry in entries} == {None}, "nor does the log name them"
 
 
 def test_the_answer_is_the_same_whether_or_not_the_address_has_an_account(
@@ -240,7 +206,7 @@ def test_an_earlier_application_is_never_overwritten(client, public_tournament, 
 def test_an_application_filled_in_signed_out_and_the_profile_leave_each_other_alone(
     client, public_tournament, answers, through_link
 ):
-    """The signed-out page showed neither the profile nor "Retain my data"."""
+    """The signed-out page did not show the profile, so it cannot mean to change it."""
     public_tournament.asks_dietary = True
     public_tournament.save()
     user = UserFactory(email=ADA)
@@ -263,7 +229,7 @@ def test_an_application_filled_in_signed_out_and_the_profile_leave_each_other_al
     assert (person.region, person.languages, person.dietary) == ("france", "", [])
     profile = VolunteerProfile.objects.get(user=user)
     assert (profile.region, profile.birth_year) == ("austria", 1990)
-    assert person.retain_data_at is None and person.answered_at is not None
+    assert person.retain_data_at is not None
 
 
 @pytest.mark.parametrize("drafted", [False, True])
@@ -286,8 +252,6 @@ def test_a_form_shown_again_still_leaves_the_profile_alone(
         return client.post(url, typed | hidden | extra)
 
     page = client.get(mailed)
-    assert "retain_data" not in page.context["form"].fields, "never asked, so never a no"
-    assert b"data-starts-profile" not in page.content
     if drafted:
         resend(page, {"save_draft": "1"})
         page = client.get(url)

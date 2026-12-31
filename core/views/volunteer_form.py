@@ -113,7 +113,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if not request.user.is_authenticated:
             if not self.tournament.accepts_volunteer_requests:
                 return self._render(status=404, closed=True)
-            if request.method == "GET" and "guest" not in request.GET:
+            if request.method == "GET" and "form" not in request.GET:
                 return start_page(request, self.tournament)
             # Past the sign-in gate of the mixins: anybody may fill the form in.
             return refusing_late_archive(request, partial(View.dispatch, self), *args, **kwargs)
@@ -401,10 +401,10 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             text=decision_toast_text(self.tournament, person.status, referee=self.as_referee),
         ).update(delivered_at=timezone.now())
 
-    def _record(self, form, user) -> Person:
+    def _record(self, form) -> Person:
         person = record_application(
             self.tournament,
-            user,
+            self.request.user,
             first_name=form.cleaned_data["first_name"],
             last_name=form.cleaned_data["last_name"],
             wishes=form.wishes(),
@@ -424,21 +424,20 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return False
         before = form.application_token(self.tournament, earlier)
         with transaction.atomic():
-            person = Person.objects.get(pk=self._record(form, self.request.user).pk)
+            person = Person.objects.get(pk=self._record(form).pk)
             same = form.application_token(self.tournament, person) == before
             transaction.set_rollback(True)
         return same
 
     def form_valid(self, form):
-        guest = getattr(self.request, "confirmed_guest", None)  # core.views.apply_confirm
-        user, tournament = guest or self.request.user, self.tournament
+        user, tournament = self.request.user, self.tournament
         try:
-            if guest is None and not user.is_authenticated:
+            if not user.is_authenticated:
                 held = hold_for_confirmation(self.request, form, tournament)
                 return held or self.form_invalid(form)
             with transaction.atomic():
                 lock_tournament(tournament.pk)
-                earlier = tournament.people.filter(user=user).first() if guest is None else None
+                earlier = tournament.people.filter(user=user).first()
                 blank = VolunteerForm.application_token(tournament, None)
                 if (
                     earlier is not None
@@ -459,11 +458,10 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     and earlier.applied_at is not None
                 )
                 before = application_parts(earlier) if changing else None
-                person = self._record(form, user)
-                if earlier is None and guest is None:
+                person = self._record(form)
+                if earlier is None:
                     keep_answers(user, form.cleaned_data, day=tournament.start_date)
-                if guest is None:
-                    delete_draft(tournament, user)
+                delete_draft(tournament, user)
                 if changing:
                     if record_change(person, before) and person.info_asked_at:
                         tell_asker(  # not translated
@@ -476,7 +474,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                         tournament,
                         f"{person.full_name} asked to volunteer "  # not translated
                         f"at {tournament.name}.",
-                        exclude=None if guest else user,
+                        exclude=user,
                     )
         except Rejected as exc:
             messages.error(self.request, str(exc))
@@ -486,8 +484,6 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             return redirect("tournament:volunteer_form", slug=tournament.slug)
         if person.status in UNDECIDED:
             send_now(received_mail(person))
-        if guest is not None:
-            return redirect("core:apply_done")
         if person.status == Person.Status.APPROVED:
             # Already approved: they stay so with their roles; changed wishes wait for a decider
             # on their page (Rulings G and AE).

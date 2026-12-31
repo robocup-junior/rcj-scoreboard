@@ -212,6 +212,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name='tournament',
+            name='committees_accept',
+            field=models.BooleanField(db_default=False, default=False, help_text='On: the organizers check every application first and send it to a league committee, which accepts it or hands it back. Off: the organizers accept volunteers themselves.', verbose_name='League committees choose their volunteers'),
+        ),
+        migrations.AddField(
+            model_name='tournament',
             name='volunteer_chat_url',
             field=models.URLField(blank=True, db_default='', default='', help_text='Linked in the messages Accepted and Not accepted. Empty: not mentioned.', verbose_name='Discord invitation'),
         ),
