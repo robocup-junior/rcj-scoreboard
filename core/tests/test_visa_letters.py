@@ -16,12 +16,14 @@ from django.utils import timezone
 
 from core.activity.audit import REDACTED
 from core.forms.application_settings import ApplicationRulesForm
-from core.mail.models import OutboundEmail
+from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.volunteer_texts import ensure_volunteer_texts
 from core.people import visa_letters
 from core.people.approval_models import ApprovalMode
 from core.people.checklist import checklist
 from core.people.cvent_export import HEADERS, cvent_file
 from core.people.models import Person
+from core.people.next_steps import after_acceptance
 from core.people.registration import case_rows, confirm_sent, mark_registered
 from core.people.retention import blank_unretained_people
 from core.people.retract import delete_application
@@ -113,10 +115,9 @@ def _step(person):
 
 def test_cvent_hears_about_everyone_who_asked(cvent):
     letter_only = _asking(cvent, last_name="A")
-    _asking(cvent, last_name="B", visa_letter=False, registration_support=True)
-    _asking(cvent, last_name="C", visa_letter=False)
+    _asking(cvent, last_name="B", visa_letter=False)
 
-    assert [(r.person.last_name, r.asked) for r in case_rows(cvent)] == [("A", True), ("B", True)]
+    assert [r.person.last_name for r in case_rows(cvent)] == ["A", "B"]
 
     content = cvent_file(cvent)[1]
     rows = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
@@ -135,8 +136,18 @@ def test_cvent_hears_about_everyone_who_asked(cvent):
     assert letter_only.pk not in cvent_file(cvent)[2]
 
 
+def test_who_comes_with_a_team_asks_for_the_letter_there(cvent, organizer):
+    person = _asking(cvent, travelling_with_team=True)
+    assert cvent_file(cvent)[2] == []
+    assert "through your team's registration" in str(_step(person)["detail"])
+    assert "through your team's registration" in after_acceptance(person)
+    page = organizer.get(_url(cvent, "registration"))
+    assert [row.asks_team_for_letter for row in page.context["rows"]] == [True]
+    assert "Through their team" in page.content.decode()
+
+
 def test_a_letter_asked_for_after_the_registration_is_in_the_next_file(cvent):
-    person = _asking(cvent, visa_letter=False, registration_support=True)
+    person = _asking(cvent, visa_letter=False)
     confirm_sent(cvent, *cvent_file(cvent)[2:], None)
     mark_registered(person, None, lambda went: None)
     assert cvent_file(cvent)[2] == []
@@ -157,7 +168,7 @@ def test_a_letter_asked_for_after_the_registration_is_in_the_next_file(cvent):
 
 
 def test_a_letter_asked_for_again_after_a_file_that_said_no_is_in_the_next_file(cvent):
-    person = _asking(cvent, registration_support=True)
+    person = _asking(cvent)
     for wanted in (True, False):
         person = Person.objects.get(pk=person.pk)
         person.visa_letter = wanted
@@ -172,10 +183,10 @@ def test_a_letter_asked_for_again_after_a_file_that_said_no_is_in_the_next_file(
 
 
 def test_a_letter_the_organizers_send_is_no_matter_of_cvent(tour):
-    _asking(tour)
-    helped = _asking(tour, registration_support=True)
+    mark_registered(_asking(tour), None, lambda went: None)
+    waiting = _asking(tour)
 
-    assert [row.person for row in case_rows(tour)] == [helped]
+    assert cvent_file(tour)[2:] == ([waiting.pk], [])
 
 
 def test_an_admin_offers_letters_and_only_an_international_tournament_has_cvent_send_them(tour):
@@ -237,6 +248,22 @@ def test_an_uploaded_letter_is_announced_and_on_the_volunteers_checklist(organiz
     post("remove", person)
     assert not VisaLetter.objects.exists() and not Path(new.file.path).exists()
     assert _step(person)["state"] == "waiting"
+
+
+def test_the_email_names_the_letter_whatever_the_organizers_wrote(tour, post):
+    """The text is also the one for "Registered"; theirs may lack the places about the letter."""
+    text = ensure_volunteer_texts(tour)[MailTemplate.Purpose.CVENT_REGISTERED]
+    text.subject, text.html_body = "In Cvent now", "<p>Hi ${first_name},</p><p>See you!</p>"
+    text.save()
+    post("upload", _asking(tour, first_name="Ada"), letter=_pdf())
+    (sent,) = mail.outbox
+    assert "visa letter is ready" in sent.subject
+    lines = [line for line in sent.body.split("\n") if line.strip()]
+    assert [line[:28] for line in lines[:3]] == [
+        "Hi Ada,",
+        "Your visa invitation letter ",
+        "See you!",
+    ]
 
 
 def test_a_volunteer_without_an_account_gets_one_with_the_letter(tour, post):

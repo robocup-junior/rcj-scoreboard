@@ -1,21 +1,13 @@
 """What the volunteer page shows besides the application form (``core.views.volunteer_form``): the
-bed request of an accepted volunteer, and which sections start open."""
+accommodation of an accepted volunteer, and which sections start open."""
 
 from django.utils.translation import ngettext
 
-from core.forms.accommodation import VolunteerAccommodationForm, night_days
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD
 from core.forms.join import SUPPORT_FIELDS
 from core.forms.referee_card import CARD_FIELDS
-from core.forms.travel import TRAVEL_TIMES, times_initial
-from core.people.accommodation import (
-    State,
-    has_proof,
-    may_ask,
-    night_words,
-    prefilled_nights,
-    request_of,
-)
+from core.forms.travel import TRAVEL_TIMES
+from core.people.accommodation import UNANSWERED, night_words, request_of
 from core.people.approval_models import ApplicationDecision
 from core.people.availability import day_picks
 from core.people.checklist import TODO
@@ -25,7 +17,7 @@ from core.views.accommodation import OWN_PILLS
 from documents.review_offers import offer_counts
 
 #: The section of the page where a checklist step is done.
-STEP_SECTIONS = {"tshirt": "about-you", "accommodation": "accommodation", "privacy": "your-data"}
+STEP_SECTIONS = {"tshirt": "about-you", "privacy": "your-data"}
 #: The section of each field of the application form; the days' fields are in "availability".
 FIELD_SECTIONS = {
     "tshirt_size": "about-you",
@@ -58,39 +50,18 @@ FIELD_SECTIONS = {
 }
 
 
-def bed_context(tournament, person, form=None) -> dict | None:
-    """The accommodation section of an accepted volunteer: their request, its state and the form
-    to change it (``form``: the one they just sent, with its errors). None for anyone else."""
-    if not may_ask(person):
+def bed_context(tournament, person) -> dict | None:
+    """The accommodation card of an accepted volunteer: where their form stands. None for anyone
+    else, and where no accommodation is offered."""
+    if person.status != Person.Status.APPROVED or not tournament.accommodation_enabled:
         return None
     bed = request_of(person)
-    if form is None:
-        initial = {
-            "need_bed": bed is not None,
-            "nights": prefilled_nights(person),
-            "bed_token": VolunteerAccommodationForm.token_of(person, bed),
-            **times_initial(person),
-        }
-        if bed is not None:
-            initial.update(
-                nights=bed.nights,
-                note=bed.note,
-                proof_link=bed.proof_link,
-                proof_note=bed.proof_note,
-            )
-        form = VolunteerAccommodationForm(tournament=tournament, request=bed, initial=initial)
-    pill = OWN_PILLS[bed.state] if bed else None
     return {
         "bed": bed,
-        "form": form,
-        "days": night_days(form["nights"]),
-        "files": list(bed.files.all()) if bed else [],
-        "proof": bool(bed) and has_proof(bed),
-        "pill": pill,
-        "confirmed": night_words(bed.confirmed_nights, long=True)
-        if bed and bed.state == State.CONFIRMED and bed.confirmed_nights != bed.nights
-        else "",
+        "pill": OWN_PILLS[bed.state] if bed else None,
+        "due_on": bed.due_on if bed and bed.state in UNANSWERED else None,
         "asked": night_words(bed.nights, long=True) if bed else "",
+        "confirmed": night_words(bed.confirmed_nights, long=True) if bed else "",
     }
 
 

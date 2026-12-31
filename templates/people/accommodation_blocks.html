@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static ui %}
-{# Accommodation, Blocks tab (core.views.accommodation.AccommodationBlocksView): the switch, the total beds per night, the blocks (nested, one the default) with their roles in one form, each with the beds of the nights that differ, and the e-mail sent when a bed is confirmed. Needs tabs, settings_form, formset (core.forms.accommodation.block_formset: rows, each with depth and inner), nights, offered (the nights offered in words), night_labels (for js/accommodation_blocks.js), rules_url, mail_url, edits_mail. #}
+{# Accommodation, Blocks tab (core.views.accommodation.AccommodationBlocksView): the switch, the total beds per night, the blocks (nested, one the default) with their roles in one form, each with the beds of the nights that differ, and the email sent when a bed is confirmed. Needs tabs, settings_form, formset (core.forms.accommodation.block_formset: rows, each with depth and inner), nights, offered (the nights offered in words), night_labels (for js/accommodation_blocks.js), rules_url, mail_url, edits_mail. #}
 
 {% block title %}Accommodation blocks · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -58,6 +58,11 @@
             <td class="text-end" data-label="Delete">{% if form.instance.pk %}<div class="form-check d-inline-block">{{ form.DELETE }}<label class="form-check-label" for="{{ form.DELETE.id_for_label }}">Delete</label></div>{% endif %}</td>
           </tr>
           <tr class="night-beds-row"><td colspan="6">{% include "people/_night_beds.html" with form=form name=form.instance.name|default:"The new block" %}</td></tr>
+          <tr class="border-0"><td colspan="6"><details{% if form.address.errors or form.details.errors %} open{% endif %}><summary class="small">Address, rooms and shuttle of {{ form.instance.name|default:"the new block" }}</summary>
+            <div class="row g-3 mt-0">
+              <div class="col-md-6">{% include "tournament/_form_field.html" with field=form.address %}</div>
+              <div class="col-md-6">{% include "tournament/_form_field.html" with field=form.details %}</div>
+            </div></details></td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -71,6 +76,6 @@
 <script src="{% static 'js/accommodation_blocks.js' %}" defer></script>
 
 {% card title="Email" id="accommodation-mail" %}
-  <p class="small mb-0">The text Accommodation confirmed is sent when a bed is confirmed, and again when a change of its nights is final.{% if edits_mail %} <a href="{{ mail_url }}">Edit the text</a>{% else %} Those who manage the message templates can edit it.{% endif %}</p>
+  <p class="small mb-0">The text Accommodation confirmed is sent when a bed is confirmed, with the address and details of its block, and again when it is changed.{% if edits_mail %} <a href="{{ mail_url }}">Edit the text</a>{% else %} Those who manage the message templates can edit it.{% endif %}</p>
 {% endcard %}
 {% endblock %}

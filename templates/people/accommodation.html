@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
-{# Accommodation, Overview tab (core.views.accommodation.AccommodationView): the beds per night of each block, the alerts, and the requests with their proof and state. Needs tabs, ledger, night_rows, alerts, rows, listed (the waiting list for a bed), waiting, max_files, max_file_mb; stale when a post was refused because its request changed. #}
+{% load ui tz role_marks %}
+{# Accommodation, Overview tab (core.views.accommodation.AccommodationView): the beds per night of each block, the alerts, and the requests with their proof and state. Needs tabs, ledger, night_rows, alerts, rows, listed (the waiting list for a bed), asked_support and others (whom the form can be opened for), waiting, unanswered, total (all requests), filters (people/_list_filters.html), can_tick (a request can be confirmed with others), registers (a bed needs a complete registration), sets_up (the viewer has the Blocks tab), ticked (the requests to keep ticked), max_files, max_file_mb; stale when a post was refused because its request changed. #}
 
 {% block title %}Accommodation · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -11,13 +11,17 @@
 {% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
 
 {% if not tournament.accommodation_enabled %}
-<div class="alert alert-info small" role="status">Volunteers cannot ask for a bed yet. {% if "tournament.volunteers.manage" in nav_caps %}Turn it on under the Blocks tab.{% else %}Those who manage all volunteers turn it on.{% endif %}</div>
+<div class="alert alert-info small" role="status">Accommodation is off, so the volunteer form does not ask about it. {% if sets_up %}Turn it on under the Blocks tab.{% else %}The organizers can turn it on.{% endif %}</div>
+{% endif %}
+
+{% if registers %}
+<div class="alert alert-info" role="status" id="accommodation-registration-first"><strong>Registration first.</strong> A bed can only be confirmed once the volunteer's registration is complete. Whoever is “Not registered yet” can answer the form, but cannot get a bed confirmed. <a class="alert-link" href="{% url 'tournament:registration' slug=tournament.slug %}">Open Registration</a></div>
 {% endif %}
 
 {% for alert in alerts %}<div class="alert alert-warning small" role="alert">{{ alert }}</div>{% endfor %}
 
 {% card title="Beds per night" id="accommodation-beds" flush=True %}
-  <p class="card-intro px-3 pt-2">Allocated beds of all beds, for each block and night. A bed is allocated once it is confirmed. + pending confirmation: beds asked for that are not confirmed yet. Free after: the beds still free once all pending beds are confirmed. A block counts the beds of the blocks inside it.</p>
+  <p class="card-intro px-3 pt-2">Confirmed beds of all beds, for each block and night. + pending: beds asked for that nobody confirmed yet. Free after: the beds still free once those are confirmed. A block counts the beds of the blocks inside it.</p>
   {% if ledger.nights %}
   <div class="table-wrap">
     <table class="table table-sm align-middle mb-0">
@@ -31,7 +35,7 @@
         {% for row in night_rows %}
         <tr{% if row.total %} class="fw-semibold"{% endif %}>
           <th scope="row">{% if row.total %}{{ row.name }}{% else %}<div class="block-depth" style="--depth:{{ row.depth }}">{% if row.depth %}<span class="tree-mark">↳</span>{% endif %}{{ row.name }}{% if row.default %} <small class="text-muted">(default)</small>{% endif %}</div>{% endif %}</th>
-          {% for cell in row.cells %}<td>{% if cell.full %}<span class="pill danger">{{ cell.allocated }} of {{ cell.beds }}</span>{% elif cell.beds is None %}{{ cell.allocated }}{% else %}{{ cell.allocated }} of {{ cell.beds }}{% endif %}{% if cell.pending %} <small class="beds-pending{% if cell.after_over %} over{% endif %}">+{{ cell.pending }} pending confirmation{% if cell.after_over %}, {{ cell.after_over }} over{% elif cell.beds is not None %}, {{ cell.free_after }} free after{% endif %}</small>{% endif %}</td>{% endfor %}
+          {% for cell in row.cells %}<td>{% if cell.full %}<span class="pill danger">{{ cell.allocated }} of {{ cell.beds }}</span>{% elif cell.beds is None %}{{ cell.allocated }}{% else %}{{ cell.allocated }} of {{ cell.beds }}{% endif %}{% if cell.pending %} <small class="beds-pending{% if cell.after_over %} over{% endif %}">+{{ cell.pending }} pending{% if cell.after_over %}, {{ cell.after_over }} over{% elif cell.beds is not None %}, {{ cell.free_after }} free after{% endif %}</small>{% endif %}</td>{% endfor %}
         </tr>
         {% endfor %}
       </tbody>
@@ -42,20 +46,64 @@
   {% endif %}
 {% endcard %}
 
-{% card title="Requests" id="accommodation-requests" flush=True %}
+{% if tournament.accommodation_enabled %}
+{% card title="Open the form" id="accommodation-open" count=asked_support|length %}
+  <p class="card-intro">Accepted volunteers who would like accommodation support and have no form yet. They get the email “Confirm accommodation” with a link to the form.</p>
+  {% if asked_support or others %}
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="open">
+    {% for person in asked_support %}<div class="form-check"><input class="form-check-input" type="checkbox" name="people" value="{{ person.pk }}" id="open-{{ person.pk }}" checked><label class="form-check-label" for="open-{{ person.pk }}">{{ person.full_name }}{% if person.group_words %} <small class="text-muted">{{ person.group_words }}</small>{% endif %}</label></div>{% empty %}<p class="text-muted small">Nobody is waiting for the form.</p>{% endfor %}
+    {% if others %}
+    <details class="mt-2"><summary class="small">Volunteers who didn't ask for support ({{ others|length }})</summary>
+      {% for person in others %}<div class="form-check"><input class="form-check-input" type="checkbox" name="people" value="{{ person.pk }}" id="open-{{ person.pk }}"><label class="form-check-label" for="open-{{ person.pk }}">{{ person.full_name }}{% if person.group_words %} <small class="text-muted">{{ person.group_words }}</small>{% endif %}</label></div>{% endfor %}
+    </details>
+    {% endif %}
+    <div class="d-flex flex-wrap gap-2 align-items-end mt-3">
+      <div><label class="form-label" for="open-due">Answer by</label><input class="form-control form-control-sm" type="date" id="open-due" name="due_on" required></div>
+      <button class="btn btn-sm btn-primary" type="submit">Open the form</button>
+    </div>
+  </form>
+  {% else %}<p class="text-muted small mb-0">Every accepted volunteer has a form already, or nobody was accepted yet.</p>{% endif %}
+{% endcard %}
+{% endif %}
+
+{% if unanswered %}
+<form method="post" class="mb-3 d-flex flex-wrap gap-2 align-items-center">
+  {% csrf_token %}
+  <span class="small">{{ unanswered|length }} form{{ unanswered|pluralize }} not answered yet.{% if tournament.accommodation_reminder_days is not None %} A reminder goes out {{ tournament.accommodation_reminder_days }} day{{ tournament.accommodation_reminder_days|pluralize }} before the deadline.{% endif %} Nothing is released by itself.</span>
+  <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remind">Remind them now</button>
+</form>
+<form method="post" class="mb-3 d-flex flex-wrap gap-2 align-items-end">
+  {% csrf_token %}
+  {% for row in unanswered %}<input type="hidden" name="token_{{ row.request.pk }}" value="{{ row.token }}">{% endfor %}
+  <div><label class="form-label" for="move-due">New deadline for every form not answered yet</label><input class="form-control form-control-sm" type="date" id="move-due" name="due_on" required></div>
+  <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="move_deadlines">Save</button>
+</form>
+{% endif %}
+
+{% if total %}{% include "_saved_filter_bar.html" with controls="people/_list_filters.html" live=1 %}{% endif %}
+
+{% card title="Requests" id="accommodation-requests" count=rows|length flush=True %}
   {% card_pills %}{% if waiting %}<span class="pill warn">{{ waiting }} to confirm</span>{% endif %}{% endcard_pills %}
-  {% if rows %}
-  {% include "people/_accommodation_rows.html" %}
-  {% else %}
-  {% if listed %}{% card_empty "Every request is on the waiting list." %}{% else %}{% card_empty "Nobody asked for a bed yet." %}{% endif %}
+  {% if rows %}{% include "people/_accommodation_rows.html" with rows=rows ticks=can_tick %}{% elif total %}{% card_empty "No request here matches the filters." %}{% else %}{% card_empty "No form is open yet." %}{% endif %}
+  {% if can_tick %}
+  <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
+  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="bed">Check the proof of travel, then select several requests to confirm them at once. Only volunteers who are registered can be selected.</p>
+  <form id="accommodation-bulk" method="post" class="bulk-bar" role="region" aria-label="Actions for the selected requests" data-bulk-bar="bed" hidden>{% csrf_token %}
+    <div class="bulk-sel">
+      <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
+      <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+    </div>
+    <button type="submit" class="btn btn-field btn-primary" name="action" value="confirm_many" data-confirm-button="Have you checked the proof of travel of everyone you selected? Their beds are confirmed as asked, and each of them gets the email “Accommodation confirmed”." data-confirm-label="Confirm the beds">Confirm the beds</button>
+  </form>
   {% endif %}
 {% endcard %}
 
 {% if listed %}
 {% card title="Waiting list for a bed" id="accommodation-waiting-list" count=listed|length flush=True %}
-  <p class="card-intro px-3 pt-2">Longest wait first. Nobody gets a bed automatically when one becomes free: you confirm it here. People on this list are not counted in "Beds per night". All dates and times in <strong>{{ tournament.timezone }}</strong>.</p>
+  <p class="card-intro px-3 pt-2">Longest wait first. Nobody gets a bed automatically when one becomes free: you confirm it here.</p>
   {% include "people/_accommodation_rows.html" with rows=listed %}
 {% endcard %}
 {% endif %}
-<p class="small text-muted">A missing proof of travel only warns. You can confirm anyway. Each file opens in a new tab. Up to {{ max_files }} files, {{ max_file_mb }} MB each.</p>
 {% endblock %}

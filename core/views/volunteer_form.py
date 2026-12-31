@@ -3,8 +3,7 @@ application is sent once they confirm their e-mail (``core.views.apply_confirm``
 
 The application is the visitor's ``Person`` with status ``applied``; the form's page is
 the volunteer's page afterwards: the checklist, the sections they sent (each folds open, to change
-it), their bed, their questions, Withdraw and Retract. A
-join link opens the same form (``core.views.join``). Deciding it is the
+it), their accommodation, their questions, Withdraw and Retract. A join link opens the same form (``core.views.join``). Deciding it is the
 Volunteer applications page (``core.views.applications``), through
 :func:`core.people.approval.decide`; an auto-approve join link approves with :func:`approve` and
 makes a referee with :func:`core.people.approval.make_referee`.
@@ -36,7 +35,7 @@ from core.i18n import content
 from core.mail.volunteer_texts import received_mail, send_now
 from core.mixins import LoginRequiredVisibleMixin, refusing_late_archive
 from core.models import PendingToast
-from core.people.accommodation import may_ask, request_of
+from core.people.accommodation import request_of
 from core.people.applications import (
     DETAILS,
     UNDECIDED,
@@ -98,14 +97,13 @@ def volunteer_link(request, tournament) -> dict | None:
 class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     """``/t/<slug>/volunteer/``: the volunteer form, and what the caller has to do and can change
     once they applied. ``core.views.volunteer_sections`` saves the sections with a form of their
-    own and shows this page again with ``bed_form`` or ``retract_form`` when one has errors."""
+    own and shows this page again with ``retract_form`` when it has errors."""
 
     template_name = "people/volunteer_form.html"
     form_class = VolunteerForm
     # An archived tournament takes no requests: the page itself answers "closed" (and a
     # request racing the archive is refused under the tournament lock in form_valid).
     allow_when_archived = True
-    bed_form = None
     retract_form = None
 
     def dispatch(self, request, *args, **kwargs):
@@ -180,11 +178,12 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 return None
             return self._render(volunteer_request=person)
         if status == Person.Status.APPROVED:
+            case = request_of(person)
             if tournament.accepts_volunteer_requests or self.referee is not None:
                 return None
-            if tournament.is_archived and not (may_ask(person) and request_of(person)):
+            if tournament.is_archived and case is None:
                 # The same closed 404 as every other signed-in caller gets (M01). Someone who
-                # asked for a bed can still read about it.
+                # has an accommodation form can still read about it.
                 return self._render(status=404, closed=True, approved_request=None)
             # Requests are closed: they still see their application and can retract it, but the
             # form is not offered (a post lands here too and changes nothing).
@@ -381,7 +380,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             "done": sum(row["state"] == DONE for row in rows),
             "folds": True,
             "said": section_facts(person, _wishes(person)),
-            "bed_section": bed_context(self.tournament, person, self.bed_form),
+            "bed_section": bed_context(self.tournament, person),
             "retract_form": self.retract_form or RetractRequestForm(),
         }
 
@@ -390,8 +389,6 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             context["open_sections"] = open_sections(
                 context["rows"], self.person, context.get("form")
             )
-            if self.bed_form is not None:
-                context["open_sections"].add("accommodation")
             if self.retract_form is not None or self.person.retraction_requested_at:
                 context["open_sections"].add("retract")
         return super().render_to_response(context, **kwargs)

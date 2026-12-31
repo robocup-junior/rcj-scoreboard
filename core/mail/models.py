@@ -398,6 +398,10 @@ class MailTemplate(models.Model):
         APPLICATION_RECEIVED = "application_received", "Application received"
         INFO_NEEDED = "info_needed", "More information needed"
         WITHDRAWN = "withdrawn", "Withdrawn"
+        CVENT_INVITED = "cvent_invited", "Register in Cvent"
+        REGISTRATION_REMINDER = "registration_reminder", "Registration reminder"
+        ACCOMMODATION_FORM = "accommodation_form", "Confirm accommodation"
+        ACCOMMODATION_REMINDER = "accommodation_reminder", "Accommodation reminder"
         ACCEPTED = "accepted", "Accepted"
         ROLE_ASSIGNED = "role_assigned", "Your role"
         REJECTED = "rejected", "Not accepted"
@@ -406,10 +410,9 @@ class MailTemplate(models.Model):
         NEW_COMMENT = "new_comment", "New note"
         DRAFT_REMINDER = "draft_reminder", "Finish your application"
         NOTICE_CHANGED = "notice_changed", "Privacy notice changed"
-        CVENT_REGISTERED = "cvent_registered", "Registered in Cvent"
+        CVENT_REGISTERED = "cvent_registered", "Registered, and visa letter"
         ACCOMMODATION_CONFIRMED = "accommodation_confirmed", "Accommodation confirmed"
-        BED_WAITLISTED = "bed_waitlisted", "Waiting list for a bed"
-        BED_DECLINED = "bed_declined", "Bed declined"
+        BED_WAITLISTED = "bed_waitlisted", "No bed"
         VISA_LETTER = "visa_letter", "Visa letter"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of

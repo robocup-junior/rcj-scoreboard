@@ -1,0 +1,8 @@
+<form method="post" class="d-inline" data-confirm-label="{{ label }}" data-confirm="{{ bed.person.full_name }}: {{ confirm }}">
+  {% csrf_token %}
+  <input type="hidden" name="request" value="{{ bed.pk }}">
+  <input type="hidden" name="token" value="{{ row.token }}">
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <button class="btn btn-sm btn-outline-{{ tone }}" type="submit">{{ label }}</button>
+</form>

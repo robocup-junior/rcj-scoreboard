@@ -206,7 +206,7 @@ LOCKED = frozenset(
         "tournament:accommodation",
         "tournament:accommodation_blocks",
         "tournament:accommodation_confirm",
-        "tournament:accommodation_decline",
+        "tournament:accommodation_no_bed",
         "tournament:volunteer_accommodation",
         "tournament:screen_ready_public",
         "tournament:screen_create",

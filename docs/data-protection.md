@@ -397,19 +397,21 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     application. The built-in privacy notice says who sees them.
 
 - **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
-  international tournament registers volunteers there. The volunteer form asks whether they plan to
-  attend the RoboCup Symposium, while the organizers turned that question on, and whether they need
-  a visa invitation letter, while a site or region admin turned that offer on. Both are off until
-  ticked.
-  - *Who sees them:* the organizers, on the Cvent registration page
-    (`core.people.registration.works_cases`). The LOC does not open it. The visa letter answer also shows on the application,
-    to those who can see it (see "The days and the team").
-  - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked for
-    a letter or were added and are not registered yet, and of those registered whose request for a visa letter was
-    in no file yet: last and first name, e-mail, the league or sport they work in, country, when
-    they applied, the case's state and when it last changed, and the visa letter answer. An organizer
-    downloads it and uploads it to Cvent or sends it to the slot manager. The site
-    sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
+  international tournament registers its accepted volunteers there. The volunteer form asks "Will
+  you attend the RoboCup Symposium?" (a setting) and whether they need a visa letter. Both are off
+  until ticked.
+  - *Who sees them:* the organizers (the execs), on the Cvent registration page
+    (`core.people.registration.works_cases`). The LOC sees neither the page nor the file. The visa letter answer also shows on the application, to
+    those who can see it (see "The days and the team").
+  - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who are not registered
+    yet, without the local ones (the LOC registers them), those who come with a team (they
+    register with it) and those with a problem the organizers have not settled, and of those registered whose request for a visa letter was in no file yet:
+    last and first name, e-mail, the league or sport they work in, country, when they applied, the
+    case's state and when it last changed, and the visa letter answer. An organizer downloads it and
+    uploads it to Cvent or sends it to the slot manager. The site sends it nowhere by itself.
+  - *What comes back:* the list of who registered, exported from Cvent. It is read once and not
+    kept; a row that does not match keeps the name or address Cvent has with the case, which the
+    archive blanks for those without "Retain my data" and the audit log masks.
   - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking
     someone registered sends them the text "Registered in Cvent" at once. The case is a record
     of the tournament: archiving keeps it. It is deleted with the application. It also keeps
@@ -417,8 +419,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *The symposium answer* is shown to the same people and grants nothing. It is masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application.
-  - The built-in privacy notice names Cvent and what is passed on. The transfer happens only for
-    volunteers who ask, or whom an organizer adds.
+  - The built-in privacy notice names Cvent and what is passed on. The transfer happens for
+    every volunteer accepted at an international tournament but the local ones and those who come
+    with a team.
 
 - **The days and the team** ([#841](https://github.com/robocup-junior/rcj-scoreboard/issues/841)).
   The volunteer form asks for an optional note about the days and whether the volunteer travels
@@ -450,14 +453,17 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 
 - **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
   offers beds, a volunteer ticks in their application that they would like accommodation support.
-  Once accepted, they ask for the bed on their volunteer page (the nights and a free note), where
-  they also give a proof of travel (files, a link, or both, with an optional note). Only those who ask give a proof; a missing one only warns.
-  - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
-    and, while an international tournament offers beds, the LOC
-    (`core.people.accommodation.confirms_beds`). Nobody else. The tick also shows on the application, to those who can see it. The files are served only by an access-checked view, never from a public media
-    URL.
+  Once accepted, an organizer or the LOC opens a form for them; at an international tournament the
+  bed is confirmed only once their registration is complete. It
+  asks how they travel, the days, the room they prefer, special requests, and a proof of travel
+  (files or a link, asked and required only for a flight or a train; only drivers give their
+  travel times).
+  - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers and,
+    at an international tournament, the LOC (`core.people.accommodation.confirms_beds`). Nobody
+    else. The tick also shows on the application, to those who can see it. The files are served
+    only by an access-checked view, never from a public media URL.
   - *Mail:* the LOC can write to the tournament's volunteers from Mail,
-    one, several or all, without "Email teams of the sport and read the outgoing messages": they
+    one, several or all, without "Email teams of the league and read the outgoing messages": they
     send at once, with no drafts and no scheduling. Their mails take the normal send path and are
     listed in Outgoing messages, where only the organizers see them; the sender does not
     (`core.mail.compose_views._LocMailMixin`).
@@ -466,15 +472,15 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Deleted:* the proof (files, link and its note) when the volunteer no longer needs a bed,
     when the application is retracted or deleted, and at the archive for everyone, "Retain my
     data" or not (with the site switch on, see 2026-12-17). The archive also blanks the
-    free note, and the arrival and departure times on the person, for those without
+    free note, the room and how they travel, and the arrival and departure times on the person, for those without
     "Retain my data"; the nights and the decision stay as a record of the tournament. Declining
     an application keeps its bed request, because an approver can take the decline back; the
     confirmers do not see it meanwhile.
   - *Audit log:* the notes, times, link and file names are masked: the entry says who asked
     or decided and which nights were asked and confirmed (the beds are counted by night), never
     which ticket.
-  - *Consent:* the page says who sees the proof and when it is deleted. It is a notice; there
-    is nothing to tick.
+  - *Consent:* the form says who sees the proof and when it is deleted, and whoever asks for a bed
+    ticks that they agree.
   - *Backups:* every backup run copies all uploads, artwork and proof included, into a media
     snapshot beside its database dump (`backup_nightly`, `docs/runbook-restore.md`). A snapshot
     is deleted with its dump: five-minute ones after one hour, hourly ones after 48 hours, daily

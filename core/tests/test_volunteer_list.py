@@ -187,22 +187,15 @@ def test_the_badge_counts_what_is_left_to_do(client):
     before = badge()
     assert "to do" in before and "Nothing to do" not in before
     assert other.name in get_home(client).content.decode()
-    person.tshirt_size = "m"
-    person.save()
-    after = badge()
-    assert after != before
-    # A bed is a choice until they asked for one; then its proof of travel is missing.
+    # The accommodation form counts from the day it is open for them until they answer it.
     tournament.accommodation_enabled = True
     tournament.save()
-    assert badge() == after
-    bed = AccommodationRequest.objects.create(person=person)
-    assert badge() != after
-    bed.proof_link = "https://example.test/ticket"
+    assert badge() == before
+    bed = AccommodationRequest.objects.create(person=person, state="form")
+    assert badge() != before
+    bed.state = AccommodationRequest.State.ASKED
     bed.save()
-    assert badge() == after
-    bed.state = AccommodationRequest.State.REWORK
-    bed.save()
-    assert badge() != after
+    assert badge() == before
 
 
 @pytest.mark.parametrize("applied", [True, False], ids=["applied", "added by hand"])

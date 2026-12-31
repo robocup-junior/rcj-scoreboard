@@ -1,0 +1,15 @@
+{# The filters of the Registration and Accommodation lists, inside templates/_saved_filter_bar.html. Needs state and filters: (name, label, (value, text) pairs, the picked values) for each picker; q_label adds the search. #}
+{% load picklist_tags %}
+{% if q_label %}
+<div>
+  <label for="fbar-q">{{ q_label }}</label>
+  <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
+         placeholder="Search {{ q_label|lower }}" value="{{ state.values.q|default:'' }}" autocomplete="off">
+</div>
+{% endif %}
+{% for name, label, options, picked in filters %}
+<div>
+  <label>{{ label }}</label>
+  {% with id="fbar-"|add:name %}{% picklist name options selected=picked popover=label id=id %}{% endwith %}
+</div>
+{% endfor %}

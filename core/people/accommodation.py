@@ -1,43 +1,32 @@
-"""Accommodation (Shape 4): who may ask for a bed, the beds each night, and the decisions.
+"""Accommodation (Shape 4): the form a volunteer answers, the beds each night, and the decisions.
 
-A volunteer asks for a bed on the nights they need one, with their application or later on
-their volunteer page. The nights offered are those between the first and the last day
-volunteers can help (``availability_days``), each shown between the day it starts on and the
-next (``Thu 8 - Fri 9``); the ones first ticked lie between two days they said they can help.
-The request waits with the application: the confirmers see and decide it once the volunteer is
-accepted (:func:`open_requests`). An accepted volunteer shows they travel to the tournament
-with files, a link or both; a missing proof only warns. A confirmer can give other nights than
-those asked (``confirmed_nights``). When they arrive and leave is asked of every volunteer and
-stored on the person, not here.
+The volunteer form asks only whether someone would like accommodation support
+(``Person.accommodation_support``). Once they are accepted, the organizers open the accommodation
+form for them (:func:`open_forms`), for one or many, with a day to answer by. There the volunteer
+says whether they still come and need a bed (:func:`save_answer`). With "I can no longer come" they
+withdraw (``core.people.withdraw``); without a need the request is settled. Else they give the days
+they arrive and leave, within the nights offered (those between the first and the last day
+volunteers can help), how they travel with a proof of it (needed for a flight or a train), which
+room suits them and any special request.
+
+The organizers and the LOC (:func:`confirms_beds`) confirm a bed, send the form
+back with a note, or say there is no bed; several at once, and the email about no bed, are in
+``core.people.bed_decisions``. An international event confirms a bed only once the volunteer
+is registered (:func:`not_yet`). A confirmed form is read-only until an organizer opens it again
+(:func:`reopen`). A reminder goes out before the day to answer by (:func:`remind_due`), and nothing
+is released by itself.
 
 The beds come in blocks (``AccommodationBlock``), which nest: a bed counts toward its block and
 every block around it, so a block's beds cap its whole subtree. A block, and the total, has the
 same beds each night unless the Blocks tab gives a night its own number. A volunteer's block is
 the one picked when they were accepted (``Person.accommodation_block``), else the one their
-first role names (in the order of the role list), else the default block. Once a request
-is confirmed its block is frozen on it, so a later role change does not move the bed; those who
-confirm beds get a to-do when the roles then name other blocks (:func:`beds_astray`). A night's bed is
-*taken* once it is confirmed, on the confirmed nights; a request nobody confirmed yet, sent
-back, declined or on the waiting list holds no bed. The Overview shows the nights asked for beside the taken beds.
+first role names (in the order of the role list), else the default block. A confirmed request's
+block is frozen on it, so a later role change does not move the bed; the organizers get a to-do
+when the roles then name other blocks (:func:`beds_astray`). Only a confirmed bed is taken. A
+confirmation that goes over the beds asks first (:class:`NeedsConfirm`).
 
-The organizers and, in an international tournament, the LOC confirm the beds
-(:func:`confirms_beds`), with the same rights. One confirmation is final and sends the saved text
-"Accommodation confirmed". One that puts a block (at any level) or the total over its beds asks
-first (:class:`NeedsConfirm`). A confirmed bed is changed the same way: new nights send
-"Accommodation confirmed" again, and a change of only the block sends nothing
-(``core.people.accommodation_change``).
-
-They can put a request on the waiting list for a bed (``core.people.accommodation_waiting_list``),
-which mails the volunteer and does not touch the application. It counts in no night, neither as
-taken nor as pending; nobody gets a bed automatically. New nights keep the place on the list.
-
-A volunteer who changes their nights after another decision asks again (a new arrival or departure
-time does not, as many learn it only later); one whose request was
-sent back asks again with their next save. Proof of travel never changes the state.
-
-The proof is deleted with the request (the volunteer unticks "I need a bed", or the application
-is deleted) and, for everyone, when the tournament is archived with the site switch
-``archive_deletes_data`` on or later through "Delete kept data" (:func:`delete_proofs`).
+The proof is deleted with the request and, for everyone, when the tournament is archived with the
+site switch ``archive_deletes_data`` on or later through "Delete kept data" (:func:`delete_proofs`).
 """
 
 import datetime
@@ -53,13 +42,19 @@ from django.utils.translation import ngettext, pgettext
 
 from core.calendar.hours import availability_days, day_label
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import send_now, volunteer_mail
+from core.mail.volunteer_texts import queue, send_now, volunteer_mail
+from core.models.hours import tournament_tz
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
 from core.people.approvers import on_loc
 from core.people.models import Person, Role, RoleAssignment
+from core.people.registration import offered as registration_offered
+from core.people.registration import settled
 from core.roles import Cap
 
 State = AccommodationRequest.State
+Purpose = MailTemplate.Purpose
+#: The page an email about a bed links to.
+BED_PAGE = "tournament:volunteer_accommodation"
 
 #: A volunteer's proof of travel: at most this many files, each at most this large.
 MAX_FILES = 10
@@ -74,7 +69,7 @@ class Refused(Exception):
 
 
 class NeedsConfirm(Exception):
-    """A confirmation that goes over the beds: it is confirmed again with ``override`` set
+    """A confirmation that goes over the beds: the organizer confirms it again with ``override`` set
     to :attr:`text`. ``lines``: one per block (or the total) and night over."""
 
     def __init__(self, lines):
@@ -98,16 +93,6 @@ def confirms_beds(user, staff, tournament) -> bool:
     )
 
 
-def may_ask(person) -> bool:
-    """Whether ``person`` may change their request and show their proof on the volunteer page:
-    an accepted volunteer of a tournament that offers beds."""
-    return (
-        person is not None
-        and person.status == Person.Status.APPROVED
-        and person.tournament.accommodation_enabled
-    )
-
-
 def request_of(person) -> AccommodationRequest | None:
     """``person``'s request for a bed, None before they asked."""
     try:
@@ -117,11 +102,63 @@ def request_of(person) -> AccommodationRequest | None:
 
 
 def open_requests(tournament):
-    """The requests the confirmers see: those of accepted volunteers, and any already decided.
-    One sent with an application waits for its decision."""
-    return AccommodationRequest.objects.filter(person__tournament=tournament).filter(
-        Q(person__status=Person.Status.APPROVED) | ~Q(state=State.ASKED)
+    """The forms the organizers opened."""
+    return AccommodationRequest.objects.filter(
+        person__tournament=tournament, person__status=Person.Status.APPROVED
     )
+
+
+#: The states in which the volunteer still changes their form.
+ANSWERABLE = (State.FORM, State.ASKED, State.REWORK, State.WAITLISTED, State.NOT_NEEDED)
+#: The states that wait for the volunteer's answer.
+UNANSWERED = (State.FORM, State.REWORK)
+
+
+def may_answer(person) -> bool:
+    """Whether ``person`` may fill in their accommodation form now."""
+    request = request_of(person) if person is not None else None
+    return (
+        request is not None
+        and person.status == Person.Status.APPROVED
+        and person.tournament.accommodation_enabled
+        and not person.tournament.is_archived
+        and request.state in ANSWERABLE
+    )
+
+
+def awaits_registration(person) -> bool:
+    """Whether ``person`` still has to register before a bed can be confirmed."""
+    return registration_offered(person.tournament) and not settled(person)
+
+
+def not_yet(person) -> str:
+    """Why no bed can be confirmed for ``person`` yet; empty when one can."""
+    if not awaits_registration(person):
+        return ""
+    return (
+        f"{person.full_name} is not registered yet. Their registration must be complete before "
+        "their bed can be confirmed."
+    )
+
+
+def lacks_proof(request) -> bool:
+    """Whether ``request`` is for a flight or a train and shows no ticket."""
+    return request.travel_mode in request.TICKETED and not has_proof(request)
+
+
+def needs_look(request) -> str:
+    """Why ``request`` is not confirmed together with others; empty when it can be. One from before
+    the form asked how they travel shows nothing to go by."""
+    if not request.travel_mode:
+        return "has not said how they travel"
+    return "has no proof of travel" if lacks_proof(request) else ""
+
+
+def deadline_passed(request) -> bool:
+    """Whether the day to answer ``request`` by is over, so asking again needs a new one. A request
+    from before the forms had one is due by the first tournament day."""
+    due = request.due_on or request.person.tournament.start_date
+    return due < timezone.localdate(timezone=tournament_tz(request.person.tournament))
 
 
 def has_proof(request) -> bool:
@@ -185,16 +222,41 @@ def nights_with(tournament, keys) -> list[Night]:
     return [Night(day) for day in sorted(days)]
 
 
-def prefilled_nights(person) -> list[str]:
-    """The nights first ticked for ``person``: those between two days they can help."""
+def nights_between(arrives, leaves) -> list[str]:
+    """The nights from the day ``arrives`` to the morning of the day ``leaves``."""
+    days = (leaves - arrives).days
+    return [Night(arrives + _ONE_DAY * n).key for n in range(days)]
+
+
+def offered_days(tournament) -> tuple | None:
+    """The first day someone can check in and the last they can check out."""
+    nights = offered_nights(tournament)
+    return (nights[0].day, nights[-1].day + _ONE_DAY) if nights else None
+
+
+def offered_words(tournament) -> str:
+    """``Thu 8 - Mon 12 Apr``: the nights offered, as one stay."""
+    return night_words([night.key for night in offered_nights(tournament)], long=True)
+
+
+def suggested_days(person) -> tuple:
+    """The days the form starts with: the travel plans of the application, else the first and the
+    last day they can help, kept within those offered."""
     from core.people.availability import day_picks
 
-    helping = set(day_picks(person))
-    return [
-        night.key
-        for night in offered_nights(person.tournament)
-        if {night.day, night.day + _ONE_DAY} <= helping
-    ]
+    offered = offered_days(person.tournament)
+    if offered is None:
+        return None, None
+    zone = tournament_tz(person.tournament)
+    helping = sorted(day_picks(person))
+    first = person.arrival_at.astimezone(zone).date() if person.arrival_at else None
+    last = person.departure_at.astimezone(zone).date() if person.departure_at else None
+    first = first or (helping[0] if helping else None)
+    last = last or (helping[-1] if helping else None)
+    return (
+        min(max(first, offered[0]), offered[1]) if first else None,
+        max(min(last, offered[1]), offered[0]) if last else None,
+    )
 
 
 def held(request) -> tuple[int | None, list[str]] | None:
@@ -284,8 +346,7 @@ def role_blocks(tournament, *, person=None, rank=None) -> dict[int, int]:
 
 
 def block_of(request, blocks_by_person, default=None) -> int | None:
-    """The block ``request``'s bed is in: frozen once confirmed, else the one picked for its
-    volunteer, else their role block, else ``default``.
+    """The block ``request``'s bed is in: frozen once confirmed, else the one picked for its volunteer, else their role block, else ``default``.
     None: no block (the tournament has none)."""
     taking = held(request)
     if taking is not None:
@@ -358,7 +419,7 @@ def astray(tournament, picks, seen=None) -> dict[int, list[str]]:
 
 
 #: The states of a bed nobody confirmed: its block can still move.
-OPEN_STATES = (State.ASKED, State.REWORK, State.WAITLISTED)
+OPEN_STATES = (State.FORM, State.ASKED, State.REWORK, State.WAITLISTED)
 
 
 def role_block_ids(person) -> list[int]:
@@ -485,7 +546,7 @@ class Ledger:
         self.rank = role_rank(tournament)
         self.requests = list(
             open_requests(tournament)
-            .select_related("person__group_league", "decided_by")
+            .select_related("person__registration", "person__user", "decided_by")
             .prefetch_related(
                 "files",
                 Prefetch(
@@ -507,6 +568,7 @@ class Ledger:
         self.pending: Counter = Counter()
         self.pending_total: Counter = Counter()
         for request in self.requests:
+            request.person.tournament = tournament
             taking = held(request)
             if taking is not None:
                 self._count(self.taken, self.total, *taking)
@@ -524,6 +586,10 @@ class Ledger:
             for pk in chain:
                 counts[pk, night] += 1
             totals[night] += 1
+
+    def take(self, request):
+        """Count ``request``, confirmed since the ledger was read."""
+        self._count(self.taken, self.total, *held(request))
 
     def beds_on(self, block_id, key) -> int | None:
         """The block's beds on the night ``key`` (None: no limit of its own)."""
@@ -634,29 +700,101 @@ def roles_label(person) -> str:
     return ", ".join(assignment.role.label for assignment in person.assignments.all())
 
 
-# --- the volunteer ----------------------------------------------------------------------------
+# --- the form -----------------------------------------------------------------------------------
 
 
-def save_request(
-    person, *, nights, note, proof_link=None, proof_note=None, uploads=(), remove=()
-) -> tuple[AccommodationRequest, bool]:
-    """Save ``person``'s request: the nights, the note, the proof (None keeps its link or note,
-    ``uploads`` are added, the files of the pks ``remove`` deleted). Returns the request and
-    whether a decision went back to "asked" (the nights changed after one, or it was sent
-    back)."""
-    request = request_of(person) or AccommodationRequest(person=person)
-    nights = sorted(nights)
-    reopened = request.pk is not None and (
-        request.state == State.REWORK
-        or (nights != request.nights and request.state not in (State.ASKED, State.WAITLISTED))
+def day_words(day) -> str:
+    return date_format(day, "DATE_FORMAT")
+
+
+def form_candidates(tournament) -> list[Person]:
+    """The accepted volunteers without an open form, those who asked for support first."""
+    return list(
+        tournament.people.filter(status=Person.Status.APPROVED, accommodation__isnull=True)
+        .select_related("user", "group_league")
+        .order_by("-accommodation_support", "last_name", "first_name", "pk")
     )
-    if reopened:
-        undo(request)
-    request.nights, request.note = nights, note
-    if proof_link is not None:
-        request.proof_link = proof_link
-    if proof_note is not None:
-        request.proof_note = proof_note
+
+
+def open_forms(people, *, due_on, by) -> int:
+    """Open the accommodation form for each of ``people`` who has none, to be answered by
+    ``due_on``, and queue the mail that says so. Returns how many were opened."""
+    opened, now = 0, timezone.now()
+    for person in people:
+        request, created = AccommodationRequest.objects.get_or_create(
+            person=person,
+            defaults={
+                "state": State.FORM,
+                "opened_at": now,
+                "opened_by": by,
+                "due_on": due_on,
+                "reminded_at": now if due_on else None,  # the mail names the day too
+            },
+        )
+        if created:
+            opened += 1
+            queue(_form_mail(request))
+    return opened
+
+
+def move_deadline(requests, *, due_on) -> int:
+    """Have the unanswered ``requests`` answered by ``due_on`` instead; returns how many. No mail
+    goes out: the reminder follows the new day."""
+    moved = [request for request in requests if request.state in UNANSWERED]
+    for request in moved:
+        request.due_on = due_on
+        request.save(update_fields=["due_on", "updated_at"])
+    return len(moved)
+
+
+def _form_mail(request) -> OutboundEmail:
+    return bed_mail(
+        request,
+        Purpose.ACCOMMODATION_FORM,
+        due_date=partial(day_words, request.due_on) if request.due_on else "",
+        dates=partial(offered_words, request.person.tournament),
+        registration_note=partial(_registration_note, request.person),
+    )
+
+
+def _registration_note(person) -> str:
+    if not awaits_registration(person):
+        return ""
+    return _(
+        "Important: your registration in Cvent, RoboCup's registration system, must be complete "
+        "before we can confirm your bed. It isn't complete yet."
+    )
+
+
+def save_answer(person, data, *, uploads=(), remove=()) -> AccommodationRequest:
+    """Save what ``person`` answered on their form (``core.forms.accommodation``), which goes to
+    the organizers: with a need for a bed it is to confirm, else settled, and what was asked for
+    before is dropped with its proof. A request on the waiting list keeps its place."""
+    request = request_of(person)
+    now = timezone.now()
+    request.answer, request.answered_at = data["answer"], now
+    if data["answer"] != AccommodationRequest.Answer.NEEDED:
+        request.files.all().delete()
+        request.nights, request.arrives_on, request.leaves_on = [], None, None
+        request.travel_mode = request.room = request.note = ""
+        request.proof_link = request.proof_note = request.decision_note = ""
+        request.state = State.NOT_NEEDED
+        request.save()
+        return request
+    for name in (
+        "travel_mode",
+        "arrives_on",
+        "leaves_on",
+        "room",
+        "note",
+        "proof_link",
+        "proof_note",
+    ):
+        setattr(request, name, data[name])
+    request.nights = nights_between(data["arrives_on"], data["leaves_on"])
+    request.consented_at = now
+    if request.state != State.WAITLISTED:
+        request.state, request.decision_note = State.ASKED, ""
     request.save()
     if remove:
         ProofFile.objects.filter(request=request, pk__in=remove).delete()
@@ -664,7 +802,7 @@ def save_request(
         ProofFile.objects.create(
             request=request, file=upload, original_name=upload.name[:255], size=upload.size
         )
-    return request, reopened
+    return request
 
 
 def withdraw(person) -> bool:
@@ -677,64 +815,65 @@ def withdraw(person) -> bool:
     return True
 
 
-# --- the confirmers ---------------------------------------------------------------------------
+# --- the organizers ---------------------------------------------------------------------------
 
 _KEEP = object()
 
 
-@dataclass(frozen=True)
-class Confirmed:
-    """What :func:`confirm` did: ``mailed`` whether the e-mail went out (None: none was due),
-    ``moved`` when a change of only the block moved the bed (no e-mail goes out for it)."""
-
-    mailed: bool | None = None
-    moved: bool = False
-
-
-def confirmed_mail(request) -> OutboundEmail:
-    """The unsaved "Accommodation confirmed" mail of ``request``, naming its confirmed nights
-    (``${nights}``)."""
-    return bed_mail(
-        request,
-        MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
-        nights=partial(nights_count, request.confirmed_nights),
-    )
-
-
-def bed_mail(request, purpose, **kwargs) -> OutboundEmail:
-    """The unsaved mail of ``purpose`` to the volunteer about their bed ``request``."""
+def bed_mail(request, purpose, **fill) -> OutboundEmail:
+    """The unsaved mail of ``purpose`` to the volunteer about their ``request``."""
     person = request.person
     return volunteer_mail(
         person.tournament,
         purpose,
         reader=person,
         applicant=person,
-        page="tournament:volunteer_accommodation",
-        **kwargs,
+        page=BED_PAGE,
+        **fill,
+    )
+
+
+def confirmed_mail(request) -> OutboundEmail:
+    """The unsaved "Accommodation confirmed" mail: where, the days, and what the block says
+    about rooms and the shuttle."""
+    nights = [datetime.date.fromisoformat(key) for key in request.confirmed_nights]
+    block = request.block
+    return bed_mail(
+        request,
+        Purpose.ACCOMMODATION_CONFIRMED,
+        nights=partial(nights_count, request.confirmed_nights),
+        place=(block.address or block.name) if block else "",
+        check_in=partial(day_words, min(nights)),
+        check_out=partial(day_words, max(nights) + _ONE_DAY),
+        bed_details="\n".join(
+            filter(None, [block.details if block else "", request.decision_note])
+        ),
     )
 
 
 def confirm(
-    request, *, by, nights=None, block=_KEEP, note="", ledger=None, override=""
-) -> Confirmed:
+    request, *, by, nights=None, block=_KEEP, note="", ledger=None, override="", deliver=send_now
+) -> bool:
     """Confirm ``request`` with the ``nights`` and ``block`` (a block pk, None when the
-    tournament has none) a confirmer changed; the nights default to those it is about.
-    Confirming a confirmed bed again changes it, and mails the volunteer only when the nights
-    change. Raises :class:`NeedsConfirm` when it goes over the beds without ``override`` naming
-    each bed over as the question did."""
+    tournament has none) an organizer changed; else as asked. Confirming a confirmed bed again
+    changes it. ``deliver`` sends or queues the email; returns what it answers. Raises
+    :class:`Refused` when the volunteer is not registered or gave no nights, and :class:`NeedsConfirm` when it goes over the beds
+    without ``override`` naming each bed over as the question did."""
+    if why := not_yet(request.person):
+        raise Refused(why)
     ledger = ledger or Ledger(request.person.tournament)
     nights = current_nights(request) if nights is None else sorted(nights)
+    if not nights:
+        raise Refused(f"{request.person.full_name} has not said which nights they need.")
     block_id = ledger.block_of.get(request.pk) if block is _KEEP else block
     lines = ledger.over(request, block_id, nights)
     if lines and override != "; ".join(lines):
         raise NeedsConfirm(lines)
-    kept = request.state == State.CONFIRMED and nights == request.confirmed_nights
-    moved = kept and block_id != request.block_id
     request.role_blocks_seen = role_block_ids(request.person)
     request.confirmed_nights, request.block_id, request.decision_note = nights, block_id, note
     request.state, request.decided_by, request.decided_at = State.CONFIRMED, by, timezone.now()
     request.save()
-    return Confirmed(moved=moved, mailed=None if kept else send_now(confirmed_mail(request)))
+    return deliver(confirmed_mail(request))
 
 
 def decide(request, state, *, by, note=""):
@@ -742,30 +881,58 @@ def decide(request, state, *, by, note=""):
     request.block, request.confirmed_nights = None, []
     request.state, request.decision_note = state, note
     request.decided_by, request.decided_at = by, timezone.now()
+    request.reminded_at = None
     request.save()
 
 
-def send_back(request, *, by, note):
-    """Send ``request`` back to the volunteer with ``note``; their next save asks again."""
-    decide(request, State.REWORK, by=by, note=note)
+# --- reminders --------------------------------------------------------------------------------
 
 
-def decline(request, *, by, note=""):
-    """Decline ``request``: it holds no bed any more."""
-    decide(request, State.DECLINED, by=by, note=note)
+def unanswered(tournament):
+    """The forms that wait for their volunteer."""
+    return open_requests(tournament).filter(state__in=UNANSWERED).select_related("person__user")
 
 
-def undo(request):
-    """Take back the decision on ``request``: it is asked again."""
-    request.block, request.confirmed_nights = None, []
-    request.state, request.decision_note = State.ASKED, ""
-    request.decided_by = request.decided_at = None
-    request.save()
+def _remind(request, now, *, by_hand: bool) -> bool:
+    if request.due_on is None:
+        return False
+    day = timezone.localdate(now, timezone=tournament_tz(request.person.tournament))
+    key = f"accommodation-reminder:{request.pk}:{day if by_hand else request.due_on}"
+    mail = bed_mail(
+        request,
+        Purpose.ACCOMMODATION_REMINDER,
+        dedupe_key=key,
+        due_date=partial(day_words, request.due_on),
+    )
+    if not queue(mail):
+        return False
+    request.reminded_at = now
+    request.save(update_fields=["reminded_at", "updated_at"])
+    return True
 
 
-def to_confirm(ledger) -> int:
-    """How many of the ledger's requests wait for a decision."""
-    return sum(request.state == State.ASKED for request in ledger.requests)
+def remind(tournament) -> int:
+    """Queue the reminder now, once a day, for every form that waits for its volunteer."""
+    now = timezone.now()
+    return sum(_remind(request, now, by_hand=True) for request in unanswered(tournament))
+
+
+def remind_due(tournament, now) -> int:
+    """Queue the reminder for each form whose day to answer by is within the event's reminder
+    days. Nothing without reminder days. Returns how many were queued."""
+    days = tournament.accommodation_reminder_days
+    if days is None or not tournament.accommodation_enabled:
+        return 0
+    today = timezone.localdate(now, timezone=tournament_tz(tournament))
+    due = unanswered(tournament).filter(due_on__gte=today, due_on__lte=today + _ONE_DAY * days)
+    # A reminder in these days is the one of this deadline; an earlier one was of another.
+    zone = tournament_tz(tournament)
+    return sum(
+        _remind(request, now, by_hand=False)
+        for request in due
+        if request.reminded_at is None
+        or timezone.localdate(request.reminded_at, timezone=zone) < request.due_on - _ONE_DAY * days
+    )
 
 
 # --- archive ----------------------------------------------------------------------------------
@@ -793,11 +960,16 @@ def delete_proofs(tournament) -> int:
 
 
 #: A request's personal details an archive blanks for those who did not tick "Retain my data".
-UNRETAINED_DETAILS = Q(accommodation__note__gt="")
+UNRETAINED_DETAILS = (
+    Q(accommodation__note__gt="")
+    | Q(accommodation__room__gt="")
+    | Q(accommodation__travel_mode__gt="")
+)
 
 
 def blank_details(people) -> None:
-    """Blank the note of the requests of ``people``; the nights stay a record."""
+    """Blank the note, room and way of travelling of the requests of ``people``; the nights stay
+    a record."""
     for request in AccommodationRequest.objects.filter(person__in=people):
-        request.note = ""
-        request.save(update_fields=["note", "updated_at"])
+        request.note = request.room = request.travel_mode = ""
+        request.save(update_fields=["note", "room", "travel_mode", "updated_at"])

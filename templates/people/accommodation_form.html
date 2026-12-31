@@ -1,0 +1,78 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load i18n static ui tz %}
+{# The accommodation form of an accepted volunteer (core.views.volunteer_accommodation). Needs person, bed, pill, files, offered, confirmed, awaits_registration (they still have to register), international (the tournament has an LOC); form while it can be changed. static/js/accommodation_form.js hides what the answer makes unneeded. #}
+
+{% block title %}{% translate "Accommodation" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<div class="page" style="max-width:720px">
+  <p class="small mb-1"><a href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">{% translate "Your application" %}</a></p>
+  <h2 class="h4 mb-2">{% translate "Accommodation" %} <span class="pill {{ pill.0 }}">{{ pill.1 }}</span></h2>
+  {% if bed.state == "confirmed" %}
+    {% card title=_("Your bed is confirmed") id="confirmed" %}
+      <dl class="mb-0">
+        {% if bed.block %}<dt>{% translate "Where" %}</dt><dd>{{ bed.block.address|default:bed.block.name|linebreaksbr }}</dd>{% endif %}
+        <dt>{% translate "Nights" %}</dt><dd>{{ confirmed }}</dd>
+        {% if bed.block.details %}<dt>{% translate "Room and shuttle" %}</dt><dd>{{ bed.block.details|linebreaksbr }}</dd>{% endif %}
+        {% if bed.decision_note %}<dt>{% translate "Note from the organizers" %}</dt><dd>{{ bed.decision_note|linebreaksbr }}</dd>{% endif %}
+      </dl>
+      <p class="form-text mb-0">{% translate "You can't change the form now. If something changed, tell the organizers: they can open it for you again." %} <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}&amp;step=accommodation">{% translate "Ask a question about this" %}</a></p>
+    {% endcard %}
+  {% elif bed.state == "declined" %}
+    <div class="alert alert-warning">{% translate "We can't offer you a volunteer bed." %}{% if bed.decision_note %} {{ bed.decision_note }}{% endif %} <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}&amp;step=accommodation">{% translate "Ask a question about this" %}</a></div>
+  {% endif %}
+  {% if form %}
+    {% if awaits_registration %}<div class="alert alert-warning" role="status" id="registration-first"><strong>{% translate "Your Cvent registration must be complete before we can confirm your bed." %}</strong> {% translate "Cvent is RoboCup's registration system, and only international volunteers register there. Your registration isn't complete yet. You can answer this form now; your checklist says how to register." %}</div>{% endif %}
+    {% if bed.state == "waitlist" %}<div class="alert alert-info">{% translate "All volunteer beds are taken at the moment, so you are on the waiting list for a bed. You are still a volunteer. If you have booked a room yourself, please keep it until we write to you." %}</div>{% endif %}
+    {% if bed.state == "rework" %}<div class="alert alert-warning">{% translate "The organizers sent your form back:" %} {{ bed.decision_note|linebreaksbr }}</div>{% endif %}
+    <p>{% blocktranslate trimmed %}Shared volunteer accommodation is offered for {{ offered }}.{% endblocktranslate %}{% if bed.due_on and bed.state == 'form' or bed.due_on and bed.state == 'rework' %} <strong>{% blocktranslate trimmed with day=bed.due_on|date:"DATE_FORMAT" %}Please answer by {{ day }}.{% endblocktranslate %}</strong>{% endif %}</p>
+    {% include "_error_summary.html" %}
+    <form method="post" enctype="multipart/form-data" novalidate data-accommodation-form>
+      {% csrf_token %}{{ form.bed_token }}
+      {% card title=form.answer.label id="answer" %}
+        {% for choice in form.answer %}<div class="form-check">{{ choice.tag }}<label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>{% endfor %}
+        {% include "people/_field_errors.html" with field=form.answer %}
+        <p class="form-text mb-0" data-not-coming hidden>{% translate "Sending this withdraws you as a volunteer: your roles are given to someone else." %}</p>
+      {% endcard %}
+      <div data-needs-bed>
+        {% card title=_("Your travel") id="travel" %}
+          {% include "tournament/_form_field.html" with field=form.travel_mode %}
+          <div class="row g-3">
+            <div class="col-sm-6">{% include "tournament/_form_field.html" with field=form.arrives_on %}</div>
+            <div class="col-sm-6">{% include "tournament/_form_field.html" with field=form.leaves_on %}</div>
+          </div>
+          <div data-for-travel="flight train">
+          <h3 class="h6 mt-3 mb-1">{% translate "Proof of travel" %}</h3>
+          <p class="form-text mt-0">{% translate "We need your ticket or booking if you come by plane or train." %} {% if international %}{% translate "Only the organizers and the local organizing committee see it, and it is deleted when the tournament is archived." %}{% else %}{% translate "Only the organizers see it, and it is deleted when the tournament is archived." %}{% endif %}</p>
+          {% if files %}
+          <ul class="list-unstyled small mb-2">
+            {% for file in files %}
+            <li><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a> <span class="text-muted">({{ file.size|filesizeformat }})</span>
+              <span class="form-check form-check-inline ms-2"><input class="form-check-input" type="checkbox" name="remove" value="{{ file.pk }}" id="remove-{{ file.pk }}"><label class="form-check-label" for="remove-{{ file.pk }}">{% translate "Delete" context "button" %}</label></span></li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+          {% include "people/_field_errors.html" with field=form.remove %}
+          {% include "tournament/_form_field.html" with field=form.files %}
+          {% include "tournament/_form_field.html" with field=form.proof_link %}
+          </div>
+          <div data-for-travel="car">{% include "tournament/_form_field.html" with field=form.proof_note %}</div>
+        {% endcard %}
+        {% card title=_("Your room") id="room" %}
+          <fieldset class="mb-3">
+            <legend class="form-label fs-6">{{ form.room.label }}</legend>
+            {% for choice in form.room %}<div class="form-check">{{ choice.tag }}<label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>{% endfor %}
+            <div class="form-text">{{ form.room.help_text }}</div>
+            {% include "people/_field_errors.html" with field=form.room %}
+          </fieldset>
+          {% include "tournament/_form_field.html" with field=form.note %}
+          {% include "people/_check.html" with field=form.consent %}
+        {% endcard %}
+      </div>
+      <button class="btn btn-primary" type="submit">{% translate "Send" context "button" %}</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">{% translate "Cancel" context "button" %}</a>
+    </form>
+    <script src="{% static 'js/accommodation_form.js' %}" defer></script>
+  {% endif %}
+</div>
+{% endblock %}

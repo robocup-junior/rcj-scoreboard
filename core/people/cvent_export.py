@@ -1,5 +1,5 @@
-"""The Cvent file (Shape 7): the accepted volunteers of an international tournament who need a
-RoboCup registration and are not registered yet, in the 15 columns of the volunteer manager's
+"""The Cvent file (Shape 7): the accepted volunteers of an international event who register in
+Cvent (not the local ones, those who come with a team or those with a problem to settle) and have not yet, in the 15 columns of the volunteer manager's
 "Export CVENT CSV" (UTF-8 with a byte-order mark, CRLF, every cell quoted) and, last, whether they
 asked for a visa letter that Cvent sends. Someone registered is listed again when they asked for
 the letter after the last file. Downloading it changes nothing: the page's confirm button marks the
@@ -11,11 +11,13 @@ import re
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
+from django_countries.fields import Country
 
 from core.csv_safe import csv_safe
 from core.mail.volunteer_texts import address
 from core.people.registration import asks_cvent_for_letter, case_rows, leagues_and_sports
 from core.people.registration_models import RegistrationCase
+from core.regions import RCJ_REGIONS
 from core.roles import Sport
 
 HEADERS = (
@@ -82,6 +84,15 @@ _LEAGUES = {
 }
 
 
+def country_code(person) -> str:
+    """The country the file names: the one on record, else that of their region (the application
+    asks for the region); empty for a region of no or several countries."""
+    if person.country:
+        return person.country.code
+    region = next((region for region in RCJ_REGIONS if region.slug == person.region), None)
+    return region.country_codes[0] if region and len(region.country_codes) == 1 else ""
+
+
 def cvent_league(name: str) -> str:
     """A league name as Cvent lists it ("Rescue Line" → "RoboCupJunior - Rescue League - Line"),
     the volunteer manager's ``formatRoboCupLeagueName``."""
@@ -132,7 +143,7 @@ def cvent_file(tournament) -> tuple[str, bytes, list[int], list[int]]:
             letters.append(person.pk)
         applied = timezone.localtime(person.applied_at, zone) if person.applied_at else now
         modified = timezone.localtime(case.updated_at, zone) if case else now
-        code = person.country.code
+        code = country_code(person)
         writer.writerow(
             [
                 csv_safe(person.last_name),
@@ -142,7 +153,7 @@ def cvent_file(tournament) -> tuple[str, bytes, list[int], list[int]]:
                 REGISTRATION_TYPE,
                 ORGANIZATION_TYPE,
                 person_league(person),
-                CVENT_COUNTRY.get(code, person.country.name) if code else "",
+                CVENT_COUNTRY.get(code, Country(code).name) if code else "",
                 "",
                 "",
                 REPRESENTATIVE,

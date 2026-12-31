@@ -377,7 +377,7 @@ audit_register(VoucherIssue, tournament="person__tournament")
 audit_register(
     RegistrationCase,
     tournament="person__tournament",
-    mask_fields=["letter_passed_on"],
+    mask_fields=["letter_passed_on", "problem"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
 # Accommodation: a block is tournament setup. A request and its proof of travel are personal,
@@ -389,6 +389,8 @@ audit_register(
     tournament="person__tournament",
     mask_fields=[
         "note",
+        "room",
+        "travel_mode",
         "proof_link",
         "proof_note",
         "decision_note",

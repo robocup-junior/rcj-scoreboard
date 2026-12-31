@@ -157,9 +157,11 @@ def facet_each_application_is_an_item_for_those_who_decide_it(tournament, host):
     )
     make_applicant(tournament=tournament, status=Person.Status.DECLINED)  # decided already
 
+    # The accepted LOC member, not in Cvent yet, is the organizers' registration to-do.
     assert set(_volunteer_items(tournament, host)) == {
         _key("applications", referees[1]),
         _key("applications", photographer),
+        "volunteers:registration:3",
     }
     members = _volunteer_items(tournament, member)
     assert set(members) == {_key("applications", referees[0])}

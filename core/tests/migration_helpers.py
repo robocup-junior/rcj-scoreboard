@@ -3,9 +3,9 @@
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-#: The columns ``core`` 0032 dropped.
+#: The columns ``core`` 0032 to 0034 dropped.
 DROPPED = {
-    "person": ("held_side", "hold_until", "vetoed_side"),
+    "person": ("held_side", "hold_until", "vetoed_side", "registration_support"),
     "role": ("beds_loc_only",),
     "tournament": (
         "approval_hold_hours",
@@ -13,6 +13,8 @@ DROPPED = {
         "volunteers_may_decide_requests",
     ),
     "approvalgroup": ("kind", "side"),
+    "volunteerprofile": ("age",),
+    "registrationcase": ("added_by",),
     "accommodationrequest": (
         *("change_block", "change_nights", "change_note", "changed_at", "changed_by"),
         *("international_at", "international_by"),
@@ -27,6 +29,8 @@ def earlier_release(migration):
         state.remove_field("core", "person", "experience")
         state.remove_model("core", "volunteerevent")
     for model, fields in DROPPED.items():
+        if ("core", model) not in state.models:  # newer than ``migration``
+            continue
         for field in fields:
             if field in state.models["core", model].fields:
                 state.remove_field("core", model, field)

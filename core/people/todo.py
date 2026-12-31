@@ -2,7 +2,8 @@
 waits for the viewer's decision, each enquiry that waits for a reply, each "Not accepted" e-mail
 nobody has checked and sent, each request to retract an application, each accepted volunteer whose
 changed application nobody has looked at, each bed whose block no longer matches its volunteer's
-roles, and each accepted volunteer who does not meet what one of their roles asks for.
+roles, each accepted volunteer who does not meet what one of their roles asks for, and one line
+each for registration problems and accommodation forms to confirm.
 
 An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
 
@@ -10,8 +11,8 @@ An item is made only for a viewer who may act on it, by the rules of the page th
   digest counts them);
 - enquiries: those they see on the Enquiries page (``core.enquiries.access``) that wait for an
   answer, marked with whom they are assigned to;
-- "Not accepted" e-mails and requests to retract: the organizers;
-- bed blocks: the organizers and the LOC;
+- "Not accepted" e-mails, requests to retract, bed blocks, registration and accommodation: the
+  organizers;
 - changed applications: those of accepted volunteers they decide on
   (``decidable_applications``), who settle the change on the Accepted tab;
 - unmet requirements: for the organizers, and a league committee for its leagues' roles; one
@@ -54,7 +55,8 @@ from core.enquiries import access
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.models import League
 from core.people import response_times
-from core.people.accommodation import astray_where, beds_astray, confirms_beds
+from core.people.accommodation import State as BedState
+from core.people.accommodation import astray_where, beds_astray, open_requests
 from core.people.applications import decidable_applications, waiting_tab
 from core.people.approvers import (
     approves_any,
@@ -65,6 +67,8 @@ from core.people.approvers import (
     waiting_applications,
 )
 from core.people.models import Person, share_leagues
+from core.people.registration import case_rows, offered
+from core.people.registration_models import RegistrationCase
 from core.people.rejection_notice import open_rejection_notices
 from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
@@ -85,6 +89,8 @@ CATEGORIES = (
     ("changes", "Changed applications"),
     ("blocks", "Bed blocks to check"),
     ("requirements", "Unmet role requirements"),
+    ("registration", "Registration"),
+    ("accommodation", "Accommodation"),
 )
 
 
@@ -132,11 +138,11 @@ class _Viewer:
         # for them.
         self.approver = approves_any(ctx.staff, self.regions)
         self.tournament = ctx.tournament
-        self.staff = ctx.staff
 
     @property
     def confirms_beds(self) -> bool:
-        return confirms_beds(self.user, self.staff, self.tournament)
+        """The organizers and the LOC (``accommodation.confirms_beds``)."""
+        return self.exec or self.regions() is not None
 
     def url(self, name: str, **kwargs) -> str:
         return reverse(f"tournament:{name}", kwargs={"slug": self.slug, **kwargs})
@@ -506,6 +512,55 @@ def _requirements(ctx: TodoContext, viewer: _Viewer):
         )
 
 
+def _registration(ctx: TodoContext, viewer: _Viewer):
+    if not (viewer.exec and offered(ctx.tournament)):
+        return
+    rows = case_rows(ctx.tournament)
+    problems = sum(row.state == RegistrationCase.State.PROBLEM for row in rows)
+    overdue = sum(row.overdue for row in rows)
+    starting = sum(row.state == RegistrationCase.State.REQUESTED for row in rows)
+    for pk, count, title, hint in (
+        (1, problems, "with a registration problem", "Their name or address differs in Cvent."),
+        (2, overdue, "past the registration deadline", "Give them more time, or withdraw them."),
+        (3, starting, "not in Cvent yet", "Export the Cvent file and upload it."),
+    ):
+        if count:
+            yield _summary(ctx, viewer, "registration", pk, count, title, hint)
+
+
+def _accommodation(ctx: TodoContext, viewer: _Viewer):
+    if not (viewer.confirms_beds and ctx.tournament.accommodation_enabled):
+        return
+    asked = open_requests(ctx.tournament).filter(state=BedState.ASKED).count()
+    waiting = ctx.tournament.people.filter(
+        status=Person.Status.APPROVED, accommodation_support=True, accommodation__isnull=True
+    ).count()
+    if asked:
+        hint = "Check their travel and confirm the bed."
+        yield _summary(ctx, viewer, "accommodation", 1, asked, "waiting for a bed", hint)
+    if waiting:
+        hint = "They asked for accommodation support."
+        title = "without an accommodation form"
+        yield _summary(ctx, viewer, "accommodation", 2, waiting, title, hint)
+
+
+def _summary(ctx, viewer, category, pk, count, title, hint):
+    """One line for ``count`` volunteers; dismissed, it comes back when the number changes."""
+    return (
+        ctx.now,
+        _item(
+            ctx,
+            category,
+            pk,
+            title=f"{count} volunteer{'' if count == 1 else 's'} {title}",
+            hint=hint,
+            url=viewer.url(category),
+            due=None,
+            covers=(f":{count}",),
+        ),
+    )
+
+
 #: Where the items come from, each a generator of ``(since, item)``.
 _SOURCES = (
     _applications,
@@ -515,4 +570,6 @@ _SOURCES = (
     _changes,
     _blocks,
     _requirements,
+    _registration,
+    _accommodation,
 )

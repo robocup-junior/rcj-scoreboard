@@ -228,7 +228,7 @@ def people_links(
     only a notice. On site is for those who manage all volunteers, ``on_site``: while the
     tournament checks volunteers in, hands out food vouchers or asks for dietary requirements.
     It opens Everyone's On site layout (``?view=onsite``), so it is the active item there
-    (``on_site_view``) and Everyone is not. Cvent registration is for the organizers of an
+    (``on_site_view``) and Everyone is not. Registration is for the organizers of an
     ``international`` event (``core.people.registration.works_cases``). Accommodation is for
     those who manage all volunteers and, while the tournament offers beds (``accommodation``),
     the ``loc`` (``core.people.accommodation.confirms_beds``). Visa letters is there while the organizers send
@@ -257,7 +257,7 @@ def people_links(
     if on_site_item:
         items.append(("On site", "people", ("onsite",), "?view=onsite"))
     if international and Cap.TOURNAMENT_SETTINGS in caps:
-        items.append(("Cvent registration", "registration", ("registration_",), ""))
+        items.append(("Registration", "registration", ("registration_",), ""))
     if visa_letters is not None:
         items.append(("Visa letters", "visa_letters", ("visa_letters_",), ""))
     badges = {

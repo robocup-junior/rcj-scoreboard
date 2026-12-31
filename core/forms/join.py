@@ -92,7 +92,7 @@ def _tick(name, label, help_text=""):
 
 
 def support_fields(tournament) -> dict:
-    """What ``tournament`` offers: accommodation (they ask for the nights once they are accepted),
+    """What ``tournament`` offers: accommodation (the form for it comes once they are accepted),
     a visa invitation letter and the RoboCup Symposium."""
     fields = {}
     if tournament.accommodation_enabled:
@@ -101,7 +101,7 @@ def support_fields(tournament) -> dict:
             _("I would like accommodation support"),
             _(
                 "Do you need help with accommodation? Private shared accommodation for volunteers "
-                "may be available. If you are accepted, you choose the nights on your volunteer page."
+                "may be available. If you are accepted, we send you a separate form for it."
             ),
         )
     if tournament.visa_letters_offered:
@@ -360,17 +360,10 @@ class VolunteerForm(
         ):
             del self.fields["tshirt_size"]
         self.offers_beds = tournament.accommodation_enabled
-        self.volunteer_page_slug = tournament.slug
-        accepted = person is not None and person.status == Person.Status.APPROVED
-        self.asks_times = not (accepted and self.offers_beds)
-        if self.asks_times:
-            self.localize_times(tournament)
-            for name in ("arrival", "departure"):
-                # A new applicant starts with the tick; what someone sent, or never answered, stays.
-                self.initial.setdefault(f"{name}_unknown", not self.initial.get(f"{name}_at"))
-        else:
-            for name in TRAVEL_TIMES:
-                del self.fields[name]  # asked with their bed, which has a form of its own
+        self.localize_times(tournament)
+        for name in ("arrival", "departure"):
+            # A new applicant starts with the tick; what someone sent, or never answered, stays.
+            self.initial.setdefault(f"{name}_unknown", not self.initial.get(f"{name}_at"))
         if tournament.asks_dietary and (
             saved.get("dietary") is not None or dietary_section_present(self)
         ):

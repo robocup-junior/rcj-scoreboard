@@ -5,19 +5,23 @@ import datetime
 
 from django import forms
 from django.forms import BaseModelFormSet, modelformset_factory
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm, posted_token_matches, snapshot_token
 from core.forms.translations import TranslationsMixin
-from core.forms.travel import TRAVEL_TIMES, TravelTimesMixin
 from core.models import AccommodationBlock, AccommodationRequest, Role, Tournament
+from core.models.hours import tournament_tz
 from core.people.accommodation import (
     MAX_FILE_BYTES,
     MAX_FILE_MB,
     MAX_FILES,
     block_tree,
+    day_words,
     night_label,
     nights_with,
+    offered_days,
+    suggested_days,
 )
 from core.web.widgets import PickList
 
@@ -118,8 +122,12 @@ class BlockForm(TranslationsMixin, NightBedsMixin, ModelForm):
 
     class Meta:
         model = AccommodationBlock
-        fields = ("name", "beds", "parent", "is_default")
-        widgets = {"parent": PickList(single=True, label="Inside", empty="Top level")}
+        fields = ("name", "beds", "parent", "is_default", "address", "details")
+        widgets = {
+            "parent": PickList(single=True, label="Inside", empty="Top level"),
+            "address": forms.Textarea(attrs={"rows": 3}),
+            "details": forms.Textarea(attrs={"rows": 3}),
+        }
 
     def __init__(self, *args, tournament, roles, blocks, **kwargs):
         super().__init__(*args, **kwargs)
@@ -396,34 +404,44 @@ class MultipleFileField(forms.FileField):
         return [single(data, initial)] if data else []
 
 
-class VolunteerAccommodationForm(TravelTimesMixin):
-    """A volunteer's request for a bed: the nights, a note and the proof of travel (files, a
-    link or both, with a note), and when they arrive and leave, saved with or without a bed. A
-    missing proof only warns (the view says so)."""
+class VolunteerAccommodationForm(forms.Form):
+    """The accommodation form of an accepted volunteer: whether they still need a bed, then how
+    and when they travel with a proof of it, the room, special requests and their consent.
+    With either of the last two answers the rest is not asked."""
 
-    #: Not ``token``: the application form on the same page has that one.
+    Answer, Travel, Room = (
+        AccommodationRequest.Answer,
+        AccommodationRequest.Travel,
+        AccommodationRequest.Room,
+    )
+
     bed_token = forms.CharField(required=False, widget=forms.HiddenInput)
-    need_bed = forms.BooleanField(required=False, label=_("I need a bed"))
-    nights = forms.MultipleChoiceField(
-        required=False,
-        label=_("Nights"),
-        widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
+    answer = forms.ChoiceField(
+        label=_("Do you still need accommodation?"),
+        choices=Answer.choices,
+        widget=forms.RadioSelect(attrs={"class": "form-check-input"}),
     )
-    note = forms.CharField(
+    travel_mode = forms.ChoiceField(
         required=False,
-        max_length=1000,
-        label=_("Note (optional)"),
-        widget=forms.Textarea(attrs={"rows": 2}),
+        label=_("How do you travel to the tournament?"),
+        choices=Travel.choices,
+        widget=PickList(single=True, start_empty=True, empty=_("Choose one")),
     )
-    files = MultipleFileField(required=False, label=_("Upload a file"))
+    arrives_on = forms.DateField(
+        required=False, label=_("Day you arrive"), widget=forms.DateInput(attrs={"type": "date"})
+    )
+    leaves_on = forms.DateField(
+        required=False, label=_("Day you leave"), widget=forms.DateInput(attrs={"type": "date"})
+    )
+    files = MultipleFileField(required=False, label=_("Upload your proof of travel"))
     proof_link = forms.URLField(
         required=False, max_length=500, label=_("Or a link to your ticket or booking")
     )
     proof_note = forms.CharField(
         required=False,
         max_length=200,
-        label=_("Note on the proof (optional)"),
-        help_text=_("For example the password of the link."),
+        label=_("Your travel times by car"),
+        help_text=_("When you leave, from where, and when you arrive."),
     )
     remove = forms.MultipleChoiceField(
         required=False,
@@ -432,39 +450,85 @@ class VolunteerAccommodationForm(TravelTimesMixin):
             "invalid_choice": _("The list of files has changed. Check the files and try again.")
         },
     )
+    room = forms.ChoiceField(
+        required=False,
+        label=_("Which room suits you?"),
+        choices=Room.choices,
+        widget=forms.RadioSelect(attrs={"class": "form-check-input"}),
+        help_text=_("Rooms are shared with other volunteers."),
+    )
+    note = forms.CharField(
+        required=False,
+        max_length=1000,
+        label=_("Special requests (optional)"),
+        help_text=_("For example someone you would like to share with, or an accessible room."),
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+    consent = forms.BooleanField(
+        required=False,
+        label=_(
+            "The organizers may share my name, dates and room preference with the accommodation "
+            "provider."
+        ),
+    )
 
-    def __init__(self, *args, tournament, request=None, **kwargs):
+    def __init__(self, *args, tournament, request, **kwargs):
         super().__init__(*args, **kwargs)
         self.request = request
-        self.stored = list(request.files.all()) if request else []
-        self.fields["nights"].choices = [
-            (n.key, n.label) for n in nights_with(tournament, request.nights if request else ())
-        ]
+        self.days = offered_days(tournament)
+        self.stored = list(request.files.all())
         self.fields["remove"].choices = [(str(f.pk), f.original_name) for f in self.stored]
         self.fields["files"].widget.attrs["accept"] = "application/pdf,image/*"
         self.fields["files"].help_text = _(
             "A PDF or a photo of your ticket or booking. Up to %(files)s files, %(size)s MB each."
         ) % {"files": MAX_FILES, "size": MAX_FILE_MB}
-        self.localize_times(tournament)
         _style(self)
+        if self.days:
+            for name in ("arrives_on", "leaves_on"):
+                self.fields[name].widget.attrs.update(
+                    min=self.days[0].isoformat(), max=self.days[1].isoformat()
+                )
+
+    @classmethod
+    def starting(cls, tournament, person, request):
+        """The form as it opens: what was answered, else the travel plans of the application."""
+        arrives, leaves = suggested_days(person)
+        return cls(
+            tournament=tournament,
+            request=request,
+            initial={
+                "bed_token": cls.token_of(person, request),
+                "answer": request.answer,
+                "travel_mode": request.travel_mode,
+                "arrives_on": request.arrives_on or arrives,
+                "leaves_on": request.leaves_on or leaves,
+                "proof_link": request.proof_link,
+                "proof_note": request.proof_note,
+                "room": request.room,
+                "note": request.note,
+                "consent": request.consented_at is not None,
+            },
+        )
 
     @staticmethod
     def token_of(person, request) -> str:
         """What this form can change, as stored."""
-        bed = None
-        if request is not None:
-            files = sorted(request.files.values_list("pk", flat=True))
-            bed = [request.nights, request.note, request.proof_link, request.proof_note, files]
-        times = {name: getattr(person, name) for name in TRAVEL_TIMES}
-        return snapshot_token(person, {**times, "bed": bed})
+        return snapshot_token(
+            person,
+            {
+                "state": request.state,
+                "answered": request.answered_at,
+                "files": sorted(request.files.values_list("pk", flat=True)),
+            },
+        )
 
     def check_bed(self, person) -> bool:
-        """Under the tournament lock, before replacing the request and the times."""
+        """Under the tournament lock, before replacing the answers."""
         self.stale = not posted_token_matches(
             self.token_of(person, self.request), self.data, "bed_token"
         )
         if self.stale:
-            self.add_error(None, _("This application changed since you opened it."))
+            self.add_error(None, _("This form changed since you opened it."))
         return not self.stale
 
     def clean_remove(self):
@@ -483,18 +547,68 @@ class VolunteerAccommodationForm(TravelTimesMixin):
 
     def clean(self):
         data = super().clean()
-        self.clean_times(data)
-        if not data.get("need_bed"):
+        if data.get("answer") != self.Answer.NEEDED:
+            # The rest is not asked, so nothing typed there counts.
+            for name in [name for name in self._errors if name not in ("answer", "__all__")]:
+                del self._errors[name]
             return data
-        if not data.get("nights"):
-            self.add_error("nights", _("Tick the nights you need a bed."))
+        for name, missing in (
+            ("travel_mode", _("Choose how you travel.")),
+            ("arrives_on", _("Give the day you arrive.")),
+            ("leaves_on", _("Give the day you leave.")),
+            ("room", _("Choose a room preference.")),
+            ("consent", _("We need this to book a bed for you.")),
+        ):
+            if not data.get(name) and name not in self._errors:
+                self.add_error(name, missing)
+        self._clean_days(data)
+        self._drop_other_travel(data)
         kept = len(self.stored) - len(data.get("remove", ()))
-        if kept + len(data.get("files", ())) > MAX_FILES:
+        files = kept + len(data.get("files", ()))
+        if files > MAX_FILES:
             self.add_error(
-                "files",
-                _("At most %(files)s files. Delete one first.") % {"files": MAX_FILES},
+                "files", _("At most %(files)s files. Delete one first.") % {"files": MAX_FILES}
             )
+        ticketed = data.get("travel_mode") in AccommodationRequest.TICKETED
+        if ticketed and not files and not data.get("proof_link") and "files" not in self._errors:
+            self.add_error(
+                "files", _("Upload your ticket or give a link: we need it for a flight or a train.")
+            )
+        # The volunteer procedures ask for car plans in words, as there is no ticket.
+        if data.get("travel_mode") == AccommodationRequest.Travel.CAR and not data.get(
+            "proof_note"
+        ):
+            self.add_error("proof_note", _("Describe your travel plans: we need them for a car."))
         return data
+
+    def _drop_other_travel(self, data) -> None:
+        """Only a flight or a train has a proof, and only a car has travel times: what belongs to
+        another way of travelling is not shown, so it does not count and goes."""
+        mode = data.get("travel_mode")
+        if not mode:
+            return
+        unasked = []
+        if mode not in AccommodationRequest.TICKETED:
+            unasked += ["files", "proof_link"]
+            data["remove"] = {stored.pk for stored in self.stored}
+        if mode != AccommodationRequest.Travel.CAR:
+            unasked.append("proof_note")
+        for name in unasked:
+            self._errors.pop(name, None)
+            data[name] = [] if name == "files" else ""
+
+    def _clean_days(self, data) -> None:
+        arrives, leaves = data.get("arrives_on"), data.get("leaves_on")
+        if not (arrives and leaves):
+            return
+        if leaves <= arrives:
+            self.add_error("leaves_on", _("The day you leave is after the day you arrive."))
+        elif self.days and (arrives < self.days[0] or leaves > self.days[1]):
+            self.add_error(
+                "arrives_on" if arrives < self.days[0] else "leaves_on",
+                _("Accommodation is offered from %(first)s to %(last)s.")
+                % {"first": day_words(self.days[0]), "last": day_words(self.days[1])},
+            )
 
 
 # --- the confirmer's decision -----------------------------------------------------------------
@@ -511,7 +625,7 @@ class ConfirmForm(forms.Form):
         choices=[
             (APPROVE, "Confirm as asked: the current nights and block"),
             (CHANGE, "Confirm with changes: edit the nights or the block"),
-            (REWORK, "Send the request back to the volunteer with a note"),
+            (REWORK, "Send the form back to the volunteer with a note"),
         ],
         initial=APPROVE,
         widget=forms.RadioSelect(attrs={"class": "form-check-input"}),
@@ -532,22 +646,35 @@ class ConfirmForm(forms.Form):
         label="Note to the volunteer (optional)",
         widget=forms.Textarea(attrs={"rows": 2, "class": "form-control"}),
     )
-    #: The beds over the LOC said yes to (``core.people.accommodation.NeedsConfirm``).
+    #: Asked for "Send the form back" while the day to answer by is over (``past_day``).
+    due_on = forms.DateField(
+        required=False,
+        label="New day to answer by",
+        widget=forms.DateInput(attrs={"type": "date", "class": "form-control w-auto"}),
+    )
+    #: The beds over an organizer said yes to (``core.people.accommodation.NeedsConfirm``).
     override = forms.CharField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, tournament, blocks, asked=(), **kwargs):
+    def __init__(self, *args, tournament, blocks, asked=(), past_day=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.today = timezone.localdate(timezone=tournament_tz(tournament))
+        if not past_day:
+            del self.fields["due_on"]
         self.fields["nights"].choices = [(n.key, n.label) for n in nights_with(tournament, asked)]
         self.fields["block"].choices = [(str(b.pk), b.name) for b in blocks]
-        self.fields["block"].required = bool(blocks)
 
     def clean(self):
         data = super().clean()
         decision = data.get("decision")
         if decision == self.CHANGE and not data.get("nights"):
             self.add_error("nights", "Tick at least one night.")
+        if decision == self.CHANGE and self.fields["block"].choices and not data.get("block"):
+            self.add_error("block", "Choose a block.")
         if decision == self.REWORK and not data.get("note"):
             self.add_error("note", "Tell the volunteer what to change.")
+        late = "due_on" in data and (data["due_on"] is None or data["due_on"] < self.today)
+        if decision == self.REWORK and late:
+            self.add_error("due_on", "Choose the day to answer by, from today on.")
         return data
 
     @property

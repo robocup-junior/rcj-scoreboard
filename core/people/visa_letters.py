@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F, Q
+from django.utils.translation import gettext
 
 from core.concurrency import snapshot_token
 from core.mail.models import MailTemplate, OutboundEmail
@@ -188,7 +189,15 @@ def _send_on_commit(person, then) -> None:
     """Save the e-mail claimed in this transaction and send it once it commits, so the send
     holds no lock (as ``core.people.registration`` does)."""
     mail = volunteer_mail(
-        person.tournament, MailTemplate.Purpose.VISA_LETTER, reader=person, applicant=person
+        person.tournament,
+        MailTemplate.Purpose.CVENT_REGISTERED,
+        reader=person,
+        applicant=person,
+        tags=(MailTemplate.Purpose.VISA_LETTER,),
+        news=lambda: gettext("Your visa letter is ready:"),
+        letter_note=lambda: gettext(
+            "Your visa invitation letter is ready. Download it from your volunteer page."
+        ),
     )
     claimed = claim(mail)
     transaction.on_commit(lambda: then(claimed and send_claimed(mail)))

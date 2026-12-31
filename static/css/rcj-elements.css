@@ -268,7 +268,7 @@ textarea.form-control { line-height: 1.5; }
 .panel-body.padless { padding: 0; }
 /* .panel/.meta-row carry their own gutter for pages outside .page; inside it,
  * .page's padding already provides one, so drop the doubled inset. */
-.page > .panel, .page > form > .panel { margin-left: 0; margin-right: 0; }
+.page > .panel, .page > form > .panel, [data-needs-bed] > .panel { margin-left: 0; margin-right: 0; }
 .page > .meta-row { padding-left: 0; padding-right: 0; }
 /* A meta-row directly inside a panel lines up with .panel-body's 16px. */
 .panel > .meta-row { padding-left: 16px; padding-right: 16px; }
