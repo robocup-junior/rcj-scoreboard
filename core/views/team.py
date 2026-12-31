@@ -652,7 +652,8 @@ class TeamWithdrawView(TournamentLockedPostMixin, NextUrlMixin, _TeamMixin, Temp
                         "rescue:stage_runs",
                         kwargs={"slug": slug, "abbrev": team.league.abbrev, "pk": row["stage_id"]},
                     )
-                    + f"?team={team.pk}",
+                    # ``once``: the link must not replace the filter the person saved on Runs.
+                    + f"?team={team.pk}&once=1",
                 }
                 for row in (rescue_runs_by_stage(team) if rescue and not found.entries else ())
             ],

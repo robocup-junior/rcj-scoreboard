@@ -154,8 +154,8 @@ def test_the_withdrawal_page_lists_what_changes_and_withdraws_from_every_stage(
         "rescue:stage_runs",
         kwargs={"slug": league.tournament.slug, "abbrev": rescue.abbrev, "pk": runs_stage.pk},
     )
-    assert f'href="{runs_url}?team={rower.pk}"' in page
-    assert "2 runs, 1 not played yet." in page
+    assert f'href="{runs_url}?team={rower.pk}&amp;once=1"' in page
+    assert "2 runs, 1 not finished yet." in page
 
 
 def _team_with_a_published_match(league):

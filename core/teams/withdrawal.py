@@ -70,8 +70,8 @@ def _reminders(team, now) -> tuple[bool, int]:
 
 def rescue_runs_by_stage(team) -> list[dict]:
     """A Rescue team's runs per stage: ``stage_id``, ``stage__name``, ``total`` and ``open``
-    (not played yet). Rescue stages keep no entries, so the runs are all that ties a team to a
-    stage, and the withdrawal page lists them instead."""
+    (not started, or running). Rescue stages keep no entries, so the runs are all that ties a
+    team to a stage, and the withdrawal page lists them instead."""
     return list(
         RescueRun.objects.filter(team=team)
         .values("stage_id", "stage__name")

@@ -15,7 +15,7 @@
     {% if rescue_stages %}
       <ul id="withdraw-rescue-runs">
         {% for row in rescue_stages %}
-          <li><a href="{{ row.url }}">{{ row.stage__name }}</a>: {{ row.total }} run{{ row.total|pluralize }}, {{ row.open }} not played yet.</li>
+          <li><a href="{{ row.url }}">{{ row.stage__name }}</a>: {{ row.total }} run{{ row.total|pluralize }}, {{ row.open }} not finished yet.</li>
         {% endfor %}
       </ul>
     {% else %}
