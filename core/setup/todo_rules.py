@@ -169,7 +169,7 @@ KINDS = (
         lowest=15,
         highest=2880,
         unit="its due time",
-        always="Every list has a Now.",
+        always="Every to-do list has a part called Now.",
         help="A kind of to-do can have a time of its own below.",
     ),
     # Steps of more than one sport.
