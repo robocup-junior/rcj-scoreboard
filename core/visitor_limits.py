@@ -20,7 +20,7 @@ import math
 import re
 import threading
 import time
-from collections import Counter, OrderedDict, deque
+from collections import Counter, OrderedDict
 from concurrent.futures import Executor, Future
 from contextvars import ContextVar
 from functools import partial
@@ -95,9 +95,27 @@ class Turns(Executor):
                         thread.start()
                 atexit.register(self.shutdown)
             sessions = self._waiting.setdefault(address, OrderedDict())
-            sessions.setdefault(session, deque()).append((future, partial(call, *args, **kwargs)))
+            calls = sessions.setdefault(session, OrderedDict())
+            calls[future] = partial(call, *args, **kwargs)
             self._changed.notify()
+        future.add_done_callback(partial(self._leave, address, session))
         return future
+
+    def _leave(self, address, session, future):
+        """A cancelled call leaves the queue at once, or it would cost its address a turn."""
+        if not future.cancelled():
+            return
+        with self._changed:
+            sessions = self._waiting.get(address, {})
+            calls = sessions.get(session, {})
+            if not calls.pop(future, None):
+                return  # a thread took it just before
+            if not calls:
+                del sessions[session]
+            if not sessions:
+                del self._waiting[address]
+            if self._stopping:
+                self._changed.notify_all()
 
     def shutdown(self, wait=True, *, cancel_futures=False):
         """What was sent before the end is still answered, as by a ``ThreadPoolExecutor``."""
@@ -142,7 +160,7 @@ class Turns(Executor):
     def _take(self, address, session):
         """The next call of ``session``, which goes to the end of the line, and so does its address."""
         sessions = self._waiting[address]
-        call = sessions[session].popleft()
+        call = sessions[session].popitem(last=False)
         if sessions[session]:
             sessions.move_to_end(session)
         else:
@@ -203,7 +221,8 @@ class Limited:
         page that takes long would wait behind the own earlier requests, and a venue that does so
         would reach the limit. A save is carried out all the same."""
         visit.set(mine)
-        message = await receive() if scope["method"] in READS else None
+        looks_ahead = scope["method"] in READS and not _announces_body(scope)
+        message = await receive() if looks_ahead else None
         if not message or message.get("more_body"):
             await self.pages(scope, _again(message, receive), send)
             return
@@ -246,6 +265,14 @@ class Limited:
         if now >= self._warned.get(message, 0):
             self._warned[message] = now + MINUTE
             logger.warning("%s (docs/deploy.md, Limits per visitor)", message)
+
+
+def _announces_body(scope):
+    """If so, the body may take long, and whether Django reads it is up to the view."""
+    return any(
+        name == b"transfer-encoding" or (name == b"content-length" and value.strip() != b"0")
+        for name, value in scope["headers"]
+    )
 
 
 def _again(message, receive):

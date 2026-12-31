@@ -176,6 +176,24 @@ def test_a_request_that_fails_or_is_given_up_leaves_the_thread_to_the_next(pool)
     assert site.begun == ["broken", "next"]
 
 
+def test_requests_that_are_given_up_cost_their_address_no_turn(pool):
+    site = pool(1)
+    site.ask("first", "C")
+    assert site.begins(1)
+    for n in range(3):
+        site.ask(f"gone{n}", "A")
+        site.ask(f"a{n}", "A")
+        site.ask(f"b{n}", "B")
+    site.ask("gone", "D")
+    for name in ("gone0", "gone1", "gone2", "gone"):
+        site.answers[name].cancel()
+    assert set(site.turns._waiting) == {"A", "B"}
+    site.finish(*site.ends)
+    assert site.begins(7)
+    assert site.begun == ["first", "a0", "b0", "a1", "b1", "a2", "b2"]
+    assert not site.turns._waiting
+
+
 def test_the_end_answers_everybody_who_still_waits(pool):
     site = pool(4)
     for n in range(5):  # the fourth thread is idle, as one address may not have it
@@ -313,13 +331,43 @@ def test_a_page_view_leaves_the_queue_with_its_visitor_but_a_save_does_not():
             for name in ("first", "gone", "save"):
                 went[name].set()
             await gone
+            for n in range(20):  # open, send, close, again and again
+                again = ask(f"again{n}")
+                await settle()
+                went[f"again{n}"].set()
+                await again
             assert app.places.count == 3
+            queues = app.pages.executor._waiting["A"].values()
+            assert sum(len(calls) for calls in queues) == 2  # "stays" and "save"
             held.set()
             await asyncio.gather(first, stays, save)
         assert begun == ["/first", "/stays", "/save"]
         assert set(sent) == {"first", "stays", "save"}
         assert app.places.count == 0
         app.pages.executor.shutdown()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("header", [(b"content-length", b"5"), (b"transfer-encoding", b"chunked")])
+def test_a_page_view_does_not_wait_for_a_body_that_never_comes(header):
+    async def pages(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def scenario():
+        sent = []
+        headers = [(b"x-forwarded-for", b"A"), header]
+        scope = {"type": "http", "method": "GET", "path": "/", "headers": headers}
+
+        async def send(message):
+            sent.append(message)
+
+        class App:
+            __call__ = staticmethod(pages)
+
+        async with asyncio.timeout(1):
+            await limited(App(), 1)(scope, asyncio.Event().wait, send)
+        assert sent[0]["status"] == 200
 
     asyncio.run(scenario())
 

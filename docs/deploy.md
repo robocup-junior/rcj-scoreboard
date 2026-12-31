@@ -61,7 +61,8 @@ House style matches `rcj-slot-manager`.
    - `PORTAINER_WEBHOOK_URL` is a secret of the `production` environment,
      which only `main` may deploy to.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
-   - Forward to the stack's `APP_PORT` (default 8000).
+   - Forward to the stack's `APP_PORT` (default 8000). This port should be
+     reachable only through the proxy.
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
      stack sets `USE_X_FORWARDED_PROTO=1` so Django trusts it for
      `request.is_secure()` and the CSRF origin check.
