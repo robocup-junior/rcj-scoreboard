@@ -182,7 +182,7 @@ PYTHON = (
     "core/notifications/optin.py::welcome_payload,_welcome_title",
     "core/notifications/views.py::MyNotificationsView,NotifyManageView,FOLLOW_NEUTRAL,"
     "TeamFollowView,NotifyConfirmView,NotifyFollowManageView",
-    "core/notifications/push/message.py::_change_line,_for_delivery",
+    "core/notifications/push/message.py::_change_line,_text,build",
     "core/notifications/wording.py",
     "core/people/accommodation.py::_span,_and,nights_count",
     "core/people/applications.py::record_application",

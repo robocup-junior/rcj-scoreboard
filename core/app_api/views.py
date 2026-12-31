@@ -72,7 +72,9 @@ def _user_key(user) -> str:
 def session(request):
     signed_in = request.user.is_authenticated
     if signed_in:
-        devices.mark_session(request.session)
+        agent = request.headers.get("User-Agent", "")
+        platform = AppDevice.Platform.ANDROID if "Android" in agent else AppDevice.Platform.IOS
+        devices.page_seen(request.user, request.session.session_key, platform)
     return JsonResponse(
         {
             "signed_in": signed_in,
@@ -108,7 +110,6 @@ def device_list(request):
         response = _refused(429, "too_many")
         response["Retry-After"] = "3600"
         return response
-    devices.mark_session(request.session)
     secret = devices.register(request.user, request.session.session_key, body["platform"], version)
     return JsonResponse({"device_token": secret}, status=201)
 
@@ -117,7 +118,7 @@ def device_list(request):
 @device_view
 def device(request, device):
     if request.method == "DELETE":
-        devices.revoke(AppDevice.objects.filter(pk=device.pk))
+        devices.end_token(device)
         return HttpResponse(status=204)
     body = _body(request)
     if body is None or "push_token" not in body:

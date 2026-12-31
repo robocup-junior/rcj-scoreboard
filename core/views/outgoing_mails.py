@@ -29,8 +29,8 @@ from core.mail.views import _MailScopeMixin
 from core.mixins import TournamentLockedPostMixin
 from core.models import NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
-from core.notifications.audience import audience
-from core.notifications.models import CHANNEL_PUSH
+from core.notifications.audience import audience, push_audience
+from core.notifications.models import CHANNEL_CHOICES, CHANNEL_EMAIL, CHANNEL_PUSH
 from core.notifications.outbox import _expand
 from core.notifications.planner import plan_tournament
 from core.notifications.wording import fmt_when
@@ -38,6 +38,8 @@ from core.web.picklists import league_options, team_groups
 
 LOG_LIMIT = 300
 Status = OutboundEmail.Status
+#: The channels messages go out on.
+CHANNELS = {c: label for c, label in CHANNEL_CHOICES if c in (CHANNEL_EMAIL, CHANNEL_PUSH)}
 
 
 def _ints(values) -> set[int]:
@@ -76,6 +78,7 @@ class Filters:
         self.category = {c for c in get.getlist("category") if c}
         self.mail_type = {t for t in get.getlist("type") if t in OutboundEmail.Kind.values}
         self.status = {s for s in get.getlist("status") if s in OutboundEmail.Status.values}
+        self.channel = {c for c in get.getlist("channel") if c in CHANNELS}
         self.q = (get.get("q") or "").strip()
         self.days = set()
         for value in get.getlist("day"):
@@ -94,6 +97,7 @@ class Filters:
             or self.category
             or self.mail_type
             or self.status
+            or self.channel
             or self.q
             or self.days
         )
@@ -119,6 +123,8 @@ class Filters:
             )
         if self.status:
             qs = qs.filter(status__in=self.status)
+        if self.channel:
+            qs = qs.filter(channel__in=self.channel)
         if self.q:
             qs = qs.filter(Q(to_email__icontains=self.q) | Q(subject__icontains=self.q))
         if self.days:
@@ -152,6 +158,8 @@ class Filters:
         if self.mail_type and not set(row.mail_types or [row.mail_type]) & self.mail_type:
             return False
         if self.status and row.status not in self.status:
+            return False
+        if self.channel and row.channel not in self.channel:
             return False
         if self.q:
             needle = self.q.lower()
@@ -246,6 +254,7 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
                 "categories": sorted((c, upcoming.category_label(c)) for c in categories),
                 "types": list(OutboundEmail.Kind.choices),
                 "statuses": list(OutboundEmail.Status.choices),
+                "channels": list(CHANNELS.items()),
             },
             selected={
                 "team": sorted(f.team),
@@ -253,6 +262,7 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
                 "category": sorted(f.category),
                 "type": sorted(f.mail_type),
                 "status": sorted(f.status),
+                "channel": sorted(f.channel),
             },
             notifications_off=conf is None or not conf.enabled,
             tz_name=str(tz),
@@ -294,10 +304,12 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 )
             ).first()
             return ("mailing", mailing) if mailing else None
-        if key.startswith("held-"):
-            email = key[5:].strip().lower()
+        if key.startswith(("held-", "heldpush-")):
+            prefix, _sep, email = key.partition("-")
+            channel = CHANNEL_PUSH if prefix == "heldpush" else CHANNEL_EMAIL
+            email = email.strip().lower()
             if not self.staff.everything:
-                recipient = audience(self.tournament).get(email)
+                recipient = self.reach(channel).get(email)
                 if recipient is None:
                     return None
                 contact = self.mail_teams().filter(pk__in=recipient.team_ids).exists()
@@ -307,11 +319,16 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             states = NotifiedItemState.objects.filter(
                 tournament=self.tournament,
                 email=email,
-                channel="email",
+                channel=channel,
                 pending_since__isnull=False,
             )
-            return ("held", (email, list(states))) if states else None
+            return ("held", (email, list(states), channel)) if states else None
         return None
+
+    def reach(self, channel, conf=None) -> dict:
+        if channel == CHANNEL_PUSH:
+            return push_audience(self.tournament)
+        return audience(self.tournament, conf=conf)
 
     def new_base(self, request) -> str:
         return settings.PUBLIC_BASE_URL or request.build_absolute_uri("/").rstrip("/")
@@ -360,7 +377,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                     "now": now,
                 }
         else:
-            email, states = obj
+            email, states, _channel = obj
             subject = f"Schedule changes for {self.tournament.name}"
             titles = ", ".join(sorted({s.title for s in states}))
             replace = (
@@ -456,7 +473,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         return "Queued to go out on the next pass (within a minute)." if created is not None else ""
 
     def _held(self, request, held, action):
-        email, states = held
+        email, states, channel = held
         now = timezone.now()
         conf = NotificationSettings.objects.get(tournament=self.tournament)
         if action == "send_now":
@@ -464,7 +481,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             NotifiedItemState.objects.filter(pk__in=[s.pk for s in states]).update(
                 pending_since=now - window
             )
-            plans = plan_tournament(self.tournament, now, only_email=email)
+            plans = plan_tournament(self.tournament, now, only_email=email, channel=channel)
             for plan in plans:
                 for notice in plan.deliveries:
                     if notice.pk is not None and OutboundEmail.Kind.CHANGE in notice.types:
@@ -472,7 +489,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             return "Queued to go out on the next pass (within a minute)."
         # Don't send: the record is a dropped row, so it shows in the list and the audit trail.
         count = len(states)
-        recipient = audience(self.tournament, conf=conf).get(email)
+        recipient = self.reach(channel, conf).get(email)
         teams = list(
             Team.objects.filter(pk__in=recipient.all_team_ids if recipient else ()).select_related(
                 "league"
@@ -488,6 +505,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         with transaction.atomic():
             row = OutboundEmail.objects.create(
                 tournament=self.tournament,
+                channel=channel,
                 to_email=email,
                 kind=OutboundEmail.Kind.CHANGE,
                 subject=f"Schedule changes for {self.tournament.name} ({count} item"
@@ -505,13 +523,13 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 },
             )
             row.teams.set(teams)
-            on_phones = NotifiedItemState.objects.filter(
+            # The person is not told on the other channel either.
+            elsewhere = NotifiedItemState.objects.filter(
                 tournament=self.tournament,
-                channel=CHANNEL_PUSH,
                 email__iexact=email,
                 pending_since__isnull=False,
-            )
-            for state in [*states, *on_phones]:
+            ).exclude(pk__in=[s.pk for s in states])
+            for state in [*states, *elsewhere]:
                 if state.current_fp is None:
                     state.delete()
                 else:

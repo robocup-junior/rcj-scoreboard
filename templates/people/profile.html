@@ -42,10 +42,11 @@
     {% if form.stale %}</fieldset>{% endif %}
   </form>
 
-  {% if app_devices %}
+  {% if app_devices or phone_note %}
     {% translate "Phones with the RefMate app" as devices_title %}
     {% card title=devices_title id="app-devices" heading=2 %}
-      <p class="form-text mt-0">{% translate "The app is signed in to your account on these phones. Sign out a phone that you lost or no longer use. The app on it is then signed out of your account and gets no notifications." %}</p>
+      {% if phone_note %}<div class="alert alert-success" role="status">{{ phone_note }}</div>{% endif %}
+      {% if app_devices %}<p class="form-text mt-0">{% translate "The app is signed in to your account on these phones. Sign out a phone that you lost or no longer use. The app on it is then signed out of your account and gets no notifications." %}</p>{% endif %}
       <ul class="list-unstyled mb-0 d-grid gap-2">
         {% for device in app_devices %}
           <li class="d-flex flex-wrap justify-content-between align-items-center gap-2">

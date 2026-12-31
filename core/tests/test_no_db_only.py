@@ -68,7 +68,6 @@ WRITERS: dict[str, str] = {
     "core.AccommodationRequest": "tournament:volunteer_accommodation",  # Save, I need no bed
     "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete
     "core.AppDevice": "app_api:devices",
-    "core.PushDelivery": "tournament:calendar_publish",
     "core.VisaLetter": "tournament:visa_letters",  # Upload letter, Remove
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",

@@ -19,9 +19,9 @@ class AppDeviceQuerySet(models.QuerySet):
 
 
 class AppDevice(models.Model):
-    """One sign-in of the app on one phone. It outlives the web session that made it and ends
-    when that session signs out, when the app deletes it, when the person signs it out on their
-    profile page or when the account is deactivated.
+    """One sign-in of the app on one phone: its page session, and a token once it has asked for
+    one. With a token it outlives that session. It ends when the session signs out, when the
+    person signs it out on their profile page or when the account is deactivated.
     ``push_token`` is the person's opt-in to push: they switch it on and off in the app.
 
     The app's secret and the session are kept only as SHA-256 hashes (both are long random
@@ -36,7 +36,8 @@ class AppDevice(models.Model):
     )
     platform = models.CharField(max_length=10, choices=Platform.choices)
     app_version = models.CharField(max_length=20, blank=True)
-    token_hash = models.CharField(max_length=64, unique=True)
+    #: None when only the page in the app is signed in, without notifications.
+    token_hash = models.CharField(max_length=64, null=True, blank=True, unique=True)
     push_token = models.CharField(max_length=PUSH_TOKEN_MAX, null=True, blank=True, unique=True)
     #: The phone's public key and secret for encrypting messages (``push.webpush``), base64url.
     push_key = models.CharField(max_length=90, blank=True, default="", db_default="")

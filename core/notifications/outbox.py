@@ -93,8 +93,9 @@ def _retry_delay(attempts: int) -> datetime.timedelta:
 
 
 def _outbox():
-    """Every row the pass may send: notifications, and composed mail that was queued."""
-    return OutboundEmail.objects.all()
+    """Every row the pass may send: notifications, and composed mail that was queued. Push has
+    its own sender (``core.notifications.push.drain``)."""
+    return OutboundEmail.objects.filter(channel=CHANNEL_EMAIL)
 
 
 def _is_notification(delivery: OutboundEmail) -> bool:
@@ -103,7 +104,7 @@ def _is_notification(delivery: OutboundEmail) -> bool:
 
 def _requeue_stale(now) -> int:
     def stale():
-        return OutboundEmail.objects.filter(
+        return _outbox().filter(
             status=Status.SENDING,
             claimed_at__lt=now - CLAIM_TTL,
         )

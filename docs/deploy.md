@@ -1032,8 +1032,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
-- **Push notifications of the RefMate app** (#746) use the same notifier, and each phone gets its
-  own row in the push log. They need a Firebase project, which a site admin enters in Django admin
+- **Push notifications of the RefMate app** (#746) use the same notifier. Outgoing
+  messages lists them with the channel "push", one row for each person and message, however many
+  phones they have. They need a Firebase project, which a site admin enters in Django admin
   (`/admin/`) → Site settings → Push notifications of the RefMate app. Without one the app still
   signs in and shows the calendar, and `/api/v1/app/session/` answers `"push": null`.
   - *Firebase project:* create one in the Firebase console and add an Android app and an iOS app
@@ -1055,6 +1056,12 @@ In addition to Django request counts and latencies, use these PromQL queries.
     of your own account on which notifications are on, and says whether the push service accepted
     it. `python manage.py send_test_push referee@example.org` does the same for another account.
     Both send in test mode too.
+  - *Reverting it:* stop the `scheduler` service first. The older code would send waiting push
+    messages as e-mail, so drop them, and remove the table of phones, whose rows would block
+    deleting an account. In `python manage.py dbshell`, still with the newer image:
+    `UPDATE core_outboundemail SET status='dropped', reason='Push was removed.' WHERE
+    channel='push' AND status IN ('queued', 'sending');`, then `python manage.py migrate core
+    0031_screen_last_seen_at`, then deploy the older image.
 - **Archive reminders** use the same notifier. On day 30 after the tournament
   ends in its local time zone, a pass queues a reminder for each active host
   with email. It links to the archive confirmation page. Hosts decide whether

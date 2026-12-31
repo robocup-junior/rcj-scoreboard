@@ -34,7 +34,7 @@
   {% endif %}
   <div class="panel"><div class="panel-head"><div class="panel-title">Last notifications</div></div>
     {% if deliveries %}<ul class="list-unstyled p-3 mb-0">{% for d in deliveries %}
-      <li>{{ d.created_at|date:"j M Y H:i T" }}: {{ d.get_kind_display }}, {{ d.get_status_display }}{% if d.reason %} ({{ d.reason }}){% endif %}: {{ d.subject }}</li>{% endfor %}</ul>
+      <li>{{ d.created_at|date:"j M Y H:i T" }}: {{ d.get_kind_display }} by {{ d.get_channel_display|lower }}, {{ d.get_status_display }}{% if d.reason %} ({{ d.reason }}){% endif %}: {{ d.subject }}</li>{% endfor %}</ul>
     {% else %}<div class="panel-empty">None.</div>{% endif %}</div>
 {% endif %}
 {% endblock %}

@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.app_api import devices
-from core.models import AppDevice, NotificationOptIn, OutboundEmail, PushDelivery
+from core.models import AppDevice, NotificationOptIn, OutboundEmail
 from core.notifications.optin import record_optin
 from core.notifications.planner import plan_tournament
 from core.notifications.push import fcm, message, webpush
@@ -84,7 +84,7 @@ def plan(world, now):
 
 
 def rows(**kw):
-    return PushDelivery.objects.filter(**kw).order_by("pk")
+    return OutboundEmail.objects.filter(channel="push", **kw).order_by("pk")
 
 
 def queue_reminder(world):
@@ -96,13 +96,15 @@ def queue_reminder(world):
 def test_a_reminder_goes_once_to_each_phone_without_the_email_opt_in(world, phones):
     queue_reminder(world)
     plan(world, at(13, 31))
-    assert [r.device for r in rows()] == phones
-    assert not OutboundEmail.objects.exists() and not NotificationOptIn.objects.exists()
+    [row] = rows()
+    assert row.to_email == "h@example.test" and list(row.teams.all()) == [world.home]
+    assert OutboundEmail.objects.count() == 1 and not NotificationOptIn.objects.exists()
     google = Google()
     for _ in range(2):
         drain_push(at(13, 31), sender=sender(google))
     assert google.tokens == ["one", "two"]
-    assert [r.status for r in rows()] == ["sent", "sent"]
+    row.refresh_from_db()
+    assert (row.status, row.reason) == ("sent", "") and "Away FC" in row.plain_body
     sent = google.messages[0]
     read = PHONE.read(sent)
     assert "Away FC" in read["body"]
@@ -166,7 +168,7 @@ def test_dont_send_on_a_held_change_covers_the_phones(world, phones, client, mon
     url = reverse("tournament:mail_outgoing_action", args=[world.tournament.slug])
     client.post(url, {"row": "held-h@example.test", "do": "dont_send"})
     both(at(9, 30))
-    assert not rows() and not OutboundEmail.objects.filter(status="queued")
+    assert not OutboundEmail.objects.filter(status="queued")
 
 
 def test_switching_push_on_again_brings_nothing_old(world, phones):
@@ -181,7 +183,7 @@ def test_switching_push_on_again_brings_nothing_old(world, phones):
 
 
 @pytest.mark.parametrize(
-    ("answer", "status", "token_kept", "waits"),
+    ("answer", "alone", "token_kept", "waits"),
     [
         (refusal(404, "UNREGISTERED"), "error", False, None),
         (refusal(403, "SENDER_ID_MISMATCH"), "error", False, None),
@@ -195,19 +197,86 @@ def test_switching_push_on_again_brings_nothing_old(world, phones):
     ],
 )
 def test_a_phone_that_fails_does_not_hold_back_or_repeat_the_other(
-    world, phones, caplog, answer, status, token_kept, waits
+    world, phones, caplog, answer, alone, token_kept, waits
 ):
     queue_reminder(world)
     google = Google({"one": answer})
     drain_push(at(13, 31), sender=sender(google))
     drain_push(at(13, 31), sender=sender(google))
     assert google.tokens == ["one", "two"]
-    failed, fine = rows()
-    assert (failed.status, fine.status) == (status, "sent")
-    assert waits is None or failed.send_after == at(13, 31) + waits
-    assert "secret-token" not in failed.reason + caplog.text and failed.reason
+    [row] = rows()
+    assert row.status == ("queued" if waits else "sent") and row.reason
+    assert waits is None or row.send_after == at(13, 31) + waits
+    assert "secret-token" not in row.reason + caplog.text
     phones[0].refresh_from_db()
     assert phones[0].push_token == ("one" if token_kept else None)
+
+    if waits:  # once the first takes it, the message is sent; the second gets no other one
+        google.answers.clear()
+        drain_push(row.send_after, sender=sender(google))
+        assert google.tokens == ["one", "two", "one"]
+        row.refresh_from_db()
+        assert (row.status, row.reason) == ("sent", "")
+    else:
+        assert row.reason == "1 of 2 phones did not take it."
+
+
+def test_a_message_no_phone_took_is_not_shown_as_sent(world, phones):
+    queue_reminder(world)
+    google = Google({"one": refusal(404, "UNREGISTERED"), "two": refusal(404, "UNREGISTERED")})
+    drain_push(at(13, 31), sender=sender(google))
+    [row] = rows()
+    assert row.status == "error" and "no longer takes notifications" in row.reason
+
+
+def test_mail_and_push_do_not_send_or_count_each_other(world, phones, client, monkeypatch):
+    from core.notifications import outbox
+
+    record_optin(world.tournament, "h@example.test", source="host")
+    plan_tournament(world.tournament, at(8))
+    queue_reminder(world)
+    plan_tournament(world.tournament, at(13, 30))
+    mail = OutboundEmail.objects.get(channel="email", kind="reminder")
+    [push] = rows()
+    claimed, _blocked = outbox._claim(at(13, 31), dry_run=False)
+    assert mail in claimed and push not in claimed
+    google = Google()
+    drain_push(at(13, 31), sender=sender(google))
+    assert google.tokens == ["one", "two"]
+
+    monkeypatch.setattr("django.utils.timezone.now", lambda: at(13, 32))
+    client.force_login(make_caller("host", world.tournament))
+    url = reverse("tournament:mail_outgoing", args=[world.tournament.slug])
+    detail = reverse("tournament:mail_detail", args=[world.tournament.slug, push.pk])
+    rows().update(created_at=at(13, 31), sent_at=at(13, 31))
+    assert detail in client.get(url, {"channel": "push"}).content.decode()
+    assert detail not in client.get(url, {"channel": "email"}).content.decode()
+    assert "Away FC" in client.get(detail).content.decode()
+    mail_detail = reverse("tournament:mail_detail", args=[world.tournament.slug, mail.pk])
+    readers = {"soccer.committee": True, "rescue.committee": False, "referee": False}
+    for caller, reads in readers.items():
+        client.force_login(make_caller(caller, world.tournament))
+        assert (client.get(detail).status_code == 200) is reads, caller
+        assert (client.get(mail_detail).status_code == 200) is reads, "as for the mail"
+
+
+def test_a_change_held_for_phones_only_is_listed_and_can_be_stopped(
+    world, phones, client, monkeypatch
+):
+    plan(world, at(8))
+    move(world, 16)
+    plan(world, at(9))
+    monkeypatch.setattr("django.utils.timezone.now", lambda: at(9, 1))
+    client.force_login(make_caller("host", world.tournament))
+    slug = [world.tournament.slug]
+    page = client.get(reverse("tournament:mail_outgoing", args=slug)).content.decode()
+    assert "heldpush-h%40example.test" in page
+    client.post(
+        reverse("tournament:mail_outgoing_action", args=slug),
+        {"row": "heldpush-h@example.test", "do": "dont_send"},
+    )
+    plan(world, at(9, 30))
+    assert [r.status for r in rows()] == ["dropped"]
 
 
 def test_without_a_service_account_rows_end_with_the_reason(world, phones, admin_client):
@@ -219,7 +288,7 @@ def test_without_a_service_account_rows_end_with_the_reason(world, phones, admin
     }
     page = admin_client.get(reverse("admin:core_sitesettings_add")).content.decode()
     assert "UTC: No push service account key is set" in page
-    rows().update(reason="The device no longer takes notifications (UNREGISTERED).")
+    rows().update(reason="The phone no longer takes notifications (UNREGISTERED).")
     page = admin_client.get(reverse("admin:core_sitesettings_add")).content.decode()
     assert "None in the last 7 days." in page
 
@@ -229,15 +298,15 @@ def test_a_pass_sends_push_and_a_retry_ends_after_the_last_attempt(
 ):
     from core.notifications.passes import run_pass
 
-    google = Google({"one": refusal(500, "INTERNAL")})
+    google = Google({"one": refusal(500, "INTERNAL"), "two": refusal(500, "INTERNAL")})
     monkeypatch.setattr(fcm, "configured_sender", lambda: sender(google))
     queue_reminder(world)
-    rows(device=phones[0]).update(attempts=3)
+    rows().update(attempts=3)
     settings.PUBLIC_BASE_URL = "https://scoreboard.example"
     monkeypatch.setattr("django.utils.timezone.now", lambda: at(13, 32))
     result = run_pass(at(13, 32))
     assert result.drain.sent == 0 and not result.error, "the mail's numbers are about mail"
-    assert [r.status for r in rows()] == ["error", "sent"]
+    assert [r.status for r in rows()] == ["error"]
 
 
 def test_a_message_and_the_place_in_it_follow_the_readers_language(world, phones, monkeypatch):
@@ -253,8 +322,7 @@ def test_a_message_and_the_place_in_it_follow_the_readers_language(world, phones
     change = {"item": "Spiel", "rows": [{"label": "Feld", "new": "Halle 2"}]}
     payload = {"language": "de", "parts": [{"line": "Spiel", "change": change}]}
     row = SimpleNamespace(kind="change", subject="Neu", payload=payload)
-    row.device = ANDROID
-    assert PHONE.read(message.for_delivery(row, at(8)))["body"] == "Spiel, Halle 2"
+    assert PHONE.read(message.for_row(row, ANDROID, at(8)))["body"] == "Spiel, Halle 2"
 
 
 def test_long_names_are_cut_so_the_message_fits():
@@ -266,13 +334,12 @@ def test_long_names_are_cut_so_the_message_fits():
         kind="change",
         subject=text,
         payload={"parts": parts, "link_path": "/" + "x" * 499},
-        device=ANDROID,
     )
-    built = message.for_delivery(row, at(8))
+    built = message.for_row(row, ANDROID, at(8))
     assert len(json.dumps(built).encode()) < 4096
     assert PHONE.read(built)["body"].endswith("and 2 more")
     row.payload["link_path"] += "x"
-    assert PHONE.read(message.for_delivery(row, at(8)))["path"] == "/"
+    assert PHONE.read(message.for_row(row, ANDROID, at(8)))["path"] == "/"
 
 
 def test_the_encryption_gives_the_example_of_rfc_8291():

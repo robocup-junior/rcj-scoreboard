@@ -87,13 +87,29 @@ def build(device, *, title: str, body: str, kind: str, path: str, now, expires_a
     return message
 
 
-def for_delivery(row, now) -> dict:
-    """The message of a queued ``PushDelivery``, in the language the notice was written in."""
+def for_row(row, device, now) -> dict:
+    """The message of a queued row for one phone, in the language the notice was written in."""
     with speaking(row.payload):
-        return _for_delivery(row, now)
+        title, body = _text(row)
+        return build(
+            device,
+            title=title,
+            body=body,
+            kind=str(row.kind),
+            path=row.payload.get("link_path") or "/",
+            now=now,
+            expires_at=parse_datetime(row.payload.get("expires_at") or ""),
+        )
 
 
-def _for_delivery(row, now) -> dict:
+def text(row) -> str:
+    """What the phones show, for the page of the message."""
+    with speaking(row.payload):
+        title, body = _text(row)
+    return f"{cut(title, TITLE_BYTES)}\n{cut(body, BODY_BYTES)}"
+
+
+def _text(row) -> tuple[str, str]:
     from core.models import OutboundEmail
 
     payload = row.payload
@@ -108,13 +124,4 @@ def _for_delivery(row, now) -> dict:
             more = len(parts) - MAX_LINES
             lines.append(ngettext("and %(n)s more", "and %(n)s more", more) % {"n": more})
     # Each line is cut on its own, so one long name cannot push out "and 2 more".
-    body = "\n".join(cut(line, BODY_BYTES // (MAX_LINES + 1)) for line in lines)
-    return build(
-        row.device,
-        title=title,
-        body=body,
-        kind=str(row.kind),
-        path=payload.get("link_path") or "/",
-        now=now,
-        expires_at=parse_datetime(payload.get("expires_at") or ""),
-    )
+    return title, "\n".join(cut(line, BODY_BYTES // (MAX_LINES + 1)) for line in lines)

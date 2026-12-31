@@ -31,6 +31,8 @@
       {% picklist "type" pick.types selected=selected.type popover="Message types" noun="types selected" id="f-type" %}</div>
     <div><label class="form-label">Status</label>
       {% picklist "status" pick.statuses selected=selected.status popover="Statuses" noun="statuses selected" id="f-status" %}</div>
+    <div><label class="form-label">Channel</label>
+      {% picklist "channel" pick.channels selected=selected.channel popover="Channels" noun="channels selected" id="f-channel" %}</div>
     <div><label class="form-label" for="f-day">Day</label>
       <input id="f-day" type="date" name="day" class="form-control" {% for d in f.days %}{% if forloop.first %}value="{{ d|date:'Y-m-d' }}"{% endif %}{% endfor %}></div>
     <div class="flex-grow-1"><label class="form-label" for="f-q">Address or subject contains</label>

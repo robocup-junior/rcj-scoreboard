@@ -71,6 +71,10 @@ NO_LOG_NEEDED = {
         "puts push rows of an unfinished attempt back in the queue or ends them; the push row is "
         "itself the record and is not audit-registered"
     ),
+    "core/notifications/push/drain.py::_settle": (
+        "writes the result of sending a push row onto the row, which is itself the record, as "
+        "the mail outbox does"
+    ),
     "core/notifications/push/drain.py::drain_push": (
         "sets and clears the 'sending is switched off' reason on queued push rows; the push row "
         "is itself the record and is not audit-registered"

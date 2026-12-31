@@ -98,7 +98,6 @@ __all__ = [
     "PlaceOverride",
     "PrivacyNotice",
     "ProofFile",
-    "PushDelivery",
     "Qualification",
     "QualifyOverride",
     "RegionAdmin",
@@ -206,7 +205,6 @@ from core.notifications.models import (  # noqa: E402
     ReminderRule,
     TeamFollow,
 )
-from core.notifications.push.models import PushDelivery  # noqa: E402
 from core.people.accommodation_models import (  # noqa: E402
     AccommodationBlock,
     AccommodationRequest,

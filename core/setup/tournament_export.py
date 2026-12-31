@@ -220,7 +220,6 @@ _LEFT_OUT = {
     "core.NotificationOptIn": "subscriber e-mail address and manage token",
     "core.NotificationSettings": MAIL,
     "core.OutboundEmail": MAIL,
-    "core.PushDelivery": MAIL,
     "core.Person": PERSONAL,
     "core.PersonAvailability": PERSONAL,
     "core.PersonQualification": PERSONAL,

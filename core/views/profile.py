@@ -7,12 +7,13 @@ from django.contrib.auth import logout
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views import View
 from django.views.generic.edit import FormView
 
 from core.app_api import devices
-from core.app_api.models import AppDevice
 from core.forms.consent import ConsentForm
 from core.forms.profile import ProfileForm
 from core.people.consent import consent_record
@@ -63,6 +64,13 @@ def data_sections(request, posted=None) -> list[dict]:
     return sections
 
 
+#: Shown in the card with the phones, where the page is after the button there.
+PHONE_NOTES = {
+    "signed-out": gettext_lazy("The app is signed out on that phone."),
+    "gone": gettext_lazy("That phone was already signed out."),
+}
+
+
 class ProfileView(LoginRequiredMixin, FormView):
     template_name = "people/profile.html"
     form_class = ProfileForm
@@ -74,9 +82,8 @@ class ProfileView(LoginRequiredMixin, FormView):
         return super().get_context_data(
             sections=data_sections(self.request, posted),
             has_profile=VolunteerProfile.objects.filter(user=self.request.user).exists(),
-            app_devices=AppDevice.objects.live()
-            .filter(user=self.request.user)
-            .order_by("-last_seen_at", "-pk"),
+            app_devices=devices.listed(self.request.user).order_by("-last_seen_at", "-pk"),
+            phone_note=PHONE_NOTES.get(self.request.GET.get("phone")),
             **kwargs,
         )
 
@@ -119,8 +126,6 @@ class DeviceSignOutView(LoginRequiredMixin, View):
         if devices.made_in(request.user, pk, request.session.session_key):
             logout(request)  # the phone in their hand
             return redirect("core:profile")
-        if devices.sign_out_phone(request.user, pk, request.session.session_key):
-            messages.success(request, _("The app is signed out on that phone."))
-        else:
-            messages.info(request, _("That phone was already signed out."))
-        return redirect("core:profile")
+        done = devices.sign_out_phone(request.user, pk, request.session.session_key)
+        query = "?phone=" + ("signed-out" if done else "gone")
+        return redirect(reverse("core:profile") + query + "#app-devices")

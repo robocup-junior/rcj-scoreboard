@@ -7,7 +7,7 @@ import hashlib
 import secrets
 
 from django.conf import settings
-from django.contrib.auth import SESSION_KEY, get_user_model
+from django.contrib.auth import get_user_model
 from django.contrib.auth.signals import user_logged_in, user_logged_out
 from django.contrib.sessions.models import Session
 from django.db import IntegrityError, transaction
@@ -17,23 +17,23 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from core.app_api.models import AppDevice
+from core.mail.models import OutboundEmail
 from core.notifications.models import (
     CHANNEL_PUSH,
     NotificationRecipientState,
     NotifiedItemState,
 )
-from core.notifications.push.models import PushDelivery
 
 #: A person's app sign-ins; the one not used for longest makes way for a new one.
 MAX_DEVICES = 10
 SEEN_EVERY = dt.timedelta(hours=1)
 KEEP_REVOKED = dt.timedelta(days=30)
-KEEP_UNUSED = dt.timedelta(days=270)
-KEEP_LOG = dt.timedelta(days=90)
-APP_SESSION = "refmate_app"
+#: Long enough for a phone to work again at next year's RoboCup.
+KEEP_UNUSED = dt.timedelta(days=400)
+#: How long a phone without a token is shown: its page session ends after this without use.
+KEEP_PAGE_ONLY = dt.timedelta(seconds=settings.SESSION_COOKIE_AGE)
 
-SIGNED_OUT = "The app was signed out on this device."
-SWITCHED_OFF = "Notifications were switched off on this device."
+NO_PHONE = "No phone of this person takes notifications any more."
 
 
 class Revoked(Exception):
@@ -44,29 +44,51 @@ def _hash(value: str | None) -> str:
     return hashlib.sha256(value.encode()).hexdigest() if value else ""
 
 
-def _drop_queued(devices, reason: str) -> None:
-    PushDelivery.objects.unsent().filter(device__in=devices).update(
-        status=PushDelivery.Status.DROPPED, reason=reason
-    )
+def _drop_without_phone(users) -> None:
+    """Messages go to all phones of a person. When none is left that takes them, those still
+    waiting are not sent, also not to a phone that switches notifications on later."""
+    phones = AppDevice.objects.taking_push()
+    for user in users:
+        if not phones.filter(user=user).exists():
+            OutboundEmail.objects.filter(
+                channel=CHANNEL_PUSH,
+                to_email__iexact=user.email,
+                status__in=[OutboundEmail.Status.QUEUED, OutboundEmail.Status.SENDING],
+            ).update(status=OutboundEmail.Status.DROPPED, reason=NO_PHONE)
 
 
 def revoke(devices) -> int:
     """Sign out the devices of this queryset: the app's token stops working and nothing more is
     pushed. Saved one by one, so each is in the audit log. Returns how many were signed in."""
     with transaction.atomic():
-        found = list(devices.filter(revoked_at__isnull=True).select_for_update(of=("self",)))
+        found = list(
+            devices.filter(revoked_at__isnull=True)
+            .select_related("user")
+            .select_for_update(of=("self",))
+        )
         for device in found:
             device.revoked_at = timezone.now()
             device.push_token, device.push_key, device.push_secret = None, "", ""
             device.save(update_fields=["revoked_at", "push_token", "push_key", "push_secret"])
-        _drop_queued([d.pk for d in found], SIGNED_OUT)
+        _drop_without_phone({d.user for d in found})
     return len(found)
 
 
-def mark_session(session) -> None:
-    """Remember that the app shows its pages in this session."""
-    if not session.get(APP_SESSION):
-        session[APP_SESSION] = True
+def end_token(device: AppDevice) -> None:
+    """The app gave its token back, as it does when notifications are switched off. The phone
+    stays in the person's list, because its page may still be signed in."""
+    with transaction.atomic():
+        device = AppDevice.objects.select_for_update().get(pk=device.pk)
+        device.token_hash = device.push_token = None
+        device.push_key = device.push_secret = ""
+        device.save(update_fields=["token_hash", "push_token", "push_key", "push_secret"])
+        _drop_without_phone([device.user])
+
+
+def listed(user):
+    """The phones the person can sign out: those with a token or with a page that may be open."""
+    page_only = Q(token_hash=None, last_seen_at__lt=timezone.now() - KEEP_PAGE_ONLY)
+    return AppDevice.objects.live().filter(user=user).exclude(page_only)
 
 
 def made_in(user, pk: int, session_key: str) -> bool:
@@ -78,45 +100,71 @@ def made_in(user, pk: int, session_key: str) -> bool:
 def sign_out_phone(user, pk: int, current: str) -> bool:
     """Sign out one of the person's phones, with the session in which the app shows its pages.
 
-    ``session_hash`` may name an older session, so every session of the app goes that belongs to
-    no other phone of theirs. Other browsers stay signed in, and so does ``current``."""
+    When that session has ended, the phone may have signed in again as another phone in the list
+    that has no token yet. Those are signed out with it. Other browsers stay signed in."""
     with transaction.atomic():
         phones = AppDevice.objects.filter(user=user)
         if not revoke(phones.filter(pk=pk)):
             return False
-        own = phones.get(pk=pk).session_hash
-        others = set(phones.live().values_list("session_hash", flat=True))
-        gone = []
-        for row in Session.objects.filter(expire_date__gt=timezone.now()).iterator():
-            if row.pk == current:
-                continue
-            hashed = _hash(row.pk)
-            if hashed != own:
-                data = {} if hashed in others else row.get_decoded()
-                if not data.get(APP_SESSION) or data.get(SESSION_KEY) != str(user.pk):
-                    continue
-            gone.append(row.pk)
-        Session.objects.filter(pk__in=gone).delete()
+        open_pages = {
+            _hash(key): key
+            for key in Session.objects.filter(expire_date__gt=timezone.now()).values_list(
+                "pk", flat=True
+            )
+            if key != current
+        }
+        gone = {phones.get(pk=pk).session_hash}
+        if not gone & open_pages.keys():
+            page_only = phones.live().filter(token_hash=None).exclude(session_hash=_hash(current))
+            gone = set(page_only.values_list("session_hash", flat=True))
+            revoke(page_only)
+        Session.objects.filter(pk__in=[open_pages[h] for h in gone & open_pages.keys()]).delete()
     return True
 
 
+def _in_session(user, session_key: str) -> AppDevice | None:
+    return AppDevice.objects.live().filter(user=user, session_hash=_hash(session_key)).first()
+
+
+def page_seen(user, session_key: str, platform: str) -> None:
+    """The app shows its page to the person: keep the phone in their list."""
+    device = _in_session(user, session_key)
+    if device is None:
+        with transaction.atomic():
+            get_user_model().objects.select_for_update().get(pk=user.pk)
+            if _in_session(user, session_key) is None:
+                AppDevice.objects.create(
+                    user=user, platform=platform, session_hash=_hash(session_key)
+                )
+    else:
+        _mark_seen(device)
+
+
 def register(user, session_key: str, platform: str, app_version: str) -> str:
-    """Add a device and return its secret, which is not kept."""
+    """Give the phone with this page session a token and return it; it is not kept."""
     secret = secrets.token_urlsafe(32)
     with transaction.atomic():
         # One registration of a person at a time, so the limit holds.
         get_user_model().objects.select_for_update().get(pk=user.pk)
-        live = AppDevice.objects.filter(user=user, revoked_at__isnull=True)
-        keep = live.order_by("-last_seen_at", "-pk").values_list("pk", flat=True)
-        revoke(live.exclude(pk__in=list(keep[: MAX_DEVICES - 1])))
-        AppDevice.objects.create(
-            user=user,
-            platform=platform,
-            app_version=app_version,
-            token_hash=_hash(secret),
-            session_hash=_hash(session_key),
-        )
+        device = _in_session(user, session_key)
+        if device is None:
+            device = AppDevice(user=user, session_hash=_hash(session_key))
+        elif device.token_hash:
+            end_token(device)
+            device.refresh_from_db()
+        device.platform, device.app_version = platform, app_version
+        device.token_hash, device.last_seen_at = _hash(secret), timezone.now()
+        device.save()
+        live = AppDevice.objects.live().filter(user=user, token_hash__isnull=False)
+        for old in live.order_by("-last_seen_at", "-pk")[MAX_DEVICES:]:
+            end_token(old)
     return secret
+
+
+def _mark_seen(device: AppDevice) -> None:
+    now = timezone.now()
+    if device.last_seen_at < now - SEEN_EVERY:
+        AppDevice.objects.filter(pk=device.pk).update(last_seen_at=now)
 
 
 def find(secret: str) -> AppDevice | None:
@@ -124,9 +172,8 @@ def find(secret: str) -> AppDevice | None:
     device = (
         AppDevice.objects.live().select_related("user").filter(token_hash=_hash(secret)).first()
     )
-    now = timezone.now()
-    if device is not None and device.last_seen_at < now - SEEN_EVERY:
-        AppDevice.objects.filter(pk=device.pk).update(last_seen_at=now)
+    if device is not None:
+        _mark_seen(device)
     return device
 
 
@@ -148,9 +195,14 @@ def _set_push_token(device: AppDevice, token: str | None, keys: tuple[str, str])
         wanted = Q(pk=device.pk)
         if token is not None:
             wanted |= Q(push_token=token)
-        rows = list(AppDevice.objects.filter(wanted).order_by("pk").select_for_update())
+        rows = list(
+            AppDevice.objects.filter(wanted)
+            .select_related("user")
+            .order_by("pk")
+            .select_for_update(of=("self",))
+        )
         own = next((d for d in rows if d.pk == device.pk), None)
-        if own is None or own.revoked_at:
+        if own is None or own.revoked_at or not own.token_hash:
             raise Revoked
         if own.push_token == token:
             AppDevice.objects.filter(pk=own.pk).update(push_key=keys[0], push_secret=keys[1])
@@ -158,14 +210,12 @@ def _set_push_token(device: AppDevice, token: str | None, keys: tuple[str, str])
         had_push = AppDevice.objects.taking_push().filter(user=own.user_id).exists()
         others = [d.pk for d in rows if d.pk != own.pk]
         AppDevice.objects.filter(pk__in=others).update(push_token=None, push_key="", push_secret="")
-        _drop_queued(others, SWITCHED_OFF)
-        if token is None:
-            _drop_queued([own.pk], SWITCHED_OFF)
-        elif not had_push:
+        if token is not None and not had_push:
             _start_afresh(device.user.email)
         AppDevice.objects.filter(pk=own.pk).update(
             push_token=token, push_key=keys[0], push_secret=keys[1]
         )
+        _drop_without_phone({d.user for d in rows})
 
 
 def _start_afresh(email: str) -> None:
@@ -177,19 +227,18 @@ def _start_afresh(email: str) -> None:
 
 def forget_push_token(device_id: int, token: str) -> None:
     """The push service refused ``token`` for good. One the app sent meanwhile stays."""
-    if AppDevice.objects.filter(pk=device_id, push_token=token).update(push_token=None):
-        _drop_queued([device_id], SWITCHED_OFF)
+    AppDevice.objects.filter(pk=device_id, push_token=token).update(
+        push_token=None, push_key="", push_secret=""
+    )
 
 
 def prune(now) -> None:
     """Delete what is no longer needed (docs/data-protection.md)."""
     AppDevice.objects.filter(
-        Q(revoked_at__lt=now - KEEP_REVOKED) | Q(last_seen_at__lt=now - KEEP_UNUSED)
+        Q(revoked_at__lt=now - KEEP_REVOKED)
+        | Q(last_seen_at__lt=now - KEEP_UNUSED)
+        | Q(token_hash=None, last_seen_at__lt=now - KEEP_PAGE_ONLY)
     ).delete()
-    finished = PushDelivery.objects.exclude(
-        status__in=[PushDelivery.Status.QUEUED, PushDelivery.Status.SENDING]
-    )
-    finished.filter(created_at__lt=now - KEEP_LOG).delete()
 
 
 @receiver(user_logged_out, dispatch_uid="core.app_api.logged_out")

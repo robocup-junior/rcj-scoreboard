@@ -89,6 +89,7 @@ def forget_pending_for_address(tournament_id, email, *, channel="email") -> None
     queued = OutboundEmail.objects.filter(
         tournament_id=tournament_id,
         to_email__iexact=email,
+        channel=channel,
         kind__in=[OutboundEmail.Kind.REMINDER, OutboundEmail.Kind.CHANGE],
         status=OutboundEmail.Status.QUEUED,
     )

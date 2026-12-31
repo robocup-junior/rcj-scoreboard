@@ -12,7 +12,7 @@ from django.utils import timezone
 from core.activity.audit import site_entries
 from core.app_api import devices
 from core.app_api.calendar import _tournaments
-from core.models import AppDevice, PushDelivery, SiteSettings, TeamContact, TeamEvent
+from core.models import AppDevice, OutboundEmail, SiteSettings, TeamContact, TeamEvent
 from core.tests.factories import PersonFactory, StageFactory
 from core.tests.notification_planner_helpers import raw
 from core.tests.push_phone import Phone
@@ -112,23 +112,75 @@ def test_a_device_needs_a_signed_in_session_its_csrf_token_and_a_valid_body(user
 
 
 def test_a_person_keeps_ten_devices_and_may_not_add_them_without_end(client, user, monkeypatch):
-    client.force_login(user)
-    first = register(client)
+    def phone():
+        one = Client()
+        one.force_login(user)
+        return register(one)
+
+    first = phone()
     for _ in range(devices.MAX_DEVICES):
-        register(client)
-    assert AppDevice.objects.live().count() == devices.MAX_DEVICES
+        phone()
+    assert AppDevice.objects.filter(token_hash__isnull=False).count() == devices.MAX_DEVICES
+    client.force_login(user)
     assert as_device(first).status_code == 401
     monkeypatch.setattr("core.app_api.views.REGISTER_RATE", "1/h")
     register(client)
     register(client, status=429)
 
 
+def waiting_push(tournament, user):
+    return OutboundEmail.objects.create(
+        tournament=tournament, to_email=user.email, channel="push", kind="change", subject="x"
+    )
+
+
+def test_a_phone_with_notifications_off_stays_in_the_list_until_it_is_signed_out(
+    client, user, tournament
+):
+    """The app gives its token back then, but its page is still signed in."""
+    phone, home = Client(headers={"User-Agent": "Mozilla/5.0 (Linux; Android 15)"}), client
+    phone.force_login(user)
+    home.force_login(user)
+    phone.get(f"{API}session/")
+    [device] = AppDevice.objects.all()
+    assert device.platform == "android"
+    secret = register(phone)
+    set_push(secret, "tok")
+    waiting = waiting_push(tournament, user)
+    assert as_device(secret, "delete", "device/").status_code == 204
+    waiting.refresh_from_db()
+    assert waiting.status == "dropped" and waiting.reason
+    assert as_device(secret).status_code == 401
+    set_push(secret, "tok", status=401)
+
+    url = reverse("core:profile_device_sign_out", args=[device.pk])
+    assert url in home.get("/profile/").content.decode()
+    page = home.post(url, follow=True).content.decode()
+    card = page[page.index('id="app-devices"') :]
+    assert "The app is signed out on that phone." in card and url not in card
+    assert phone.get("/profile/").status_code == 302
+    assert home.get("/profile/").status_code == 200
+
+    forgotten = AppDevice.objects.create(user=user, platform="ios", session_hash="x")
+    old = timezone.now() - devices.KEEP_PAGE_ONLY - dt.timedelta(hours=1)
+    AppDevice.objects.filter(pk=forgotten.pk).update(last_seen_at=old)
+    assert forgotten not in devices.listed(user)
+    devices.prune(timezone.now())
+    assert not AppDevice.objects.filter(pk=forgotten.pk).exists()
+
+
+def test_an_app_not_used_for_a_year_still_works_at_the_next_robocup(client, user):
+    client.force_login(user)
+    secret = register(client)
+    for days, kept in ((399, True), (401, False)):
+        AppDevice.objects.update(last_seen_at=timezone.now() - dt.timedelta(days=days))
+        devices.prune(timezone.now())
+        assert AppDevice.objects.exists() is kept
+    assert as_device(secret).status_code == 401
+
+
 def _sign_out(client, user, secret):
     client.post("/accounts/logout/")
-
-
-def _delete(client, user, secret):
-    assert as_device(secret, "delete", "device/").status_code == 204
 
 
 def _deactivate(client, user, secret):
@@ -140,12 +192,12 @@ def _profile(client, user, secret):
     client.post(sign_out_url(secret))
 
 
-@pytest.mark.parametrize("end", [_sign_out, _delete, _deactivate, _profile])
+@pytest.mark.parametrize("end", [_sign_out, _deactivate, _profile])
 def test_a_device_ends_with_its_session_itself_or_the_account(client, user, tournament, end):
     client.force_login(user)
     secret = register(client)
     set_push(secret, "tok")
-    waiting = PushDelivery.objects.create(tournament=tournament, device=the_device(secret))
+    waiting = waiting_push(tournament, user)
     end(client, user, secret)
     assert as_device(secret).status_code == 401
     set_push(secret, "tok", status=401)
@@ -190,6 +242,7 @@ def test_a_phone_that_is_signed_out_loses_its_page_and_nothing_else_does(client,
     lost, kept, theirs = register(phone), register(second), register(stranger)
     if not linked:  # the app signed in again after its old session had ended
         AppDevice.objects.filter(pk=the_device(lost).pk).update(session_hash="")
+        phone.get(f"{API}session/")
 
     stranger.post(sign_out_url(lost))
     assert phone.get("/profile/").status_code == 200
@@ -230,8 +283,10 @@ def test_a_device_outlives_its_session_and_follows_a_new_sign_in(client, user):
 
 
 def test_a_push_token_moves_to_the_device_that_sent_it_last(client, user):
-    client.force_login(user)
-    one, two = register(client), register(client)
+    other = Client()
+    for phone in (client, other):
+        phone.force_login(user)
+    one, two = register(client), register(other)
     set_push(one, "tok")
     set_push(two, "tok")
     assert the_device(one).push_token is None and the_device(two).push_token == "tok"

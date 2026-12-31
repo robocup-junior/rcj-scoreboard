@@ -46,6 +46,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.i18n import content
 from core.mail.language import languages_by_address
 from core.models import (
+    AppDevice,
     NotificationRecipientState,
     NotificationSettings,
     NotifiedItemState,
@@ -61,7 +62,6 @@ from core.notifications.audience import Audience, FollowerPrefs, audience, push_
 from core.notifications.items import Item, all_items
 from core.notifications.models import CHANNEL_EMAIL, CHANNEL_PUSH
 from core.notifications.passes import register_planner
-from core.notifications.push import queue as push_queue
 from core.notifications.wording import staff_when
 
 logger = logging.getLogger(__name__)
@@ -308,7 +308,7 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
         scopes=(),
         changes=None,
     ):
-        key = fit_key(key)
+        key = fit_key(f"push:{key}" if ctx.channel == CHANNEL_PUSH else key)
         represented = [item.scope] if item is not None else scopes
         payload = {
             "language": translation.get_language(),
@@ -361,6 +361,7 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
         sport, team_name = OutboundEmail.sport_and_name(about, for_referee=bool(aud.referee_ids))
         delivery = OutboundEmail(
             tournament=ctx.tournament,
+            channel=ctx.channel,
             to_email=aud.email,
             kind=kind,
             types=list(types or [kind]),
@@ -525,11 +526,12 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
 # --- one tournament ------------------------------------------------------------------------
 
 
-def _changes_last_hour(tournament, now) -> list[str]:
+def _changes_last_hour(tournament, now, channel) -> list[str]:
     """The address of each change notice of the last hour, sent or waiting."""
     return list(
         OutboundEmail.objects.filter(
             tournament=tournament,
+            channel=channel,
             kind=Kind.CHANGE,
         )
         .filter(
@@ -544,11 +546,7 @@ def _context(tournament, conf, now, addresses, with_upcoming, channel) -> Tourna
     items: dict[tuple[str, int], list[Item]] = {}
     for item in all_items(tournament):
         items.setdefault(item.scope, []).append(item)
-    recent = (
-        push_queue.changes_since(tournament, now - CAP_WINDOW)
-        if channel == CHANNEL_PUSH
-        else _changes_last_hour(tournament, now)
-    )
+    recent = _changes_last_hour(tournament, now, channel)
     counts: dict[str, int] = {}
     for email in recent:
         counts[email] = counts.get(email, 0) + 1
@@ -671,9 +669,6 @@ def _write(tournament, plans, known, now, channel) -> None:
     wanted = [d for p in plans for d in p.deliveries]
     if not wanted:
         return
-    if channel == CHANNEL_PUSH:
-        push_queue.enqueue(tournament, wanted)
-        return
     fresh = _fresh_deliveries(wanted)
     try:
         with transaction.atomic():
@@ -757,7 +752,7 @@ def plan_push(now=None) -> int:
     now = now or timezone.now()
     planned = 0
     failed: list[str] = []
-    if not push_queue.anyone_takes_push():
+    if not AppDevice.objects.taking_push().exists():
         return 0
     for tournament in _pass_tournaments(now):
         try:

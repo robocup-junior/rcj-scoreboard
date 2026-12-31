@@ -22,7 +22,6 @@ from core.models import (
     League,
     OrganizerRequest,
     PrivacyNotice,
-    PushDelivery,
     RegionAdmin,
     SiteSettings,
     Stage,
@@ -36,6 +35,7 @@ from core.models import (
 from core.models.site import SITE_SETTINGS_PK
 from core.notifications.archive import drop_queued_mail
 from core.notifications.push import config as push_config
+from core.notifications.push.drain import last_problem
 from core.notifications.push.fcm import NotConfigured
 from core.notifications.push.trial import send_test
 from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
@@ -189,7 +189,7 @@ class SiteSettingsModelAdmin(admin.ModelAdmin):
 
     @admin.display(description="Last problem while sending")
     def last_push_problem(self, site):
-        return PushDelivery.last_problem() or "None in the last 7 days."
+        return last_problem() or "None in the last 7 days."
 
     def get_urls(self):
         test = path(
