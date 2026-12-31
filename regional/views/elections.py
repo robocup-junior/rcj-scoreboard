@@ -294,7 +294,7 @@ class ElectionView(_OneElection, ElectionPageMixin, TemplateView):
             option.endorsed_by_me = any(row.user_id == user.pk for row in option.endorsers)
             option.is_mine = option.member.user_id == user.pk
         found = {
-            "can_endorse": user.is_authenticated and not election.is_closed,
+            "can_endorse": user.is_authenticated and election.state == Election.State.ANNOUNCED,
             # The file is served by the region's own gate, which may be narrower than this page's.
             "show_pictures": self.standing.allows(access.PUBLIC, self.region),
         }
