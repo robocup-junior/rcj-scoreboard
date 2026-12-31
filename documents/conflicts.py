@@ -5,8 +5,9 @@ with it, or share an organization or a region with it. Each rule can be switched
 tournament (``DocumentSettings.conflicts_off``); all are on by default.
 """
 
+from django.db.models import Q
+
 from core.affiliation import organization_keys, regions_overlap
-from core.teams.contacts import linked_teams
 
 RULES = {
     "contacts": "The reviewer is a contact of the team",
@@ -44,37 +45,72 @@ def conflict_reasons(user, league, teams=None) -> dict[int, list[str]]:
     """``{team_id: [reason, ...]}`` for the teams of ``league`` ``user`` may not review.
 
     A fixed number of queries, whatever the number of teams. ``teams`` narrows the check."""
-    from soccer.models import Referee, RefereeTeamConflict
-
     if not getattr(user, "is_authenticated", False):
         return {}
-    rules = set(active_rules(league.tournament))
-    teams = list(teams if teams is not None else league.teams.all())
-    reasons: dict[int, list[str]] = {}
+    teams = teams if teams is not None else league.teams.all()
+    return conflict_reasons_many([user], league.tournament, teams).get(user.pk, {})
 
-    def flag(team_id, text):
-        reasons.setdefault(team_id, []).append(text)
+
+def conflict_reasons_many(users, tournament, teams) -> dict[int, dict[int, list[str]]]:
+    """``{user id: {team_id: [reason, ...]}}`` for the ``teams`` of ``tournament`` each of
+    ``users`` may not review; a user without a conflict has no entry.
+
+    A fixed number of queries (four at most), whatever the number of users and teams. A signed
+    out user has no conflicts; an account that is switched off is no team's contact."""
+    from core.models import TeamContact
+    from soccer.models import Referee, RefereeTeamConflict
+
+    users = [user for user in users if getattr(user, "is_authenticated", False)]
+    teams = list(teams)
+    if not users or not teams:
+        return {}
+    rules = set(active_rules(tournament))
+    found: dict[tuple[int, int], dict[str, None]] = {}
+
+    def flag(user_id, team_id, rule):
+        found.setdefault((user_id, team_id), {})[rule] = None
 
     ids = {team.pk for team in teams}
     if "contacts" in rules:
-        for team_id in linked_teams(user).filter(pk__in=ids).values_list("pk", flat=True):
-            flag(team_id, RULES["contacts"])
-    referees = []
+        # ``core.teams.contacts.linked_teams``, for many accounts at once.
+        by_email: dict[str, list[int]] = {}
+        match = Q()
+        for user in users:
+            if user.is_active:
+                by_email.setdefault(user.email.upper(), []).append(user.pk)
+                match |= Q(email__iexact=user.email)
+        if by_email:
+            for team_id, email in TeamContact.objects.filter(match, team_id__in=ids).values_list(
+                "team_id", "email"
+            ):
+                for user_id in by_email.get(email.upper(), ()):
+                    flag(user_id, team_id, "contacts")
+    referees: dict[int, list] = {}
     if rules & {"recorded", "organization", "region"}:
-        referees = list(Referee.objects.filter(tournament=league.tournament, person__user=user))
+        for referee in Referee.objects.filter(
+            tournament=tournament, person__user__in=users
+        ).select_related("person"):
+            referees.setdefault(referee.person.user_id, []).append(referee)
     if "recorded" in rules and referees:
-        for team_id in RefereeTeamConflict.objects.filter(
-            referee__in=referees, team_id__in=ids
-        ).values_list("team_id", flat=True):
-            flag(team_id, RULES["recorded"])
+        user_of = {r.pk: user_id for user_id, rows in referees.items() for r in rows}
+        for referee_id, team_id in RefereeTeamConflict.objects.filter(
+            referee__in=user_of, team_id__in=ids
+        ).values_list("referee_id", "team_id"):
+            flag(user_of[referee_id], team_id, "recorded")
     if referees and rules & {"organization", "region"}:
-        organizations = frozenset().union(*(organization_keys(r.organizations) for r in referees))
-        regions = [code for r in referees for code in (r.regions or [])]
-        for team in teams:
-            if "organization" in rules and organizations & organization_keys(team.organizations):
-                flag(team.pk, RULES["organization"])
-            if "region" in rules and regions_overlap(regions, team.regions):
-                flag(team.pk, RULES["region"])
+        team_keys = [(team, organization_keys(team.organizations)) for team in teams]
+        for user_id, rows in referees.items():
+            organizations = frozenset().union(*(organization_keys(r.organizations) for r in rows))
+            regions = [code for r in rows for code in (r.regions or [])]
+            for team, keys in team_keys:
+                if "organization" in rules and organizations & keys:
+                    flag(user_id, team.pk, "organization")
+                if "region" in rules and regions_overlap(regions, team.regions):
+                    flag(user_id, team.pk, "region")
+    reasons: dict[int, dict[int, list[str]]] = {}
+    for (user_id, team_id), flagged in found.items():
+        # In the order of ``RULES``, each reason once.
+        reasons.setdefault(user_id, {})[team_id] = [RULES[r] for r in RULES if r in flagged]
     return reasons
 
 
