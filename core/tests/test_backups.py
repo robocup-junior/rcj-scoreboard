@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.backups import views as backup_views
-from core.backups.health import Health, backup_health
+from core.backups.health import backup_health
 from core.backups.models import BackupRun
 from core.backups.views import close_stuck_runs, start_manual_backup
 
@@ -96,13 +96,3 @@ def test_a_run_that_cannot_start_is_failed_not_left_running(
         run = start_manual_backup(admin_user)
     run.refresh_from_db()
     assert run.status == "failed" and "no such file" in run.error
-
-
-@pytest.mark.parametrize(
-    ("health", "shown"),
-    [(Health("warn", ("No backup has run yet.",)), False), (Health("danger", ("Late.",)), True)],
-)
-def test_home_tells_a_site_admin_when_backups_fall_behind(admin_client, monkeypatch, health, shown):
-    monkeypatch.setattr("core.views.tournament.current_health", lambda now: health)
-    response = admin_client.get("/", HTTP_REFERER="http://testserver/")
-    assert ("data-backup-problems" in response.content.decode()) is shown

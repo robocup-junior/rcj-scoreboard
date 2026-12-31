@@ -19,6 +19,8 @@ from django.utils import timezone
 from core.backups.models import BackupRun
 from core.models import Tournament, tournament_tz
 
+#: Where the dumps and their media snapshots go, unless ``--directory`` says otherwise.
+DIRECTORY = Path("/backups")
 _DUMP = re.compile(r"rcj-(daily|hourly|live|manual)-(\d{8}T\d{6}\.\d{6}Z)\.dump")
 #: How long each kind of snapshot is kept; the daily ones follow their own day and month rule.
 _KEEP = {"live": timedelta(hours=1), "hourly": timedelta(hours=48), "manual": timedelta(days=7)}
@@ -158,7 +160,7 @@ class Command(BaseCommand):
     help = "Dump the PostgreSQL database and rotate local snapshots."
 
     def add_arguments(self, parser):
-        parser.add_argument("--directory", type=Path, default=Path("/backups"))
+        parser.add_argument("--directory", type=Path, default=DIRECTORY)
         parser.add_argument(
             "--media-root",
             type=Path,

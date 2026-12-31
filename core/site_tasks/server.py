@@ -1,7 +1,111 @@
-"""Site tasks: see core.site_tasks."""
+"""Site tasks about the server itself: backups late or never run, and a disk almost full.
 
-KINDS = ()
+See core.site_tasks. The backups follow :func:`core.backups.health.current_health`; the disk is
+looked at when the page or the scheduler's pass runs, and nothing is recorded.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+
+from django.conf import settings
+from django.urls import reverse
+
+from core.backups.health import current_health
+from core.management.commands import backup_nightly
+from core.site_tasks import SiteTask
+from core.site_tasks.limits import SiteKind
+
+KINDS = (
+    SiteKind("backups_late", "Scheduled backups fall behind"),
+    SiteKind("backups_never", "No backup has ever run"),
+    SiteKind(
+        "disk_full",
+        "The server's disk is almost full",
+        limit=10,
+        lowest=1,
+        highest=50,
+        unit="percent free",
+    ),
+)
+
+ACTION_BACKUPS = "Check the backup cron job on the server and the failed runs on the backup page."
 
 
 def tasks(now, rules):
+    items = []
+    if rules.on("backups_late") or rules.on("backups_never"):
+        items.extend(_backups(now, rules))
+    if rules.on("disk_full"):
+        items.extend(_disks(rules.limit("disk_full")))
+    return items
+
+
+def _backups(now, rules):
+    health = current_health(now)
+    url = reverse("core:backup_status")
+    if health.level == "danger" and rules.on("backups_late"):
+        return [
+            SiteTask(
+                key="backups_late",
+                title=health.problems[0],
+                action=ACTION_BACKUPS,
+                url=url,
+                link_text="Backups",
+                persistent=True,
+                level="danger",
+            )
+        ]
+    # "warn" is the one case of no run at all. A test copy (without RCJ_PRODUCTION=1, which is
+    # also what turns mail test mode off) has no backup cron job, so it stays silent.
+    if health.level == "warn" and rules.on("backups_never") and not settings.MAIL_TEST_MODE:
+        return [
+            SiteTask(
+                key="backups_never",
+                title="No backup has ever run on this server.",
+                action="Install the backup cron job (docs/runbook-restore.md) and run a first backup.",
+                url=url,
+                link_text="Backups",
+                persistent=True,
+                level="danger",
+            )
+        ]
     return []
+
+
+def _disks(limit):
+    """One item per disk with less than ``limit`` percent free, named by the first path on it."""
+    items = []
+    seen = set()
+    for path in (Path(settings.MEDIA_ROOT), backup_nightly.DIRECTORY):
+        try:
+            device = os.stat(path).st_dev
+        except FileNotFoundError:
+            continue  # no backup directory on a test copy
+        if device in seen:
+            continue
+        seen.add(device)
+        usage = shutil.disk_usage(path)
+        percent = usage.free * 100 / usage.total
+        if percent >= limit:
+            continue
+        items.append(
+            SiteTask(
+                key=f"disk_full:{path}",
+                title=(
+                    f"The disk of {path} is almost full: "
+                    f"{usage.free / 1e9:.1f} GB free ({percent:.0f}%)."
+                ),
+                action=(
+                    "Free space on the server or enlarge its disk "
+                    "before uploads and backups start to fail."
+                ),
+                url=reverse("core:backup_status"),
+                link_text="Backups",
+                persistent=True,
+                level="danger",
+            )
+        )
+    return items
