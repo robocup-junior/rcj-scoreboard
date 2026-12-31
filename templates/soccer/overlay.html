@@ -11,10 +11,10 @@
   </head>
   <body>
     {% comment %}No space in an empty <main>: overlay.css looks for :empty.{% endcomment %}
-    <main id="overlay-match">{% if match %}<div class="overlay-plate">
-      <span class="overlay-team">{{ match.public_home_label }}</span>
+    <main id="overlay-match">{% if match %}<div class="overlay-plate" data-live-row>
+      <span class="overlay-team" data-live-names="home">{{ match.public_home_label }}</span>
       <span class="overlay-score">{% live_match match.pk %}<span class="overlay-vs">vs</span></span>
-      <span class="overlay-team">{{ match.public_away_label }}</span>
+      <span class="overlay-team" data-live-names="away">{{ match.public_away_label }}</span>
     </div>{% endif %}</main>
     {% live_feed tournament %}
   </body>

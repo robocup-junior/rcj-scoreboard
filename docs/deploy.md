@@ -849,6 +849,22 @@ unarchiving restores cleared answers.
   DROP TABLE soccer_livestate, soccer_liveevent;
   ```
 
+## Notes for the game controllers release (#912, migration soccer 0005)
+
+- **Going back:** roll forward, as AGENTS.md § Migrations says. The code before this release
+  cannot save a live score while the new columns of `soccer_livestate` are there, and it cannot read what some
+  controllers wrote. So the revert PR's migration removes both, and the three new tables with the
+  controllers' tokens, updates and team names. Saved results stay.
+
+  ```sql
+  DELETE FROM soccer_livestate WHERE source = 'controller';
+  DELETE FROM soccer_liveevent WHERE key LIKE 'gc:%';
+  DROP TABLE soccer_controllerupdate, soccer_livefeedtoken, soccer_controllerteam;
+  ALTER TABLE soccer_livestate DROP COLUMN source, DROP COLUMN turned, DROP COLUMN follows_plan,
+    ALTER COLUMN remaining_ms SET NOT NULL;
+  ALTER TABLE soccer_liveevent ALTER COLUMN remaining_ms SET NOT NULL;
+  ```
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the

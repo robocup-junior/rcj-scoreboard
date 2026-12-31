@@ -103,6 +103,7 @@ CAPABILITIES = {
         Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT
     ),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:live_feed": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
     "tournament:ical_link_rotate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -815,4 +816,7 @@ GLOBAL = {
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
     "soccer_api:match_events": G_API_TOKEN,
+    "live_api:events": G_API_TOKEN,
+    "live_api:matches": G_API_TOKEN,
+    "live_api:team": G_API_TOKEN,
 }
