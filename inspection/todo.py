@@ -26,25 +26,29 @@ from inspection.rules import NEED_TEXT, Need, worst_status
 from inspection.sports import hooks_for
 from inspection.status import Row, rows
 
-DUE, BLOCKED, TODAY = "inspection_due", "inspection_blocked", "inspection_today"
-
 #: The to-dos of this module with settings (``core.setup.todo_rules``).
 KINDS: tuple[TodoKind, ...] = (
     TodoKind(
-        DUE,
+        "inspection_due",
         "Robots need an inspection before they play",
         INSPECTION,
         due="the next match or run",
     ),
     TodoKind(
-        BLOCKED,
+        "inspection_blocked",
         "A robot failed the inspection or has open conditions, and its team plays soon",
+        INSPECTION,
         before=240,
         lowest=30,
         highest=1440,
         unit="the team's next match or run",
     ),
-    TodoKind(TODAY, "A robot lacks an inspection that is due, and its team plays today"),
+    TodoKind(
+        "inspection_today",
+        "A robot lacks an inspection that is due, and its team plays today",
+        INSPECTION,
+        due="the team's next match or run",
+    ),
 )
 
 #: The robot statuses of the Inspections tab that the "plays soon" item counts, in the gate's
@@ -109,7 +113,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     return _due(league, found, ctx) + _blocked(league, found, ctx) + _today(league, found, ctx)
 
 
-def _item(league: League, ctx: TodoContext, step: str, covers, **kwargs) -> TodoItem:
+def _item(league: League, ctx: TodoContext, covers, *, step: str, **kwargs) -> TodoItem:
     return ctx.item(
         key=f"league:{league.pk}:{step}",
         league=league,
@@ -149,8 +153,8 @@ def _due(league: League, found: list[Row], ctx: TodoContext) -> list[TodoItem]:
         _item(
             league,
             ctx,
-            DUE,
             waiting,
+            step="inspection_due",
             title=f"{count} {robots} an inspection before their next {noun}",
             hint=f"Inspect them on the Inspections tab, for their next {noun}.",
             due=min(starts, default=None),
@@ -161,7 +165,7 @@ def _due(league: League, found: list[Row], ctx: TodoContext) -> list[TodoItem]:
 def _blocked(league: League, found: list[Row], ctx: TodoContext) -> list[TodoItem]:
     """Robots that failed or have open conditions (at any point) and whose team's next match or
     run starts within the setting."""
-    window = ctx.rules.before(BLOCKED, league)
+    window = ctx.rules.before("inspection_blocked", league)
     until = ctx.now + window
     starts: dict[tuple, object] = {}
     statuses: dict[tuple, set] = {}
@@ -190,8 +194,8 @@ def _blocked(league: League, found: list[Row], ctx: TodoContext) -> list[TodoIte
         _item(
             league,
             ctx,
-            BLOCKED,
             starts,
+            step="inspection_blocked",
             title=_robots(
                 count,
                 "failed the inspection or has open conditions and plays",
@@ -232,8 +236,8 @@ def _today(league: League, found: list[Row], ctx: TodoContext) -> list[TodoItem]
         _item(
             league,
             ctx,
-            TODAY,
             lacking,
+            step="inspection_today",
             title=_robots(count, "plays", "play") + " today without the inspection that is due",
             hint=f"Due: {', '.join(points.values())}. Inspect them on the Inspections tab.",
             due=min(lacking.values()),

@@ -32,8 +32,12 @@ def _context(league):
     )
 
 
+def _shown(league):
+    return [item for item in league_todo(league, ctx=_context(league)) if not item.hidden]
+
+
 def inspection_items(league, step="inspection_due"):
-    return [item for item in league_todo(league, ctx=_context(league)) if item.step == step]
+    return [item for item in _shown(league) if item.step == step]
 
 
 # clause: IN-100
@@ -105,7 +109,7 @@ def test_the_todos_for_robots_that_play_soon_or_today(stage):
     home, away = (RobotFactory(team=team, number=1) for team in (match.home_team, match.away_team))
 
     def titles():
-        found = {item.step: item for item in league_todo(league, ctx=_context(league))}
+        found = {item.step: item for item in _shown(league)}
         return {
             step: found[step].title
             for step in ("inspection_due", "inspection_blocked", "inspection_today")
