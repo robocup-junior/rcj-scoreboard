@@ -78,20 +78,35 @@ def live_tournaments(user, request=None) -> list:
 
 
 def hosted_tournament(user):
-    """The tournament a host lands in: among the non-archived ones ``user`` hosts, the active
-    one (several: the earliest to start), else the nearest upcoming one, else the most recent
-    past one. None when they host none."""
-    from core.models import Tournament, tournament_tz
+    """The tournament a host lands in: the current one (``_current_tournament``) of those
+    ``user`` hosts. None when they host none."""
+    if not user.is_authenticated:
+        return None
+    return _current_tournament(
+        memberships__user=user, memberships__role=TournamentMembership.Role.HOST
+    )
+
+
+def refereed_tournament(user):
+    """The current tournament (``_current_tournament``) of those where ``user`` has a referee's
+    My schedule. None when there is none."""
+    from core.people.models import Person
 
     if not user.is_authenticated:
         return None
-    hosted = Tournament.objects.filter(
-        memberships__user=user,
-        memberships__role=TournamentMembership.Role.HOST,
-        is_archived=False,
-    ).order_by("start_date", "name")
+    return _current_tournament(
+        referees__person__user=user, referees__person__status=Person.Status.APPROVED
+    )
+
+
+def _current_tournament(**filters):
+    """Among the non-archived tournaments ``filters`` find, the active one (several: the
+    earliest to start), else the nearest upcoming one, else the most recent past one."""
+    from core.models import Tournament, tournament_tz
+
+    found = Tournament.objects.filter(is_archived=False, **filters).order_by("start_date", "name")
     by_status = {"live": [], "upcoming": [], "past": []}
-    for tournament in hosted:
+    for tournament in found:
         today = datetime.now(tournament_tz(tournament)).date()
         by_status[tournament_status(tournament, today)[0]].append(tournament)
     if by_status["live"] or by_status["upcoming"]:

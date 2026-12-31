@@ -418,8 +418,8 @@ class TestRefereeApiArchiveLock:
         _token, raw, _scorer = mint_scorer_token(match)
         authenticated, real_auth = threading.Event(), api_views.authenticate_capability_token
 
-        def signalling_auth(request):
-            token = real_auth(request)
+        def signalling_auth(request, **kwargs):
+            token = real_auth(request, **kwargs)
             authenticated.set()
             return token
 

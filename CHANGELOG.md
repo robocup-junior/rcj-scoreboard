@@ -3,16 +3,18 @@
 ## 2026-12-30
 
 ### Added
-- **Matches** Live scores and game time from the referee app on the public schedule, field displays and venue screens.
+- **Matches** Live scores and the match clock from the referee app on the public schedule, field displays and venue screens.
 - **Matches** A second phone can go on with a match that another phone was scoring, and the page that opens the referee app has a QR code for it. A goal that the first phone sends late becomes a to-do, and the match page shows a timeline of the match.
-- **Activity** The clock, the periods and the robots of a live match are in the activity log. They show when you tick Game state.
+- **Activity** The clock, the periods and the robots of a live match are in the activity log. They show when you tick Match state.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
-- **Displays** A to-do when a TV at the venue goes silent during the opening hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the game time.
+- **Displays** A to-do when a TV at the venue goes silent during the tournament's hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the match clock.
 
 ## 2026-12-29
 
 ### Added
 - **RefMate app** People who sign in there see their own schedule on the phone and can switch on push messages for reminders and changes. A site admin enters the Firebase project in Site settings first. Your profile lists the phones the app is signed in on, and signs out one that you lost.
+- **Sign in** The sign-in e-mail also has a code to type, for the RefMate app or when the link opens in another browser.
+- **Referees** Open each of your matches in the referee app from My schedule.
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
 - **Fields** Add fields also takes a list of full names, one per line, and names each field as typed.
 - **Match page** The Teams card has a list of all teams: drag one onto Home or Away, or drag one side onto the other to swap them, then press Change teams.
