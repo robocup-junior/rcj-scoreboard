@@ -131,9 +131,10 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
         todo = []
         for match in rows:
             if match.pk in early and match.publish_state != PUBLISHED:
+                waiting, feeder = map(_label, early[match.pk])
                 result.skipped.append(
-                    f"{_label(match)}: starts before {_label(early[match.pk])} has ended, and "
-                    "nobody cleared that in the to-dos"
+                    f"{_label(match)}: {waiting} starts before {feeder} has ended, and nobody "
+                    "cleared that in the to-dos"
                 )
                 continue
             if action == UNPUBLISH:

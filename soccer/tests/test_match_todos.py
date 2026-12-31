@@ -167,21 +167,22 @@ def test_a_referee_whose_hours_no_longer_cover_a_match(tournament, stage, league
         change = ScheduleChange(match, match.version, at(tournament, hour, minute), field)
         change_schedule([change], confirmed_kinds=registry.CONFIRMABLE_KINDS)
 
-    move(13, 50)
+    move(13, 50)  # confirmed: whoever moved it saw the warning
+    assert found(step) == []
+    move(9)
+
+    row = PersonAvailability.objects.get(person=referee.person)
+    _change(row, ends_at=at(tournament, 9, 10))
     (item,) = found(step)
     assert item.title == f"{referee} is assigned to {match.code} outside their hours"
     assert item.url == reverse("soccer:match_edit", args=[tournament.slug, match.number])
     dismiss(item)
     assert found(step)[0].dismissed
-    move(14, 30)  # another move is another question
-    assert not found(step)[0].dismissed
-    dismiss(found(step)[0])
-    move(9)
+    _change(row, ends_at=at(tournament, 14))
     assert found(step) == []
     assert lapse_solved(tournament, at(tournament, 8))
 
     # Two windows that touch cover the match; hours cut short, or taken away, do not.
-    row = PersonAvailability.objects.get(person=referee.person)
     _change(row, ends_at=at(tournament, 9, 10))
     rest = PersonAvailability.objects.create(
         person=referee.person, starts_at=at(tournament, 9, 10), ends_at=at(tournament, 9, 50)
@@ -285,6 +286,29 @@ def test_a_match_before_its_feeder_is_not_published_without_clearance(
     assert found("early_start") == [] and publish() == []
 
 
+def test_the_public_never_sees_a_match_before_its_feeder_uncleared(
+    tournament, stage, found, dismiss, host
+):
+    """The earlier match moves, on a day that runs late: its planned end is over, no result yet."""
+    semi = scheduled_match(stage, start=at(tournament, 9))
+    final = scheduled_match(
+        stage, start=at(tournament, 10), home_team=None, home_placeholder=f"Winner of {semi.code}"
+    )
+    set_visibility(tournament, [semi.pk, final.pk], "publish", actor=host)
+    semi.refresh_from_db()
+    _change(semi, scheduled_start=at(tournament, 9, 50))
+
+    def publish():
+        return set_visibility(tournament, [semi.pk], "publish", actor=host).skipped
+
+    assert f"{final.code.partition(':')[2] or final.code} starts before" in publish()[0]
+    late = at(tournament, 10, 50)
+    (item,) = found("early_start", late)
+    dismiss(item)
+    run_timed_work(tournament.pk, late)
+    assert found("early_start", late)[0].dismissed and publish() == []
+
+
 def test_the_access_of_a_controller_that_ends_too_early(tournament, stage, league, found, host):
     token, _secret = mint(tournament, host)
     _change(token, expires_at=at(tournament, 20))
@@ -298,7 +322,10 @@ def test_the_access_of_a_controller_that_ends_too_early(tournament, stage, leagu
     other, _secret = mint(tournament, host, league=league)
     _change(other, expires_at=after)
     assert found("controller_access")  # it is limited to one league
-    _change(mint(tournament, host)[0], expires_at=after)
+    _change(mint(tournament, host)[0], expires_at=after)  # and this one to nothing
+    assert found("controller_access") == []
+    _change(token, league=league, expires_at=at(tournament, 20))
+    other.delete()
     assert found("controller_access") == []
 
 

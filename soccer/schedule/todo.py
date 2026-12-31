@@ -95,7 +95,8 @@ def load(tournament, matches, *, now, tz, rules) -> MatchProblems:
         else {},
         field_overlaps=problems.field_clashes(ahead),
         item_overlaps=problems.calendar_item_clashes(tournament, ahead),
-        early_starts=problems.early_starts(ahead),
+        # Also after their planned times: publishing asks for the clearance until the result.
+        early_starts=problems.early_starts([m for m in matches if m.scheduled_start]),
         unfilled=unfilled_sides(tournament, matches),
     )
 
@@ -208,7 +209,8 @@ def _referee_items(league, ctx, rows, league_pks) -> list:
     for day, group in by_day.items():
         first, assigned, required = group[0]
         starts = _at(first.scheduled_start, ctx.tz)
-        when = "today" if day == today else "tomorrow"
+        days = (day - today).days
+        when = ("today", "tomorrow")[days] if days < 2 else f"on {day:%A}"
         if len(group) == 1:
             has = f"{assigned} of {required} referees" if assigned else "no referee"
             title = f"{first.code} has {has}"
@@ -394,8 +396,8 @@ def _early_items(league, ctx, early) -> list:
                 covers={clearance.key(p) for _, p in group},
                 stage=stage,
                 title=title,
-                hint=f"{hint}Move {what}, or clear {what} as planned. Without that, {what} cannot "
-                "be published.",
+                hint=f"{hint}Move {what}, or clear {what} as planned. Until then, nothing new "
+                f"about {what} is published.",
                 url=url,
                 cap=Cap.SCHEDULE_EDIT,
                 clearance=True,

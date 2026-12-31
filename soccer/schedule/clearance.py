@@ -8,12 +8,14 @@ one.
 
 It never stops a referee: when the earlier match has its result, both teams are known and the match
 is no early start any more. Until then no result can be saved, as the teams are missing.
+
+An import and the demo publish without asking (``soccer.publish.matches.publish_quietly``): their
+schedule is public elsewhere already. The to-do names such a match all the same.
 """
 
 from __future__ import annotations
 
 from core.models import TodoDismissal
-from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
 from soccer.schedule import problems
 
@@ -33,38 +35,30 @@ def full_key(problem) -> str:
     return f"league:{problem.match.stage.league_id}:{STEP}:{key(problem)}"
 
 
-def _feeder_codes(match) -> set[str]:
-    return {
-        placeholder.removeprefix(prefix)
-        for placeholder in (match.home_placeholder, match.away_placeholder)
-        for prefix in (WINNER_PREFIX, RUNNERUP_PREFIX)
-        if placeholder.startswith(prefix)
-    }
-
-
-def uncleared(tournament, matches) -> dict[int, Match]:
-    """``{match id: the match it has to wait for}`` for those of ``matches`` that start too early
-    and have no clearance. Read only where a match waits for another one."""
-    waiting = [
-        m
-        for m in matches
-        if m.status == Match.Status.SCHEDULED and m.scheduled_start and _feeder_codes(m)
-    ]
-    if not waiting:
+def uncleared(tournament, matches) -> dict[int, tuple[Match, Match]]:
+    """``{match id: (waiting match, the match it waits for)}`` for those of ``matches`` that may
+    not be published: they start too early without a clearance, or a new time of theirs would make
+    a match early that is public already."""
+    wanted = {m.pk for m in matches if m.status == Match.Status.SCHEDULED and m.scheduled_start}
+    if not wanted:
         return {}
-    codes = {code for match in waiting for code in _feeder_codes(match)}
-    wanted = {m.pk for m in waiting}
-    rows = [
-        m
-        for m in problems.matches_to_play(tournament)
-        if m.scheduled_start and (m.pk in wanted or m.code in codes)
-    ]
-    early = [p for p in problems.early_starts(rows) if p.match.pk in wanted]
+    early = problems.early_starts(
+        [m for m in problems.matches_to_play(tournament) if m.scheduled_start]
+    )
     if not early:
         return {}
     cleared = set(
         TodoDismissal.objects.filter(
-            tournament=tournament, key__in=[full_key(p) for p in early]
+            tournament=tournament, key__in={full_key(p) for p in early}
         ).values_list("key", flat=True)
     )
-    return {p.match.pk: p.other for p in early if full_key(p) not in cleared}
+    held = {}
+    for problem in early:
+        if full_key(problem) in cleared:
+            continue
+        pair = problem.match, problem.other
+        if problem.match.pk in wanted:
+            held.setdefault(problem.match.pk, pair)
+        if problem.other.pk in wanted and problem.match.is_published:
+            held.setdefault(problem.other.pk, pair)
+    return held

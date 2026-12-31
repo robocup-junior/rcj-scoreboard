@@ -359,6 +359,16 @@ class MatchEditView(MatchEditAccessMixin, View):
     def _commit(self, request, match, form, device_time_raw=None):
         cleaned = form.cleaned_data
         completing = cleaned["status"] == Match.Status.COMPLETED
+        teamless = match.home_team_id is None or match.away_team_id is None
+        if teamless and (completing or cleaned["status"] == Match.Status.FORFEITED):
+            # As in the results grid and the referee app: a knockout match waits for its teams.
+            form.add_error(
+                None,
+                f"{match.code} has no result before both teams are known "
+                f"({match.home_label} vs {match.away_label}). "
+                "Pick them under Teams, or enter the earlier match first.",
+            )
+            return self._render_form(request, match, form)
         warnings = []
         if completing:
             warnings = result_warnings(
@@ -378,16 +388,6 @@ class MatchEditView(MatchEditAccessMixin, View):
                 pending_warnings=warnings,
                 confirmed_warnings=request.POST.getlist("confirm"),
             )
-        teamless = match.home_team_id is None or match.away_team_id is None
-        if teamless and (completing or cleaned["status"] == Match.Status.FORFEITED):
-            # As in the results grid and the referee app: a knockout match waits for its teams.
-            form.add_error(
-                None,
-                f"{match.code} has no result before both teams are known "
-                f"({match.home_label} vs {match.away_label}). "
-                "Pick them under Teams, or enter the earlier match first.",
-            )
-            return self._render_form(request, match, form)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
         blocks = KIND.block(match) if completing else []
         if device_time_raw is None:
