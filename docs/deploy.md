@@ -94,6 +94,9 @@ House style matches `rcj-slot-manager`.
      visitor that new addresses cannot be served right now. Existing accounts
      are never blocked by it, and invite mails sent when an organizer adds a person
      do not count. Raise it for a very large event.
+   - One client address can ask for 200 sign-in e-mails and type 600 codes an hour, enough for
+     a hall behind one address. Applications sent without signing in have the same limit of 200.
+     One mailbox gets 5 e-mails an hour.
    - **Cap the request body size.** Django enforces the per-file limits
      only after the body has been parsed to temp storage, so the proxy
      cap is the real guard against oversized uploads. Keep a small
@@ -730,6 +733,14 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   reverts this one starts with a `RunPython` step that moves everyone on the waiting list back to
   Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
   and `decided_at`, and writes the audit entries.
+
+## Notes for the sign-in libraries release (migrations account 0001 to 0009, from django-allauth)
+
+- The migrations belong to django-allauth and add its tables `account_emailaddress` and
+  `account_emailconfirmation`. Both stay empty: the address of an account is on the account.
+- People who are signed in stay signed in. A sign-in e-mail sent before the deploy no longer
+  works; ask for a new one.
+- **Going back:** the old code ignores the two tables.
 
 ## Notes for applying without signing in (#849, migration core 0027_unconfirmed_application)
 

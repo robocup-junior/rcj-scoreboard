@@ -5,6 +5,10 @@
 ### Added
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
+### Changed
+- **Sign in** Opened the sign-in link on another device? The page there now tells you to type the code from the same e-mail where you asked for it. The code works on the page that waits, so you can read the e-mail on your phone and sign in on a computer.
+- **Sign in** From one internet address, 200 sign-in e-mails and 200 volunteer applications without signing in can be sent each hour, up from 20, so a hall with shared Wi-Fi no longer runs out.
+
 ## 2026-12-30
 
 ### Added

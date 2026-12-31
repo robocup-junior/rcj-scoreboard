@@ -8,10 +8,10 @@
   {% if joining_as_referee %}
     {% blocktranslate trimmed %}
       Sign in or register to join a tournament as a referee. Enter your email — we'll send
-      you a one-time sign-in link that brings you back to the join form.
+      you a sign-in link and a code that bring you back to the join form.
     {% endblocktranslate %}
   {% else %}
-    {% translate "Enter your email — we'll send you a one-time sign-in link." %}
+    {% translate "Enter your email — we'll send you a sign-in link and a code." %}
   {% endif %}
 {% endblock %}
 
@@ -22,9 +22,11 @@
   <div class="mb-3">
     <label for="email" class="form-label">{% translate "Email" %}</label>
     <input id="email" name="email" type="email"
-           class="form-control" autocomplete="email"
-           autofocus required>
+           class="form-control{% if form.email.errors or too_many %} is-invalid{% endif %}" autocomplete="email"
+           value="{{ form.email.value|default:'' }}"
+           {% if form.email.errors or too_many %}aria-invalid="true" aria-describedby="email_error" {% endif %}autofocus required>
+    {% if form.email.errors or too_many %}<div class="invalid-feedback" id="email_error" role="alert">{% if too_many %}{% translate "Too many sign-in requests. Please try again later." %}{% else %}{{ form.email.errors.0 }}{% endif %}</div>{% endif %}
   </div>
-  <button type="submit" class="btn btn-primary w-100">{% translate "Send me a sign-in link" %}</button>
+  <button type="submit" class="btn btn-primary w-100">{% translate "Send me a sign-in e-mail" %}</button>
 </form>
 {% endblock %}

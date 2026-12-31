@@ -293,6 +293,19 @@ wheels = [
 ]
 
 [[package]]
+name = "django-allauth"
+version = "65.23.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "asgiref" },
+    { name = "django" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a4/94/2ea8025666f932f8a07f7d95b17b805db0da9eb1da8739f3f8fff1e59d45/django_allauth-65.23.4.tar.gz", hash = "sha256:d6e0db7cdd68bdfa4c01d6df4d4d6c7c03690277efb3f046f75d7344ecac318e", size = 2384011, upload-time = "2026-12-27T10:09:21.07Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2d/a9/0444174f42982a0056c8fd3ba049c80d80880d26de8cf98329a4e5b66364/django_allauth-65.23.4-py3-none-any.whl", hash = "sha256:2b555a519c9bcda9d57ae6ed8f04d465475728137a09f01deeb263eac01e7461", size = 2128645, upload-time = "2026-12-27T10:09:18.384Z" },
+]
+
+[[package]]
 name = "django-auditlog"
 version = "3.4.1"
 source = { registry = "https://pypi.org/simple" }
@@ -351,14 +364,14 @@ wheels = [
 
 [[package]]
 name = "django-sesame"
-version = "3.2.3"
+version = "3.2.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a7/97/5340660eff87af3e1eb318b483677eae9b30512eebede6fbe29b3b502713/django_sesame-3.2.3.tar.gz", hash = "sha256:09977a1c55bdbcce0a024c712c4d683e1a69543a217626ffa1d5f7ef7ebffc58", size = 17597, upload-time = "2025-05-02T19:06:42.124Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c3/9c/43e3b6981e864f23d438eb07f691c6d005c07d5d6ef149f367d0e4abf78b/django_sesame-3.2.5.tar.gz", hash = "sha256:eeb662069ea74d635ab11e0f93446c8a7c187f41b0788ddc3c6c72c6f8db2eb1", size = 17583, upload-time = "2026-10-02T20:36:28.941Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/b8/61d44649c57efc58ad6851192db0c3afed2b161a474bb1d010446d6d8637/django_sesame-3.2.3-py3-none-any.whl", hash = "sha256:5da0210a57a8f48dd61a6c8125e61121403042ed000c96187e4188a8241496d6", size = 20285, upload-time = "2025-05-02T19:06:40.814Z" },
+    { url = "https://files.pythonhosted.org/packages/32/35/02e4f7602e56427a9bcb9a8445c1b9d18d4e4b0c5f751daef8dda5b79232/django_sesame-3.2.5-py3-none-any.whl", hash = "sha256:dfca2b0e0d480408894d9d0423109dc659d186e1946184f62506eeda2b4377c1", size = 20267, upload-time = "2026-10-02T20:36:27.906Z" },
 ]
 
 [[package]]
@@ -911,6 +924,7 @@ dependencies = [
     { name = "bleach" },
     { name = "cryptography" },
     { name = "django" },
+    { name = "django-allauth" },
     { name = "django-auditlog" },
     { name = "django-countries" },
     { name = "django-environ" },
@@ -964,12 +978,13 @@ requires-dist = [
     { name = "boto3", marker = "extra == 'backups'", specifier = ">=1.40,<2" },
     { name = "cryptography", specifier = ">=46,<51" },
     { name = "django", specifier = "~=6.0" },
+    { name = "django-allauth", specifier = ">=65.23.4,<66" },
     { name = "django-auditlog", specifier = ">=3.4.1,<4" },
     { name = "django-countries", specifier = "~=8.2" },
     { name = "django-environ" },
     { name = "django-prometheus", specifier = ">=2.5.0" },
     { name = "django-ratelimit", specifier = ">=4.1.0" },
-    { name = "django-sesame", specifier = ">=3.2.3" },
+    { name = "django-sesame", specifier = ">=3.2.5" },
     { name = "font-source-sans-pro", specifier = ">=0.0.1" },
     { name = "gunicorn", specifier = ">=26.0.0" },
     { name = "icalendar", specifier = ">=7.3.0" },

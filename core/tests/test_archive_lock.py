@@ -543,6 +543,10 @@ ROOT = {
     "core:apply_sent": R_NONE,
     "core:apply_confirm": R_JOIN,  # posts to the volunteer form or the join page
     "accounts:logout": R_NONE,
+    # The sign-in pages, under the names django-allauth looks for.
+    "account_login": R_NONE,
+    "account_request_login_code": R_NONE,
+    "account_confirm_login_code": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
     # An archived tournament is not among the choices, and writing to one takes its lock

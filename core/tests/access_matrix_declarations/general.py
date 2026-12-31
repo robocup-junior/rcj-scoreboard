@@ -738,11 +738,15 @@ GLOBAL = {
     "android_assetlinks": G_PUBLIC,
     "apple_app_site_association": G_PUBLIC,
     "accounts:login": G_PUBLIC,
-    "accounts:login_sent": G_PUBLIC,
+    "accounts:login_sent": G_SIGNED_IN,  # and visitors who wait for an e-mail
     "accounts:verify": G_PUBLIC,
     "core:apply_sent": G_PUBLIC,
     "core:apply_confirm": G_PUBLIC,  # the mailed token is the credential
     "accounts:logout": G_LOGOUT,
+    # The sign-in pages, under the names django-allauth looks for.
+    "account_login": G_PUBLIC,
+    "account_request_login_code": G_PUBLIC,
+    "account_confirm_login_code": G_SIGNED_IN,
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:app_start": G_SIGNED_IN,  # the referee app's start: a redirect to your own schedule
     "core:whats_new": G_SIGNED_IN,  # the changelog; any signed-in reader
