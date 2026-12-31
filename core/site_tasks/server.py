@@ -29,7 +29,7 @@ KINDS = (
     ),
     TodoKind(
         "backups_never",
-        "No backup has ever run",
+        "No backup has ever succeeded",
         SITE,
         help="On the real server, until the first backup succeeds.",
         site=True,
@@ -71,7 +71,7 @@ def _backups(now, rules):
         return [
             SiteTask(
                 step="backups_never",
-                title="No backup has ever run on this server.",
+                title="No backup has ever succeeded on this server.",
                 action="Install the backup cron job (docs/runbook-restore.md) and run a first backup.",
                 url=url,
                 link_text="Backups",
