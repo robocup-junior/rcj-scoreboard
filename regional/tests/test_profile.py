@@ -119,6 +119,7 @@ def test_a_new_picture_replaces_the_old_file_and_removing_leaves_none(
     first = post(picture=SimpleUploadedFile("me.png", _image()))
     second = post(picture=SimpleUploadedFile("me.png", _image()))
     shown = client.get(reverse("regional:profile_picture"))
+    shown.close()  # the response holds the open file
     none = post(remove_picture="on")
 
     assert len(first) == len(second) == 1
@@ -139,5 +140,6 @@ def test_the_public_sees_only_the_pictures_of_people_with_a_public_part(
         SeatFactory(member=member)
 
     response = client.get(reverse("regional:member_picture", args=[member.region.slug, member.pk]))
+    response.close()  # a picture that is served is an open file until the response is closed
 
     assert response.status_code == status

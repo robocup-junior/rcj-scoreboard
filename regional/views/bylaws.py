@@ -22,7 +22,7 @@ class BylawsView(RegionMixin, TemplateView):
         region = self.region
         settings, version = template.in_force(region)
         versions = list(region.bylaws.select_related("proposed_by", "motion"))
-        names = dict(region.members.values_list("user_id", "name"))
+        names = {member.user_id: member.name for member in region.members.select_related("user")}
         for row in versions:
             # Only a site admin proposes without a profile here; the page is public, so it
             # never shows the account's e-mail.
