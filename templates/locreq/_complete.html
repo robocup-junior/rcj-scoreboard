@@ -1,0 +1,18 @@
+{% load locreq_tags %}
+{% comment %}When a league's list is due and whether it is marked complete, with the button that
+marks it. Context: node, due (core.locreq.due.Due or None), can_mark.{% endcomment %}
+<div class="locreq-complete" id="complete">
+  {% if due %}<p class="mb-1">This list is due by {{ due.on|date:"j F Y" }} ({{ due.when }}). It can still be changed after that day.</p>{% endif %}
+  {% if node.complete_at %}
+    <span class="locreq-done">✓ Complete since {{ node.complete_at|date:"j F Y" }}</span>{% if node.complete_by %}, marked by {{ node.complete_by.get_full_name|default:node.complete_by.email }}{% endif %}.
+  {% elif not can_mark %}<span class="text-muted">Not marked complete yet.</span>{% endif %}
+  {% if can_mark %}
+    <form class="d-inline" method="post" action="{% url 'tournament:locreq_complete' slug=tournament.slug pk=node.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="token" value="{{ node|save_token }}">
+      {% if node.complete_at %}<button class="btn btn-sm" type="submit" name="done" value="0">Reopen</button>
+      {% else %}<button class="btn btn-primary" type="submit" name="done" value="1">Our list is complete</button>
+        <div class="form-text">Tells the organizers that {{ node.name }} has entered what it needs. The list can still be changed afterwards.</div>{% endif %}
+    </form>
+  {% endif %}
+</div>

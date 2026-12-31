@@ -21,7 +21,7 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.concurrency import Stale, check_token
 from core.ids import parse_pk
-from core.locreq import access, mail, moves, order, page, totals
+from core.locreq import access, due, mail, moves, order, page, totals
 from core.locreq.forms import ReqLineForm, ReqNodeForm, ReqTeamEstimateForm
 from core.locreq.models import (
     ReqDifference,
@@ -149,6 +149,7 @@ class OverviewView(VenueMixin, TemplateView):
             for node, depth in tree.walk()
         ]
         ctx["days"] = tree.days
+        ctx["due"] = due.Due.of(tree)
         return ctx
 
 
@@ -187,8 +188,52 @@ class NodeView(NodeMixin, TemplateView):
             can_build=ctx["open_for_changes"] and self.can_build(node),
             can_add_levels=ctx["open_for_changes"] and self.organizer,
             last_year_of=holder if kept.exists() else None,
+            due=due.Due.of(tree),
+            can_mark=ctx["open_for_changes"]
+            and node.kind == ReqNode.Kind.LEAGUE
+            and (self.organizer or self.can_change(node)),
         )
         return ctx
+
+
+class CompleteView(TournamentLockedPostMixin, NodeView):
+    """A league's mark that its list is complete, and taking it away again (``done`` 1 or 0).
+
+    The league's requirements editors and the organizers set it. It changes nothing else: the
+    list stays open, and the mark stays when the list changes.
+    """
+
+    http_method_names = ["post"]
+    write_denied = (
+        "Only the requirements editors of this league and the organizers mark its list as complete."
+    )
+
+    def may_write(self) -> bool:
+        return self.organizer or self.can_change(self.node)
+
+    def locked_post(self, request, *args, **kwargs):
+        self.reload()
+        node = self.node
+        if node.kind != ReqNode.Kind.LEAGUE:
+            raise Http404
+        try:
+            check_token(node, request.POST.get("token"))
+        except Stale as exc:
+            ctx = self.get_context_data(
+                summary_errors=[str(exc)], stale=True, latest_url=self.node_url(node)
+            )
+            return self.render_to_response(ctx, status=409)
+        done = request.POST.get("done") == "1"
+        node.complete_at = timezone.now() if done else None
+        node.complete_by = request.user if done else None
+        node.save(update_fields=["complete_at", "complete_by", "updated_at"])
+        messages.success(
+            request,
+            f"The list of {node.name} is marked complete. It can still be changed."
+            if done
+            else f"The list of {node.name} is open again.",
+        )
+        return redirect(self.node_url(node))
 
 
 class LastYearView(NodeMixin, TemplateView):

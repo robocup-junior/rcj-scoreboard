@@ -3,6 +3,8 @@
 Which role reaches which page is in ``core/tests/access_matrix_declarations/venue.py``.
 """
 
+from datetime import date
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
@@ -544,3 +546,82 @@ def test_an_editor_is_removed(venue, line_editor, organizer):
     _setup(organizer, venue.tournament, action="editor_remove", editor=editor.pk)
 
     assert not ReqEditor.objects.exists()
+
+
+# --- the due date and the mark that a list is complete ---------------------------------------
+
+
+def test_the_organizers_set_the_day_the_lists_are_due(venue, organizer, line_editor):
+    root = venue.node("Example Cup")
+
+    response = _setup(
+        organizer, venue.tournament, action="due", due_on="2027-03-15", token=token_for(root)
+    )
+
+    root.refresh_from_db()
+    assert (response.status_code, root.due_on) == (302, date(2027, 3, 15))
+    # The league reads the day on its list, and that the list stays open after it.
+    page = line_editor.get(_node_url(venue, "locreq_node", "Line")).content.decode()
+    assert "due by 15 March 2027" in page and "can still be changed after that day" in page
+
+
+@pytest.mark.parametrize(
+    "typed, stale, status",
+    [
+        ("15.03.2027", False, 400),  # not a date the field sends
+        ("2027-04-01", True, 409),  # someone saved the top level since the page was shown
+    ],
+)
+def test_a_due_date_that_is_refused_keeps_what_was_typed(venue, organizer, typed, stale, status):
+    root = venue.node("Example Cup")
+    token = token_for(root)
+    if stale:
+        root.save()
+
+    response = _setup(organizer, venue.tournament, action="due", due_on=typed, token=token)
+
+    root.refresh_from_db()
+    assert (response.status_code, root.due_on) == (status, None)
+    assert f'value="{typed}"' in response.content.decode()
+
+
+def _complete(client, venue, node, done="1", token=None):
+    data = {"done": done, "token": token_for(node) if token is None else token}
+    return client.post(_node_url(venue, "locreq_complete", node.name), data)
+
+
+@pytest.mark.parametrize("who", ["line_editor", "organizer"])
+def test_a_league_marks_its_list_complete_and_reopens_it(venue, line_editor, organizer, who):
+    client, line = {"line_editor": line_editor, "organizer": organizer}[who], venue.node("Line")
+
+    _complete(client, venue, line)
+
+    line.refresh_from_db()
+    assert line.complete_at and line.complete_by_id == int(client.session["_auth_user_id"])
+    # The list stays open: its editor still reaches the form of a new line.
+    assert line_editor.get(_node_url(venue, "locreq_line_add", "Line")).status_code == 200
+
+    _complete(client, venue, line, done="0")
+
+    line.refresh_from_db()
+    assert (line.complete_at, line.complete_by) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "node, stale, status",
+    [
+        ("Soccer", False, 403),  # another league's list
+        ("Arena", False, 404),  # a competition area has no mark of its own
+        ("Line", True, 409),  # the league was changed since the page was shown
+    ],
+)
+def test_a_mark_that_is_refused(venue, line_editor, node, stale, status):
+    target = venue.node(node)
+    token = token_for(target)
+    if stale:
+        target.save()
+
+    response = _complete(line_editor, venue, target, token=token)
+
+    target.refresh_from_db()
+    assert (response.status_code, target.complete_at) == (status, None)

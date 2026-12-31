@@ -48,6 +48,8 @@ EXCEPTIONS = {
     # The world's node is a league: the organizers build levels and leagues.
     "tournament:locreq_node_edit": _READS,
     "tournament:locreq_node_delete": _READS,
+    # The mark that a league's list is complete: its editors and the organizers set it.
+    "tournament:locreq_complete": _READS,
     # Below a league the new node is a competition area.
     "tournament:locreq_node_add": _EDITORS,
     "tournament:locreq_difference": _EDITORS,

@@ -56,6 +56,7 @@ EXPECTED_GATES = {
     # Venue requirements: organizers and the editors of any level or league (core/locreq/access.py).
     "RoleRequiredMixin(has_required_role=VenueMixin)": {
         "tournament:locreq",
+        "tournament:locreq_complete",
         "tournament:locreq_difference",
         "tournament:locreq_last_year",
         "tournament:locreq_line_add",

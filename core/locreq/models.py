@@ -82,6 +82,13 @@ class ReqNode(models.Model):
         related_name="areas",
         help_text="Whose teams compete here. None ticked: every team of the league.",
     )
+    #: On the top level only: the day by which every league's list is due. A league can still
+    #: change its list after it.
+    due_on = models.DateField(null=True, blank=True)
+    #: On a league: when its list was marked complete, and who marked it. The mark stays when
+    #: the list changes; "Reopen" takes it away.
+    complete_at = models.DateTimeField(null=True, blank=True)
+    complete_by = _by()
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

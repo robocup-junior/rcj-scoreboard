@@ -1,11 +1,12 @@
 """How the lines of the example list add up (the numbers: see ``conftest.py``)."""
 
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.locreq import moves, order, page, snapshots
+from core.locreq import due, moves, order, page, snapshots
 from core.locreq.models import (
     ReqEditor,
     ReqLine,
@@ -470,3 +471,23 @@ def test_a_number_is_written_without_trailing_zeros(number, text):
 def test_how_a_line_is_counted_in_words(args, text):
     assert counting(*args) == text
     assert amount(3, "m2") == "3 m²"
+
+
+@pytest.mark.parametrize(
+    "now, days_left, when",
+    [
+        # 15 March has begun in Tokyo while it is still the 14th in UTC.
+        (datetime(2027, 3, 14, 15, 30, tzinfo=UTC), 0, "today"),
+        (datetime(2027, 3, 3, 12, tzinfo=UTC), 12, "12 days left"),
+        (datetime(2027, 3, 16, 12, tzinfo=UTC), -1, "1 day ago"),
+    ],
+)
+def test_the_days_left_are_counted_in_the_tournaments_zone(venue, now, days_left, when):
+    venue.tournament.timezone = "Asia/Tokyo"
+    root = venue.node("Example Cup")
+    root.due_on = date(2027, 3, 15)
+    root.save()
+
+    found = due.Due.of(venue.reload(), now)
+
+    assert (found.days_left, found.when) == (days_left, when)

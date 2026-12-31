@@ -14,9 +14,10 @@
 {% else %}
 <p class="text-muted">What every league needs at the venue. A line on a level counts for every league or competition area below it; a level, a league or a single competition area can give its own number. Open a row to read its lists. Lines counted per day count {{ days }} day{{ days|pluralize }}.</p>
 <p class="text-muted">A League Requirements Editor fills in the list of a league and of everything below it, usually someone from that league's committee. A LOC Requirements Editor does the same for a level, such as the whole tournament; LOC is the local organizing committee. The organizers enter both{% if organizer %} on the set-up page{% endif %}.</p>
+{% if due %}<p>The lists are due by {{ due.on|date:"j F Y" }} ({{ due.when }}). A league marks on its page when its list is complete, and can still change it after that day.</p>{% endif %}
 <div class="table-wrap">
 <table class="table table-sm align-middle locreq-tree" aria-label="Levels and leagues">
-  <thead><tr><th>Name</th><th>Kind</th><th class="text-end">Competition areas</th><th class="text-end">Teams</th><th class="text-end">Own lines</th><th>Requirements editors</th></tr></thead>
+  <thead><tr><th>Name</th><th>Kind</th><th class="text-end">Competition areas</th><th class="text-end">Teams</th><th class="text-end">Own lines</th><th>List</th><th>Requirements editors</th></tr></thead>
   <tbody>
     {% for row in rows %}
       <tr>
@@ -25,6 +26,7 @@
         <td class="text-end mono">{{ row.areas|default:"" }}</td>
         <td class="text-end mono">{{ row.teams|default:"" }}</td>
         <td class="text-end mono">{{ row.lines|default:"" }}</td>
+        <td>{% if row.node.kind == "league" %}{% if row.node.complete_at %}<span class="locreq-done">✓ complete, {{ row.node.complete_at|date:"j F Y" }}</span>{% else %}<span class="text-muted">not complete</span>{% endif %}{% endif %}</td>
         <td>{% if row.editors %}<span class="pill mute">{{ row.editor_kind }}</span> {{ row.editors|join:", " }}{% endif %}</td>
       </tr>
     {% endfor %}

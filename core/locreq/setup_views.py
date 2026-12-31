@@ -2,13 +2,17 @@
 who edits which part, and keep the item list.
 """
 
+from datetime import date
+
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.formats import date_format
 from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.concurrency import Stale, check_token
 from core.ids import parse_pk
 from core.locreq import listfile, mail, totals
 from core.locreq.forms import ReqItemForm, ReqItemTypeForm
@@ -27,8 +31,8 @@ class _OrganizerMixin(CapabilityRequiredMixin):
 
 
 class SetupView(_OrganizerMixin, TournamentLockedPostMixin, TemplateView):
-    """One page, four things to post (``action``): ``start`` an empty list, ``load`` a list
-    file, ``editor_add`` and ``editor_remove``."""
+    """One page, five things to post (``action``): ``start`` an empty list, ``load`` a list
+    file, ``due`` (the day the lists are due), ``editor_add`` and ``editor_remove``."""
 
     template_name = "locreq/setup.html"
 
@@ -47,6 +51,7 @@ class SetupView(_OrganizerMixin, TournamentLockedPostMixin, TemplateView):
         items = ReqItem.objects.filter(tournament=self.tournament).select_related("type")
         ctx.update(
             has_list=tree.root is not None,
+            root=tree.root,
             rows=rows,
             node_choices=[(row["node"].pk, row["node"].name) for row in rows],
             types=ReqItemType.objects.filter(tournament=self.tournament).annotate(
@@ -60,9 +65,9 @@ class SetupView(_OrganizerMixin, TournamentLockedPostMixin, TemplateView):
         )
         return ctx
 
-    def refuse(self, message: str):
-        ctx = self.get_context_data(summary_errors=[message])
-        return self.render_to_response(ctx, status=400)
+    def refuse(self, message: str, status: int = 400, **more):
+        ctx = self.get_context_data(summary_errors=[message], **more)
+        return self.render_to_response(ctx, status=status)
 
     def locked_post(self, request, *args, **kwargs):
         handler = {
@@ -70,6 +75,7 @@ class SetupView(_OrganizerMixin, TournamentLockedPostMixin, TemplateView):
             "load": self.load,
             "editor_add": self.editor_add,
             "editor_remove": self.editor_remove,
+            "due": self.due,
         }.get(request.POST.get("action"))
         if handler is None:
             return HttpResponseBadRequest("Unknown action.")
@@ -103,6 +109,30 @@ class SetupView(_OrganizerMixin, TournamentLockedPostMixin, TemplateView):
             f"{counts['lines']} lines and {counts['items']} items.",
         )
         return redirect(self.url("tournament:locreq"))
+
+    def due(self, request):
+        """The day by which the lists are due; left empty, there is none."""
+        root = ReqNode.objects.filter(tournament=self.tournament, parent=None).first()
+        if root is None:
+            return self.refuse("Start the list first.")
+        typed = (request.POST.get("due_on") or "").strip()
+        draft = {"due_draft": typed}
+        try:
+            check_token(root, request.POST.get("token"))
+        except Stale as exc:
+            latest = self.get_success_url() + "#due"
+            return self.refuse(str(exc), status=409, stale=True, latest_url=latest, **draft)
+        try:
+            root.due_on = date.fromisoformat(typed) if typed else None
+        except ValueError:
+            return self.refuse("Enter the date as a day, a month and a year.", **draft)
+        root.save(update_fields=["due_on", "updated_at"])
+        if root.due_on:
+            said = f"The lists are due by {date_format(root.due_on, 'j F Y')}."
+        else:
+            said = "The lists have no due date now."
+        messages.success(request, said)
+        return redirect(self.get_success_url() + "#due")
 
     def editor_add(self, request):
         node = ReqNode.objects.filter(

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static picklist_tags %}
+{% load static picklist_tags locreq_tags %}
 {% block page_title %}Set-up · Venue requirements · {% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Set-up</span>{% endblock %}
 {% block tournament_heading %}Venue requirements: set-up{% endblock %}
@@ -27,6 +27,22 @@
 </form>
 {% endif %}
 {% else %}
+
+<section id="due">
+<h3 class="h5 mt-4">Due date</h3>
+<p class="text-muted">The day by which every league's list is due, one for the whole tournament. Each league sees it on its list and marks there when its list is complete. A league can still change its list after this day.</p>
+{% if can_edit %}
+<form method="post" class="panel d-flex flex-wrap gap-2 align-items-end" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="action" value="due">
+  <input type="hidden" name="token" value="{{ root|save_token }}">
+  <div><label class="form-label" for="due-on">Lists are due by</label>
+    <input class="form-control" type="date" id="due-on" name="due_on" value="{% if due_draft is not None %}{{ due_draft }}{% else %}{{ root.due_on|date:"Y-m-d" }}{% endif %}">
+    <div class="form-text">Leave it empty for no due date.</div></div>
+  <button class="btn btn-primary" type="submit">Save</button>
+</form>
+{% elif root.due_on %}<p>Lists are due by {{ root.due_on|date:"j F Y" }}.</p>{% endif %}
+</section>
 
 <section id="editors">
 <h3 class="h5 mt-4">Requirements editors</h3>

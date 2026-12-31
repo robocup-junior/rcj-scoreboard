@@ -19,6 +19,7 @@ urlpatterns = [
     path("<int:pk>/", views.NodeView.as_view(), name="locreq_node"),
     path("<int:pk>/last-year/", views.LastYearView.as_view(), name="locreq_last_year"),
     path("<int:pk>/differences/", views.DifferenceView.as_view(), name="locreq_difference"),
+    path("<int:pk>/complete/", views.CompleteView.as_view(), name="locreq_complete"),
     path("<int:pk>/add/", views.NodeCreateView.as_view(), name="locreq_node_add"),
     path("<int:pk>/edit/", views.NodeUpdateView.as_view(), name="locreq_node_edit"),
     path("<int:pk>/delete/", views.NodeDeleteView.as_view(), name="locreq_node_delete"),

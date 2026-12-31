@@ -208,6 +208,7 @@ LOCKED = frozenset(
         "tournament:locreq_type_add",
         "tournament:locreq_type_edit",
         "tournament:locreq_difference",
+        "tournament:locreq_complete",
         "tournament:locreq_node_add",
         "tournament:locreq_node_edit",
         "tournament:locreq_node_delete",
