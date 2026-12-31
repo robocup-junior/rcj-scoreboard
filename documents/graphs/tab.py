@@ -82,8 +82,9 @@ class ScoringEditorMixin(EditorMixin):
                 for sentence in upgrade.typed_in_links(raw)[1]
             ]
         if league := self.league_of_item(item):
-            found = [*found, *overall.part_problems(graph, overall.parts_of(league))]
-            found += templates.unlinked_problems(graph, league)
+            parts = overall.parts_of(league)
+            found = [*found, *overall.part_problems(graph, parts)]
+            found += templates.unlinked_problems(graph, league, parts)
         else:
             found = [*found, *templates.library_problems(graph)]
         return found

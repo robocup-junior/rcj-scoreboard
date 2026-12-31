@@ -441,7 +441,7 @@ def graph_problems(graph, league, parts) -> tuple[list[Problem], list[Problem]]:
         return [
             Problem("error", "graph-unreadable", f"The scoring graph cannot be read: {error}")
         ], []
-    return found, part_problems(graph, parts) + templates.unlinked_problems(graph, league)
+    return found, part_problems(graph, parts) + templates.unlinked_problems(graph, league, parts)
 
 
 def _question_problems(graph, part) -> list[Problem]:
