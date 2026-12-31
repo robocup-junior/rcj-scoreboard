@@ -5,6 +5,10 @@
 ### Added
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
+### Fixed
+- **Match page** After you save a result for teams whose robots were not cleared at inspection, the message says so in the past tense ("played without a robot cleared to play") and that the result is saved as entered. It used to say the teams "cannot play", as if the match were still to come.
+- **Public pages** An empty calendar on a public tournament, league or team page says "No schedule is published yet." It used to say "Nothing is published yet.", also while standings or the final ranking were public.
+
 ## 2026-12-30
 
 ### Added
