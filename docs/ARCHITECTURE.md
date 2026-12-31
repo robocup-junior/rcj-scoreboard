@@ -54,7 +54,7 @@ that many domains build on sits at the top level.
 | `mail/` | Composed mail: models, recipients, saved texts, views. |
 | `notifications/` | Automatic notices and reminders: rules, planner, outbox, opt-in. |
 | `publish/` | Working and published values, the publish bar and the publish pop-up. |
-| `setup/` | The setup wizard, setup templates, copying and exporting tournaments, the to-do list. A to-do that goes by a number (minutes before, seconds after, a count) declares it as a `TodoKind` with its default (`todo_rules.py`); hosts and site admins change it on the To-do settings page. Never write such a number into the to-do. |
+| `setup/` | The setup wizard, setup templates, copying and exporting tournaments, the to-do list. Every kind of to-do (`TodoItem.step`) declares a `TodoKind` with its area and defaults next to its code (`todo_rules.py`); a test finds a step without one. Hosts and site admins change them on the To-do settings page. Never write a time or a count into a to-do. |
 | `people/` | People and their roles: the one path to give and take roles, volunteer applications, join links, CSV import. |
 | `referees/` | Referee import, the referee calendar, a referee's schedule. |
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |

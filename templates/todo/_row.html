@@ -19,6 +19,7 @@
     {% if item.hint %}<span class="todo-hint">{{ item.hint }}</span>{% endif %}
     {% if item.state == "dismissed" %}<span class="todo-hint">{{ item.state_label }}{% if item.dismissed_by %} by {{ item.dismissed_by }}{% endif %}, {{ item.dismissed_at|date:"D j M H:i T" }}</span>{% endif %}
     {% if row.due_text and item.state == "open" %}<span class="todo-due">{{ row.due_text }}</span>{% endif %}
+    {% if row.settings and item.state == "open" %}<a class="todo-when" href="{% url 'tournament:todo_settings' slug=tournament.slug %}?kind={{ row.settings }}#kind-{{ row.settings }}">When does this appear?</a>{% endif %}
   </div>
   {% if row.can_dismiss %}
     {% if item.state == "open" %}
