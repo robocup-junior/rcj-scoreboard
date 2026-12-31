@@ -126,6 +126,15 @@ class Tournament(models.Model):
         db_default=ApprovalMode.REGULAR,
         help_text="International tournament: the execs, the LOC, Cvent registration and visa letters.",
     )
+    committees_accept = models.BooleanField(
+        "League committees choose their volunteers",
+        default=False,
+        db_default=False,
+        help_text=(
+            "On: the organizers check every application first and send it to a league committee, "
+            "which accepts it or hands it back. Off: the organizers accept volunteers themselves."
+        ),
+    )
     volunteer_applications_close_on = models.DateField(
         "Volunteer applications close on",
         null=True,

@@ -857,6 +857,10 @@ unarchiving restores cleared answers.
 - **After deploying:** the local approver groups are now the LOC, without a host region. Set the
   region of each one on Volunteer applications → Settings. Until then that LOC decides no
   applications and gives no roles.
+- **League committees at standard tournaments:** they stop deciding applications on deploy, and the
+  organizers accept volunteers themselves. An organizer turns the committees' step on under
+  Volunteer applications → Settings, "League committees choose their volunteers". International
+  tournaments always have that step.
 - **What else changes in the data:** held applications wait again, and a bed only one side
   confirmed waits to be confirmed. Each tournament where `0032` changed data gets one audit log
   entry, which counts the held applications and league placements without naming anyone.

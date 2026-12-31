@@ -13,7 +13,7 @@
   <form method="post" action="{% url 'tournament:applications_rules' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <p class="form-text mt-0">{% if international %}The execs decide every application, a league committee those of its own leagues, and the LOC those from its region. One approval is enough, and nothing is decided by a timer.{% else %}The organizers check every application first, and accept it or send it to a league committee, which decides those it was sent. One approval is enough, and nothing is decided by a timer.{% endif %}</p>
+    <p class="form-text mt-0">{% if international %}The execs decide every application, a league committee those of its own leagues, and the LOC those from its region. One approval is enough, and nothing is decided by a timer.{% else %}The organizers decide every application, unless league committees choose their volunteers. One approval is enough, and nothing is decided by a timer.{% endif %}</p>
     {% for field in rules_form.hidden_fields %}{{ field }}{% endfor %}
     {% for field in rules_form.visible_fields %}
       <div class="mb-2">
