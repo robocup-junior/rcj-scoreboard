@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.enquiries import service
-from core.enquiries.models import Enquiry, EnquiryMessage
+from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
 from core.enquiries.overdue import REASON, release_overdue_assignments
 from core.management.commands.generate_regular_notifications import run_timed_work
 from core.models import RoleRequirement
@@ -304,6 +304,43 @@ def facet_a_dismissed_enquiry_comes_back_when_the_asker_writes_again(tournament,
     service.add_inbound(enquiry, from_email=enquiry.from_email, body="Any news?")
 
     assert not _volunteer_items(tournament, host)[_key("enquiries", enquiry)].dismissed
+
+
+def facet_the_mailbox_is_an_item_while_it_fails_lags_or_sets_mail_aside(
+    tournament, host, host_client, settings
+):
+    address = "ask@example.org"
+    settings.ENQUIRY_MAILBOXES = {
+        address: {"host": "imap.example.org", "tournament_ids": [tournament.pk]}
+    }
+    now = timezone.now()
+    mailbox = EnquiryMailbox.objects.create(tournament=tournament, address=address)
+    key = _key("mailbox", mailbox)
+
+    def read(**fields):
+        EnquiryMailbox.objects.filter(pk=mailbox.pk).update(**fields)
+        return _volunteer_items(tournament, host).get(key)
+
+    assert read() is None  # not read yet: nothing to count from
+    assert read(last_checked_at=now - timedelta(minutes=50)) is None
+    late = read(last_checked_at=now - timedelta(hours=2))
+    assert late.title == f"Enquiries sent to {address} may not arrive"
+    assert late.due == now - timedelta(hours=1)
+    assert late.url == _url("mail_enquiries", tournament)
+
+    # Dismissed, it stays away until something new goes wrong: here a failure.
+    _dismiss(host_client, tournament, key)
+    assert _volunteer_items(tournament, host)[key].dismissed
+    failing = read(last_error="The mailbox refused the sign-in.")
+    assert not failing.dismissed
+    assert "The mailbox refused the sign-in." in failing.hint
+
+    aside = read(last_checked_at=now, last_error="", set_aside=2, set_aside_reason="Too large.")
+    assert "2 e-mails were set aside: Too large." in aside.hint
+    assert read(set_aside=0) is None
+    # A mailbox the deployment no longer reads gives no item.
+    settings.ENQUIRY_MAILBOXES = {}
+    assert read(last_checked_at=now - timedelta(days=1)) is None
 
 
 def facet_a_rejection_notice_is_a_to_do_until_it_is_sent(tournament, host, host_client):
@@ -716,7 +753,7 @@ def facet_a_committee_member_dismisses_and_restores_their_own_requirements_item(
 
 
 def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
-    tournament, host, host_client, monkeypatch, client
+    tournament, host, host_client, monkeypatch, client, settings
 ):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
@@ -730,6 +767,7 @@ def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
         facet_a_dismissal_hides_only_that_item_and_only_from_the_viewer,
         facet_enquiries_are_items_for_those_who_answer_them_while_they_wait,
         facet_a_dismissed_enquiry_comes_back_when_the_asker_writes_again,
+        facet_the_mailbox_is_an_item_while_it_fails_lags_or_sets_mail_aside,
         facet_a_rejection_notice_is_a_to_do_until_it_is_sent,
         facet_the_category_filter_keeps_only_that_category,
         facet_the_due_time_is_the_sooner_of_the_days_and_the_date,

@@ -360,6 +360,10 @@ def tournament_todo(
 
         for item in screen_todo.items(ctx):
             shared.setdefault(item.key, item)
+        from core.mail import todo as mail_todo
+
+        for item in mail_todo.items(ctx):
+            shared.setdefault(item.key, item)
     if shared := [item for item in shared.values() if ctx.shows(item)]:
         grouped = {None: sorted(shared, key=lambda item: item.phase), **grouped}
     return grouped

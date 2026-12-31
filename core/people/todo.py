@@ -19,7 +19,12 @@ An item is made only for a viewer who may act on it, by the rules of the page th
   are, each bed it has yet to decide or has confirmed that a role change left in a block none
   of the roles names (``core.people.accommodation.beds_astray``);
 - unmet requirements: for the organizers, and a sport's committee for its sport's roles; one
-  item per person (``core.people.role_shortfalls``, which also draws the "!" after the name).
+  item per person (``core.people.role_shortfalls``, which also draws the "!" after the name);
+- the enquiries mailbox: for those who see the Enquiries page, when the deployment may read
+  the mailbox (``core.enquiries.mailboxes.mailbox_of``) and it failed, has not been read for
+  the set time (``core.setup.todo_rules``) or set e-mails aside;
+- duties: two at the same time, outside a volunteer's hours, and calendar items that start soon
+  short of people (``core.people.duty_todo``).
 
 Each item is due by the tournament's response time for its kind (``core.people.response_times``);
 a held application is due when its hold ends, a bed block has no due time (nothing records
@@ -55,6 +60,7 @@ from django.db.models.functions import Coalesce
 from django.urls import reverse
 
 from core.enquiries import access
+from core.enquiries.mailboxes import mailbox_of
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.models import League
 from core.people import response_times
@@ -73,6 +79,7 @@ from core.people.rejection_notice import open_rejection_notices
 from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo_rules import TodoKind
 from core.web.saved_filters import ONCE_PARAM
 
 _PREFIX = "volunteers:"
@@ -90,6 +97,24 @@ CATEGORIES = (
     ("changes", "Changed applications"),
     ("blocks", "Bed blocks to check"),
     ("requirements", "Unmet role requirements"),
+    ("mailbox", "Enquiries mailbox"),
+    ("overlaps", "Two duties at the same time"),
+    ("hours", "Duties outside their hours"),
+    ("staffing", "Calendar items short of people"),
+)
+
+#: The settings of the enquiries mailbox item (``core.setup.todo_rules``); the duties' are in
+#: ``core.people.duty_todo``.
+MAILBOX = "volunteer_mailbox"
+KINDS = (
+    TodoKind(
+        MAILBOX,
+        "The enquiries mailbox is not read",
+        after_s=3600,
+        lowest=600,
+        highest=24 * 3600,
+        unit="it was last read",
+    ),
 )
 
 
@@ -501,13 +526,62 @@ def _requirements(ctx: TodoContext, viewer: _Viewer):
         )
 
 
+def _mailbox(ctx: TodoContext, viewer: _Viewer):
+    """The tournament's mailbox, when the deployment may read it (``mailbox_of``, as the
+    Enquiries page shows it): it could not be read, it has not been read for the set time, or it
+    set e-mails aside. A mailbox never read since it was chosen gives no item: there is no time
+    to count from, and the page says it has not been read yet."""
+    if Cap.VOLUNTEERS_MANAGE not in ctx.staff.caps() or not ctx.rules.on(MAILBOX):
+        return  # the Enquiries page's gate
+    mailbox = mailbox_of(ctx.tournament)
+    if mailbox is None or mailbox.last_checked_at is None:
+        return
+    read = mailbox.last_checked_at
+    late = ctx.now - read >= ctx.rules.after(MAILBOX)
+    problems, covers = [], []
+    if mailbox.last_error:
+        problems.append(f"The last attempt to read it failed: {mailbox.last_error}")
+        # The same failure again stays dismissed; another one comes back.
+        covers.append(f":error:{sha256(mailbox.last_error.encode()).hexdigest()[:16]}")
+    if late:
+        problems.append(f"It was last read {_day(ctx, read)} {read.astimezone(ctx.tz):%H:%M %Z}.")
+        covers.append(f":late:{read.timestamp():.0f}")
+    if mailbox.set_aside:
+        many = "e-mails were" if mailbox.set_aside != 1 else "e-mail was"
+        problems.append(f"{mailbox.set_aside} {many} set aside: {mailbox.set_aside_reason}")
+        covers.append(f":aside:{mailbox.set_aside}")
+    if not problems:
+        return
+    yield (
+        read,
+        _item(
+            ctx,
+            "mailbox",
+            mailbox.pk,
+            title=f"Enquiries sent to {mailbox.address} may not arrive",
+            hint=" ".join(problems),
+            url=viewer.url("mail_enquiries"),
+            due=read + ctx.rules.after(MAILBOX) if late else read,
+            covers=tuple(covers),
+        ),
+    )
+
+
+def _duties(ctx: TodoContext, viewer: _Viewer):
+    from core.people import duty_todo  # builds on this module
+
+    yield from duty_todo.items(ctx, viewer)
+
+
 #: Where the items come from, each a generator of ``(since, item)``.
 _SOURCES = (
     _applications,
     _enquiries,
+    _mailbox,
     _notices,
     _retractions,
     _changes,
     _blocks,
     _requirements,
+    _duties,
 )
