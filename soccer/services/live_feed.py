@@ -713,17 +713,13 @@ def staged_finals(**where):
     ).order_by("-received_at", "-pk")
 
 
-#: A final waits this long before it is a to-do: the referee's own result often comes seconds
-#: later.
-FINAL_WAIT = datetime.timedelta(minutes=5)
-
-
-def finals_to_decide(tournament, now) -> list[ControllerUpdate]:
-    """The staged finals that need a person, the newest first. Every final is staged, also when
+def finals_to_decide(tournament, now, wait) -> list[ControllerUpdate]:
+    """The staged finals that need a person, the newest first. One counts only after ``wait``: the
+    referee's own result often comes seconds later. Every final is staged, also when
     the referee sent the same score: one that its match already has as its result is left out,
     unless other teams played than planned."""
     waiting = staged_finals(
-        tournament=tournament, match__isnull=False, received_at__lte=now - FINAL_WAIT
+        tournament=tournament, match__isnull=False, received_at__lte=now - wait
     ).select_related(
         "match__stage", "match__home_team", "match__away_team", "home_team", "away_team"
     )

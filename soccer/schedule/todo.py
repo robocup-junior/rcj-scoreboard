@@ -20,12 +20,30 @@ from urllib.parse import urlencode
 from django.urls import reverse
 
 from core.roles import Cap
-from core.setup.todo import NOW_WINDOW, PHASE_STAGES
+from core.setup.todo import PHASE_STAGES
+from core.setup.todo_rules import TodoKind
 from soccer.fixtures.resolve import unfilled_sides
 from soccer.models import Match, Referee
 from soccer.referees.assignments import needs_referee, required_referees
 from soccer.schedule import problems
 from soccer.schedule import warnings as registry
+
+KINDS = (
+    TodoKind(
+        "few_referees",
+        "A match has too few referees",
+        before=240,
+        lowest=15,
+        highest=2880,
+        unit="the match",
+        urgent=True,
+    ),
+    TodoKind(registry.REFEREE_OVERLAP, "A referee has two matches at the same time"),
+    TodoKind("calendar_overlap", "A match overlaps a calendar item of its team or field"),
+    TodoKind(
+        "unfilled_match", "A match waits for a team after its earlier match ended", urgent=True
+    ),
+)
 
 #: A hint names this many matches; the rest are a number.
 NAMED = 3
@@ -47,12 +65,13 @@ class MatchProblems:
     unfilled: list = field(default_factory=list)
 
 
-def load(tournament, matches, *, now, tz) -> MatchProblems:
-    """``matches`` are ``problems.matches_to_play`` with their referees prefetched."""
+def load(tournament, matches, *, now, tz, rules) -> MatchProblems:
+    """``matches`` are ``problems.matches_to_play`` with their referees prefetched; ``rules`` are
+    the tournament's to-do settings."""
     ahead = [m for m in matches if m.scheduled_start and problems.end_of(m) > now]
     overlaps = problems.referee_clashes(ahead)
     referees = {pk for problem in overlaps for pk in problem.referee_ids}
-    short = _short_of_referees(ahead, now, tz)
+    short = _short_of_referees(ahead, now, tz, rules)
     return MatchProblems(
         short_of_referees=short,
         league_pks=list(tournament.leagues.values_list("pk", flat=True)) if short else [],
@@ -68,19 +87,24 @@ def load(tournament, matches, *, now, tz) -> MatchProblems:
     )
 
 
-def _short_of_referees(matches, now, tz) -> list[tuple[Match, int, int]]:
-    """The matches that start later today or within the next hours: before that, referees are
-    still being planned."""
-    today = now.astimezone(tz).date()
-    out = []
+def _short_of_referees(matches, now, tz, rules) -> list[tuple[Match, int, int]]:
+    """The matches of a league's day that lack referees, from the set time before the first of
+    them: before that, referees are still being planned. The whole day at once, so a tournament
+    that assigns referees at the field dismisses it once a day."""
+    days = defaultdict(list)
     for match in matches:
-        start = match.scheduled_start
-        if start < now or not (start <= now + NOW_WINDOW or start.astimezone(tz).date() == today):
+        if match.scheduled_start < now:
             continue
         assigned, required = len(match.match_referees.all()), required_referees(match.stage)
         if needs_referee(match, assigned, required):
-            out.append((match, assigned, required))
-    return out
+            day = match.scheduled_start.astimezone(tz).date()
+            days[match.stage.league, day].append((match, assigned, required))
+    return [
+        row
+        for (league, _day), rows in days.items()
+        if min(m.scheduled_start for m, _, _ in rows) <= now + rules.before("few_referees", league)
+        for row in rows
+    ]
 
 
 def items(league, ctx, found: MatchProblems) -> list:
@@ -160,8 +184,7 @@ def _on(moment: datetime.datetime, tz) -> str:
 
 
 def _referee_items(league, ctx, rows, league_pks) -> list:
-    """One line for each day, so a tournament that assigns referees at the field dismisses it
-    once a day."""
+    """One line for each day."""
     out = []
     today = ctx.now.astimezone(ctx.tz).date()
     others = ",".join(f"l:{pk}" for pk in league_pks if pk != league.pk)
