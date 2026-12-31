@@ -79,11 +79,11 @@ NOW = "due_now"
 KINDS = (
     TodoKind(
         NOW,
-        "A to-do counts as due now",
+        "A to-do moves to Now",
         before=240,
         lowest=15,
         highest=2880,
-        unit="it is due",
+        unit="its due time",
         can_be_off=False,
     ),
 )

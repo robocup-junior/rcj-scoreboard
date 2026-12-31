@@ -118,6 +118,10 @@ class TodoSettingsForm(forms.Form):
         return self.has_error("__all__", "stale")
 
     @property
+    def has_site_kinds(self) -> bool:
+        return any(kind.site for kind in self.kinds)
+
+    @property
     def rows(self) -> list[dict]:
         def bound(prefix, kind):
             name = f"{prefix}_{kind.step}"
