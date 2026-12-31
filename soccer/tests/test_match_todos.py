@@ -14,7 +14,9 @@ from core.models import StageEntry, TeamEvent, TodoDismissal
 from core.setup.todo import TodoContext, Urgency, lapse_solved
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import todo
+from soccer.api import views as api_views
 from soccer.models import ControllerUpdate, Match
+from soccer.services import kept_results, live_events
 from soccer.services.auto_seed import auto_seed_from_source
 from soccer.services.stage_source import changed_qualifiers
 from soccer.tests.factories import (
@@ -24,7 +26,9 @@ from soccer.tests.factories import (
     report_match,
 )
 from soccer.tests.live_controller import mint
+from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, scheduled_match
+from soccer.tests.simulated_phone import SimulatedPhone
 
 pytestmark = pytest.mark.django_db
 MINUTE = dt.timedelta(minutes=1)
@@ -112,6 +116,63 @@ def test_only_solved_problems_lapse(tournament, stage, found, dismiss, host):
     _change(final, home_team=TeamFactory(league=stage.league))
     assert lapse_solved(tournament, timezone.now()) == 1
     assert [row.key for row in TodoDismissal.objects.all()] == [other]
+
+
+def _keep(match, home, away, key="k", token=None):
+    """What the API does with a refused result of a new link, or of ``token``."""
+    token = token or mint_scorer_token(match)[0]
+    sent = api_views._Submission(home, away, 0, key, "", False, False, False, {})
+    assert kept_results.keep(token, sent, "changed")
+    return token
+
+
+def test_a_result_that_the_site_refused(tournament, stage, found, dismiss):
+    first, second = MatchFactory(stage=stage), MatchFactory(stage=stage)
+    step = "kept_result"
+    link = _keep(first, 3, 1)
+    (item,) = found(step)
+    assert item.title == f"A result the referee sent for match {first.code} was not saved"
+    assert "sent 3:1. The match has no result yet" in item.hint
+    assert item.url.endswith("#kept-results")
+    dismiss(item)
+    assert found(step)[0].dismissed
+    # Another saved result, or a newer sent one, is another question.
+    report_match(first, 2, 1)
+    (item,) = found(step)
+    assert not item.dismissed and "The saved result is 2:1" in item.hint
+    dismiss(item)
+    _keep(first, 4, 1, "k2", link)
+    (item,) = found(step)
+    assert not item.dismissed and "sent 4:1." in item.hint
+
+    _keep(second, 1, 0)
+    (item,) = found(step)
+    assert item.title.startswith("2 results that referees of ")
+    assert f"{first.code} (sent 4:1, saved 2:1)" in item.hint
+    _correct(first, 4, 1)
+    _correct(report_match(second, 1, 0), 1, 0)
+    assert found(step) == []
+
+
+def test_a_refused_result_and_live_events_ask_once(tournament, stage, found, dismiss, host):
+    match = report_match(MatchFactory(stage=stage), 2, 1)
+    phone = SimulatedPhone(match.code)
+    sent = [phone.start(), *(phone.goal() for _ in range(3))]
+    batch, _ = live_events.parse_batch(phone.batch(*sent))
+    live_events.store_events(match, batch, live_events.check_events(batch, match), timezone.now())
+    live_events.apply_clock(match, batch, timezone.now())
+    assert len(found("live_mismatch")) == 1  # 3:0
+    link = _keep(match, 3, 0)
+    assert found("live_mismatch") == []
+    dismiss(found("kept_result")[0])
+    assert found("live_mismatch") == []  # the same score: the same question
+    _keep(match, 4, 0, "k2", link)
+    assert found("live_mismatch") == []  # one question at a time
+    dismiss(found("kept_result")[0])
+    assert len(found("live_mismatch")) == 1  # a third score
+    row = match.kept_results.get(state="waiting")
+    kept_results.decide(match, row.pk, use=False, version=match.version, actor=host)
+    assert found("kept_result") == []
 
 
 def test_a_referee_in_two_matches_at_once(tournament, stage, league, found, dismiss):

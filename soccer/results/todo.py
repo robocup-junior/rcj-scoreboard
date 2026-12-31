@@ -1,6 +1,6 @@
-"""The to-dos about results: one that the live events disagree with, a goal that came late from a
-replaced phone, two goals within seconds, a final score that waits for an organizer, and a
-corrected one that changes who goes on.
+"""The to-dos about results: one that the referee sent and the site refused, one that the live
+events disagree with, a goal that came late from a replaced phone, two goals within seconds, a
+final score that waits for an organizer, and a corrected one that changes who goes on.
 
 ``soccer.todo`` calls this where a league's stage items are built.
 """
@@ -130,6 +130,85 @@ def _goal(event):
 
 def _seconds(gap):
     return f"{gap.total_seconds():.1f} seconds"
+
+
+def kept_result_key(kept) -> str:
+    """With the saved result: a dismissed one comes back when that changes. A newer result of the
+    same link has a key of its own."""
+    match = kept.match
+    return (
+        f"league:{match.stage.league_id}:kept_result:{kept.pk}:"
+        f"{match.status}:{match.home_goals}-{match.away_goals}"
+    )
+
+
+def kept_result_items(league, ctx, kept_results) -> list:
+    """ "The referee's result of match 12 was not saved", one line for the league.
+    ``kept_results`` are ``soccer.services.kept_results.waiting``."""
+    mine = [kept for kept in kept_results if kept.match.stage.league_id == league.pk]
+    if not mine:
+        return []
+    first = mine[0].match
+    by_match: dict = {}
+    for kept in mine:
+        by_match.setdefault(kept.match.code, []).append(kept)
+    if len(by_match) == 1:
+        title = f"A result the referee sent for match {first.code} was not saved"
+        hint = f"The referee sent {_sent(mine)}. {_saved(first)} Decide on the match page."
+    else:
+        title = f"{len(by_match)} results that referees of {league.abbrev} sent were not saved"
+        named = [
+            f"{code} (sent {_sent(rows)}, {_saved_score(rows[0].match)})"
+            for code, rows in list(by_match.items())[:3]
+        ]
+        more = len(by_match) - len(named)
+        hint = (
+            f"{', '.join(named)}{f' and {more} more' if more else ''}. "
+            f"Decide on each match page, {first.code} first."
+        )
+    return [
+        ctx.item(
+            key=f"league:{league.pk}:kept_results",
+            covers=tuple(kept_result_key(kept) for kept in mine),
+            league=league,
+            stage=first.stage if len(by_match) == 1 else None,
+            phase=PHASE_STAGES,
+            step="kept_result",
+            title=title,
+            hint=hint,
+            url=reverse(
+                "soccer:match_edit",
+                kwargs={"slug": ctx.tournament.slug, "number": first.number},
+            )
+            + "#kept-results",
+            cap=Cap.RESULTS_CORRECT,
+            required=True,
+            during_event=True,
+            due=ctx.now,
+            done=False,
+        )
+    ]
+
+
+def _sent(rows) -> str:
+    """ "3:1", or "3:1 and 2:1" when two links of the match sent different ones."""
+    return " and ".join(dict.fromkeys(kept.score for kept in rows))
+
+
+def _saved(match) -> str:
+    if match.status == Match.Status.COMPLETED:
+        return f"The saved result is {match.home_goals}:{match.away_goals}."
+    if match.status == Match.Status.SCHEDULED:
+        return "The match has no result yet."
+    return f"The match is {match.get_status_display().lower()}."
+
+
+def _saved_score(match) -> str:
+    if match.status == Match.Status.COMPLETED:
+        return f"saved {match.home_goals}:{match.away_goals}"
+    if match.status == Match.Status.SCHEDULED:
+        return "no result yet"
+    return str(match.get_status_display()).lower()
 
 
 def controller_final_items(league, ctx, finals) -> list:
