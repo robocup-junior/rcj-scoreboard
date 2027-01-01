@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ election.title }} · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page=election.title %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · {% if election.kind == "motion" %}motion{% else %}election{% endif %}</div>
+    <h1>{{ election.title }}</h1>
+    <div class="meta-row">
+      <span class="pill {% if election.is_open %}ok{% elif election.is_closed %}mute{% else %}accent{% endif %}">{{ election.get_state_display }}</span>
+      <span class="pill {% if election.is_secret %}ok{% else %}accent{% endif %}">{{ election.get_ballot_display }}</span>
+      <span>{{ voters }} vote{{ voters|pluralize }}</span>
+      {% if election.is_open and election.is_secret %}<span>{{ ballots_so_far }} ballot{{ ballots_so_far|pluralize }} in the box</span>{% endif %}
+      {% if election.is_open and not election.is_secret %}<span>{{ cast_so_far }} cast</span>{% endif %}
+      {% if election.opened_at %}<span>Opened {{ election.opened_at|date:"j F Y, H:i" }} UTC</span>{% endif %}
+      {% if election.closed_at %}<span>Closed {{ election.closed_at|date:"j F Y, H:i" }} UTC</span>{% endif %}
+    </div>
+    <div class="sub">
+      {{ who_votes }}
+      {% if election.state == "announced" %}The list of voters is fixed when voting opens.{% endif %}
+      {% if election.kind != "motion" %}The term is {{ election.term_years }} year{{ election.term_years|pluralize }} from the day the election closes.{% endif %}
+      {% if together %}
+        Called together with {% for other in together %}<a href="{% url 'regional:election' region.slug other.pk %}">{{ other.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+      {% endif %}
+    </div>
+  </div>
+  <div class="main-head-actions">
+    {% if standing.manager and election.state == "announced" %}
+      <form method="post" action="{% url 'regional:election_open' region.slug election.pk %}" data-confirm="{{ opening }}" data-confirm-label="Open voting">
+        {% csrf_token %}<input type="hidden" name="token" value="{{ token }}">
+        <button type="submit" class="btn btn-primary">Open voting…</button>
+      </form>
+    {% elif standing.manager and election.is_open %}
+      <form method="post" action="{% url 'regional:election_close' region.slug election.pk %}" data-confirm="Close “{{ election.title }}” and count? No {% if election.is_secret %}ballot{% else %}vote{% endif %} is taken after this{% if election.is_secret %}, and the ballots are published for everyone to count again{% endif %}." data-confirm-label="Close and count" data-confirm-danger>
+        {% csrf_token %}<input type="hidden" name="token" value="{{ token }}">
+        <button type="submit" class="btn btn-outline-danger">Close and count…</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="page">
+{% include "regional/_region_unofficial.html" %}
+{% if election.is_closed %}
+  {% include "regional/_election_result.html" %}
+{% endif %}
+
+{% if election.kind == "motion" %}
+  {% if election.bylaws %}
+    <div class="alert alert-danger" role="note">
+      <strong>The Federation's requirements still apply.</strong>
+      Bylaws that go against the Regional Committee Procedures can cost the region its accreditation.
+      This site does not check the text of the bylaws against them.
+      <a href="https://www.robocup.org/organization/regional_committees" rel="noopener">Read the requirements on robocup.org</a>
+      before you vote.
+    </div>
+  {% endif %}
+  {% if election.bylaws %}{% include "regional/bylaws_motion.html" with version=election.bylaws %}{% endif %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">The motion</div>
+      {% if election.bylaws %}<a href="{% url 'regional:bylaws' region.slug %}">The bylaws</a>{% endif %}
+    </div>
+    <div class="panel-body">
+      <p>
+        {% if election.bylaws %}The board decides whether version {{ election.bylaws.number }} of the bylaws comes into force.{% endif %}
+        The motion needs {{ majority }} of the Yes and No {% if election.is_secret %}ballots{% else %}votes{% endif %}.
+      </p>
+      <div class="bylaws-text" style="white-space:pre-wrap">{{ election.text }}</div>
+    </div>
+  </div>
+{% else %}
+  {% if stand_form %}{% include "regional/_election_stand.html" %}{% endif %}
+  {% include "regional/_election_candidates.html" %}
+{% endif %}
+
+{% if election.is_secret %}
+  {% include "regional/_election_your_vote.html" %}
+  {% if standing.participant %}{% include "regional/_election_roll.html" %}{% endif %}
+{% elif election.state != "announced" %}
+  {% include "regional/_election_open_vote.html" %}
+{% endif %}
+</div>
+
+{% if election.is_secret %}
+  {{ page_data|json_script:"election-data" }}
+  <script src="{% static 'vendor/noble/noble-ristretto.min.js' %}" defer></script>
+  <script src="{% static 'js/regional_ballot.js' %}" defer></script>
+  <script src="{% static 'js/regional_election.js' %}" defer></script>
+{% endif %}
+{% endblock %}

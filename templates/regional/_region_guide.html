@@ -1,0 +1,46 @@
+{# The steps to the application as the person sees them, and the reviewer's note of a declined region. Expects ``region`` and ``guide`` (regional.founding.guide). #}
+{% if region.state == "declined" %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Declined by a site admin</div></div>
+    <div class="panel-body">
+      <p>{{ region.review_note|linebreaksbr }}</p>
+      <p class="mb-0 muted">Change what the note asks for; a site admin can then check the region again.</p>
+    </div>
+  </div>
+{% endif %}
+<div class="panel" id="steps">
+  <div class="panel-head">
+    <div class="panel-title">Steps to the application</div>
+    {% if guide.sees_all %}<span class="muted">{{ guide.done }} of {{ guide.total }} done</span>{% else %}<span class="muted">The founders see all eight steps.</span>{% endif %}
+  </div>
+  {% if guide.steps %}
+    <table class="table table-sm table-borderless" aria-label="Steps to the application">
+      <thead><tr><th scope="col"><span class="visually-hidden">Number</span></th><th scope="col">Step</th><th scope="col">Who</th><th scope="col">State</th></tr></thead>
+      <tbody>
+        {% for step in guide.steps %}
+          <tr{% if step.now %} class="table-active"{% endif %} data-step="{{ step.number }}">
+            <td class="mono">{{ step.number }}</td>
+            <td>
+              {% if step.now %}<strong>{{ step.label }}</strong>{% else %}{{ step.label }}{% endif %}
+              {% if step.note %}<div class="small muted">{{ step.note }}</div>{% endif %}
+              {% if step.number == 3 and standing.manager %}
+                <div class="mt-1 d-flex gap-2">
+                  <a class="btn btn-sm btn-primary" href="{% url 'regional:institution_add' region.slug %}">Register an institution</a>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ request.build_absolute_uri }}">Copy the link</button>
+                </div>
+              {% elif step.number == 4 and standing.mentor %}
+                <div class="mt-1 d-flex gap-2"><a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:team_add' region.slug %}">Register another team</a></div>
+              {% elif step.number == 5 and standing.manager and region.may_hold_elections %}
+                <div class="mt-1 d-flex gap-2"><a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:election_new' region.slug %}">Call a vote</a></div>
+              {% endif %}
+            </td>
+            <td>{{ step.who }}</td>
+            <td><span class="pill {% if step.tone == 'off' %}mute{% else %}{{ step.tone }}{% endif %}">{{ step.state }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="panel-empty">None of the steps waits for you.</div>
+  {% endif %}
+</div>

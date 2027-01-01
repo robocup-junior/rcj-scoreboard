@@ -1,0 +1,24 @@
+{# Stand-in teams. Expects ``teams`` (each with ``may_confirm``, ``vote_bar`` and ``unclaimed``) and ``region``; ``insider`` adds the mentor's address. #}
+<table class="table table-sm table-borderless" aria-label="Teams">
+  <thead><tr><th scope="col">Team</th><th scope="col">League</th><th scope="col">Institution</th>{% if insider %}<th scope="col">Mentor</th>{% endif %}<th scope="col">State</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+  <tbody>
+    {% for team in teams %}
+      <tr>
+        <td class="fw-semibold">{{ team.name }}</td>
+        <td>{{ team.league_name }}</td>
+        <td><a href="{% url 'regional:institution' region.slug team.institution.pk %}">{{ team.institution.name }}</a>{% if team.unclaimed %} <span class="pill">Not claimed</span>{% endif %}</td>
+        {% if insider %}<td>{{ team.mentor.email }}</td>{% endif %}
+        <td>
+          {% if not team.vote_bar %}<span class="pill ok">Confirmed</span>
+          {% elif team.unclaimed or not team.confirmed_at %}<span class="pill warn">Waiting for its institution</span><br><small>{{ team.vote_bar }}</small>
+          {% else %}<span class="pill warn">Waiting for a site admin</span><br><small>{{ team.vote_bar }}</small>{% endif %}
+        </td>
+        <td class="text-end">
+          {% if not team.confirmed_at %}{% if team.may_confirm %}
+            <form method="post" action="{% url 'regional:team_confirm' region.slug team.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Confirm</button></form>
+          {% endif %}{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>

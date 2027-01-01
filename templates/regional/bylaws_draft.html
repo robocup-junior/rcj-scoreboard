@@ -1,0 +1,60 @@
+{# The region's draft on the bylaws page; expects ``draft`` and ``draft_changes``. #}
+{% load regional_rules %}
+<div class="panel d-print-none">
+  <div class="panel-head">
+    <div class="panel-title">Draft of version {{ draft.number }}</div>
+    <span class="pill accent">Draft</span>
+  </div>
+  <div class="panel-body">
+    <p>By {{ draft.proposer_name }}, {{ draft.created_at|date:"j F Y" }}. It is not in force, and it has not been proposed to the board yet.</p>
+    {% if draft_changes %}
+      <p class="mb-1">Changes:</p>
+      <ul>{% for line in draft_changes %}<li>{{ line }}</li>{% endfor %}</ul>
+    {% else %}
+      <p>It changes nothing yet.</p>
+    {% endif %}
+    {% rule_changes draft as changed_rules %}
+    {% if changed_rules %}
+      <p class="mb-1">Election rules as the draft has them:</p>
+      <ul>{% for change in changed_rules %}<li>{{ change.rule.title }}: <a href="{% url 'regional:rule_graph' region.slug change.rule.key %}?version={{ draft.number }}">open the graph</a> · <a href="{% url 'regional:rule_edit' region.slug change.rule.key %}?next={% url 'regional:bylaws' region.slug %}">change it</a></li>{% endfor %}</ul>
+    {% endif %}
+    {% if draft.changed %}{% include "regional/bylaws_warning.html" with changed=draft.changed %}{% endif %}
+    {% if draft.changed_rules %}{% include "regional/_rules_warning.html" with failed=draft.changed_rules %}{% endif %}
+    {% if draft.feedback_sent_on %}
+      <p><span class="pill">Sent for feedback</span> {{ draft.feedback_sent_on|date:"j F Y" }}</p>
+      <p>
+        This site sends nothing. Print the draft or save it as a PDF, and send it from your own
+        e-mail program to office@robocup.org. When the Federation has answered, change the draft
+        or call the motion.
+      </p>
+    {% endif %}
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-outline-secondary" href="?draft=1">Print the draft</a>
+      {% if draft.feedback_sent_on %}
+        <button type="button" class="btn btn-outline-secondary" data-copy-text="Dear RoboCup Federation,
+
+our Board is preparing version {{ draft.number }} of the bylaws of {{ region.name }}. The draft is attached as a PDF. Please tell us whether it meets the Regional Committee Procedures before the Board votes on it.
+
+Kind regards">Copy the e-mail text</button>
+      {% endif %}
+      <a class="btn btn-outline-secondary" href="{% url 'regional:bylaws_propose' region.slug %}">Change the draft</a>
+      {% if not draft.feedback_sent_on %}
+        <form method="post" action="{% url 'regional:bylaws_draft_sent' region.slug %}"
+              data-confirm="Mark the draft of version {{ draft.number }} as sent for feedback? This site sends nothing. Print the draft or save it as a PDF, and send it from your own e-mail program to office@robocup.org. Mark it here when you have sent it." data-confirm-label="Mark as sent for feedback">
+          {% csrf_token %}<input type="hidden" name="token" value="{{ draft.token }}">
+          <button type="submit" class="btn btn-outline-secondary">Mark as sent for feedback…</button>
+        </form>
+      {% endif %}
+      <form method="post" action="{% url 'regional:bylaws_draft_call' region.slug %}"
+            data-confirm="Call the motion on version {{ draft.number }} now?{% if not draft.feedback_sent_on %} The Federation has not seen this draft.{% endif %} Bylaws that go against its requirements can cost the region its accreditation." data-confirm-label="Call the motion">
+        {% csrf_token %}<input type="hidden" name="token" value="{{ draft.token }}">
+        <button type="submit" class="btn btn-primary">Propose and call the motion…</button>
+      </form>
+      <form method="post" action="{% url 'regional:bylaws_draft_discard' region.slug %}"
+            data-confirm="Discard the draft of version {{ draft.number }}? This cannot be undone." data-confirm-label="Discard the draft" data-confirm-danger>
+        {% csrf_token %}<input type="hidden" name="token" value="{{ draft.token }}">
+        <button type="submit" class="btn btn-outline-danger">Discard the draft</button>
+      </form>
+    </div>
+  </div>
+</div>

@@ -11,7 +11,7 @@ from itertools import islice, product
 from core.rule_graph import catalogue, model
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.check import Problem, analyse, errors
-from core.rule_graph.evaluate import NodeError, evaluate, evaluate_scores
+from core.rule_graph.evaluate import NodeError, evaluate, evaluate_answer, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from core.rule_graph.units import parse_decimal, whole
 
@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 #: How every dry-run problem starts; scoring strips it, as its own refusal already says so.
 CANNOT_SCORE = "The rules cannot be scored: "
+CANNOT_ANSWER = "The rule cannot be worked out: "
 MAX_ROWS = 12
 _FALLBACK_MAX = 3
 
@@ -154,11 +155,36 @@ def _scoring_problems(graph) -> dict:
     return found
 
 
+def election_runs(graph) -> list[dict]:
+    """A person every fact is true of, with two terms and a break of two years; and one with none."""
+    everything = {"seat_terms": 2, "seat_years": {"years": 2, "ever": True}}
+    return [{n["id"]: everything.get(n["type"], True) for n in _inputs(graph)}, {}]
+
+
+def _election_problems(graph) -> dict:
+    found: dict = {}
+    for run in election_runs(graph):
+        try:
+            evaluate_answer(graph, run, strict=True)
+        except NodeError as error:
+            found.setdefault(error.node_id, f"{CANNOT_ANSWER}{error}")
+        except Exception as error:  # a garbled graph must come back as a problem, whatever broke
+            logger.exception("Dry run of an election rule failed")
+            found.setdefault(None, f"{CANNOT_ANSWER}{type(error).__name__}: {error}")
+    return found
+
+
 def problems(graph) -> list[Problem]:
     try:
-        scoring = model.read(graph).get("league") in model.SCORING_SCOPES
+        league = model.read(graph).get("league")
     except model.GraphFormatError as error:
         return [Problem("error", "dry-run", str(error))]
+    scoring = league in model.SCORING_SCOPES
+    if league in model.ELECTION_SCOPES:
+        return [
+            Problem("error", "dry-run", message, [] if node_id is None else [node_id])
+            for node_id, message in _election_problems(graph).items()
+        ]
     found: dict = {}
     for run in [] if scoring else sample_runs(graph):
         try:

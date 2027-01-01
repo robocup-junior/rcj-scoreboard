@@ -253,3 +253,28 @@ def _note(breakdown: list[dict], node: dict, out: dict) -> None:
             "value": to_json(value),
         }
     )
+
+
+def evaluate_answer(graph: dict, facts: dict, *, strict: bool = False) -> tuple[bool, dict]:
+    """The answer of an election rule for one person, and what every node gave.
+
+    ``facts`` is ``{input node id: value}``. Returns ``(yes or no, {node id: {port: value}})``; a
+    graph without a final node answers no. Raises ``NodeError`` like ``evaluate``.
+    """
+    graph = model.read(graph)
+    nodes, links = graph["nodes"], graph["links"]
+    wired = _wiring(links)
+    outputs: dict = {}
+    answer = False
+    for node in _order(nodes, links):
+        node_id = node["id"]
+        spec = catalogue.NODE_TYPES.get(node.get("type"))
+        if spec is None:
+            outputs[node_id] = {}
+            continue
+        ins = _inputs(node, spec, wired, outputs)
+        out = _guarded(node, spec, partial(apply_node, node, ins, facts.get(node_id), strict))
+        outputs[node_id] = out
+        if spec.kind == "final":
+            answer = out.get("answer") is True
+    return answer, outputs

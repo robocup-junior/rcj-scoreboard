@@ -1,0 +1,7 @@
+{# The line every public page of a region carries until the Federation has accredited it. Expects ``region``. #}
+{% if not region.is_official %}
+  <div class="alert alert-warning" role="note" data-unofficial>
+    <strong>Not yet an official RoboCup region.</strong>
+    {{ region.name }} is preparing its application to the RoboCup Federation.
+  </div>
+{% endif %}

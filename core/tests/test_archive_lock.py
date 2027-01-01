@@ -527,6 +527,7 @@ R_PRIVACY = (
 )
 R_DJANGO_ADMIN = "Django admin: deliberately not locked (open product decision in #213)"
 R_DEBUG_MEDIA = "DEBUG-only file serving; reads only"
+R_REGIONAL = "regions and their elections hold no tournament rows"
 
 ROOT = {
     "healthz": R_NONE,
@@ -634,6 +635,8 @@ def _root_rule(route) -> str | None:
         return R_DJANGO_ADMIN
     if route.pattern.startswith("^media/"):
         return R_DEBUG_MEDIA
+    if route.pattern.startswith("regions/"):
+        return R_REGIONAL
     return ROOT.get(route.name)
 
 

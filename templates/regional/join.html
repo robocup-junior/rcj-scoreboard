@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Ask to join the founders · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Ask to join the founders" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Ask to join the founders of {{ region.name }}</h1>
+    <div class="sub">Founders run the region until its board is elected: they register institutions, upload letters and call the elections. Tell the founders who you are; one of them accepts you.</div>
+  </div>
+</div>
+
+{% if standing.participant %}{% url 'regional:region' region.slug as cancel_url %}{% else %}{% url 'regional:index' as cancel_url %}{% endif %}
+{% include "regional/_founding_form.html" with submit_label="Ask to join" %}
+{% endblock %}

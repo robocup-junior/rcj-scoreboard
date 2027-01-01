@@ -176,6 +176,34 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Filters:* the applications list can be filtered by region and by age group. It shows the
     region and never the age; organizers and the sport committees, who open this list, see the
     age on the person's page.
+- **The regions profile** ([#856](https://github.com/robocup-junior/rcj-scoreboard/pull/856)):
+  one row per account (`regional.Profile`) with affiliation, a short bio, a contact line and an
+  optional picture, beside the account's own first and last name. Decided 2026-12-29 by
+  dbscoach: one profile per account, not one per region. A candidate adds a statement per
+  election, and an endorsement stores who endorsed whom.
+  - *When it is written:* when the person saves the profile page, starts a region, asks to join
+    one, or adds an institution or a team there.
+  - *Who sees it:* name, affiliation, bio and picture are shown to the people of a region the
+    person has a part in. Signed-out visitors see them only for somebody who holds a board seat
+    or stands in an election. The contact line is shown outside the region only when the person
+    ticked "show my contact publicly" for that region. An endorsement is public with the
+    endorser's name, and the page says so before the person endorses.
+  - *Pictures:* JPEG, PNG or WebP up to 5 MB, served only through the scoreboard's own gate,
+    never as a public file. Replacing or removing a picture deletes the old file.
+  - *How long:* until the account is deleted. On the profile page the person can empty the bio
+    and the contact line and remove the picture; the affiliation is required. See Open for what
+    is not decided.
+- **Invitations in a region** ([#856](https://github.com/robocup-junior/rcj-scoreboard/pull/856)):
+  an invitation to a board seat or to act for an institution stores the invited e-mail address
+  (`regional.Invitation`), whether or not it has an account, with who sent it and when.
+  - *When it is written:* when a founder, a chair, an institution admin or the mentor who typed
+    a new institution sends one. Each person can send five a day.
+  - *Who sees it:* the sender, the founders and board of the region, and for an institution
+    its admins. No page says whether the address has an account, and the page the mailed link
+    opens shows the invitation only to somebody who holds that link.
+  - *How long:* the link works for 14 days or until the invitation is taken back; the row is
+    kept, and an expired one is deleted when the same address is invited again. Automatic
+    deletion is not built.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 
@@ -507,6 +535,9 @@ deletions on the server cannot change a copy a host has downloaded.
   address in the mail rows sent to it (confirmation, reminders, change notices); the rows
   stay without an address. Both only with the site switch on (see Decided,
   2026-12-17).
+- **The regions profile** (#856). Not decided: whether a person can delete the whole profile on
+  the page, how long a candidate's statement and an endorsement stay after a vote has closed,
+  and whether the profile's fields are masked in the audit log like the volunteer profile's.
 - **Self-service team accounts.** "Anyone may start a team" does not exist yet; to be designed
   later.
 - **Audit log and deleted people.** Should entries of deleted volunteers or accounts be

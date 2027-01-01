@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Manage your key · {{ election.title }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a><span class="sep">/</span><a href="{% url 'regional:election' region.slug election.pk %}">{{ election.title }}</a><span class="sep">/</span><span class="cur">Your key</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · {{ election.title }}</div>
+    <h1>Manage your key</h1>
+    <div class="sub">
+      Your vote in this election is cast with a key that was made in your browser and is used for
+      this election only. The site knows the public half, which is on the roll. The secret half
+      stays with you: in this browser, in a file you keep, or as a copy locked with a passphrase.
+      Whoever holds the secret half can cast the vote and can later show which ballot was theirs.
+    </div>
+  </div>
+  <div class="main-head-actions">
+    <a class="btn btn-outline-secondary" href="{% url 'regional:election' region.slug election.pk %}">Back to the election</a>
+  </div>
+</div>
+
+<div class="page">
+{% for vote in page_data.votes %}
+  <div class="panel" data-key="{{ vote.slot }}">
+    <div class="panel-head"><div class="panel-title">{{ vote.name }}</div></div>
+    <div class="panel-body">
+      <dl class="kv">
+        <dt>Key on the roll</dt><dd data-field="roll">Checking…</dd>
+        <dt>In this browser</dt><dd data-field="browser">Checking…</dd>
+        {% if not election.is_closed %}<dt>Online copy</dt><dd data-field="copy">Checking…</dd>{% endif %}
+      </dl>
+      <p class="mb-0" data-key-message role="status"></p>
+    </div>
+
+    <div class="panel-body">
+      <div class="fw-semibold">Key file</div>
+      <p>
+        A file with the key lets you vote from another browser and find your ballot after the
+        count. Keep it where only you can read it, and delete it when you no longer need it.
+      </p>
+      <div class="d-flex gap-2 flex-wrap align-items-center">
+        <button type="button" class="btn btn-outline-secondary" data-act="download" disabled>Download key file</button>
+        <label class="visually-hidden" for="key-file-{{ vote.slot }}">Key file to load</label>
+        <input type="file" class="form-control" style="max-width:320px" id="key-file-{{ vote.slot }}" accept="application/json,.json" data-key-file>
+        <button type="button" class="btn btn-outline-secondary" data-act="load">Load key from file</button>
+      </div>
+    </div>
+
+    {% if not election.is_closed %}
+      <div class="panel-body">
+        <div class="fw-semibold">Online copy</div>
+        <p>
+          The copy is locked in this browser with your passphrase before it is sent. The site
+          cannot open it, and neither can you without the passphrase. It is deleted when the
+          election closes.
+        </p>
+        <div class="mb-3" style="max-width:320px">
+          <label class="form-label" for="key-pass-{{ vote.slot }}">Passphrase</label>
+          <input type="password" class="form-control" id="key-pass-{{ vote.slot }}" autocomplete="off" data-passphrase>
+          <div class="form-text">At least 10 characters. Nobody can recover it for you.</div>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+          <button type="button" class="btn btn-outline-secondary" data-act="save-copy" disabled>Save online copy</button>
+          <button type="button" class="btn btn-outline-secondary" data-act="fetch-copy" disabled>Fetch online copy</button>
+          <button type="button" class="btn btn-outline-danger" data-act="delete-copy" disabled>Delete online copy…</button>
+        </div>
+      </div>
+    {% endif %}
+
+    <div class="panel-body">
+      <div class="fw-semibold">Remove or replace</div>
+      <p>
+        Remove the key from a browser you share. {% if not election.is_closed %}If the key is lost, it can be replaced with
+        a new one. The roll then shows that this vote was given a second key, and if ballots came in
+        while the first key still counted, the result only stands with a lead that one more ballot
+        could not have changed.{% endif %}
+      </p>
+      <div class="d-flex gap-2 flex-wrap">
+        <button type="button" class="btn btn-outline-danger" data-act="forget" disabled>Remove from this browser…</button>
+        {% if not election.is_closed %}<button type="button" class="btn btn-outline-danger" data-act="replace" disabled>Replace my key…</button>{% endif %}
+      </div>
+    </div>
+  </div>
+{% endfor %}
+<noscript><div class="panel"><div class="panel-body">Managing a key needs JavaScript: the key never leaves your browser unlocked.</div></div></noscript>
+</div>
+
+{{ page_data|json_script:"election-data" }}
+<script src="{% static 'vendor/noble/noble-ristretto.min.js' %}" defer></script>
+<script src="{% static 'js/regional_ballot.js' %}" defer></script>
+<script src="{% static 'js/regional_election.js' %}" defer></script>
+{% endblock %}

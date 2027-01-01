@@ -1,0 +1,14 @@
+{# A founder-path form: token, errors, every field, the submit row. Expects ``form``, ``submit_label`` and ``cancel_url``. #}
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
+    {% csrf_token %}{{ form.token }}
+    {% include "_error_summary.html" %}
+    {% for field in form %}{% if field.name != "token" %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endif %}{% endfor %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+      <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>

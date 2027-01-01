@@ -24,6 +24,36 @@ previously used in `templates/base.html`.
 - `sortablejs/LICENSE`
   <https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/LICENSE>
 
+## noble-curves 1.9.7 and noble-hashes 1.8.0 (MIT)
+
+The ristretto255 group and SHA-512 for the ballot signature of regional elections
+(`static/js/regional_ballot.js`). Unlike the files above this one is built here: the packages
+ship as ES modules, so `noble/entry.js` names the three things the page needs and esbuild
+bundles them into one script that sets the global `nobleRistretto`.
+
+- `noble/noble-ristretto.min.js`
+  built from <https://www.npmjs.com/package/@noble/curves/v/1.9.7> and
+  <https://www.npmjs.com/package/@noble/hashes/v/1.8.0> with esbuild 0.28.2
+  `sha384-PFrai3oeQaHtU9hO/z7iVikADOQSiT6jEGBSBnxyJxh6HxfEICL1KdsM/KqNZbjo`
+- `noble/entry.js` (the bundle's entry point)
+- `noble/LICENSE-curves`, `noble/LICENSE-hashes`
+
+To rebuild, in an empty folder holding a copy of `entry.js`:
+
+```sh
+npm install @noble/curves@1.9.7 @noble/hashes@1.8.0 esbuild@0.28.2
+npx esbuild entry.js --bundle --minify --format=iife --global-name=nobleRistretto \
+  --target=es2020 --legal-comments=inline --outfile=noble-ristretto.min.js
+```
+
+After a rebuild, check that the browser's signatures and the server's still agree, both ways:
+
+```sh
+node scripts/regional_ballot_vectors.mjs make > regional/tests/fixtures/ballot_vectors.json
+uv run pytest regional/tests/test_lsag.py
+uv run python scripts/regional_ballot_sign.py | node scripts/regional_ballot_vectors.mjs check
+```
+
 ## Upgrading
 
 Download the new pinned version from jsDelivr (same paths as above with

@@ -1,0 +1,15 @@
+{% extends "accounts/_auth_page.html" %}
+{# One page for every invitation link that opens nothing: unknown, accepted, taken back or older than ``days`` days. #}
+
+{% block title %}This invitation does not work any more · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">This invitation does not work any more</span>{% endblock %}
+{% block auth_heading %}This invitation does not work any more{% endblock %}
+{% block auth_sub %}
+  The invitation was accepted already, was taken back, or is older than {{ days }} days. If you
+  accepted it, you find the region after signing in. Otherwise ask the person who invited you
+  to send a new one.
+{% endblock %}
+
+{% block auth_body %}
+<a class="btn btn-primary w-100" href="{% url 'regional:index' %}">Regions</a>
+{% endblock %}

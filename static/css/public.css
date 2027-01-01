@@ -10,6 +10,7 @@
 .sport-onstage { background: var(--sport-onstage); }
 
 .home-page { display: flex; flex-direction: column; gap: 26px; }
+.home-ways { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .home-section-title {
   font-size: 13px;
   font-weight: 600;

@@ -12,6 +12,8 @@ from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from interviews.score_views import _ScoreMixin
+from regional.views.base import OpenRegionMixin, RegionMixin
+from regional.views.elections import ElectionPageMixin
 from soccer.views.match_edit import MatchEditAccessMixin
 
 
@@ -42,6 +44,9 @@ GATES = (
     RolesPageGate,
     CventCasesGate,
     BedConfirmersGate,
+    ElectionPageMixin,
+    RegionMixin,
+    OpenRegionMixin,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -550,6 +555,73 @@ EXPECTED_GATES = {
         "core:organizer_request_review",
         "core:sport_order",
         "core:whats_new",
+        "regional:start",
+        "regional:profile",
+        "regional:profile_picture",
+        "regional:add",  # the view then answers 403 to anybody but a site admin
+    },
+    # A region's pages by the circle they ask for (regional/access.py). "public" opens to
+    # everybody from the day the region is started; a declined region has no public page.
+    "RegionMixin(public)": {
+        "regional:region",
+        "regional:committee",
+        "regional:bylaws",
+        "regional:rules",
+        "regional:rule_graph",
+        "regional:member_picture",
+    },
+    # A vote's own page: the public rule signed out; signed in, every region not declined,
+    # because anybody with an account may endorse a candidate. The view then shows people
+    # outside the region closed votes and elections of people only.
+    "ElectionPageMixin": {"regional:election"},
+    "RegionMixin(participant)": {
+        "regional:contact_public",
+        "regional:institution_scan",
+        "regional:election_stand",
+        "regional:election_vote",
+        "regional:election_key",
+        "regional:election_key_register",
+        "regional:election_key_copy",
+    },
+    "RegionMixin(insider)": {
+        "regional:application",
+        "regional:bylaws_propose",
+        "regional:bylaws_draft_sent",
+        "regional:bylaws_draft_call",
+        "regional:bylaws_draft_discard",
+        "regional:rule_edit",
+        "regional:log",
+    },
+    "RegionMixin(manager)": {
+        "regional:edit",
+        "regional:founder_accept",
+        "regional:institution_scan_upload",
+        "regional:seat_add",
+        "regional:seat_end",
+        "regional:election_new",
+        "regional:election_open",
+        "regional:election_close",
+    },
+    "RegionMixin(admin)": {"regional:review", "regional:institution_confirm"},
+    # Any signed-in account may ask to join a region or register an institution or a team.
+    "OpenRegionMixin": {
+        "regional:join",
+        "regional:institution_add",
+        "regional:team_add",
+        "regional:election_endorse",
+        # An institution's page: the view shows each person the parts that concern them, and
+        # anybody signed in may ask to act for the institution.
+        "regional:institution",
+        "regional:institution_ask",
+        # Each checks in the view who may: an admin of the institution (a site admin while it
+        # has none, or to remove one), the sender of an invitation or a manager of the region.
+        "regional:institution_request",
+        "regional:institution_admin_remove",
+        "regional:institution_invite",
+        "regional:invitation_take_back",
+        # The view asks regional.log who may read it: the institution's admins and the
+        # region's insiders.
+        "regional:institution_log",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",
@@ -719,6 +791,17 @@ EXPECTED_GATES = {
         "healthz",
         "metrics",  # active Django staff or a dedicated Prometheus token
         "referee_app_link",
+        "regional:index",  # lists accredited regions; those being founded only when signed in
+        # Addressed by the election's public id and answered without looking at who asks: a
+        # ballot is admitted by its signature.
+        "regional:ballot_roll",
+        "regional:ballot_cast",
+        "regional:ballot_list",
+        "regional:institution_letter",  # an admin of the institution, checked in the view
+        "regional:team_confirm",  # an admin of the team's institution or a site admin, in the view
+        # The token in the mailed link is the credential; only the account of the invited
+        # address accepts, by a POST.
+        "regional:invitation",
         # The public map builders: no sign-in, nothing stored (the POSTs answer for the map they are given).
         "rescue_public:home",
         "rescue_public:line",
@@ -775,6 +858,8 @@ def _gate(callback):
         parts.append(caps)
         if sport := getattr(view, "capability_sport", None):
             parts.append(f"sport={sport}")
+    if gate is RegionMixin:
+        parts.append(view.need)
     parts += _overrides(view)
     return f"{gate.__name__}({'; '.join(parts)})" if parts else gate.__name__
 

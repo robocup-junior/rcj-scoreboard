@@ -43,6 +43,7 @@
   var KEPT = "The final score node cannot be removed";
   var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them, or press C on a node (or the toolbar's Connect). " +
     "Click selects (Shift-click adds), double-click or Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects several.";
+  if (RG.readOnly) HINT = "Wheel zooms, drag on empty space pans. A box can be moved to read the graph; nothing is saved.";
   var types = (RG.palette && RG.palette.types) || {};
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
   var nodeEls = {};
@@ -585,8 +586,10 @@
     if (ev.button !== 0 || ev.isPrimary === false || ev.target.closest(".rg-fold")) return;
     var port = ev.target.closest(".rg-port");
     var node = ev.target.closest(".rg-node");
-    if (port) drag = { kind: "wire", src: portInfo(port), x: ev.clientX, y: ev.clientY, active: false };
-    else if (node && ev.pointerType !== "touch") { // a one-finger drag on a node scrolls the page instead
+    if (port) {
+      if (RG.readOnly) return; // nothing is wired on a page that only shows the graph
+      drag = { kind: "wire", src: portInfo(port), x: ev.clientX, y: ev.clientY, active: false };
+    } else if (node && ev.pointerType !== "touch") { // a one-finger drag on a node scrolls the page instead
       var found = findNode(RG.state.graph, node.dataset.rgId);
       if (!found || !found.pos) return;
       // A selected node takes the whole selection with it; an unselected one moves alone.
@@ -844,6 +847,7 @@
   }
 
   function remove(targets) {
+    if (RG.readOnly) return; // a page that only shows the graph removes nothing
     var graph = RG.state.graph;
     var nodes = {};
     var links = {};

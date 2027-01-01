@@ -560,3 +560,48 @@ def _weighted(settings, ins, run_value):
 @register("result")
 def _result(settings, ins, run_value):
     return {"score": _scalar_in(ins, "score")}
+
+
+# Election rules ---------------------------------------------------------------------------------
+# The run value of a fact is what the app that knows the people worked out; junk reads as no or 0.
+
+
+def _fact_yes(port):
+    return lambda settings, ins, run_value: {port: run_value is True}
+
+
+for _type, _port in (
+    ("seat_now", "holds"),
+    ("region_part", "has"),
+    ("team_mentor", "is"),
+    ("institution_admin", "acts"),
+):
+    NODE_FUNCS[_type] = _fact_yes(_port)
+
+
+@register("seat_terms")
+def _seat_terms(settings, ins, run_value):
+    return {"terms": Fraction(max(to_int(run_value), 0))}
+
+
+@register("seat_years")
+def _seat_years(settings, ins, run_value):
+    """``years``: whole years since the last term ended (0 for none, and while one runs)."""
+    value = _dict(run_value)
+    return {
+        "years": Fraction(max(to_int(value.get("years")), 0)),
+        "ever": value.get("ever") is True,
+    }
+
+
+@register("slot_position")
+def _slot_position(settings, ins, run_value):
+    """Always no: the scoreboard cannot read the slot manager (``catalogue.SLOT_MANAGER_NOTE``)."""
+    return {"holds": False}
+
+
+def _answer(settings, ins, run_value):
+    return {"answer": _first(ins, "answer", False) is True}
+
+
+NODE_FUNCS["may_stand"] = NODE_FUNCS["has_vote"] = _answer

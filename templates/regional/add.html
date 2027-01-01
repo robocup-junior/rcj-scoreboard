@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{# Adding a region that already has a committee, for site admins (regional.views.existing). Expects ``form``. #}
+
+{% block title %}Add a region · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><span class="cur">Add a region</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">regions</div>
+    <h1>Add a region that already has a committee</h1>
+    <div class="sub">For a regional committee that exists and wants to hold its elections here. No founders, no letters of intent, no check.</div>
+  </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "_error_summary.html" %}
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Add the region</button>
+      <a href="{% url 'regional:index' %}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+    <p class="small mt-2">Taking over a committee's whole board, terms and bylaws from a file needs changes to the scoreboard for each region. A committee asks the site admins for it.</p>
+  </form>
+</div>
+{% endblock %}

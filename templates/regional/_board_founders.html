@@ -1,0 +1,18 @@
+{# The founders as the preliminary board; expects ``founders`` (Members with ``user``); ``show_contact`` shows every contact line, ``with_email`` adds the account's email. #}
+<table class="table table-sm table-borderless" aria-label="Preliminary board">
+  <thead><tr><th scope="col">Role</th><th scope="col">Name</th><th scope="col">Affiliation</th>{% if with_email %}<th scope="col">Email</th>{% endif %}</tr></thead>
+  <tbody>
+    {% for member in founders %}
+      <tr>
+        <td>Founder</td>
+        <td>
+          <div class="fw-semibold">{{ member.name }}</div>
+          {% if member.bio and not with_email %}<div class="small">{{ member.bio|linebreaksbr }}</div>{% endif %}
+          {% if member.contact and not with_email %}{% if member.contact_public or show_contact %}<div class="small">Contact: {{ member.contact }}</div>{% endif %}{% endif %}
+        </td>
+        <td>{{ member.affiliation }}</td>
+        {% if with_email %}<td>{{ member.user.email }}</td>{% endif %}
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>

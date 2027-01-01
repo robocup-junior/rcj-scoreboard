@@ -7,7 +7,8 @@ stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything 
 
 The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
 tournament (accounts, region-admin grants, organizer requests, short links, the site settings,
-backup runs) or that its organizers must not see (unconfirmed applications). Their entries carry
+backup runs, the regions of the ``regional`` app with their people, institutions and votes) or
+that its organizers must not see (unconfirmed applications). Their entries carry
 ``"scope": "site"`` instead of a tournament, never appear on a tournament's Activity page, and are
 read with ``site_entries()``. Any other entry without a tournament is still refused.
 
@@ -72,11 +73,30 @@ SITE_MODELS = frozenset(
         "core.SiteSettings",
         "core.BackupRun",
         "core.UnconfirmedApplication",
+        # The regions (dbscoach, 29 December 2026: everything is in the log except secret
+        # ballots). ``regional.Ballot`` and ``regional.KeyCopy`` are not here and never logged.
+        "regional.Profile",
+        "regional.Region",
+        "regional.Member",
+        "regional.Seat",
+        "regional.Institution",
+        "regional.InstitutionAdmin",
+        "regional.StandInTeam",
+        "regional.Invitation",
+        "regional.BylawsVersion",
+        "regional.Election",
+        "regional.Option",
+        "regional.Endorsement",
+        "regional.Voter",
+        "regional.RollEntry",
+        "regional.OpenVote",
     }
 )
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()
+#: What a site model adds to each of its entries (``audit_register_site(extra_data=...)``).
+_SITE_EXTRA: dict[type[Model], Callable[[Model], dict]] = {}
 #: Tournament-scoped models that may also hold rows without a tournament (``unscoped_rows``): the
 #: site's own rows that tournaments copy (mail templates, check-in points, document types, rule
 #: sets and others) and the contact page's questions to the site admins. Those rows write no
@@ -119,9 +139,10 @@ def site_entries():
 
 def scope_data(obj) -> dict:
     """``{"tournament_id": ...}`` for a tournament-scoped object, ``{"scope": "site"}`` for a
-    site one. Raises ``AuditScopeError`` for anything else."""
+    site one, with what its ``extra_data`` adds. Raises ``AuditScopeError`` for anything else."""
     if type(obj) in _SITE:
-        return {"scope": SITE_SCOPE}
+        extra = _SITE_EXTRA.get(type(obj))
+        return {**(extra(obj) if extra else {}), "scope": SITE_SCOPE}
     return {"tournament_id": tournament_id_for(obj)}
 
 
@@ -194,6 +215,7 @@ def _forget_action(sender, instance, **kwargs):
 
 def _get_site_additional_data(self) -> dict:
     return {
+        **scope_data(self),
         **(_MARKERS.get() or {}),
         "scope": SITE_SCOPE,
         "unchanged": record_state(self),  # as in ``_get_additional_data``
@@ -345,8 +367,17 @@ def _mask_label(sender, instance, **kwargs) -> None:
     ).update(object_repr=REDACTED)
 
 
-def audit_register_site(model: type[Model], **auditlog_kwargs) -> None:
-    """Audit ``model`` with no tournament. Only for ``SITE_MODELS``."""
+def audit_register_site(
+    model: type[Model],
+    *,
+    extra_data: Callable[[Model], dict] | None = None,
+    **auditlog_kwargs,
+) -> None:
+    """Audit ``model`` with no tournament. Only for ``SITE_MODELS``.
+
+    ``extra_data``: what every entry of a row carries besides its scope, read from the row when
+    the entry is written (the region a row of the ``regional`` app belongs to), so a page can
+    list the entries of one such owner. It may not set a key the audit layer writes itself."""
     if model._meta.label not in SITE_MODELS:
         raise ImproperlyConfigured(
             f"{model._meta.label} is not a site model; scope it to its tournament instead"
@@ -354,6 +385,8 @@ def audit_register_site(model: type[Model], **auditlog_kwargs) -> None:
     if model in _SCOPES or model in _SITE or hasattr(model, "get_additional_data"):
         raise ImproperlyConfigured(f"{model.__name__} is already audit-scoped")
     _SITE.add(model)
+    if extra_data is not None:
+        _SITE_EXTRA[model] = extra_data
     model.get_additional_data = _get_site_additional_data
     auditlog.register(model, **auditlog_kwargs)
     _log_exact_links(model)

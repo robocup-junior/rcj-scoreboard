@@ -1,0 +1,10 @@
+{# The state of one institution's letter of intent. Expects ``institution`` and ``region``. #}
+{% if institution.letter_signed_at %}
+  <span class="pill ok">Signed</span>
+  <span class="muted">{{ institution.letter_signed_name }}, {{ institution.letter_signed_at|date:"j M Y H:i" }} UTC</span>
+{% elif not institution.letter_scan %}
+  <span class="pill warn">Missing</span>
+{% endif %}
+{% if institution.letter_scan %}
+  <a href="{% url 'regional:institution_scan' region.slug institution.pk %}">Open the scan</a>
+{% endif %}

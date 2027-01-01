@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Edit · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Edit" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Edit the region</h1>
+    <div class="sub">What the region is{% if not region.added_with_committee %} and the five answers the reviewers and the Federation read{% endif %}.</div>
+  </div>
+</div>
+
+<div class="page">
+  <div class="screen-form screen-form--preview">
+    <form method="post" id="region-form" novalidate>
+      {% csrf_token %}{{ form.token }}
+      {% include "_error_summary.html" %}
+      <div class="settings-cards">
+        {% for section in form.sections %}
+          <div class="panel" id="{{ section.id }}">
+            <div class="panel-head"><h2 class="panel-title">{{ section.title }}</h2></div>
+            <div class="panel-body">
+              {% if section.text %}<p class="muted">{{ section.text }}</p>{% endif %}
+              {% for field in section.fields %}
+                {% include "tournament/_form_field.html" with field=field %}
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </form>
+    <aside class="screen-form-aside">
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">On this page</h2></div>
+        <div class="panel-body">
+          <nav aria-label="Parts of the form">
+            {% for section in form.sections %}
+              <div><a href="#{{ section.id }}">{{ section.title }}</a></div>
+            {% endfor %}
+          </nav>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block page_actions %}{% url 'regional:region' region.slug as cancel_url %}{% include "_page_actions.html" with back_url=cancel_url primary_label="Save" form_id="region-form" %}{% endblock %}

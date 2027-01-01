@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Add a board member by hand · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a><span class="sep">/</span><a href="{% url 'regional:committee' region.slug %}">Board</a><span class="sep">/</span><span class="cur">Add a member by hand</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · board</div>
+    <h1>Add a board member by hand</h1>
+    <div class="sub">For Major members, and for the board of a region that was added with its committee. The person gets an invitation by e-mail and is on the board when they have accepted. Under the bylaws in force a league representative serves {{ rep_term_years }} year{{ rep_term_years|pluralize }}.</div>
+  </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "_error_summary.html" %}
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Invite to the board</button>
+      <a href="{% url 'regional:committee' region.slug %}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+  {% if invitations %}
+  <div class="panel mt-3">
+    <div class="panel-head"><div class="panel-title">Open invitations</div></div>
+    <table class="table table-sm table-borderless" aria-label="Open invitations">
+      <thead><tr><th scope="col">Address</th><th scope="col">Invited on</th><th scope="col">Seat</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+        {% for invitation in invitations %}
+          <tr>
+            <td>{{ invitation.email }}</td>
+            <td>{{ invitation.created_at|date:"j F Y" }}</td>
+            <td>{{ invitation.seat_title }}</td>
+            <td class="text-end"><form method="post" action="{% url 'regional:invitation_take_back' region.slug invitation.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Take back</button></form></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

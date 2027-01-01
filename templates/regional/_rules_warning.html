@@ -1,0 +1,19 @@
+{# The red warning about election rules that do not meet what the Federation requires; expects ``failed`` (regional.rules.federation.Requirement, not empty); ``for_voters`` words it for the people who vote on the rules. #}
+<div class="alert alert-danger" role="alert" data-changed-rules>
+  <strong>
+    {% if for_voters %}
+      These election rules go against what the Federation requires.
+    {% else %}
+      The election rules go against what the Federation requires.
+    {% endif %}
+  </strong>
+  <ul class="mb-2">
+    {% for requirement in failed %}
+      <li data-requirement="{{ requirement.key }}">{{ requirement.rule_title }}: the Federation requires that {{ requirement.stands_for }} The rule would have to {{ requirement.must }}</li>
+    {% endfor %}
+  </ul>
+  <p class="mb-0">
+    Rules that go against the procedures can cost the region its accreditation.
+    {% if not for_voters %}The board sees this warning on the motion.{% endif %}
+  </p>
+</div>

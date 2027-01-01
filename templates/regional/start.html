@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block title %}Start a region · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><span class="cur">Start a region</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">regions</div>
+    <h1>Start a region</h1>
+  </div>
+</div>
+
+<div class="page">
+  <div class="screen-form screen-form--preview">
+    <form method="post" id="region-form" novalidate>
+      {% csrf_token %}
+      {% include "_error_summary.html" %}
+      <div class="settings-cards">
+        <div class="panel">
+          <div class="panel-head"><h2 class="panel-title">Before you start</h2></div>
+          <div class="panel-body">
+            <p>A regional committee organises RoboCup in its region. Its board is elected by the region's teams and is accredited by the RoboCup Federation.</p>
+            <p>Starting a region here does not make it official. You collect here what the Federation asks for, and this site puts the application together. The Federation decides.</p>
+            <p class="mb-0"><a href="https://www.robocup.org/organization/regional_committees" rel="noopener">What the Federation asks for: Regional Committee Procedures and Accreditation Guidelines, on robocup.org</a></p>
+          </div>
+        </div>
+
+        {% if similar %}
+          <div class="panel">
+            <div class="panel-head"><div class="panel-title">Already being founded</div></div>
+            <div class="panel-body">
+              <p>These regions have the same name or cover one of your countries. One region per area is easier to get accredited than two.</p>
+              <ul>
+                {% for other in similar %}
+                  <li>{{ other.name }} ({{ other.country_names|join:", " }}) · <a href="{% url 'regional:join' other.slug %}">Ask to join them</a></li>
+                {% endfor %}
+              </ul>
+              {% include "tournament/_form_field.html" with field=form.separate %}
+            </div>
+          </div>
+        {% endif %}
+
+        {% for section in form.sections %}
+          <div class="panel" id="{{ section.id }}">
+            <div class="panel-head"><h2 class="panel-title">{{ section.title }}</h2></div>
+            <div class="panel-body">
+              {% if section.id == "you" and form.person_line %}<p>{{ form.person_line }} <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:profile' %}">Change your profile</a></p>{% endif %}
+              {% if section.text %}<p class="muted">{{ section.text }}</p>{% endif %}
+              {% for field in section.fields %}
+                {% include "tournament/_form_field.html" with field=field %}
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </form>
+    <aside class="screen-form-aside">
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">On this page</h2></div>
+        <div class="panel-body">
+          <nav aria-label="Parts of the form">
+            {% for section in form.sections %}
+              <div><a href="#{{ section.id }}">{{ section.title }}</a></div>
+            {% endfor %}
+          </nav>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">Steps to the application</h2></div>
+        <table class="table table-sm table-borderless" aria-label="Steps to the application">
+          <thead><tr><th scope="col"><span class="visually-hidden">Number</span></th><th scope="col">Step</th><th scope="col">Who</th></tr></thead>
+          <tbody>
+            {% for step in steps %}
+              <tr{% if step.now %} class="table-active"{% endif %}>
+                <td>{{ step.number }}</td>
+                <td>{{ step.label }}</td>
+                <td>{{ step.who }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <div class="panel-body small muted">An institution admin is somebody who acts for a school, university or club on this site.</div>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block page_actions %}{% url 'regional:index' as cancel_url %}{% include "_page_actions.html" with back_url=cancel_url primary_label="Start the region" form_id="region-form" %}{% endblock %}

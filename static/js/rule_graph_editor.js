@@ -15,6 +15,9 @@
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
 //   RuleGraph.findNode(graph, id)  the node with that id, or null;  RuleGraph.plural(n, word)  "3 nodes";  RuleGraph.DRAG_AFTER
 //   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
+//   RuleGraph.readOnly         true on a page that only shows a graph (form[data-rg-readonly]): nodes can be
+//                              selected, moved and folded and the view zoomed, nothing else changes the graph,
+//                              no pop-up opens and nothing is posted
 // DOM it finds: #rule-editor-form[data-rg-editor], #rg-graph, #rg-data, [data-rg-problems],
 // #rg-problem-count, [data-rg-changes], and canvas elements #rg-node-<id> / #rg-link-<id>.
 (function () {
@@ -51,6 +54,7 @@
       typeLines: data.typeLines || {},
     },
     palette: data.palette || { groups: [], types: {}, linkTypes: {} },
+    readOnly: form.hasAttribute("data-rg-readonly"),
     DRAG_AFTER: 4, // px a pointer moves before a press becomes a drag
     findNode: function (graph, id) {
       for (var i = 0; i < graph.nodes.length; i += 1) if (graph.nodes[i].id === id) return graph.nodes[i];
@@ -95,7 +99,24 @@
     field.value = JSON.stringify(RG.state.graph);
   }
 
+  // On a page that only shows the graph a change keeps what is view state alone: where each node is and
+  // whether its ports are folded. Added, removed and rewired items are dropped.
+  function viewOnly(mutator) {
+    var copy = JSON.parse(JSON.stringify(RG.state.graph));
+    var result = mutator(copy);
+    if (result && typeof result === "object") copy = result;
+    RG.state.graph.nodes.forEach(function (node) {
+      var moved = RG.findNode(copy, node.id);
+      if (!moved) return;
+      if (moved.pos) node.pos = moved.pos;
+      if (moved.open) node.open = true;
+      else delete node.open;
+    });
+    emit("change", RG.state.graph);
+  }
+
   RG.update = function (mutator) {
+    if (RG.readOnly) return viewOnly(mutator);
     var result = mutator(RG.state.graph);
     if (result && typeof result === "object") RG.state.graph = result;
     remember(RG.state.graph);
@@ -107,6 +128,7 @@
   };
 
   RG.post = function (action, values) {
+    if (RG.readOnly) return Promise.reject(new Error("This page shows the graph. It cannot be changed here."));
     var body = new URLSearchParams();
     body.set("action", action);
     body.set("graph", field.value);
@@ -256,6 +278,7 @@
 
   RG.open = function (kind, id, field, mode) {
     RG.select(kind, id);
+    if (RG.readOnly) return;
     emit("open", { kind: kind, id: id, field: field || "", mode: mode || "" });
   };
 

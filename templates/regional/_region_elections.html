@@ -1,0 +1,34 @@
+{# The votes panel of a region: every vote for its people, the closed ones for the public. Votes that were called together stand under one heading. Expects ``region``, ``standing``, ``elections`` (newest first, so the votes of one announcement follow each other). #}
+<div class="panel" id="votes">
+  <div class="panel-head">
+    <div class="panel-title">{% if standing.participant %}Votes{% else %}Closed votes{% endif %}</div>
+    {% if standing.manager and region.may_hold_elections %}<a href="{% url 'regional:election_new' region.slug %}">Call votes</a>{% endif %}
+  </div>
+  {% if elections %}
+    {% regroup elections by announcement as announcements %}
+    <table class="table table-sm table-borderless" aria-label="{% if standing.participant %}Votes{% else %}Closed votes{% endif %}">
+      <tbody>
+        {% for announced in announcements %}
+          <tr>
+            <th scope="colgroup" colspan="3" class="muted fw-normal small">
+              Announced on {{ announced.list.0.created_at|date:"j F Y" }}{% if announced.list|length > 1 %} · {{ announced.list|length }} votes called together{% endif %}
+            </th>
+          </tr>
+          {% for election in announced.list %}
+            <tr>
+              <td><a href="{% url 'regional:election' region.slug election.pk %}">{{ election.title }}</a></td>
+              <td>{{ election.get_ballot_display }}</td>
+              <td><span class="pill {% if election.is_open %}ok{% elif election.is_closed %}mute{% else %}accent{% endif %}">{{ election.get_state_display }}</span></td>
+            </tr>
+          {% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+  {% elif not standing.participant %}
+    <div class="panel-empty">No vote has closed yet.</div>
+  {% elif region.may_hold_elections %}
+    <div class="panel-empty">No vote has been called yet.</div>
+  {% else %}
+    <div class="panel-empty">A region that was declined holds no elections.</div>
+  {% endif %}
+</div>

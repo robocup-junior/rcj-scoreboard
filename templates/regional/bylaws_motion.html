@@ -1,0 +1,38 @@
+{# On the page of a motion that adopts bylaws: what the board votes on; expects ``version``. #}
+{% load regional_rules %}
+{% if version.changed %}{% include "regional/bylaws_warning.html" with changed=version.changed for_voters=True %}{% endif %}
+{% if version.changed_rules %}{% include "regional/_rules_warning.html" with failed=version.changed_rules for_voters=True %}{% endif %}
+{% rule_changes version as changed_rules %}
+{% if changed_rules %}
+<div class="panel" data-rule-changes>
+  <div class="panel-head">
+    <div class="panel-title">Election rules changed</div>
+    <span class="muted">{{ changed_rules|length }} rule{{ changed_rules|length|pluralize }}</span>
+  </div>
+  <table class="table table-sm table-borderless" aria-label="Election rules changed">
+    <thead><tr><th scope="col">Rule</th><th scope="col">Now</th><th scope="col">With version {{ version.number }}</th><th scope="col"></th></tr></thead>
+    <tbody>
+      {% for change in changed_rules %}
+        <tr data-rule="{{ change.rule.key }}">
+          <td>{{ change.rule.title }}</td>
+          <td>{{ change.was }}</td>
+          <td>{{ change.now }}</td>
+          <td class="text-nowrap"><a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:rule_graph' version.region.slug change.rule.key %}?version={{ version.number }}">Open the graph</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">The proposed text</div>
+    <span class="muted">Version {{ version.number }}{% if version.custom_text %} · written by hand{% else %} · generated from the settings{% endif %}</span>
+  </div>
+  <div class="panel-body">
+    <details {% if version.custom_text %}open{% endif %}>
+      <summary class="mb-2">Read the whole text you vote on</summary>
+      {% include "regional/_bylaws_text.html" with text=version.proposed_text %}
+    </details>
+  </div>
+</div>

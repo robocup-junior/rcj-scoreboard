@@ -11,6 +11,17 @@ VERSION = 4
 #: The ``league`` of a scoring graph (one per league); judging graphs use their league.
 SCORING_SCOPES = ("ranking",)
 
+#: An election rule: who may stand, and who has a vote. Its inputs are facts about one person in
+#: one election and its single final node gives a yes or a no.
+STAND, VOTE = "election-stand", "election-vote"
+ELECTION_SCOPES = (STAND, VOTE)
+#: Per scope that is not a judging league: the type and the name of its one final node.
+FINALS = {
+    **dict.fromkeys(SCORING_SCOPES, ("result", "Score")),
+    STAND: ("may_stand", "May stand"),
+    VOTE: ("has_vote", "Has a vote"),
+}
+
 
 #: Per graph scope (``graph["league"]``): ``{binds name: node type}``, the judge-screen fields a node can
 #: be filled from. The sport that has a judge screen registers its own at start-up (``rescue.apps``).
@@ -22,7 +33,7 @@ class GraphFormatError(ValueError):
 
 
 def empty_graph(league: str, name: str) -> dict:
-    final = "result" if league in SCORING_SCOPES else "final"
+    final, label = FINALS.get(league, ("final", "Final score"))
     return {
         "format": FORMAT,
         "version": VERSION,
@@ -32,7 +43,7 @@ def empty_graph(league: str, name: str) -> dict:
             {
                 "id": "final",
                 "type": final,
-                "label": "Score" if final == "result" else "Final score",
+                "label": label,
                 "settings": {},
                 "pos": {"x": 700, "y": 200},
             }

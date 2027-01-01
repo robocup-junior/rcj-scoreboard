@@ -1,0 +1,9 @@
+{# What a region is and the founders' five answers. Expects ``region`` and ``answers`` (question, text pairs). #}
+<dl class="kv">
+  <dt>Countries</dt><dd>{{ region.country_names|join:", " }}</dd>
+  <dt>Leagues</dt><dd>{{ region.league_names|join:", " }}</dd>
+  {% if region.website %}<dt>Website</dt><dd><a href="{{ region.website }}" rel="noopener">{{ region.website }}</a></dd>{% endif %}
+  {% for question, text in answers %}
+    <dt>{{ question }}</dt><dd>{% if text %}{{ text|linebreaksbr }}{% else %}<span class="muted">Not answered</span>{% endif %}</dd>
+  {% endfor %}
+</dl>

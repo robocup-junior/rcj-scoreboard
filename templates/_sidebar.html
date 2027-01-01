@@ -1,5 +1,5 @@
 {# Context comes from core.web.context_processors.nav; `tournament` from the scoped view. #}
-{% load i18n wizard_extras %}
+{% load i18n wizard_extras regional_nav %}
 {% with view_name=request.resolver_match.view_name %}
 <div class="side-section">{% translate "Workspace" %}</div>
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
@@ -21,6 +21,7 @@
   <a class="side-item{% if view_name == 'core:question_list' or view_name == 'core:question_detail' %} active{% endif %}" href="{% url 'core:question_list' %}">
     <span class="icon">?</span><span>Questions{% with waiting=nav_question_count %}{% if waiting %} ({{ waiting }}){% endif %}{% endwith %}</span>
   </a>
+  <a class="side-item{% if view_name == 'regional:index' %} active{% endif %}" href="{% url 'regional:index' %}"><span class="icon">◎</span><span>Regions</span></a>
 {% endif %}
 
 {% if tournament %}
@@ -269,6 +270,19 @@
     <a class="side-item nested{% if view_name == 'core:catigoal_import' %} active{% endif %}" href="{% url 'core:catigoal_import' %}">
       <span class="icon">⇩</span><span>Import from CatiGoal</span>
     </a>
+  {% endif %}
+{% endif %}
+{% if not tournament %}
+  {% your_regions request.user as regions %}
+  {% if regions %}
+    <div class="side-sep"></div>
+    <div class="side-section">Your regions</div>
+    {% for region in regions %}
+      <a class="side-item nested{% if request.resolver_match.namespace == 'regional' and request.resolver_match.kwargs.slug == region.slug %} active{% endif %}" href="{% url 'regional:region' region.slug %}">
+        <span>{{ region.name }}</span>{% include "regional/_founding_state.html" %}
+      </a>
+    {% endfor %}
+    <a class="side-item nested{% if view_name == 'regional:index' %} active{% endif %}" href="{% url 'regional:index' %}"><span>All regions</span></a>
   {% endif %}
 {% endif %}
 {% if not tournament and request.user.is_superuser %}

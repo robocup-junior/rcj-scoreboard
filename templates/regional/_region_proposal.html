@@ -1,0 +1,8 @@
+{# The founders' answers. Expects ``region``, ``standing``, ``answers``. #}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">The proposal</div>
+    {% if standing.manager %}<a href="{% url 'regional:edit' region.slug %}">Edit</a>{% endif %}
+  </div>
+  <div class="panel-body">{% include "regional/_founding_answers.html" %}</div>
+</div>

@@ -23,7 +23,7 @@ from array import array
 from collections import Counter, defaultdict
 from pathlib import Path
 
-APPS = ["core", "soccer", "rescue", "documents", "inspection", "interviews"]
+APPS = ["core", "soccer", "rescue", "documents", "inspection", "interviews", "regional"]
 OUT = Path("test-results/cost")
 
 

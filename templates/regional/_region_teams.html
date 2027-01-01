@@ -1,0 +1,19 @@
+{# The team panels: teams waiting for the viewer to confirm, then the teams. Expects ``region``, ``standing``, ``teams``, ``to_confirm``; ``insider`` shows all of them. #}
+{% if to_confirm %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Teams waiting for you to confirm</div></div>
+    {% include "regional/_founding_teams.html" with teams=to_confirm %}
+  </div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">{% if insider %}Teams{% else %}Your teams{% endif %} <span class="muted">· {{ teams|length }}</span></div>
+    <a href="{% url 'regional:team_add' region.slug %}">Register a team</a>
+  </div>
+  {% if teams %}
+    {% include "regional/_founding_teams.html" %}
+  {% else %}
+    <div class="panel-empty">{% if insider %}No team is registered yet. The region needs one confirmed team.{% else %}You have not registered a team.{% endif %}</div>
+  {% endif %}
+</div>

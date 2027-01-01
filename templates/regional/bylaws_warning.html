@@ -1,0 +1,18 @@
+{# The red warning about required clauses that a hand-written text changes; expects ``changed`` (clauses, not empty); ``for_voters`` words it for the people who vote on the text. #}
+<div class="alert alert-danger" role="alert" data-changed-clauses>
+  <strong>
+    {% if for_voters %}
+      This text changes {% if changed|length == 1 %}a clause{% else %}clauses{% endif %} that the Federation requires.
+    {% else %}
+      You changed {% if changed|length == 1 %}a clause{% else %}clauses{% endif %} that the Federation requires.
+    {% endif %}
+  </strong>
+  <ul class="mb-2">
+    {% for clause in changed %}<li>{{ clause.place }}: {{ clause.stands_for }}</li>{% endfor %}
+  </ul>
+  <p class="mb-0">
+    The text written by hand leaves {% if changed|length == 1 %}this clause{% else %}these clauses{% endif %} out or words {% if changed|length == 1 %}it{% else %}them{% endif %} differently from the generated text.
+    Bylaws that go against the procedures can cost the region its accreditation.
+    {% if not for_voters %}The board sees this warning on the motion.{% endif %}
+  </p>
+</div>

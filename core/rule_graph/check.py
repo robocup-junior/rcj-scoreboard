@@ -17,6 +17,11 @@ from core.rule_graph.catalogue import (
     FIELD_KINDS,
     LINK_TYPES,
     NODE_TYPES,
+    SEAT_BRANCHES,
+    SEAT_ROLES,
+    SLOT_MANAGER_NOTE,
+    SLOT_POSITIONS,
+    VOTE_UNITS,
     ports_of,
     weighted_entries,
 )
@@ -129,6 +134,7 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
         return [Problem("error", "format", str(exc))], {}
     out: list[Problem] = []
     scoring = graph.get("league") in model.SCORING_SCOPES
+    election = graph.get("league") in model.ELECTION_SCOPES
 
     def problem(level, code, message, nodes=(), links=(), field=""):
         out.append(Problem(level, code, message, list(nodes), list(links), field))
@@ -157,12 +163,14 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
                 f"{_name(n)} cannot be used in this kind of graph; take it out.",
                 [i],
             )
-    final_name = "Score" if scoring else "Final score"
+    final_name = model.FINALS.get(league, ("final", "Final score"))[1]
+    final_name = f"“{final_name}” box" if election else final_name
     if len(finals) != 1:
         problem(
             "error",
             "final-count",
-            f"There are {len(finals)} {final_name}s; there must be exactly one."
+            f"There are {len(finals)} {final_name}{'es' if election else 's'}; "
+            "there must be exactly one."
             if finals
             else f"There is no {final_name}; add exactly one.",
             finals,
@@ -286,13 +294,14 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
                     "note",
                     "unused-input",
                     f"{_name(n)} is not used: nothing wired from it reaches the result."
-                    if scoring
+                    if scoring or election
                     else f"{_name(n)} is on the judge screen but nothing scores it.",
                     [node_id],
                 )
             else:
                 problem(
-                    "note" if scoring else "error",  # a part added later arrives unwired
+                    # A part added later arrives unwired; a box beside an election rule is idle.
+                    "note" if scoring or election else "error",
                     "dangling",
                     f"{_name(n)} does not lead to the {final_name}; wire it in or remove it.",
                     [node_id],
@@ -304,9 +313,26 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
     _check_divisors(known, into, problem)
     _check_weighted_wiring(known, into, problem)
     _check_part_scores(known, feeders, problem)
-    if not scoring:
+    if election:
+        _check_facts(known, feeds, problem)
+    elif not scoring:
         _check_binds(graph, known, problem)
     return out, shape
+
+
+def _check_facts(known, feeds, problem):
+    """Election rules: a count of years that is no count, and the box nothing can answer yet."""
+    for node_id, n in known.items():
+        years = n["settings"].get("break_years")
+        if n["type"] == "seat_terms" and _is_number(years) and whole(years, 0) not in range(1, 101):
+            _setting_problem(
+                problem,
+                n,
+                "break_years",
+                "the break must be a whole number of years from 1 to 100.",
+            )
+        if n["type"] == "slot_position" and node_id in feeds:
+            problem("note", "slot-manager", f"{_name(n)}: {SLOT_MANAGER_NOTE}", [node_id])
 
 
 def _find_cycle(known: dict, outgoing: dict) -> list[str]:
@@ -353,6 +379,17 @@ _SETTING_TYPES: dict[str, dict] = {
     "round": {"decimals": _NUM, "mode": ("up", "even")},
     "hand": {"key": _TEXT, "max": _DEC},
     "allstages": {"combine": ("average", "sum")},
+    "seat_now": {"role": SEAT_ROLES, "branch": SEAT_BRANCHES, "league": _TEXT},
+    "seat_terms": {
+        "role": SEAT_ROLES,
+        "branch": SEAT_BRANCHES,
+        "league": _TEXT,
+        "break_years": _NUM,
+    },
+    "seat_years": {"role": SEAT_ROLES, "branch": SEAT_BRANCHES, "league": _TEXT},
+    "team_mentor": {"league": _TEXT},
+    "slot_position": {"position": SLOT_POSITIONS},
+    "has_vote": {"votes": VOTE_UNITS},
 }
 
 

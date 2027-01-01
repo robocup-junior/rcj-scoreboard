@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}{{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><span class="cur">{{ region.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">region</div>
+    <h1>{{ region.name }}</h1>
+    <div class="meta-row">
+      {% include "regional/_founding_state.html" %}
+      <span>{{ region.country_names|join:", " }}</span>
+      {% if region.website %}<a href="{{ region.website }}" rel="noopener">{{ region.website }}</a>{% endif %}
+    </div>
+  </div>
+  <div class="main-head-actions">
+    {% if standing.admin %}<a class="btn btn-outline-secondary" href="{% url 'regional:review' region.slug %}">{% if region.added_with_committee %}Confirm institutions{% else %}Check the region{% endif %}</a>{% endif %}
+    {% if standing.manager %}<a class="btn btn-outline-secondary" href="{% url 'regional:edit' region.slug %}">Edit</a>{% endif %}
+    {% if standing.member %}<a class="btn btn-outline-secondary" href="{% url 'regional:profile' %}">Your profile</a>{% endif %}
+  </div>
+</div>
+
+<div class="page">
+{% include "regional/_region_unofficial.html" %}
+{% if not standing.participant %}
+  {% include "regional/_region_board.html" %}
+  {% include "regional/_region_elections.html" %}
+  {% include "regional/_region_taking_part.html" %}
+{% else %}
+  {% if guide %}{% include "regional/_region_guide.html" %}{% endif %}
+  {% if founded_here %}{% include "regional/_region_founders.html" %}{% endif %}
+  {% include "regional/_region_institutions.html" %}
+  {% include "regional/_region_teams.html" %}
+  {% if founded_here %}{% include "regional/_region_proposal.html" %}{% endif %}
+  {% include "regional/_region_elections.html" %}
+  {% if you %}{% include "regional/_region_you.html" %}{% endif %}
+  {% include "regional/_region_more.html" %}
+{% endif %}
+</div>
+{% endblock %}

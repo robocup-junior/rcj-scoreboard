@@ -1,0 +1,30 @@
+{# The lines of a log, for the log of a region and of an institution. Expects ``log``; only an institution's log has letters. #}
+{% if log.lines %}
+  <table class="table table-sm table-borderless" aria-label="Log">
+    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead>
+    <tbody>
+      {% for line in log.lines %}
+        <tr>
+          <td>{{ line.when|date:"j F Y, H:i e" }}</td>
+          <td>{{ line.who }}</td>
+          <td>
+            {{ line.text }}{% if line.note %} <small>{{ line.note }}</small>{% endif %}
+            {% if line.letter %}
+              <details>
+                <summary>Show the letter as signed</summary>
+                <dl class="kv">
+                  <dt>Leagues</dt><dd>{{ line.letter.leagues|join:", " }}</dd>
+                  <dt>Resources</dt><dd>{{ line.letter.resources|linebreaksbr }}</dd>
+                  <dt>Roadmap</dt><dd>{{ line.letter.roadmap|linebreaksbr }}</dd>
+                  <dt>Signed</dt><dd>{{ line.letter.signed_name }}</dd>
+                </dl>
+              </details>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <div class="panel-empty">Nothing has been logged yet.</div>
+{% endif %}

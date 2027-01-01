@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{# The page of one institution (regional.views.institutions.InstitutionView says who sees which part). Expects ``region``, ``standing``, ``institution`` (with ``admins`` and ``acts``), ``unclaimed``, ``see_people``, ``see_admins``, ``see_letter``, ``letter_replaced``, ``admin_rows``, ``may_remove``, ``last_admin_bar``, ``invitations`` (each with ``may_take_back``), ``may_invite``, ``invite_form``, ``may_ask``, ``asked``, ``ask_form``, ``requests``; for people of the region also ``teams`` and ``to_confirm``. #}
+
+{% block title %}{{ institution.name }} · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page=institution.name %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · institution</div>
+    <h1>{{ institution.name }}</h1>
+    <div class="sub">
+      {% if unclaimed %}<span class="pill">Not claimed</span>
+      {% elif institution.confirmed_at %}<span class="pill ok">Confirmed by a site admin</span>
+      {% else %}<span class="pill warn">Waiting for a site admin</span>{% endif %}
+      {{ institution.get_kind_display }}{% if institution.country %} · {{ institution.country_name }}{% endif %}{% if see_people and unclaimed and institution.added_by %} · added by {{ institution.added_by.get_full_name|default:institution.added_by.email }}{% endif %}
+    </div>
+  </div>
+  {% if see_admins and not letter_replaced %}
+    <div class="main-head-actions"><a class="btn btn-outline-secondary" href="{% url 'regional:institution_log' region.slug institution.pk %}">Log</a></div>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">{% if unclaimed %}Who acts for it{% else %}Institution admins{% endif %}</div></div>
+  {% if unclaimed %}
+    <div class="panel-body">Nobody yet. Until somebody does, the institution cannot sign a letter of intent or confirm its teams.</div>
+  {% elif see_admins %}
+    <table class="table table-sm table-borderless" aria-label="Institution admins">
+      <thead><tr><th scope="col">Account</th><th scope="col">Since</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+        {% for row in admin_rows %}
+          <tr>
+            <td>{{ row.user.email }}</td>
+            <td>{{ row.added_at|date:"j F Y" }}</td>
+            <td class="text-end">
+              {% if may_remove and not last_admin_bar %}
+                <form method="post" action="{% url 'regional:institution_admin_remove' region.slug institution.pk row.pk %}" class="d-inline" data-confirm="{% if row.user == request.user %}Stop acting for {{ institution.name }}?{% else %}Remove {{ row.user.email }} as institution admin of {{ institution.name }}?{% endif %}" data-confirm-label="{% if row.user == request.user %}Step down{% else %}Remove{% endif %}" data-confirm-danger>{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">{% if row.user == request.user %}Step down…{% else %}Remove…{% endif %}</button></form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if may_remove and last_admin_bar %}<div class="panel-body small">{{ last_admin_bar }}</div>{% endif %}
+  {% else %}
+    <div class="panel-body">{{ institution.admins|length }} {{ institution.admins|length|pluralize:"person acts,people act" }} for this institution.</div>
+  {% endif %}
+  {% if invitations %}
+    <table class="table table-sm table-borderless" aria-label="Open invitations">
+      <tbody>
+        {% for invitation in invitations %}
+          <tr>
+            <td>{{ invitation.email }}</td>
+            <td><span class="pill">Invited</span> {{ invitation.created_at|date:"j F Y" }}, by {{ invitation.invited_by.get_full_name|default:invitation.invited_by.email }}</td>
+            <td class="text-end">
+              {% if invitation.may_take_back %}
+                <form method="post" action="{% url 'regional:invitation_take_back' region.slug invitation.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Take back</button></form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+  {% if may_invite %}
+    <div class="panel-body">
+      <form method="post" action="{% url 'regional:institution_invite' region.slug institution.pk %}" novalidate>
+        {% csrf_token %}
+        {% include "tournament/_form_field.html" with field=invite_form.email %}
+        <button type="submit" class="btn btn-primary">Invite</button>
+      </form>
+      <p class="small mt-2 mb-0">Each institution admin can sign the letter of intent and confirm teams. The invited person accepts the invitation first, with or without an account.</p>
+    </div>
+  {% endif %}
+</div>
+
+{% if may_ask or asked %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Do you act for this institution?</div></div>
+    <div class="panel-body">
+      {% if asked %}
+        <p><span class="pill">Asked</span> {% if unclaimed %}The site told the site admins.{% else %}The site told the institution admins of {{ institution.name }}.{% endif %} It tells you when they have decided.</p>
+      {% else %}
+        <form method="post" action="{% url 'regional:institution_ask' region.slug institution.pk %}" novalidate>
+          {% csrf_token %}
+          {% include "tournament/_form_field.html" with field=ask_form.message %}
+          <div class="small mb-2">{% if unclaimed %}A site admin reads this and decides.{% else %}The institution admins of {{ institution.name }} read this and decide.{% endif %}</div>
+          <button type="submit" class="btn btn-primary">Ask to act for it</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+{% endif %}
+
+{% if requests %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Requests to act for it</div></div>
+    <table class="table table-sm table-borderless" aria-label="Requests to act for it">
+      <thead><tr><th scope="col">Person</th><th scope="col">What they wrote</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+        {% for row in requests %}
+          <tr>
+            <td>{{ row.user.get_full_name }}<br><small>{{ row.user.email }}</small></td>
+            <td>{{ row.message|linebreaksbr }}</td>
+            <td class="text-end">
+              <form method="post" action="{% url 'regional:institution_request' region.slug institution.pk row.pk %}" class="d-inline">{% csrf_token %}
+                <button type="submit" name="action" value="accept" class="btn btn-sm btn-primary">Accept</button>
+                <button type="submit" name="action" value="decline" class="btn btn-sm btn-outline-secondary">Decline</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
+
+{% if see_letter and not unclaimed %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Letter of intent</div>
+      {% if institution.letter_signed_at %}<span class="pill ok">Signed</span>{% endif %}
+    </div>
+    <div class="panel-body">
+      {% if institution.letter_signed_at %}
+        <dl class="kv">
+          <dt>Leagues</dt><dd>{{ institution.letter_league_names|join:", " }}</dd>
+          <dt>Resources</dt><dd>{{ institution.letter_resources|linebreaksbr }}</dd>
+          <dt>Roadmap</dt><dd>{{ institution.letter_roadmap|linebreaksbr }}</dd>
+          <dt>Signed</dt><dd>{{ institution.letter_signed_name }}, on {{ institution.letter_signed_at|date:"j F Y, H:i e" }}</dd>
+        </dl>
+      {% else %}
+        <p>No letter of intent is signed yet.</p>
+      {% endif %}
+      {% if institution.letter_scan %}<p><a href="{% url 'regional:institution_scan' region.slug institution.pk %}">Scan of the letter signed on paper</a></p>{% endif %}
+      {% if institution.acts %}
+        <a class="btn btn-outline-secondary" href="{% url 'regional:institution_letter' region.slug institution.pk %}">{% if institution.letter_signed_at %}Change and sign again{% else %}Sign the letter{% endif %}</a>
+      {% endif %}
+      {% if letter_replaced %}<p class="small mt-2 mb-0" data-letter-replaced>This letter replaced the one signed on {{ letter_replaced|date:"j F Y" }}. <a href="{% url 'regional:institution_log' region.slug institution.pk %}">Every signed letter is kept in the log</a>.</p>{% endif %}
+    </div>
+  </div>
+{% endif %}
+
+{% if to_confirm %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Teams waiting for you to confirm</div></div>
+    {% include "regional/_founding_teams.html" with teams=to_confirm %}
+  </div>
+{% endif %}
+
+{% if see_people %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Teams</div></div>
+    {% if teams %}
+      {% include "regional/_founding_teams.html" %}
+    {% else %}
+      <div class="panel-empty">No team of this institution is registered.</div>
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}

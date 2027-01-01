@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Register a team · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Register a team" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Register a team</h1>
+    <div class="sub">A name, a league and you as its mentor. A confirmed team has one vote in the election of its league's representative, and you cast it.{% if form.profile_first_name %} The last fields are about you: your profile, the same in every region.{% endif %}</div>
+  </div>
+</div>
+
+{% if not form.fields.league.choices %}
+<div class="page" style="max-width:720px">
+  <div class="panel"><div class="panel-empty">{{ region.name }} has no Junior league yet, so there is no league a team could enter.</div></div>
+</div>
+{% endif %}
+{% if standing.participant %}{% url 'regional:region' region.slug as cancel_url %}{% else %}{% url 'regional:index' as cancel_url %}{% endif %}
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate>
+    {% csrf_token %}{{ form.token }}
+    {% include "_error_summary.html" %}
+    {% include "tournament/_form_field.html" with field=form.name %}
+    {% include "tournament/_form_field.html" with field=form.league %}
+    <div data-institution-choice="{% if form.new_institution.value or not form.fields.institution.queryset.exists %}typed{% else %}pick{% endif %}">
+      {% if form.fields.institution.queryset.exists %}
+      <div data-institution-part="pick">
+        {% include "tournament/_form_field.html" with field=form.institution hide_help=True %}
+        <div class="form-text mb-3">The school, university or club the team belongs to. <a href="#" data-institution-show="typed">My institution is not listed</a></div>
+      </div>
+      {% endif %}
+      <div data-institution-part="typed">
+        {% include "tournament/_form_field.html" with field=form.new_institution hide_help=True %}
+        <div class="form-text mb-3">It is added to {{ region.name }} as not claimed: nobody acts for it yet.{% if form.fields.institution.queryset.exists %} <a href="#" data-institution-show="pick">Pick from the list instead</a>{% endif %}</div>
+        {% include "tournament/_form_field.html" with field=form.new_institution_email %}
+        <p class="small">Your team is registered at once. It gets its vote when somebody has claimed the institution, a site admin has confirmed the institution, and the institution has confirmed the team.</p>
+      </div>
+    </div>
+    {% for field in form %}{% if field.name|slice:":8" == "profile_" %}{% include "tournament/_form_field.html" with field=field %}{% endif %}{% endfor %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Register the team</button>
+      <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+<script src="{% static 'js/regional_team_form.js' %}" defer></script>
+{% endblock %}

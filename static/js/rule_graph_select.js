@@ -140,6 +140,7 @@
   }
 
   RG.duplicate = function () {
+    if (RG.readOnly) return [];
     var graph = RG.state.graph;
     var chosen = selectedIds();
     if (!chosen.length) { RG.say("Select a node to duplicate first.", true); return []; }
