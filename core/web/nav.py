@@ -5,13 +5,6 @@ from urllib.parse import urlencode
 from django.utils.http import url_has_allowed_host_and_scheme
 
 
-def jump_target(*, matches: bool, runs: bool) -> str:
-    """What the Jump to box finds for someone who may open ``matches``, ``runs`` or both."""
-    if matches and runs:
-        return "match or run"
-    return "run" if runs else "match"
-
-
 def safe_next_url(request, *, post_only: bool = False) -> str | None:
     """``next`` from POST (then GET unless ``post_only``), only if it stays on this host."""
     candidate = (

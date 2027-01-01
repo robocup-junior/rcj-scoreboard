@@ -634,12 +634,7 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:mail_compose": _MAIL_COMPOSE,
     "tournament:mail_recipients": _MAIL_COMPOSE,
     "soccer:dashboard_jump_to_match": Rule(
-        lambda c, w: (
-            holds(c, Cap.RESULTS_ENTER, SOCCER)
-            or holds(c, Cap.RESULTS_ENTER, RESCUE)
-            or "rescue.judge" in c.roles
-        ),
-        "Soccer or Rescue results staff, or a judge looking up their assigned run",
+        lambda c, w: holds(c, Cap.RESULTS_ENTER, SOCCER), "Soccer results staff"
     ),
     "inspection:hub": _INSPECTION_HUB,
     "soccer:match_edit": _MATCH_EDIT,
@@ -692,6 +687,11 @@ EXCEPTIONS: dict[str, Rule] = {
     "tournament:sidebar_pin": Rule(
         lambda c, w: True, "any signed-in user who can see this tournament, for their own sidebar"
     ),
+    "tournament:jump_search": Rule(
+        # Each result is checked on its own (core/tests/test_jump.py).
+        lambda c, w: True,
+        "any signed-in user who can see this tournament, for their own search",
+    ),
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked or "rescue.judge" in c.roles,
         "the caller is a referee or holds the Rescue judge role (404 for everyone else, organizers too)",
@@ -743,6 +743,7 @@ GLOBAL = {
     "accounts:logout": G_LOGOUT,
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:app_start": G_SIGNED_IN,  # the referee app's start: a redirect to your own schedule
+    "core:jump": G_SIGNED_IN,  # the Ctrl K overlay: the user's own recent places
     "core:whats_new": G_SIGNED_IN,  # the changelog; any signed-in reader
     "core:organizer_request_create": G_SIGNED_IN,  # region admins are sent on to the create form
     "core:organizer_request_list": G_SIGNED_IN,  # your own requests, plus those you may decide

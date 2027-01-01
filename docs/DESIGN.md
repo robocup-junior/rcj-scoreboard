@@ -50,7 +50,7 @@ roll your own layout.
   .topbar            ← grid-column: 1/-1, 48px tall, sticky top
     .brand           ← R mark + "rcj" + "/scoreboard"
     .crumbs          ← {% block topbar_crumbs %}{% endblock %}
-    .kbar            ← match-code jump form (staff, tournament pages)
+    .kbar            ← opens the Ctrl K overlay (signed in; also in the phone sidebar)
     .avatar + logout
   .sidebar           ← authenticated users only, scroll-y, sticky
     {% include "_sidebar.html" %}
@@ -270,8 +270,7 @@ so it always matches the sidebar: `Home / <tournament> / <Sport> / <tool> /
 sport show their section (`Mail`, `Teams`, …). A template's
 `topbar_crumbs_extra` adds only what lies below that (`Runs`, `Edit`, a map
 name); never repeat the sport, tool, league or stage there. The topbar's
-Enter results button and match jump box are soccer-only and stay off rescue
-pages.
+Enter results button is soccer-only and stays off rescue pages.
 
 ---
 

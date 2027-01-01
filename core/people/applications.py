@@ -138,14 +138,23 @@ def person_sports(person) -> set[str]:
 
 
 def held_sports(person) -> set[str]:
-    """The sports of the roles ``person`` holds, and soccer for a referee record."""
+    """The sports of the roles ``person`` holds, and soccer for a referee record. Reads what a
+    caller going through many people loaded: ``assignments`` (with ``role__league``) and
+    ``referee``."""
     from soccer.models import Referee
 
     sports = set()
-    for assignment in person.assignments.select_related("role__league"):
+    assignments = person.assignments.all()
+    if "assignments" not in getattr(person, "_prefetched_objects_cache", {}):
+        assignments = assignments.select_related("role__league")
+    for assignment in assignments:
         role = assignment.role
         sports.add(role.sport or (role.league.league_type if role.league_id else ""))
-    if Referee.objects.filter(person=person).exists():
+    if Person.referee.is_cached(person):
+        refereeing = getattr(person, "referee", None) is not None
+    else:
+        refereeing = Referee.objects.filter(person=person).exists()
+    if refereeing:
         sports.add(Sport.SOCCER.value)
     sports.discard("")
     return sports

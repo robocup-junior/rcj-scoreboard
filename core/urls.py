@@ -16,6 +16,7 @@ from core.views import (
     catigoal_import,
     changelog,
     join,
+    jump,
     onsite,
     organizer_request,
     past_tournaments,
@@ -35,6 +36,8 @@ urlpatterns = [
     # Where the referee app starts: the signed-in referee's My schedule.
     path("app/", referee.AppStartView.as_view(), name="app_start"),
     path("whats-new/", changelog.WhatsNewView.as_view(), name="whats_new"),
+    # The Ctrl K overlay: recent places, and the tournaments outside one.
+    path("jump/", jump.JumpStateView.as_view(), name="jump"),
     path("volunteer/", volunteer_list.VolunteerListView.as_view(), name="volunteer_list"),
     path("join/", join.JoinCodeEntryView.as_view(), name="join"),
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
