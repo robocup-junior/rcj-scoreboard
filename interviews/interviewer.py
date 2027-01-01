@@ -132,11 +132,13 @@ def rows_for(user, interview) -> list[InterviewRow]:
     return _card(user, interview).rows
 
 
-def todo_count(user, tournament) -> int:
-    """The teams ``user`` still has to score in ``tournament``."""
+def todo_count(user, tournament, sports=None) -> int:
+    """The teams ``user`` still has to score in ``tournament``. ``sports``: the caller's
+    ``interview_sports``, when it has them."""
     from core.scopes import staff_snapshot
 
-    sports = interview_sports(staff_snapshot(user, tournament))
+    if sports is None:
+        sports = interview_sports(staff_snapshot(user, tournament))
     return sum(
         1
         for card in interview_cards(user, tournament, sports)

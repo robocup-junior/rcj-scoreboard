@@ -257,15 +257,14 @@ def _personal(facts, rules, now, make, *, only=None) -> dict[int, list[TodoItem]
     return found
 
 
-def own_items(user, tournament, now=None) -> list[TodoItem]:
+def own_items(user, tournament, now=None, *, sports=None) -> list[TodoItem]:
     """``user``'s "score this team" to-dos in ``tournament``, for Home and My interviews: the
     items the to-do list shows them, without running the list. Three queries when nothing is
     scheduled or over; the conflicts and the settings are read only for a score that is due."""
-    interviews = list(
-        Interview.objects.filter(league__tournament=tournament, assignments__interviewer=user)
-        .distinct()
-        .select_related("league", "league__tournament")
-    )
+    found = Interview.objects.filter(league__tournament=tournament, assignments__interviewer=user)
+    if sports is not None:
+        found = found.filter(league__league_type__in=sports)
+    interviews = list(found.distinct().select_related("league", "league__tournament"))
     if not interviews:
         return []
     facts = Facts(tournament, interviews, interviewer=user)

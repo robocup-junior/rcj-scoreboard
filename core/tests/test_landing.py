@@ -149,6 +149,11 @@ def test_the_home_line_of_an_interviewer_says_how_many_interviews_are_over(tourn
         interview_item(
             interview, [team], now - datetime.timedelta(minutes=minutes_ago), users=[user]
         )
+    # An assignment left over in a sport where the user no longer scores is not counted.
+    other = InterviewFactory(league=make_rescue_league(tournament), interviewers_per_team=1)
+    team = TeamFactory(league=other.league)
+    InterviewAssignment.objects.create(interview=other, team=team, interviewer=user)
+    interview_item(other, [team], now - datetime.timedelta(minutes=40), users=[user])
 
     (line,) = interview_todo_lines(user)
 

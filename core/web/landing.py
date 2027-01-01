@@ -226,7 +226,8 @@ def interview_todo_lines(user) -> list[dict]:
     "url"}]``; ``over``: how many of those interviews have ended (the interviewer's own to-do
     items, ``interviews.todo.own_items``)."""
     from core.models import Tournament
-    from interviews.interviewer import todo_count
+    from core.scopes import staff_snapshot
+    from interviews.interviewer import interview_sports, todo_count
     from interviews.models import InterviewAssignment
     from interviews.todo import own_items
 
@@ -240,9 +241,10 @@ def interview_todo_lines(user) -> list[dict]:
     ).order_by("-start_date")
     lines = []
     for tournament in tournaments:
-        if count := todo_count(user, tournament):
+        sports = interview_sports(staff_snapshot(user, tournament))
+        if count := todo_count(user, tournament, sports):
             url = reverse("interviews:my_interviews", kwargs={"slug": tournament.slug})
-            over = len(own_items(user, tournament))
+            over = len(own_items(user, tournament, sports=sports))
             lines.append({"tournament": tournament, "count": count, "over": over, "url": url})
     return lines
 
