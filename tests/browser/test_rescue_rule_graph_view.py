@@ -8,9 +8,14 @@ import json
 import time
 from urllib.parse import urlparse
 
+from django.urls import reverse
 from playwright.sync_api import expect
 
+from core.rule_graph.model import empty_graph
+from core.tests.factories import UserFactory
+from rescue.rules.models import RescueRuleSet
 from tests.browser import rule_graph as rg
+from tests.browser.conftest import sign_in
 from tests.browser.picklist import pick
 
 LINK = {
@@ -701,3 +706,30 @@ def test_the_palette_adds_nodes_by_click_drop_and_keyboard_and_tidy_up_lays_them
     expect(list_node.locator(".rg-port")).to_have_count(2)
     expect(list_node.locator(".rg-port-label")).to_have_text(["Kind: Live", "Kind: Dead"])
     expect(list_node.locator(".rg-rowmark")).to_have_count(2)
+
+
+def test_save_warns_before_it_drops_a_typed_year_or_graph_edits(page, context, live_server):
+    sign_in(context, live_server, UserFactory(is_superuser=True))
+    graph = empty_graph("line", "Regional")
+    row = RescueRuleSet.objects.create(
+        name="Regional", league_type="line", year=2030, definition=graph
+    )
+    page.goto(live_server.url + reverse("rescue_rules:library_edit", args=[row.pk]))
+    page.wait_for_function("window.RuleGraph")
+    kinds = []
+    page.on("dialog", lambda d: (kinds.append(d.type), d.dismiss()))
+    page.get_by_role("spinbutton", name="Year").fill("2031")
+    with page.expect_event("dialog"):
+        page.get_by_role("button", name="Save", exact=True).click(no_wait_after=True)
+    page.get_by_role("button", name="Save year").click()
+    expect(page.get_by_text("Year saved.")).to_be_visible()
+    assert kinds == ["beforeunload"]
+
+    # "Stay" on Save's warning, then "Save year": it still warns about the graph edits
+    page.wait_for_function("window.RuleGraph")
+    rg.add_from_palette(page, "Number")
+    page.get_by_role("spinbutton", name="Year").fill("2032")
+    for name in ("Save", "Save year"):
+        with page.expect_event("dialog"):
+            page.get_by_role("button", name=name, exact=True).click(no_wait_after=True)
+    assert kinds == ["beforeunload"] * 3

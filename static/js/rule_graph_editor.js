@@ -328,9 +328,17 @@
 
   // ---- leaving with unsaved changes --------------------------------------------------------
   form.addEventListener("submit", function () { submitting = true; });
+  // A form beside the graph's ([data-rg-aside], a library rule set's year): Save does not post it.
+  var aside = document.querySelector("[data-rg-aside]");
+  var asideSent = false;
+  if (aside) aside.addEventListener("submit", function () { asideSent = true; });
   window.addEventListener("beforeunload", function (event) {
     // a page that keeps its own draft and Save ([data-rg-host-undo]) guards leaving itself
-    if (submitting || !("unsaved" in form.dataset) || form.querySelector("[data-rg-host-undo]")) return;
+    var typed = aside && !asideSent && Array.from(aside.elements).some(function (el) {
+      return el.type === "number" && el.value !== el.defaultValue;
+    });
+    if (!typed && (submitting || !("unsaved" in form.dataset) || form.querySelector("[data-rg-host-undo]"))) return;
+    submitting = asideSent = false; // "Stay" keeps the page: the next submit is judged afresh
     event.preventDefault();
     event.returnValue = "";
   });

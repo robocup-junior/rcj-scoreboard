@@ -19,6 +19,8 @@
       <div><label class="form-label" for="new-rule-set-name">New rule set</label>
         <input type="text" class="form-control" id="new-rule-set-name" name="name" maxlength="120" required></div>
       <div><span class="form-label d-block">For</span>{% picklist "league_type" new_for_choices selected=new_for single=True label="For" submit=False id="new-rule-set-for" %}</div>
+      <div><label class="form-label" for="new-rule-set-year">Year</label>
+        <input type="number" class="form-control" id="new-rule-set-year" name="year" value="{% now 'Y' %}" min="2000" max="2100" required></div>
       <button type="submit" class="btn btn-outline-secondary btn-field">Create rule set</button>
     </form>
     <form method="post" class="d-inline" aria-label="Load the bundled rule sets">{% csrf_token %}
