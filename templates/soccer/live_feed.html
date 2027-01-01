@@ -1,0 +1,203 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz form_extras picklist_tags %}
+
+{% block page_title %}Live Feed · {% endblock %}
+{% block tournament_heading %}Live feed{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">
+  A controller is the program that runs a match on a computer. It sends live updates of its matches here. The score and clock show on the live
+  pages while no referee phone reports the match; a phone that starts takes over. A final result
+  waits below until a person confirms it, and goes into the match only when nobody has entered one yet.
+</p>
+
+{% if new_secret %}
+<div role="note" class="mb-3" style="border-left:4px solid #b45309;background:#fef3c7;padding:.5rem .75rem;color:#451a03">
+  <p><strong>Copy this token now. It is shown only once.</strong> Put it in the controller's settings for {{ new_token.label }}.</p>
+  <p>
+    <input type="text" class="form-control form-control-sm" readonly value="{{ new_secret }}" aria-label="New token" onfocus="this.select()" style="min-width:24rem">
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ new_secret }}">Copy</button>
+  </p>
+  <p class="text-muted">Address to send to: <code>{{ api_url }}</code></p>
+</div>
+{% endif %}
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Controller tokens</div></div>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Controller tokens">
+      <thead><tr><th>Name</th><th>Limited to</th><th>Expires</th><th>Last used</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% timezone tournament.timezone %}
+        {% for token in tokens %}
+          <tr>
+            <td class="stack-title">{{ token.label }} <span class="text-muted">by {{ token.created_by.get_full_name|default:token.created_by.email }}</span></td>
+            <td data-label="Limited to">{% if token.league %}{{ token.league.abbrev }}{% else %}All leagues{% endif %}{% if token.field %} · {{ token.field.name }}{% endif %}</td>
+            <td data-label="Expires">
+              {% if token.revoked_at %}<span class="pill mute">Revoked</span>
+              {% elif token.expires_at < now %}<span class="pill mute">Expired</span>
+              {% else %}{{ token.expires_at|date:"j M, H:i T" }}{% endif %}
+            </td>
+            <td data-label="Last used">{% if token.last_used_at %}{{ token.last_used_at|date:"j M, H:i T" }}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
+            <td class="stack-actions" style="text-align:right">
+              {% if not token.revoked_at %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="revoke">
+                <input type="hidden" name="token" value="{{ token.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="text-muted">No tokens yet.</td></tr>
+        {% endfor %}
+        {% endtimezone %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" class="px-3 pb-3">{% csrf_token %}
+    <input type="hidden" name="action" value="mint">
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+      <label>Name <input type="text" name="label" class="form-control form-control-sm" required maxlength="80" placeholder="Field A controller"></label>
+      <div><div>League</div>{% picklist "league" leagues|league_choices|with_none:"All leagues" single=True submit=False label="League" id="token-league" %}</div>
+      <div><div>Field</div>{% picklist "field" fields|with_none:"Any field" single=True submit=False label="Field" id="token-field" %}</div>
+      <label>Hours valid <input type="number" name="hours" class="form-control form-control-sm" min="1" max="{{ max_hours }}" value="{{ default_hours }}" required></label>
+      <button type="submit" class="btn btn-sm btn-primary">Create token</button>
+    </div>
+  </form>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Team names in controllers</div></div>
+  <p class="text-muted px-3">The controllers send these by themselves, so that every machine knows the teams. If one is wrong, remove it, and the controller asks its operator again.</p>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Team names in controllers">
+      <thead><tr><th>Team</th><th>League</th><th>Controller</th><th>Name there</th><th>Number there</th><th>Also sent</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% for item in controller_teams %}
+          <tr>
+            <td class="stack-title">{{ item.team.name }}</td>
+            <td data-label="League">{{ item.league.abbrev }}</td>
+            <td data-label="Controller">{{ item.controller }}</td>
+            <td data-label="Name there">{{ item.name }}</td>
+            <td data-label="Number there">{{ item.number|default_if_none:"" }}</td>
+            <td data-label="Also sent" class="text-break">{{ item.extra_text }}</td>
+            <td class="stack-actions" style="text-align:right">
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="forget_team">
+                <input type="hidden" name="item" value="{{ item.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Remove</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="text-muted">None yet. A controller sends a team's name when it loads a match of the team.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Live now</div></div>
+  <p class="text-muted px-3">If other teams play than planned, choose them here for the live score. The match, the schedule and the result do not change.</p>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Live now">
+      <thead><tr><th>Match</th><th>Live score</th><th>From</th><th style="text-align:right">Teams in the live score</th></tr></thead>
+      <tbody>
+        {% for row in live %}{% with state=row.state match=row.state.match %}
+          <tr>
+            <td class="stack-title">{{ match.code }}{% if match.field %} · {{ match.field.name }}{% endif %}<div class="small">{{ match.home_team.name|default:"?" }} vs {{ match.away_team.name|default:"?" }}</div></td>
+            <td data-label="Live score"><div class="stack-cell">
+              {{ row.home.name|default:"?" }} {{ row.score }} {{ row.away.name|default:"?" }}
+              {% if row.differs %}<div><span class="pill warn">other teams than planned</span></div>{% endif %}
+              {% if state.follows_plan %}<div class="small text-muted">Shows the planned teams once they are published.</div>{% endif %}
+            </div></td>
+            <td data-label="From">{% if state.source == "controller" %}Controller{% else %}Referee app{% endif %}</td>
+            <td class="stack-actions" style="text-align:right">
+              <form method="post" class="d-flex flex-wrap gap-2 justify-content-end align-items-center">{% csrf_token %}
+                <input type="hidden" name="action" value="show_teams">
+                <input type="hidden" name="item" value="{{ state.pk }}">
+                <input type="hidden" name="token" value="{{ row.token }}">
+                {% picklist "home" row.teams selected=row.home.pk single=True submit=False label="First team" id=row.home_id %}
+                {% picklist "away" row.teams selected=row.away.pk single=True submit=False label="Second team" id=row.away_id %}
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Show these teams</button>
+                {% if row.differs %}<button type="submit" name="planned" value="1" class="btn btn-sm btn-primary">Show the planned teams</button>{% endif %}
+              </form>
+            </td>
+          </tr>
+        {% endwith %}{% empty %}
+          <tr><td colspan="4" class="text-muted">No match is being reported.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Final results waiting</div></div>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Final results waiting">
+      <thead><tr><th>Match</th><th>Result sent</th><th>Why it waits</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% for row in staged %}{% with item=row.item %}
+          <tr>
+            <td class="stack-title">
+              {{ item.match.code }}
+              <div class="small">{{ item.match.home_team.name|default:"?" }} vs {{ item.match.away_team.name|default:"?" }}</div>
+              {% if row.played %}<div class="small text-muted">Played by {{ row.played }}, says the controller</div>{% endif %}
+            </td>
+            <td data-label="Result sent">{{ item.summary }}</td>
+            <td data-label="Why it waits">{{ item.final_note }}</td>
+            <td class="stack-actions" style="text-align:right">
+              {% for turned, home, away in row.choices %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="confirm">
+                <input type="hidden" name="item" value="{{ item.pk }}">
+                <input type="hidden" name="token" value="{{ item.decision_token }}">
+                <input type="hidden" name="turned" value="{{ turned|yesno:"1,0" }}">
+                <button type="submit" class="btn btn-sm btn-primary">{% if row.played %}Save as {{ item.match.home_team.name|default:"?" }} {{ home }}–{{ away }} {{ item.match.away_team.name|default:"?" }}{% else %}Confirm result{% endif %}</button>
+              </form>
+              {% endfor %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="dismiss">
+                <input type="hidden" name="item" value="{{ item.pk }}">
+                <input type="hidden" name="token" value="{{ item.decision_token }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button>
+              </form>
+            </td>
+          </tr>
+        {% endwith %}
+        {% empty %}
+          <tr><td colspan="4" class="text-muted">Nothing waits.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Latest live updates</div></div>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Latest live updates">
+      <thead><tr><th>Received</th><th>From</th><th>Match</th><th>State</th><th>Outcome</th></tr></thead>
+      <tbody>
+        {% timezone tournament.timezone %}
+        {% for item in recent %}
+          <tr>
+            <td data-label="Received">{{ item.received_at|date:"j M, H:i:s T" }}</td>
+            <td data-label="From">{{ item.token.label }}</td>
+            <td data-label="Match">{% if item.match %}{{ item.match.code }}{% else %}<span class="text-muted">Deleted</span>{% endif %}</td>
+            <td data-label="State">{{ item.summary }}{% if item.is_final %} · final{% endif %}</td>
+            <td data-label="Outcome">{{ item.get_status_display }}{% if item.final_state %} · {{ item.get_final_state_display }}{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="text-muted">No live updates yet.</td></tr>
+        {% endfor %}
+        {% endtimezone %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

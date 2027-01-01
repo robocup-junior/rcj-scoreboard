@@ -6,11 +6,13 @@ import importlib
 import json
 
 import pytest
+from auditlog.models import LogEntry
 from django.apps import apps
 from django.urls import reverse
 
 from core.rule_graph import model
 from core.rule_graph.dryrun import graph_problems
+from core.tests.factories import TournamentFactory
 from rescue.models import RescueTileDesign
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
@@ -142,3 +144,53 @@ def test_0009_labels_the_library_tiles_of_the_2026_line_rules_for_the_2027_ones_
     assert labels() == {**before, "Gap": [old, "Mine", LINE]}
     migration.drop_2027_label(apps, None)
     assert labels() == before
+
+
+def _limit(row):
+    row.refresh_from_db()
+    return next(n for n in row.definition["nodes"] if n["id"] == "time1")["settings"]["limit"]
+
+
+@pytest.mark.sweep
+def test_0009_raises_the_2026_time_limits_in_the_library_and_tournament_copies_and_back():
+    migration = importlib.import_module("rescue.migrations.0009_judge_screens")
+    definition = {"nodes": [{"id": "time1", "type": "time", "settings": {"limit": 300}}]}
+    site = RescueRuleSet.objects.create(
+        name="Rescue Line 2026", league_type="line", year=2026, definition=definition
+    )
+    tournament = TournamentFactory()
+    copy = library.copy_one(site, tournament)
+    again = library.copy_one(copy, tournament)
+    own = library.copy_one(site, tournament)
+    own.definition["nodes"][0]["settings"]["limit"] = 240
+    own.save()
+    rows = (site, copy, again, own)
+
+    migration.raise_clock_limits(apps, None)
+    migration.raise_clock_limits(apps, None)
+    assert [_limit(r) for r in rows] == [480, 480, 480, 240]
+    entry = LogEntry.objects.get(additional_data__migration="rescue.0009_judge_screens")
+    assert entry.object_id == tournament.pk and len(entry.changes) == 2
+    migration.lower_clock_limits(apps, None)
+    assert [_limit(r) for r in rows] == [300, 300, 300, 240]
+
+
+@pytest.mark.sweep
+def test_0009_takes_the_exit_gate_out_of_the_librarys_entry_rules_and_back():
+    migration = importlib.import_module("rescue.migrations.0009_judge_screens")
+    row = library.default_for("line", "entry")
+    bundled = row.definition
+
+    def ids():
+        row.refresh_from_db()
+        return [n["id"] for n in row.definition["nodes"]]
+
+    migration.restore_entry_rules(apps, None)
+    assert "c_last.out" in ids()
+    copy = library.copy_one(row, TournamentFactory())
+    migration.update_entry_rules(apps, None)
+    migration.update_entry_rules(apps, None)
+    ids()
+    assert row.definition == bundled
+    copy.refresh_from_db()
+    assert any(n["id"] == "c_last.out" for n in copy.definition["nodes"])

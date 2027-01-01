@@ -187,6 +187,11 @@
         <a class="side-item{% if nav_section_key == 'settings' %} active{% endif %}" href="{% url 'tournament:edit' slug=tournament.slug %}">
           <span class="icon">&#9881;&#xFE0E;</span><span>Settings</span>
         </a>
+        {% if nav_has_soccer %}
+        <a class="side-item{% if view_name == 'tournament:live_feed' %} active{% endif %}" href="{% url 'tournament:live_feed' slug=tournament.slug %}">
+          <span class="icon">⇄</span><span>Live feed</span>
+        </a>
+        {% endif %}
       {% endif %}
       {% if nav_is_staff and not nav_low_role %}
       <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">

@@ -3,6 +3,7 @@ facts of the map the flows read. What a flow does to a score is the score rules'
 
 import copy
 import json
+import time
 
 import pytest
 
@@ -766,3 +767,32 @@ def test_a_stretch_whose_question_cannot_be_answered_is_a_must_fix():
         _a_stretch_whose_question_cannot_be_answered_is_a_must_fix(*case)
     _the_exit_tick_is_read_from_the_types_each_map_embeds()
     _the_bundled_line_screen_guards_a_checkpoint_after_the_evacuation_zone()
+
+
+def test_a_group_with_a_block_kept_per_stretch_is_per_stretch_without_a_loop():
+    """The shipped Line 2027 Run flow has no stretch loop; a question added to its Stretch group, or to
+    the Evaczone group switched into that group's tile, is still asked per stretch."""
+    targets = screen.Targets.of(RULES["Rescue Line 2027"], starter(RULES["Rescue Line 2027"]), {})
+    doc = screen.link(screen.read(BUNDLED["Rescue Line 2027"]), targets)
+    stretch = targets.per_stretch(doc["blocks"])
+    assert {flows.per_of(doc, block, stretch) for block in ("finished", "in_exit")} == {"round"}
+    assert flows.repeat_of(doc, "sc_stretch") == "once"  # the Run flow alone says no more
+
+
+def test_the_stretch_checks_work_each_node_out_once():
+    """A lattice of `and` nodes 4 wide and 11 deep has 4^11 paths: worked out per path it took half a
+    minute."""
+    doc, targets = line()
+    run = doc["flows"]["run"]
+    below = [f"s{i}" for i in range(4)]
+    run["nodes"] += [{"id": i, "type": "src", "key": "m_has_zone"} for i in below]
+    for depth in range(11):
+        row = [f"a{depth}_{i}" for i in range(4)]
+        run["nodes"] += [{"id": i, "type": "and"} for i in row]
+        run["links"] += [{"from": a, "to": b} for a in below for b in row]
+        below = row
+    run["nodes"].append({"id": "z", "type": "act", "do": "hide", "tgt": "b:reached"})
+    run["links"] += [{"from": a, "to": "z"} for a in below]
+    started = time.monotonic()
+    stretch_checks.checks(doc, targets)
+    assert time.monotonic() - started < 2
