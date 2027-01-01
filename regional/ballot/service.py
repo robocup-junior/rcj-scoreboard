@@ -86,7 +86,7 @@ def call_election(
 ) -> Election:
     """Announce the election of a league's representative or of a branch's chair."""
     if not region.may_hold_elections:
-        raise Refused("A site admin has to check the region before it can hold elections.")
+        raise Refused("A region that was declined holds no elections.")
     settings, _version = bylaws_template.in_force(region)
     if kind == Election.Kind.LEAGUE_REP:
         if league not in region.leagues or leagues.branch_of(league) != leagues.JUNIOR:
@@ -138,7 +138,7 @@ def call_motion(
 ) -> Election:
     """Put a motion to the board: Yes, No or Abstain."""
     if not region.may_hold_elections:
-        raise Refused("A site admin has to check the region before its board can vote.")
+        raise Refused("The board of a region that was declined does not vote.")
     settings, _version = bylaws_template.in_force(region)
     election = Election.objects.create(
         region=region,

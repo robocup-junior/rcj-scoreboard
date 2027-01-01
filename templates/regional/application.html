@@ -15,7 +15,7 @@
   </div>
   <div class="main-head-actions">
     <a class="btn" href="{% url 'regional:committee' region.slug %}">Board</a>
-    <button type="button" class="btn btn-primary" onclick="window.print()">Print or save as PDF</button>
+    {% if may_apply %}<button type="button" class="btn btn-primary" onclick="window.print()">Print or save as PDF</button>{% endif %}
   </div>
 </div>
 
@@ -35,11 +35,17 @@
     </tbody>
   </table>
   <div class="panel-body muted">
-    This page is the application. Print it or save it as a PDF and send it yourself;
-    this site sends nothing to the Federation.
+    {% if may_apply %}
+      This page is the application. Print it or save it as a PDF and send it yourself;
+      this site sends nothing to the Federation.
+    {% else %}
+      The application appears here once a site admin has checked the region. Until then the
+      region can do everything else on this list.
+    {% endif %}
   </div>
 </div>
 
+{% if may_apply %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">{% if seats %}Board{% else %}Preliminary board{% endif %}</div>
@@ -206,4 +212,5 @@
     <button type="button" class="btn btn-sm" data-copy-target="application-email" hidden>Copy</button>
   </div>
 </div>
+{% endif %}
 {% endblock %}

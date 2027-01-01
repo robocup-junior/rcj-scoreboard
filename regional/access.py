@@ -11,8 +11,9 @@ Four circles, each inside the next:
   the region) see what concerns them: their institution and teams, the elections, the board and
   the bylaws.
 
-Everybody else gets a 404 until the Federation has accredited the region; from then on the
-region's public pages are open to all.
+Everybody else sees the region's public pages, from the day it is started: its name, countries
+and leagues, the words that it is not an official region yet, its board and its candidates.
+A region that was declined has no public page; outside its people it is a 404.
 """
 
 from dataclasses import dataclass

@@ -9,7 +9,7 @@ from django.views.generic import TemplateView
 from django.views.generic.edit import FormView
 
 from regional import access, board, founding, institutions, profiles
-from regional.forms.founding import JoinForm, ProfileForm, RegionForm, StartForm, profile_values
+from regional.forms.founding import JoinForm, ProfileForm, RegionForm, StartForm
 from regional.models import Election, Member, Region
 from regional.views.base import (
     AtomicPostMixin,
@@ -26,11 +26,14 @@ def answers(region: Region) -> list[tuple[str, str]]:
     """The founders' five answers, each under the question as the form asks it."""
     return [
         (RegionForm.base_fields[name].label, getattr(region, name))
-        for name in founding.REGION_FIELDS[4:]
+        for name in founding.ANSWER_FIELDS
     ]
 
 
 class IndexView(TemplateView):
+    """The list of regions. Everybody sees the accredited ones; signed in, also the regions
+    being founded and one's own."""
+
     template_name = "regional/index.html"
 
     def get_context_data(self, **kwargs):
@@ -46,7 +49,7 @@ class IndexView(TemplateView):
         return ctx
 
 
-class StartView(LoginRequiredMixin, FormView):
+class StartView(AtomicPostMixin, LoginRequiredMixin, FormView):
     template_name = "regional/start.html"
     form_class = StartForm
 
@@ -55,6 +58,7 @@ class StartView(LoginRequiredMixin, FormView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx["steps"] = founding.steps_ahead()
         data = ctx["form"].data
         if data:
             # Looked up from the posted values, so the tick box stays while other fields fail.
@@ -64,21 +68,7 @@ class StartView(LoginRequiredMixin, FormView):
         return ctx
 
     def form_valid(self, form):
-        cleaned = form.cleaned_data
-        if not cleaned["separate"] and founding.similar_regions(
-            cleaned["name"], cleaned["countries"]
-        ):
-            form.add_error(
-                None,
-                "A region with this name or in one of these countries is already being "
-                "founded. Ask to join it, or tick the box to start a separate region.",
-            )
-            return self.form_invalid(form)
-        region = founding.start_region(
-            self.request.user,
-            region={name: cleaned[name] for name in founding.REGION_FIELDS},
-            profile=profile_values(cleaned),
-        )
+        region = form.save()
         messages.success(
             self.request,
             f"{region.name} is started. Next, register the institutions that back it.",
@@ -96,19 +86,22 @@ class RegionView(RegionMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         region, standing, user = self.region, self.standing, self.request.user
         if not standing.participant:
+            # The public page: the board and the closed votes. The five answers, the
+            # institutions and their letters, the founders and the people who asked to join
+            # them stay with the region's own people.
             ctx["seats"] = board.current_seats(region)
             ctx["elections"] = region.elections.filter(state=Election.State.CLOSED)
             return ctx
+        ctx["guide"] = founding.guide(region, standing)
         own = institutions.institutions_of(region, user)
         shown = institutions.with_admins(region.institutions.select_related("letter_signed_by"))
         teams = region.teams.select_related("institution", "mentor")
         if standing.insider:
             members = region.members.select_related("user__regional_profile")
             ctx["insider"] = True
-            ctx["missing"] = (
-                region.missing_for_check() if region.state == Region.State.FOUNDING else []
+            ctx["founders"] = founding.with_backing(
+                region, members.filter(founder=Member.Founder.YES)
             )
-            ctx["founders"] = members.filter(founder=Member.Founder.YES)
             ctx["asked"] = with_tokens(members.filter(founder=Member.Founder.ASKED))
             ctx["answers"] = answers(region)
         else:
@@ -131,7 +124,7 @@ class RegionEditView(AtomicPostMixin, RegionMixin, FormView):
     form_class = RegionForm
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "instance": self.region}
+        return {**super().get_form_kwargs(), "instance": self.region, "user": self.request.user}
 
     def form_valid(self, form):
         form.save()

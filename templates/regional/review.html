@@ -17,7 +17,7 @@
     </div>
     <div class="sub">
       Read the proposal and judge whether it is credible: real people, real institutions,
-      at least one real team. A region that is checked can hold elections.
+      real teams. Elections do not wait for the check; the application does.
     </div>
   </div>
 </div>
@@ -25,7 +25,10 @@
 <div class="page">
   <div class="panel">
     <div class="panel-head"><div class="panel-title">The proposal</div></div>
-    <div class="panel-body">{% include "regional/_founding_answers.html" %}</div>
+    <div class="panel-body">
+      {% include "regional/_founding_answers.html" %}
+      <p class="mb-0" data-listing>{{ listing }}</p>
+    </div>
   </div>
 
   <div class="panel">
@@ -85,8 +88,11 @@
   <div class="panel">
     <div class="panel-head"><div class="panel-title">Decision</div></div>
     <div class="panel-body">
+      {% if region.check_overruled %}
+        <p data-overruled>Marked as checked although something was missing. The reason: {{ region.check_overruled }}</p>
+      {% endif %}
       {% if missing %}
-        <p>Still missing before the region can be marked as checked:</p>
+        <p>Still missing:</p>
         <ul>{% for item in missing %}<li>{{ item }}</li>{% endfor %}</ul>
       {% endif %}
       <form method="post" novalidate style="max-width:720px">
@@ -99,7 +105,8 @@
           {% if region.state == "checked" %}
             <button type="submit" name="action" value="accredit" class="btn btn-primary">Record the accreditation</button>
           {% elif region.state != "accredited" %}
-            <button type="submit" name="action" value="check" class="btn btn-primary">Mark the region as checked</button>
+            <button type="submit" name="action" value="check" class="btn btn-primary"{% if missing %} disabled{% endif %}>Mark as checked</button>
+            {% if missing %}<button type="submit" name="action" value="overrule" class="btn btn-outline-secondary">Mark as checked anyway</button>{% endif %}
           {% endif %}
           {% if region.state == "founding" or region.state == "checked" %}
             <button type="submit" name="action" value="decline" class="btn btn-outline-danger">Decline</button>

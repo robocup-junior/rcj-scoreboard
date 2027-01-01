@@ -1,10 +1,14 @@
-"""The application to the Federation: what the procedure asks for, and the page to print."""
+"""The application to the Federation: what the procedure asks for, and the page to print.
+
+The one page that waits for a site admin's check: until the region is checked it shows the
+list of what is asked for and nothing of the application itself.
+"""
 
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView
 
-from regional import access, board, leagues
+from regional import access, board, founding, leagues
 from regional.bylaws import template
 from regional.models import INSTITUTIONS_NEEDED, Region, Seat
 from regional.views.base import RegionMixin
@@ -14,14 +18,12 @@ FEDERATION_EMAIL = "office@robocup.org"
 
 
 def _checklist(region: Region, seats: list[Seat], institutions) -> list[dict]:
-    """What the Federation's procedure (v1.2) asks for, and whether the region has it."""
+    """What the Federation's procedure (v1.2) asks for and whether the region has it, after
+    the one thing this site asks first: the check by a site admin."""
 
     def missing_reps(branch):
-        held = {seat.league for seat in seats if seat.role == Seat.Role.LEAGUE_REP}
         return [
-            leagues.league_name(key)
-            for key in region.leagues
-            if leagues.branch_of(key) == branch and key not in held
+            leagues.league_name(key) for key in founding.leagues_without_rep(region, seats, branch)
         ]
 
     def item(label, ok, detail=""):
@@ -30,10 +32,16 @@ def _checklist(region: Region, seats: list[Seat], institutions) -> list[dict]:
     with_letter = sum(1 for institution in institutions if institution.has_letter)
     items = [
         item(
+            "Check by a site admin",
+            region.is_checked,
+            "A site admin checks the region before it can send its application. Elections do "
+            "not wait for the check.",
+        ),
+        item(
             f"At least {INSTITUTIONS_NEEDED} institutions with a letter of intent",
             with_letter >= INSTITUTIONS_NEEDED,
             f"{with_letter} so far",
-        )
+        ),
     ]
     found = board.branches(region)
     for branch, label in (
@@ -63,23 +71,24 @@ class ApplicationView(RegionMixin, TemplateView):
         region = self.region
         seats = board.current_seats(region)
         institutions = list(region.institutions.all())
+        ctx.update(
+            checklist=_checklist(region, seats, institutions),
+            may_apply=region.is_checked,
+            today=timezone.localdate(),
+        )
+        if not region.is_checked:
+            return ctx
         reps = [seat for seat in seats if seat.role == Seat.Role.LEAGUE_REP]
         teams: dict[str, list] = {}
         for team in region.teams.filter(confirmed_at__isnull=False).select_related("institution"):
             teams.setdefault(team.league_name, []).append(team)
         _, version = template.in_force(region)
-        # Outside the region nobody can open the bylaws page before the accreditation, so until
-        # then the bylaws travel as a PDF and no address is given.
-        bylaws_url = (
-            self.request.build_absolute_uri(
-                reverse("regional:bylaws", kwargs={"slug": region.slug})
-            )
-            if region.is_public
-            else ""
+        # The bylaws page is public for a checked region, so the application gives its address.
+        bylaws_url = self.request.build_absolute_uri(
+            reverse("regional:bylaws", kwargs={"slug": region.slug})
         )
         chairs = [seat.member.name for seat in seats if seat.role == Seat.Role.CHAIR]
         ctx.update(
-            checklist=_checklist(region, seats, institutions),
             seats=seats,
             founders=[] if seats else founders(region),
             junior_reps=[seat for seat in reps if seat.branch == leagues.JUNIOR],
@@ -100,7 +109,6 @@ class ApplicationView(RegionMixin, TemplateView):
             ],
             bylaws_version=version,
             bylaws_url=bylaws_url,
-            today=timezone.localdate(),
             email_to=FEDERATION_EMAIL,
             email_subjects=[
                 (f"[Regional Committee] Application {region.name}", "as robocup.org asks"),

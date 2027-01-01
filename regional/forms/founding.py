@@ -117,7 +117,8 @@ class ProfileForm(ModelForm):
 
 
 class RegionForm(ModelForm):
-    """What a region is and the five answers its founders give."""
+    """The one long form of a region: what it is and the five answers its founders give.
+    ``user`` is who fills it in; a site admin may name what the founders may not."""
 
     countries = forms.MultipleChoiceField(
         choices=list(countries),
@@ -127,7 +128,17 @@ class RegionForm(ModelForm):
     leagues = forms.MultipleChoiceField(
         choices=leagues.choices(),
         widget=PickList(noun="leagues selected", noun_one="league selected"),
-        help_text="The leagues the region plans to take part in.",
+        help_text="The region needs a confirmed team in each Junior league it names.",
+    )
+
+    SECTIONS = (
+        ("region", "The region", "", founding.BASIC_FIELDS),
+        (
+            "answers",
+            "Five answers",
+            "A site admin reads these to judge the proposal, and they go into the application.",
+            founding.ANSWER_FIELDS,
+        ),
     )
 
     class Meta:
@@ -135,6 +146,7 @@ class RegionForm(ModelForm):
         fields = founding.REGION_FIELDS
         labels = {
             "name": "Name of the region",
+            "listed_as": "Entry in the scoreboard's list of regions",
             "previous_contact": "Previous contact with RoboCup",
             "motivation": "Why you want to start this region",
             "organizational_affiliation": "Organizational affiliation",
@@ -142,7 +154,17 @@ class RegionForm(ModelForm):
             "participants": "Participants",
         }
         help_texts = {
+            "name": (
+                "Regions that already exist, such as Austria or Germany, cannot be started "
+                "here. If somebody is already founding a region with this name, you can join "
+                "them."
+            ),
             "website": "Optional.",
+            "listed_as": (
+                "Optional for now. The short name the region's tournaments are filed under, in "
+                "small letters with hyphens, for example amber-hills. A name that is taken is "
+                "refused."
+            ),
             "previous_contact": (
                 "Tournaments you took part in or helped run, and people in RoboCup you have "
                 "worked with."
@@ -156,50 +178,113 @@ class RegionForm(ModelForm):
                 "Who is involved now, and how many teams and people you expect in the first years."
             ),
         }
-        widgets = {name: forms.Textarea(attrs={"rows": 4}) for name in founding.REGION_FIELDS[4:]}
-
-
-class StartForm(RegionForm):
-    """The proposal and the founder's own profile, in the sections the page shows."""
-
-    separate = forms.BooleanField(required=False, label="Start a separate region anyway")
-
-    SECTIONS = (
-        (
-            "The region",
-            "What the region is called, where it is and what it plays. You can change all of "
-            "this later.",
-            founding.REGION_FIELDS[:4],
-        ),
-        (
-            "Five questions",
-            "The site admins read these answers to judge whether the proposal is credible, and "
-            "the Federation reads them when the region applies for accreditation.",
-            founding.REGION_FIELDS[4:],
-        ),
-        (
-            "About you",
-            "Your profile, the same in every region. The reviewers and the other founders see "
-            "it; the public sees your name and affiliation once you sit on the board.",
-            tuple(f"profile_{name}" for name in founding.PROFILE_FIELDS),
-        ),
-    )
+        widgets = {name: forms.Textarea(attrs={"rows": 4}) for name in founding.ANSWER_FIELDS}
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        add_profile_fields(self, user)
+        self.user = user
 
     @property
-    def sections(self):
+    def sections(self) -> list[dict]:
+        """The parts of the long form in page order, for the page and the list at its side:
+        ``id`` (the anchor), ``title``, ``text`` and ``fields``."""
         return [
-            (title, text, [self[name] for name in names]) for title, text, names in self.SECTIONS
+            {"id": key, "title": title, "text": text, "fields": [self[name] for name in names]}
+            for key, title, text, names in self.SECTIONS
         ]
 
     @property
     def error_fields(self):
         """Fields with an error in page order, for the error summary."""
-        fields = [field for _, _, section in self.sections for field in section]
+        fields = [field for section in self.sections for field in section["fields"]]
         return [field for field in fields if field.errors]
+
+    def clean_name(self):
+        name = self.cleaned_data["name"].strip()
+        refusal = founding.name_refusal(name, self.instance, by_admin=self.user.is_superuser)
+        if refusal:
+            raise forms.ValidationError(refusal)
+        return name
+
+    def clean_listed_as(self):
+        return self.cleaned_data["listed_as"].lower()
+
+    def clean(self):
+        cleaned = super().clean()
+        if "listed_as" in cleaned and "countries" in cleaned:
+            refusal = founding.listing_refusal(
+                cleaned["listed_as"],
+                self.instance,
+                countries=cleaned["countries"],
+                by_admin=self.user.is_superuser,
+            )
+            if refusal:
+                self.add_error("listed_as", refusal)
+        return cleaned
+
+
+class StartForm(RegionForm):
+    """ "Start a region": the long form, and below it who the founder is. The account's name
+    and the profile's affiliation are asked only where the account does not have them; the
+    rest of the profile has its own page."""
+
+    separate = forms.BooleanField(required=False, label="Start a separate region anyway")
+
+    YOU_TEXT = (
+        "Your name, affiliation, picture and short bio come from your profile. They are the "
+        "same in every region."
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        known = person_fields(self.user)
+        names = [] if self.user.get_full_name() else [*profiles.ACCOUNT_FIELDS]
+        if not known["affiliation"].initial:
+            names.append("affiliation")
+        #: The form fields about the founder that the account leaves open, each with the
+        #: name it has on the account or its profile.
+        self.asked = {f"profile_{name}": name for name in names}
+        for field_name, name in self.asked.items():
+            self.fields[field_name] = known[name]
+
+    @property
+    def person_line(self) -> str:
+        """What the account already says about the founder: "Noor Amari, A school"."""
+        member = Member(user=self.user)
+        return ", ".join(part for part in (self.user.get_full_name(), member.affiliation) if part)
+
+    @property
+    def sections(self) -> list[dict]:
+        you = {
+            "id": "you",
+            "title": "You",
+            "text": self.YOU_TEXT,
+            "fields": [self[name] for name in self.asked],
+        }
+        return [*super().sections, you]
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            not cleaned.get("separate")
+            and "name" in cleaned
+            and founding.similar_regions(cleaned["name"], cleaned.get("countries", ()))
+        ):
+            raise forms.ValidationError(
+                "A region with this name or in one of these countries is already being "
+                "founded. Ask to join it, or tick the box to start a separate region."
+            )
+        return cleaned
+
+    def save(self, commit=True):
+        """Write the region, what the account lacked about the founder and the founder's part
+        in the region, all or nothing."""
+        cleaned = self.cleaned_data
+        return founding.start_region(
+            self.user,
+            region={name: cleaned[name] for name in founding.REGION_FIELDS},
+            person={name: cleaned[field] for field, name in self.asked.items()},
+        )
 
 
 class ReviewForm(forms.Form):
@@ -210,6 +295,12 @@ class ReviewForm(forms.Form):
         label="Note to the founders",
         widget=forms.Textarea(attrs={"rows": 4}),
         help_text="The founders read it on the region's page. Needed when you decline.",
+    )
+    reason = forms.CharField(
+        required=False,
+        label="Why",
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text="The founders see this.",
     )
     accredited_on = forms.DateField(
         required=False,
@@ -224,6 +315,8 @@ class ReviewForm(forms.Form):
         self.action = action
         if founding.ACCREDIT not in self.open_actions:
             del self.fields["accredited_on"]
+        if founding.OVERRULE not in self.open_actions:
+            del self.fields["reason"]
 
     @property
     def open_actions(self) -> list[str]:
@@ -237,12 +330,34 @@ class ReviewForm(forms.Form):
         cleaned = super().clean()
         if self.action not in self.open_actions:
             raise forms.ValidationError("Choose one of the actions below.")
-        if self.action == founding.CHECK:
-            missing = self.region.missing_for_check()
-            if missing:
+        if self.action in (founding.CHECK, founding.OVERRULE):
+            missing = founding.missing_for_check(self.region)
+            refusal = founding.listing_refusal(
+                self.region.listed_as,
+                self.region,
+                countries=self.region.countries,
+                by_admin=True,
+            )
+            if refusal:
+                # A declined region does not hold its entry; another region may have named it.
+                raise forms.ValidationError(
+                    f"{refusal} The founders have to name another entry first."
+                )
+            if self.action == founding.CHECK and missing:
                 raise forms.ValidationError(
                     "The region cannot be marked as checked yet. "
-                    f"Still missing: {'; '.join(missing)}."
+                    f"Still missing: {'; '.join(missing)}. To mark it as checked anyway, "
+                    "overrule the check and say why."
+                )
+            if self.action == founding.OVERRULE and not missing:
+                raise forms.ValidationError(
+                    "Nothing is missing, so there is nothing to overrule. Mark the region as "
+                    "checked."
+                )
+            if self.action == founding.OVERRULE and not cleaned.get("reason", "").strip():
+                self.add_error(
+                    "reason",
+                    "Say why the region is checked although something is missing.",
                 )
         if self.action == founding.DECLINE and not cleaned.get("note", "").strip():
             self.add_error("note", "Say why, so the founders know what to change.")

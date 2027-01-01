@@ -226,9 +226,9 @@ def test_endorsements_are_listed_by_group_and_then_by_time():
 @pytest.mark.parametrize(
     ("state", "signed_in", "status"),
     [
-        (Region.State.CHECKED, True, 200),
-        (Region.State.CHECKED, False, 404),
+        (Region.State.FOUNDING, True, 200),
         (Region.State.DECLINED, True, 404),
+        (Region.State.DECLINED, False, 404),
     ],
 )
 def test_anybody_with_an_account_opens_an_election_and_endorses_a_candidate(

@@ -7,6 +7,7 @@ import datetime
 import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.http import Http404
+from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import UserFactory
@@ -56,8 +57,8 @@ def _person(region: Region, who: str):
 @pytest.mark.parametrize(
     ("who", "reaches"),
     [
-        ("nobody here", 0),
-        ("founder of another region", 0),
+        ("nobody here", 1),
+        ("founder of another region", 1),
         ("with a profile", 2),
         ("asked to join the founders", 2),
         ("mentor", 2),
@@ -81,13 +82,13 @@ def test_each_circle_of_a_region_lies_inside_the_next(who, reaches):
 @pytest.mark.parametrize(
     ("state", "open_to_all"),
     [
-        (Region.State.FOUNDING, False),
-        (Region.State.CHECKED, False),
+        (Region.State.FOUNDING, True),
+        (Region.State.CHECKED, True),
         (Region.State.DECLINED, False),
         (Region.State.ACCREDITED, True),
     ],
 )
-def test_a_region_is_public_once_it_is_accredited_and_then_only_its_public_pages(
+def test_a_region_is_public_from_the_start_unless_declined_and_then_only_its_public_pages(
     state, open_to_all
 ):
     region = RegionFactory(state=state)
@@ -96,6 +97,60 @@ def test_a_region_is_public_once_it_is_accredited_and_then_only_its_public_pages
         standing = access.standing(region, visitor)
         assert standing.allows(access.PUBLIC, region) is open_to_all
         assert not standing.allows(access.PARTICIPANT, region)
+
+
+@pytest.mark.parametrize(
+    ("state", "unofficial"),
+    [(Region.State.FOUNDING, True), (Region.State.CHECKED, True), (Region.State.ACCREDITED, False)],
+)
+def test_the_public_page_of_a_region_being_founded_says_so_and_keeps_what_is_private(
+    client, state, unofficial
+):
+    region = RegionFactory(
+        state=state,
+        name="Amber Hills",
+        motivation="PRIVATE answer",
+        participants="PRIVATE participants",
+    )
+    InstitutionFactory(
+        region=region, name="PRIVATE school", letter_resources="PRIVATE letter", country="AT"
+    )
+    MemberFactory(region=region, name="PRIVATE Founder", founder=Member.Founder.YES)
+    MemberFactory(region=region, name="PRIVATE Asked", founder=Member.Founder.ASKED)
+    SeatFactory(
+        member=MemberFactory(region=region, name="Open Chair", contact="PRIVATE contact"),
+        role=Seat.Role.CHAIR,
+    )
+    SeatFactory(
+        member=MemberFactory(
+            region=region, name="Open Member", contact="open@example.org", contact_public=True
+        )
+    )
+
+    page = client.get(reverse("regional:region", args=[region.slug])).content.decode()
+    board = client.get(reverse("regional:committee", args=[region.slug])).content.decode()
+
+    assert ("data-unofficial" in page) is unofficial
+    for shown in ("Amber Hills", "Austria", "Open Chair", "Open Member", "open@example.org"):
+        assert shown in page
+    assert "PRIVATE" not in page + board
+
+
+@pytest.mark.parametrize(("signed_in", "listed"), [(True, True), (False, False)])
+def test_the_list_of_regions_shows_those_being_founded_to_people_who_are_signed_in(
+    client, signed_in, listed
+):
+    RegionFactory(state=Region.State.FOUNDING, name="Amber Hills")
+    RegionFactory(state=Region.State.DECLINED, name="Declined Dale")
+    if signed_in:
+        client.force_login(UserFactory())
+
+    context = client.get(reverse("regional:index")).context
+
+    assert [region.name for region in context.get("forming", [])] == (
+        ["Amber Hills"] if listed else []
+    )
+    assert list(context["accredited"]) == []
 
 
 def test_a_page_above_the_callers_circle_is_not_found():

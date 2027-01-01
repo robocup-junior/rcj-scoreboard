@@ -25,15 +25,14 @@
 </div>
 
 <div class="page">
+{% include "regional/_region_unofficial.html" %}
 {% if not standing.participant %}
   {% include "regional/_region_board.html" %}
   {% include "regional/_region_elections.html" %}
   {% include "regional/_region_taking_part.html" %}
 {% else %}
-  {% if insider %}
-    {% include "regional/_region_guide.html" %}
-    {% include "regional/_region_founders.html" %}
-  {% endif %}
+  {% include "regional/_region_guide.html" %}
+  {% if insider %}{% include "regional/_region_founders.html" %}{% endif %}
   {% include "regional/_region_institutions.html" %}
   {% include "regional/_region_teams.html" %}
   {% if insider %}{% include "regional/_region_proposal.html" %}{% endif %}

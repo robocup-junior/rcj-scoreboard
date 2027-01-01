@@ -1,5 +1,5 @@
-"""The plausibility review: a site admin reads the proposal and marks the region as checked,
-or declines it."""
+"""The check: a site admin reads the proposal and marks the region as checked, overrules a
+check that fails with a written reason, or declines the region."""
 
 from django.contrib import messages
 from django.db import transaction
@@ -35,9 +35,13 @@ class ReviewView(RegionMixin, FormView):
         region = self.region
         return super().get_context_data(
             answers=answers(region),
-            people=region.members.exclude(founder=Member.Founder.NO).select_related(
-                "user__regional_profile"
+            people=founding.with_backing(
+                region,
+                region.members.exclude(founder=Member.Founder.NO).select_related(
+                    "user__regional_profile"
+                ),
             ),
+            listing=founding.listing_note(region),
             institutions=with_tokens(
                 with_admins(
                     institutions.with_admins(
@@ -49,7 +53,7 @@ class ReviewView(RegionMixin, FormView):
             teams=with_confirm(
                 region.teams.select_related("institution", "mentor"), self.request.user
             ),
-            missing=region.missing_for_check(),
+            missing=founding.missing_for_check(region),
             **kwargs,
         )
 
@@ -64,6 +68,7 @@ class ReviewView(RegionMixin, FormView):
                     self.request.user,
                     form.action,
                     note=cleaned["note"].strip(),
+                    reason=cleaned.get("reason", "").strip(),
                     accredited_on=cleaned.get("accredited_on"),
                 )
         except Stale as exc:

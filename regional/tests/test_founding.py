@@ -1,28 +1,28 @@
-"""The founder path: starting a region, what it needs to be checked, and who may sign off."""
+"""The founder path: starting a region, what the check asks for and who overrules it, what
+waits for the check, the entry in the list of regions, and the ways in from the home page."""
+
+import contextlib
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.urls import reverse
 
-from regional import founding
-from regional.forms.founding import ReviewForm
-from regional.models import Member, Region
+from core.tests.factories import UserFactory
+from regional import access, founding
+from regional.ballot import service
+from regional.forms.founding import RegionForm, ReviewForm, StartForm
+from regional.models import Election, Member, Profile, Region
 from regional.tests.factories import (
     InstitutionFactory,
     MemberFactory,
     RegionFactory,
+    SeatFactory,
     StandInTeamFactory,
 )
 
 pytestmark = pytest.mark.django_db
 
-PROFILE = {
-    "first_name": "Ada",
-    "last_name": "Founder",
-    "affiliation": "A school",
-    "bio": "",
-    "contact": "",
-    "contact_public": False,
-}
+WAYS = ["new", "team", "start"]
 
 
 def _proposal(**changes) -> dict:
@@ -31,6 +31,7 @@ def _proposal(**changes) -> dict:
         "countries": ["AT"],
         "leagues": ["junior-soccer"],
         "website": "",
+        "listed_as": "",
         "previous_contact": "Two national tournaments.",
         "motivation": "Teams travel far.",
         "organizational_affiliation": "A school network.",
@@ -40,26 +41,53 @@ def _proposal(**changes) -> dict:
     return {**values, **changes}
 
 
-def _founding_region(*, ready=0, unconfirmed=0, unsigned=0, team=None) -> Region:
-    """A region being founded with this many institutions of each kind; ``team`` is None for
-    no team, else whether its institution confirmed it."""
-    region = RegionFactory(state=Region.State.FOUNDING)
+def _founding_region(*, ready=0, unconfirmed=0, unsigned=0, teams=(), **values) -> Region:
+    """A region being founded that names Junior Soccer and Rescue, with this many institutions
+    of each kind and a confirmed team of a confirmed institution in each league of ``teams``."""
+    region = RegionFactory(state=Region.State.FOUNDING, **values)
     InstitutionFactory.create_batch(ready, region=region)
     InstitutionFactory.create_batch(unconfirmed, region=region, confirmed_at=None)
     InstitutionFactory.create_batch(unsigned, region=region, letter_signed_at=None)
-    if team is not None:
-        extra = {} if team else {"confirmed_at": None}
+    for league in teams:
         StandInTeamFactory(
-            institution=InstitutionFactory(region=region, confirmed_at=None), **extra
+            institution=InstitutionFactory(region=region, letter_signed_at=None), league=league
         )
     return region
+
+
+def _passing_region(**values) -> Region:
+    """A region being founded that lacks nothing for the check."""
+    region = _founding_region(ready=2, teams=["junior-soccer", "junior-rescue"], **values)
+    founder = MemberFactory(region=region, founder=Member.Founder.YES)
+    InstitutionFactory(region=region, account=founder.user)
+    return region
+
+
+def _tie(region: Region, tie: str, founder=Member.Founder.YES) -> None:
+    """A person of ``region`` who is tied to it in the way ``tie`` names. The institutions
+    made here have no letter, so none of them counts as one of the three."""
+    user = MemberFactory(region=region, founder=founder).user
+
+    def school(**values):
+        return InstitutionFactory(region=region, letter_signed_at=None, **values)
+
+    if tie == "confirmed institution":
+        school(account=user)
+    elif tie == "unconfirmed institution":
+        school(account=user, confirmed_at=None)
+    elif tie == "confirmed team":
+        StandInTeamFactory(institution=school(), mentor=user, league="junior-onstage")
+    elif tie == "team of an unconfirmed institution":
+        StandInTeamFactory(institution=school(confirmed_at=None), mentor=user)
+    elif tie == "team its institution has not confirmed":
+        StandInTeamFactory(institution=school(), mentor=user, confirmed_at=None)
 
 
 @pytest.mark.parametrize("name", ["Start", "Alpine Region"])
 def test_a_new_region_gets_an_address_that_is_neither_reserved_nor_taken(user, name):
     RegionFactory(slug="alpine-region")
 
-    region = founding.start_region(user, region=_proposal(name=name), profile=PROFILE)
+    region = founding.start_region(user, region=_proposal(name=name), person={})
 
     assert region.slug not in {*founding.RESERVED_SLUGS, "alpine-region"}
     assert region.members.get(user=user).is_founder
@@ -72,41 +100,161 @@ def test_a_new_region_gets_an_address_that_is_neither_reserved_nor_taken(user, n
         ({"name": "Other", "countries": ["AT", "DE"]}, False),
         ({"name": "Other", "countries": ["AT"], "separate": "on"}, True),
         ({"name": "Other", "countries": ["CH"]}, True),
+        ({"name": "Switzerland", "countries": ["CH"]}, True),
+        # A name of the scoreboard's list belongs to a region that exists already.
+        ({"name": "austria", "countries": ["CH"]}, False),
+        ({"name": "New Zealand", "countries": ["CH"]}, False),
     ],
 )
-def test_a_second_region_for_the_same_area_starts_only_when_asked_for(
+def test_a_region_starts_unless_its_area_is_being_founded_or_its_name_is_a_listed_region(
     client, user, changes, created
 ):
     RegionFactory(name="Alpine Region", countries=["AT"], state=Region.State.FOUNDING)
     client.force_login(user)
-    data = {f"profile_{key}": value for key, value in PROFILE.items() if value}
+    person = {
+        "profile_first_name": "Ada",
+        "profile_last_name": "Founder",
+        "profile_affiliation": "A school",
+    }
 
-    client.post(reverse("regional:start"), {**_proposal(**changes), **data})
+    client.post(reverse("regional:start"), {**_proposal(**changes), **person})
 
     assert Region.objects.filter(created_by=user).exists() is created
 
 
 @pytest.mark.parametrize(
-    ("setup", "missing"),
+    ("first_name", "affiliation", "asked"),
     [
-        ({"ready": 2, "unconfirmed": 1, "team": True}, 1),
-        ({"ready": 2, "unsigned": 1, "team": True}, 1),
-        ({"ready": 3}, 1),
-        ({"ready": 3, "team": False}, 1),
-        ({"ready": 3, "team": True}, 0),
+        ("", "", ["profile_first_name", "profile_last_name", "profile_affiliation"]),
+        ("Ada", "", ["profile_affiliation"]),
+        ("", "A club", ["profile_first_name", "profile_last_name"]),
+        ("Ada", "A club", []),
     ],
 )
-def test_a_region_needs_three_ready_institutions_and_a_confirmed_team(setup, missing):
-    assert len(_founding_region(**setup).missing_for_check()) == missing
+def test_the_long_form_asks_about_the_founder_only_what_the_account_lacks(
+    first_name, affiliation, asked
+):
+    user = UserFactory(first_name=first_name)
+    if affiliation:
+        Profile.objects.create(user=user, affiliation=affiliation, bio="Kept.")
+    answers = {name: "Typed" for name in asked}
+
+    form = StartForm({**_proposal(), **answers}, user=user)
+    sections = {section["id"]: section["fields"] for section in form.sections}
+    assert form.is_valid(), form.errors
+    region = form.save()
+
+    user.refresh_from_db()
+    assert [field.name for field in sections["you"]] == asked
+    assert (user.first_name, user.regional_profile.affiliation) == (
+        first_name or "Typed",
+        affiliation or "Typed",
+    )
+    assert user.regional_profile.bio == ("Kept." if affiliation else "")
+    assert region.members.get(user=user).is_founder
 
 
-@pytest.mark.parametrize(("ready", "valid"), [(2, False), (3, True)])
-def test_a_region_is_checked_only_when_nothing_is_missing(ready, valid):
-    region = _founding_region(ready=ready, team=True)
+def test_an_edit_of_a_page_somebody_else_saved_meanwhile_is_refused(client):
+    region = RegionFactory(state=Region.State.FOUNDING, **_proposal())
+    founder = MemberFactory(region=region, founder=Member.Founder.YES).user
+    client.force_login(founder)
+    url = reverse("regional:edit", args=[region.slug])
+    token = client.get(url).context["form"]["token"].value()
 
-    form = ReviewForm({"note": ""}, region=region, action=founding.CHECK)
+    first = client.post(url, {**_proposal(motivation="Mine."), "token": token})
+    second = client.post(url, {**_proposal(motivation="Theirs."), "token": token})
+
+    region.refresh_from_db()
+    assert (first.status_code, region.motivation) == (302, "Mine.")
+    assert second.context["form"].stale
+
+
+@pytest.mark.parametrize(
+    ("tie", "founder", "enough"),
+    [
+        ("confirmed institution", Member.Founder.YES, True),
+        ("confirmed team", Member.Founder.YES, True),
+        ("unconfirmed institution", Member.Founder.YES, False),
+        ("team of an unconfirmed institution", Member.Founder.YES, False),
+        ("team its institution has not confirmed", Member.Founder.YES, False),
+        ("nothing", Member.Founder.YES, False),
+        ("confirmed institution", Member.Founder.ASKED, False),
+    ],
+)
+def test_one_founder_from_a_confirmed_institution_or_a_confirmed_team_is_enough(
+    tie, founder, enough
+):
+    region = RegionFactory(state=Region.State.FOUNDING)
+    _tie(region, "nothing")
+    _tie(region, tie, founder)
+
+    check = founding.check_of(region)
+
+    assert bool(check.backed) is enough
+    assert (2 in check.open_steps) is not enough
+
+
+@pytest.mark.parametrize(
+    ("setup", "open_steps"),
+    [
+        ({"ready": 3, "teams": ["junior-soccer", "junior-rescue"]}, []),
+        ({"ready": 2, "unconfirmed": 1, "teams": ["junior-soccer", "junior-rescue"]}, [3]),
+        ({"ready": 2, "unsigned": 1, "teams": ["junior-soccer", "junior-rescue"]}, [3]),
+        ({"ready": 3, "teams": ["junior-soccer"]}, [4]),
+        ({"ready": 3, "teams": [], "leagues": ["major-soccer-ssl"]}, []),
+    ],
+)
+def test_the_check_asks_for_three_ready_institutions_and_a_team_in_each_junior_league(
+    setup, open_steps
+):
+    region = _founding_region(**setup)
+    _tie(region, "confirmed institution")
+
+    check = founding.check_of(region)
+
+    assert check.open_steps == open_steps
+    assert len(check.missing) == len(open_steps)
+
+
+@pytest.mark.parametrize(
+    ("passing", "action", "reason", "valid"),
+    [
+        (True, founding.CHECK, "", True),
+        (False, founding.CHECK, "", False),
+        (False, founding.OVERRULE, "", False),
+        (False, founding.OVERRULE, "  ", False),
+        (False, founding.OVERRULE, "Its school confirms the team after the holidays.", True),
+        (True, founding.OVERRULE, "No reason to.", False),
+    ],
+)
+def test_a_failed_check_is_overruled_only_with_a_written_reason(passing, action, reason, valid):
+    region = _passing_region() if passing else _founding_region()
+
+    form = ReviewForm({"note": "", "reason": reason}, region=region, action=action)
 
     assert form.is_valid() is valid
+
+
+def test_an_overruled_check_is_stored_and_the_founders_read_why(client, admin_user):
+    region = _founding_region()
+    founder = MemberFactory(region=region, founder=Member.Founder.YES).user
+    client.force_login(admin_user)
+    url = reverse("regional:review", args=[region.slug])
+    token = client.get(url).context["form"]["token"].value()
+
+    client.post(url, {"action": "overrule", "reason": "Known people.", "token": token})
+    region.refresh_from_db()
+    overruled = (region.state, region.check_overruled, region.reviewed_by)
+    reviewer_reads = "Known people." in client.get(url).content.decode()
+    client.force_login(founder)
+    steps = client.get(reverse("regional:region", args=[region.slug])).context["guide"].steps
+    founding.decide(region, admin_user, founding.DECLINE, note="On second thought.")
+
+    assert overruled == (Region.State.CHECKED, "Known people.", admin_user)
+    assert reviewer_reads
+    assert "Known people." in steps[6].note
+    assert founder.pending_toasts.filter(text__contains="Known people.").exists()
+    assert region.check_overruled == ""
 
 
 @pytest.mark.parametrize(("note", "valid"), [("", False), ("Only one school is real.", True)])
@@ -119,7 +267,7 @@ def test_declining_a_region_needs_a_note_for_the_founders(note, valid):
 
 
 def test_a_decision_is_recorded_and_the_founders_are_told(admin_user, user):
-    region = founding.start_region(user, region=_proposal(), profile=PROFILE)
+    region = founding.start_region(user, region=_proposal(), person={})
 
     founding.decide(region, admin_user, founding.DECLINE, note="Only one school is real.")
 
@@ -129,10 +277,120 @@ def test_a_decision_is_recorded_and_the_founders_are_told(admin_user, user):
     assert user.pending_toasts.filter(text__contains="declined").exists()
 
 
+@pytest.mark.parametrize(
+    ("state", "allowed"),
+    [
+        (Region.State.FOUNDING, True),
+        (Region.State.CHECKED, True),
+        (Region.State.ACCREDITED, True),
+        (Region.State.DECLINED, False),
+    ],
+)
+def test_elections_run_from_the_start_and_only_a_declined_region_holds_none(state, allowed):
+    region = RegionFactory(state=state)
+
+    with contextlib.suppress(service.Refused):
+        service.call_election(
+            region, kind=Election.Kind.LEAGUE_REP, user=region.created_by, league="junior-soccer"
+        )
+
+    assert region.elections.exists() is allowed
+
+
+@pytest.mark.parametrize(
+    ("state", "shown"),
+    [
+        (Region.State.FOUNDING, False),
+        (Region.State.DECLINED, False),
+        (Region.State.CHECKED, True),
+        (Region.State.ACCREDITED, True),
+    ],
+)
+def test_the_application_waits_for_the_check_and_its_list_says_so(client, state, shown):
+    region = RegionFactory(state=state)
+    client.force_login(MemberFactory(region=region, founder=Member.Founder.YES).user)
+
+    context = client.get(reverse("regional:application", args=[region.slug])).context
+
+    assert ("email_body" in context, "answers" in context) == (shown, shown)
+    assert (context["checklist"][0]["label"], context["checklist"][0]["ok"]) == (
+        "Check by a site admin",
+        shown,
+    )
+
+
+@pytest.mark.parametrize(
+    ("entry", "countries", "by_admin", "refused"),
+    [
+        ("amber-hills", ["AT"], False, False),
+        ("taken-entry", ["AT"], False, True),
+        ("taken-entry", ["AT"], True, True),
+        ("given-up", ["AT"], False, False),
+        # An entry the list has today is an existing region: only a site admin names it ...
+        ("austria", ["AT"], False, True),
+        ("austria", ["AT"], True, False),
+        ("austria", ["AT", "CH"], True, False),
+        # ... and never for a region that does not cover the entry's country.
+        ("germany", ["AT"], True, True),
+        ("global", ["AT"], True, True),
+    ],
+)
+def test_a_region_names_only_a_free_entry_of_the_list_of_regions(
+    admin_user, user, entry, countries, by_admin, refused
+):
+    RegionFactory(listed_as="taken-entry")
+    RegionFactory(listed_as="given-up", state=Region.State.DECLINED)
+    region = RegionFactory(state=Region.State.FOUNDING)
+
+    form = RegionForm(
+        _proposal(listed_as=entry.upper(), countries=countries),
+        instance=region,
+        user=admin_user if by_admin else user,
+    )
+    form.fields.pop("token")
+
+    assert ("listed_as" in form.errors) is refused
+    assert form.is_valid() is not refused
+    if not refused:
+        assert form.save().listed_as == entry
+
+
+def test_founders_keep_the_listed_entry_a_site_admin_gave_their_region(user):
+    region = RegionFactory(name="Austria", listed_as="austria")
+
+    form = RegionForm(
+        _proposal(name="Austria", listed_as="austria", motivation="New."),
+        instance=region,
+        user=user,
+    )
+    form.fields.pop("token")
+
+    assert form.is_valid(), form.errors
+
+
+def test_a_declined_region_is_not_checked_again_under_an_entry_somebody_took_meanwhile():
+    region = _passing_region(listed_as="amber-hills")
+    region.state = Region.State.DECLINED
+    region.save()
+    RegionFactory(listed_as="amber-hills")
+
+    form = ReviewForm({"note": ""}, region=region, action=founding.CHECK)
+
+    assert not form.is_valid()
+
+
 def test_asking_to_join_makes_nobody_a_founder_until_a_founder_accepts(user):
     region = _founding_region()
     founder = MemberFactory(region=region, founder=Member.Founder.YES).user
-    member = founding.ensure_member(region, user, PROFILE)
+    profile = {
+        "first_name": "Ada",
+        "last_name": "Founder",
+        "affiliation": "A school",
+        "bio": "",
+        "contact": "",
+        "contact_public": False,
+    }
+    member = founding.ensure_member(region, user, profile)
 
     founding.ask_to_join(member)
     founder_before = region.members.get(user=user).is_founder
@@ -141,3 +399,90 @@ def test_asking_to_join_makes_nobody_a_founder_until_a_founder_accepts(user):
     assert founder_before is False
     assert founder.pending_toasts.filter(text__contains="Ada Founder").exists()
     assert region.members.get(user=user).is_founder
+
+
+def _person(who: str, state=Region.State.FOUNDING):
+    """An account with the part ``who`` names in one region of ``state``, and the region."""
+    region = RegionFactory(state=state)
+    user = UserFactory(is_superuser=who == "site admin")
+    if who in ("founder", "asked to join", "board member"):
+        founder = {"founder": Member.Founder.YES, "asked to join": Member.Founder.ASKED}
+        member = MemberFactory(
+            region=region, user=user, founder=founder.get(who, Member.Founder.NO)
+        )
+        if who == "board member":
+            SeatFactory(member=member)
+    elif who == "institution admin":
+        InstitutionFactory(region=region, account=user)
+    elif who == "mentor":
+        StandInTeamFactory(institution=InstitutionFactory(region=region), mentor=user)
+    elif who == "signed out":
+        user = AnonymousUser()
+    return user, region
+
+
+@pytest.mark.parametrize(
+    ("who", "state", "has_region"),
+    [
+        ("signed out", Region.State.FOUNDING, False),
+        ("nobody", Region.State.FOUNDING, False),
+        ("site admin", Region.State.FOUNDING, False),
+        ("founder", Region.State.FOUNDING, True),
+        ("asked to join", Region.State.FOUNDING, True),
+        ("institution admin", Region.State.CHECKED, True),
+        ("mentor", Region.State.ACCREDITED, True),
+        ("board member", Region.State.ACCREDITED, True),
+        # A declined region stays with its founders only.
+        ("founder", Region.State.DECLINED, True),
+        ("mentor", Region.State.DECLINED, False),
+    ],
+)
+def test_getting_started_shows_until_the_person_has_a_region_in_the_side_menu(
+    who, state, has_region
+):
+    user, region = _person(who, state)
+
+    ways = [way.key for way in founding.getting_started(user)]
+    listed = [(found, found.state) for found in founding.your_regions(user)]
+
+    assert listed == ([(region, state)] if has_region else [])
+    assert ways == ([] if has_region or who == "site admin" else WAYS)
+
+
+@pytest.mark.parametrize(
+    ("who", "steps", "sees_all"),
+    [
+        ("founder", [1, 2, 3, 4, 5, 6, 7, 8], True),
+        ("board member", [1, 2, 3, 4, 5, 6, 7, 8], True),
+        ("institution admin", [3, 4], False),
+        ("mentor", [4, 5], False),
+        ("asked to join", [], False),
+    ],
+)
+def test_each_person_sees_the_steps_to_the_application_that_are_theirs(who, steps, sees_all):
+    user, region = _person(who)
+
+    guide = founding.guide(region, access.standing(region, user))
+
+    assert ([step.number for step in guide.steps], guide.sees_all) == (steps, sees_all)
+
+
+def test_the_steps_say_what_is_done_and_which_one_is_next():
+    region = _founding_region(ready=3, teams=["junior-soccer"])
+    founder = MemberFactory(region=region, founder=Member.Founder.YES)
+    InstitutionFactory(region=region, account=founder.user, letter_signed_at=None)
+    SeatFactory(member=founder, role="league_rep", league="junior-soccer")
+
+    guide = founding.guide(region, access.standing(region, founder.user))
+
+    assert [(step.state, step.tone) for step in guide.steps] == [
+        ("done", "ok"),
+        ("1 founder", "ok"),
+        ("done", "ok"),
+        ("1 of 2", ""),
+        ("1 of 2 elected", ""),
+        ("after 5", "off"),
+        ("needs 4", "off"),
+        ("after 6 and 7", "off"),
+    ]
+    assert ([step.number for step in guide.steps if step.now], guide.done) == ([4], 3)

@@ -1,4 +1,4 @@
-{# What the region still needs, or why it was declined. Expects ``region`` and ``missing``. #}
+{# The steps to the application as the person sees them, and the reviewer's note of a declined region. Expects ``region`` and ``guide`` (regional.founding.guide). #}
 {% if region.state == "declined" %}
   <div class="panel">
     <div class="panel-head"><div class="panel-title">Declined by a site admin</div></div>
@@ -7,15 +7,30 @@
       <p class="mb-0 muted">Change what the note asks for; a site admin can then check the region again.</p>
     </div>
   </div>
-{% elif region.state == "founding" %}
-  <div class="panel">
-    <div class="panel-head"><div class="panel-title">Before a site admin can check the region</div></div>
-    {% if missing %}
-      <div class="panel-body">
-        <ul class="mb-0">{% for item in missing %}<li>{{ item }}</li>{% endfor %}</ul>
-      </div>
-    {% else %}
-      <div class="panel-empty">Everything is in place. A site admin reviews the proposal next; you are told here.</div>
-    {% endif %}
-  </div>
 {% endif %}
+<div class="panel" id="steps">
+  <div class="panel-head">
+    <div class="panel-title">Steps to the application</div>
+    {% if guide.sees_all %}<span class="muted">{{ guide.done }} of {{ guide.total }} done</span>{% else %}<span class="muted">The founders see all eight steps.</span>{% endif %}
+  </div>
+  {% if guide.steps %}
+    <table class="table table-sm table-borderless" aria-label="Steps to the application">
+      <thead><tr><th scope="col"><span class="visually-hidden">Number</span></th><th scope="col">Step</th><th scope="col">Who</th><th scope="col">State</th></tr></thead>
+      <tbody>
+        {% for step in guide.steps %}
+          <tr{% if step.now %} class="table-active"{% endif %} data-step="{{ step.number }}">
+            <td class="mono">{{ step.number }}</td>
+            <td>
+              {% if step.now %}<strong>{{ step.label }}</strong>{% else %}{{ step.label }}{% endif %}
+              {% if step.note %}<div class="small muted">{{ step.note }}</div>{% endif %}
+            </td>
+            <td>{{ step.who }}</td>
+            <td><span class="pill {% if step.tone == 'off' %}mute{% else %}{{ step.tone }}{% endif %}">{{ step.state }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="panel-empty">None of the steps waits for you.</div>
+  {% endif %}
+</div>

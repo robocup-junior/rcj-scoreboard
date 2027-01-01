@@ -13,8 +13,8 @@
     <h1>Start a region</h1>
     <div class="sub">
       You become the region's first founder. After this page you register institutions and
-      teams; once three institutions have signed a letter of intent and one team is confirmed,
-      a site admin checks the proposal. Only then can the region hold elections.
+      teams and hold the first elections; a site admin checks the region before it sends its
+      application.
     </div>
   </div>
 </div>
@@ -39,12 +39,13 @@
       </div>
     {% endif %}
 
-    {% for title, text, fields in form.sections %}
-      <div class="panel">
-        <div class="panel-head"><h2 class="panel-title">{{ title }}</h2></div>
+    {% for section in form.sections %}
+      <div class="panel" id="{{ section.id }}">
+        <div class="panel-head"><h2 class="panel-title">{{ section.title }}</h2></div>
         <div class="panel-body">
-          <p class="muted">{{ text }}</p>
-          {% for field in fields %}
+          {% if section.id == "you" and form.person_line %}<p>{{ form.person_line }} <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:profile' %}">Change your profile</a></p>{% endif %}
+          {% if section.text %}<p class="muted">{{ section.text }}</p>{% endif %}
+          {% for field in section.fields %}
             {% include "tournament/_form_field.html" with field=field %}
           {% endfor %}
         </div>
