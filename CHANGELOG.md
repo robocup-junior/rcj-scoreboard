@@ -5,6 +5,12 @@
 ### Added
 - **To-do list** Hosts can set when most kinds of to-do appear and move to Now, and switch most of them off (To-do settings, linked from Notification settings and from each open to-do). Under "Where" they can choose one sport or one league. Site admins set the defaults for every tournament.
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
+- **To-do list** Reviews: a to-do when a hand-in has no reviewer, when a conflict leaves it with none, and when a reviewer asks to change a submitted review (dismissing the to-do says no). From 7 days before the first day, an optional to-do shows how many reviews are still missing.
+- **To-do list** Scoring: a to-do when a league's scoring graph has an error, and one for each part that is not connected to the score. Each part can be dismissed on its own.
+- **To-do list** Interviews: to-dos for teams without an interview time, for interviews on the calendar that name people who no longer interview the team, for interviews that overlap a Rescue run, another calendar item or a duty of an interviewer, for a conflict that leaves a team with too few interviewers, and for interviewers who ask to change a submitted score.
+- **Interviews** Interviewers are asked for their score 10 minutes after the scheduled end of an interview, in the to-do list, on Home and on My interviews. Organizers see the scores that are still missing after an hour. Only interviews made with the Schedule step are counted.
+- **To-do list** Inspection: a to-do for robots that failed their inspection or have open conditions when their team plays within 4 hours, and one for robots that play today without an inspection that is due once or each day.
+- **To-do list** Each of these to-dos has a line in the To-do settings, where hosts change the times or switch it off.
 
 ## 2026-12-30
 
