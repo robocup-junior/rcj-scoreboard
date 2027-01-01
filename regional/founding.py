@@ -9,6 +9,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import get_text_list, slugify
+from django.utils.translation import gettext as _
 
 from core import regions as listed_regions
 from core.activity.audit import audit_context
@@ -204,25 +205,25 @@ def getting_started(user) -> list[Way]:
     return [
         Way(
             "new",
-            "New to RoboCupJunior?",
-            "What the leagues are, and how a team starts.",
-            "How to get started, on junior.robocup.org",
+            _("New to RoboCupJunior?"),
+            _("What the leagues are, and how a team starts."),
+            _("How to get started, on junior.robocup.org"),
             "https://junior.robocup.org/gettingstarted/",
             external=True,
         ),
         Way(
             "team",
-            "You have a team",
-            "Register it with its league and its region. Its school or club confirms it.",
-            "Register a team",
+            _("You have a team"),
+            _("Register it with its league and its region. Its school or club confirms it."),
+            _("Register a team"),
             reverse("regional:index"),
             primary=True,
         ),
         Way(
             "start",
-            "No regional committee where you live?",
-            "Found one together with the schools, clubs and teams around you.",
-            "Start a region",
+            _("No regional committee where you live?"),
+            _("Found one together with the schools, clubs and teams around you."),
+            _("Start a region"),
             reverse("regional:start"),
         ),
     ]
@@ -258,7 +259,7 @@ def start_region(user, *, region: dict, person: dict) -> Region:
     if names:
         user.save(update_fields=names)
     if "affiliation" in person:
-        user.regional_profile, _ = Profile.objects.update_or_create(
+        user.regional_profile, _created = Profile.objects.update_or_create(
             user=user, defaults={"affiliation": person["affiliation"]}
         )
     Member.objects.create(region=created, user=user, founder=Member.Founder.YES)

@@ -72,6 +72,8 @@ services:
       TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       # Site-wide hourly ceiling on login-link emails (see docs/deploy.md).
       LOGIN_EMAILS_PER_HOUR: "${LOGIN_EMAILS_PER_HOUR:-500}"
+      # Site-wide hourly ceiling on invitation emails of the regions (see docs/deploy.md).
+      REGIONAL_INVITATIONS_PER_HOUR: "${REGIONAL_INVITATIONS_PER_HOUR:-100}"
       REFEREE_SOLVER_ENABLED: "${REFEREE_SOLVER_ENABLED:-1}"
       ICAL_EXPORT_MAX_EVENTS: "${ICAL_EXPORT_MAX_EVENTS:-5000}"
       SLOT_MANAGER_URL: "${SLOT_MANAGER_URL:-}"

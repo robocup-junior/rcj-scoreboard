@@ -32,7 +32,7 @@
   {% getting_started request.user as ways %}
   {% if ways %}
     <section class="panel" aria-labelledby="home-getting-started" data-getting-started>
-      <div class="panel-head"><h2 class="panel-title" id="home-getting-started">Getting started</h2></div>
+      <div class="panel-head"><h2 class="panel-title" id="home-getting-started">{% translate "Getting started" %}</h2></div>
       <div class="panel-body home-ways">
         {% for way in ways %}
           <div>
@@ -135,8 +135,8 @@
   {% endif %}
   {% if request.user.is_authenticated %}
     <p class="home-footnote">
-      Founding a regional committee?
-      <a href="{% url 'regional:index' %}">See the regions</a>
+      {% translate "Founding a regional committee?" %}
+      <a href="{% url 'regional:index' %}">{% translate "See the regions" %}</a>
     </p>
   {% endif %}
 </div>
