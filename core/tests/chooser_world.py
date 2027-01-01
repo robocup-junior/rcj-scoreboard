@@ -48,8 +48,6 @@ class ChooserWorld:
 
 def chooser_world(public: bool = True) -> ChooserWorld:
     world = build_world(public)
-    world.tournament.committees_accept = True  # shows the tab "With a league committee"
-    world.tournament.save(update_fields=["committees_accept"])
     so, rl = world.league[SOCCER], world.league[RESCUE]
     teams = [
         TeamFactory(league=so, name="Zq Team 17"),
