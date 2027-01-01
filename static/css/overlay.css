@@ -1,6 +1,6 @@
 /* The livestream overlay of a field (templates/soccer/overlay.html): only its plates are drawn,
    the video shows through the rest. Sizes follow the width of the picture. */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+@import url('fonts.css');
 
 :root { --ok: #4ade80; --mute: #a8a29e; --ink-2: #d6d3d1; --plate: rgba(20, 14, 10, .88); }
 *, *::before, *::after { box-sizing: border-box; }

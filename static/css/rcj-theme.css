@@ -1,6 +1,6 @@
 /* RCJ Scoreboard theme: warm off-white + RoboCup orange palette layered over Bootstrap 5. */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
+@import url('fonts.css');
 
 /* Tokens */
 :root {

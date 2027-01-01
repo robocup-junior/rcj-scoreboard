@@ -6,6 +6,7 @@
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
 ### Changed
+- **Privacy** The site serves its two typefaces itself. A visitor's browser no longer asks Google for them, so Google does not get the visitor's IP address, and the pages look the same at a venue without internet.
 - **Rescue runs** Schedule runs says at the Preview button that the order of the teams is drawn at random, that each Preview draws it again and that Save keeps the one you see.
 
 ## 2026-12-30
