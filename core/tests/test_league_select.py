@@ -151,22 +151,22 @@ def test_unticking_removes_an_unused_league_and_asks_before_removing_setup(host_
     # A planned bracket with no team in it.
     seir = _catalog_league(tournament, "SEIR")
     MatchFactory(stage=StageFactory(league=seir), home_team=None, away_team=None, code="SOC#2:F")
-    sst = _catalog_league(tournament, "SST")
+    sst = _catalog_league(tournament, "SSTV")
     RefereeLeagueEligibilityFactory(referee=RefereeFactory(tournament=tournament), league=sst)
     rows = _rows(host_client.get(_url(tournament)))
-    for abbrev in ("SESK", "SEIR", "SST"):
+    for abbrev in ("SESK", "SEIR", "SSTV"):
         assert rows[abbrev].checked and not rows[abbrev].disabled, abbrev
         assert rows[abbrev].blocked == "", abbrev
 
     asked = _save(host_client, tournament, ["SIR"])  # V5-4: setup means it asks first
     body = asked.content.decode()
-    assert sorted(_abbrevs(tournament)) == ["SEIR", "SESK", "SIR", "SST"]
+    assert sorted(_abbrevs(tournament)) == ["SEIR", "SESK", "SIR", "SSTV"]
     assert "2 stages" in body and "1 stage" in body
     assert "1 referee eligibility" in body
     assert "Remove and save" in body
     response = _save(host_client, tournament, ["SIR"], confirm=True)
     assert _abbrevs(tournament) == ["SIR"]
-    assert _messages(response) == ["Removed SESK, SEIR, SST."]
+    assert _messages(response) == ["Removed SESK, SEIR, SSTV."]
     assert not Stage.objects.filter(pk__in=[s.pk for s in stages]).exists()
 
     # A rescue league the picker made goes with its stages, without asking.

@@ -41,7 +41,8 @@ def facet_post_revokes_live_and_consumed_tokens_skips_expired_and_audits(
     expired = mint_scorer_token(match)[0]
     MatchCapabilityToken.objects.filter(pk=consumed.pk).update(consumed_at=timezone.now())
     MatchCapabilityToken.objects.filter(pk=expired.pk).update(
-        expires_at=timezone.now() - dt.timedelta(minutes=1)
+        expires_at=timezone.now() - dt.timedelta(minutes=1),
+        created_at=timezone.now() - dt.timedelta(days=2),
     )
 
     resp = scorer_client.post(_url("match_referee_app_revoke", match))
@@ -84,7 +85,12 @@ def facet_revoke_button_offered_while_an_unrevoked_unexpired_token_exists(
         field = {
             "consumed": {"consumed_at": timezone.now()},
             "revoked": {"revoked_at": timezone.now()},
-            "expired": {"expires_at": timezone.now() - dt.timedelta(minutes=1)},
+            "expired": {
+                "expires_at": timezone.now() - dt.timedelta(minutes=1),
+                "created_at": timezone.now() - dt.timedelta(days=2),
+            },
+            # Past its few hours, but live events are still taken until the day ends.
+            "expired_today": {"expires_at": timezone.now() - dt.timedelta(minutes=1)},
             None: {},
         }[kill]
         MatchCapabilityToken.objects.filter(pk=token.pk).update(**field)
@@ -133,6 +139,7 @@ def test_scenarios(request, match):
             ("consumed", True),
             ("revoked", False),
             ("expired", False),
+            ("expired_today", True),
             ("no_token", False),
         ],
     ):

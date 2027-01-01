@@ -77,10 +77,10 @@ def test_assigning_and_removing_a_reviewer_on_the_tab(client, world):
     # Another sport's committee may neither remove nor assign on this document.
     client.force_login(add_staff(tournament, "rescue.committee"))
     body = {"action": "remove", "document": document.pk, "reviewer": reviewer.pk}
-    assert client.post(tab, body).status_code == 403
+    assert client.post(tab, body).status_code == 404
     assert ReviewAssignment.objects.filter(pk=mine.pk).exists()
     add = {"action": "add", "document": document.pk, "reviewer": [second.pk]}
-    assert client.post(tab, add).status_code == 403
+    assert client.post(tab, add).status_code == 404
     assert ReviewAssignment.objects.count() == 2
     assert document not in client.get(tab).context["documents"]
     mine.delete()
