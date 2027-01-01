@@ -118,6 +118,7 @@ def test_judge_and_captain_sign_submit_locks_and_a_locked_run_shows_the_stored_s
     open_review(page, judged)
     judge_signs(page)
     cap = open_captain(page)
+    expect(cap.locator("ol")).to_have_count(0)  # no ticked node: no list, not an empty one
     captain_agrees(cap)
     cap.get_by_role("button", name="Cancel").click()  # nothing of the answer is kept
     cap = open_captain(page)

@@ -238,6 +238,16 @@ def evaluate_scores(
 _NOT_NOTED = {"number", "round"}
 
 
+def can_be_listed(node: dict, rows: list[str]) -> bool:
+    """Whether :func:`_note` can ever list ``node``: a calculation that gives one number, not one
+    per row (``rows``: the graph's row nodes)."""
+    spec = catalogue.NODE_TYPES.get(node.get("type"))
+    if spec is None or spec.kind != "calc" or node["type"] in _NOT_NOTED or node["id"] in rows:
+        return False
+    outs = [p for p in catalogue.ports_of(node) if p.dir == "out"]
+    return len(outs) == 1 and outs[0].type == "number" and outs[0].shape != "row"
+
+
 def _note(breakdown: list[dict], node: dict, out: dict) -> None:
     """One entry per calculation node with a single, non-zero number."""
     if node.get("type") in _NOT_NOTED or len(out) != 1:

@@ -204,9 +204,15 @@ class RuleSetListMixin:
                     f"yet: {reason}. It was left as it is.",
                 )
             else:
+                ticked = graph_model.shown_nodes(row.definition)
                 library.update_from_library(row)
+                note = (
+                    ""
+                    if graph_model.shown_nodes(row.definition) == ticked
+                    else " Its score ticks changed too."
+                )
                 messages.success(
-                    request, f"{row.name} now has the library's rules. Nothing was re-scored."
+                    request, f"{row.name} now has the library's rules. Nothing was re-scored.{note}"
                 )
         elif action == "delete":
             if library.used_by(row):
@@ -289,6 +295,10 @@ class RescueEditorMixin(EditorMixin):
     """The rule graph editor for Rescue rule sets: the stages that use it, and "Try these changes"."""
 
     template_name = "rescue/rule_set_editor.html"
+
+    def reads_score_ticks(self, item):
+        # Simulation has no map builder and no judge screen: nothing lists its scores.
+        return item.league_type in (RescueRuleSet.League.LINE, RescueRuleSet.League.MAZE)
 
     def used_by_names(self, item):
         return library.used_by(item)

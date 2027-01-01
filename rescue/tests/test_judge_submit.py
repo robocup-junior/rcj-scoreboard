@@ -11,16 +11,17 @@ from auditlog.models import LogEntry
 from django.utils import timezone
 
 from core.activity.audit import REDACTED
+from core.rule_graph import model
 from core.rule_graph.evaluate import evaluate
 from core.setup.tournament_export import write_export
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
-from rescue.judge import points, signing
+from rescue.judge import flow, signing
 from rescue.judge.models import RunSignature
 from rescue.judge.values import build_values
 from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules.layout import model as layout_model
-from rescue.rules.rescore import plan
+from rescue.rules.rescore import plan, stale_count
 from rescue.rules.service import rule_set_for
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, png_url, saved, send
@@ -181,14 +182,34 @@ def test_submit_needs_both_signatures_then_locks_the_run_with_the_computed_score
     run = world.refresh()
     assert answer["status"] == "signed" and run.status == RescueRun.Status.SIGNED
     assert (run.score, run.raw_score, run.time_seconds) == (result.score, result.raw_score, 120)
-    assert answer["result"]["score"] == result.score and answer["result"]["breakdown"]
+    assert answer["result"]["score"] == result.score and answer["result"]["breakdown"] == []
     assert run.rule_version == rule_set_for(world.stage).current_version()
     assert run.judge_log["submitted"]["by"]["id"] == world.judge.pk
-    # the answer carries only the rows that give points; the log keeps every step
-    assert answer["result"]["breakdown"] == points.rows(
-        run.rule_version.definition, run.judge_log["breakdown"]
-    )
     assert world.post("submit", {"log": LOG}).status_code == 409  # a second submit
+
+
+def test_a_tick_keeps_the_captains_signature_and_changes_only_the_list_of_a_signed_run(client):
+    world = JudgedRun(client)
+    world.started()
+    world.sign_both()
+    result = expected(world.refresh(), LOG)
+    rule_set = rule_set_for(world.stage)
+    version = rule_set.current_version()
+    noted = result.breakdown[0]["node"]
+    model.node(rule_set.definition, noted)[model.SHOW] = True  # between Sign and Submit
+    rule_set.save()
+
+    answer = world.post("submit", {"log": LOG}).json()
+    assert answer["status"] == "signed"
+    assert [r["node"] for r in answer["result"]["breakdown"]] == [noted]
+    run = world.refresh()
+    assert (run.score, run.rule_version, stale_count(world.stage)) == (result.score, version, 0)
+
+    del model.node(rule_set.definition, noted)[model.SHOW]
+    rule_set.save()
+    run = world.refresh()
+    assert flow.result_of(run, run.judge_log)["breakdown"] == []
+    assert (run.score, rule_set.current_version()) == (result.score, version)
 
 
 def test_the_captain_signs_only_the_score_the_server_has_and_submit_stores_no_other(client):

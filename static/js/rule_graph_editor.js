@@ -97,7 +97,12 @@
       return made;
     }
     var n = 1;
-    while (used[prefix + n]) n += 1;
+    if (prefix === "l") {
+      while (used[prefix + n]) n += 1;
+    } else {
+      // a score tick names its node by id, on runs scored long ago too: a deleted id must not return
+      do { n = Math.random().toString(36).slice(2, 8); } while (used[prefix + n]);
+    }
     used[prefix + n] = true;
     return prefix + n;
   };

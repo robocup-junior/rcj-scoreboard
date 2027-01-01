@@ -103,6 +103,28 @@ def test_apply_reads_a_compare_op_and_lookup_rows_and_refuses_an_empty_lookup(cl
     assert link["ok"] and link["item"]["settings"] == {"label": "x"}
 
 
+def test_only_a_calculating_node_asks_to_display_its_score_and_saving_the_tick_is_no_new_rules(
+    client, world
+):
+    _stage, rule_set, url, graph = editor(client, world)
+    for node, asks in (("add", True), ("bonus", False), ("whole", False), ("final", False)):
+        html = post(client, url, graph, "node_form", node=node).content.decode()
+        assert (model.SHOW in html) is asks, node
+    values = json.dumps({model.SHOW: True})
+    item = post(client, url, graph, "apply", node="add", values=values).json()["item"]
+    graph["nodes"] = [item if n["id"] == "add" else n for n in graph["nodes"]]
+    version = rule_set.current_version()
+    opened_with = client.get(url).context["base_hash"]
+    saved_at = rule_set.updated_at
+    assert post(client, url, graph, "save", base_hash=opened_with).status_code == 302
+    rule_set.refresh_from_db()
+    assert rule_set.updated_at == saved_at  # an open judge designer can still save
+    assert model.shown_nodes(rule_set.definition) == {"add"}
+    assert rule_set.current_version() == version
+    # a page opened before the tick would undo it: refused
+    assert post(client, url, graph, "save", base_hash=opened_with).status_code == 409
+
+
 def test_try_scores_a_run_under_the_draft_and_hides_the_run_number(client, world):
     stage, rule_set, url, graph = editor(client, world)
     run = scored_run(stage)

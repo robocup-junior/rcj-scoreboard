@@ -121,7 +121,7 @@ class JudgePreviewView(JudgeJsonView):
             raw_score=fields["raw_score"],
             time_seconds=fields.get("time_seconds"),
             breakdown=points.rows(
-                fields["rule_version"].definition, fields["judge_log"]["breakdown"]
+                fields["rule_version"].rule_set.definition, fields["judge_log"]["breakdown"]
             ),
         )
 
