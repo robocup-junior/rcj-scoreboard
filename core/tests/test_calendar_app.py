@@ -190,7 +190,7 @@ def test_a_refresh_skips_the_page_shell_and_leaves_a_toast_for_the_next_page(
     with CaptureQueriesContext(connection) as queries:
         reply = host_client.get(
             reverse("tournament:calendar_data", kwargs={"slug": tournament.slug}),
-            {"by": "people", "next": here},
+            {"by": "people", "view": "list", "next": here},
         ).json()
 
     assert not [q["sql"] for q in queries if "core_pendingtoast" in q["sql"]]

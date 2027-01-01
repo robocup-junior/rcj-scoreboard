@@ -10,6 +10,8 @@ staff role into an assignment of the role carrying that permission.
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.urls import reverse
+from django.utils.html import format_html
 
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.dietary import (
@@ -34,7 +36,6 @@ from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
-from core.people.models import next_external_id
 from core.people.qualification_service import save_values
 from core.people.referee_loss import referee_loss_to_confirm
 from core.people.role_tokens import (
@@ -118,6 +119,11 @@ class VolunteerForm(
         widget=forms.RadioSelect,
         label="Their assigned matches outside these hours",
     )
+    confirm_same_name = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        label="Add a second person of this name",
+    )
 
     # Said after saving: what the newly given roles ask for that the person lacks, and a
     # hand-picked bed block that a role change left astray.
@@ -144,6 +150,12 @@ class VolunteerForm(
             "notes",
             "preferences",
         ]
+        help_texts = {
+            "external_id": (
+                "Optional. This person's id in the system their list came from. A re-import "
+                "matches on it first, then on the e-mail address, then on the name."
+            ),
+        }
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 3}),
             "preferences": forms.Textarea(attrs={"rows": 3}),
@@ -273,13 +285,6 @@ class VolunteerForm(
                 self.fields[
                     "assigned_roles"
                 ].help_text += " Pre-ticked: this tournament's default roles (tournament settings)."
-            # A suggestion, not a reservation: the host may overwrite or clear it, and the
-            # unique constraint still has the last word if two hosts add at once.
-            self.fields["external_id"].initial = next_external_id(tournament)
-            self.fields["external_id"].help_text = (
-                "Suggested: the next free number. Overwrite it with the id from the "
-                "system this person came from, or clear it."
-            )
 
     def discipline_warning(self) -> str:
         """Said after saving when more than one discipline is ticked (it still saves)."""
@@ -336,7 +341,35 @@ class VolunteerForm(
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
+        self._clean_same_name(cleaned)
         return cleaned
+
+    def _clean_same_name(self, cleaned) -> None:
+        """A new person named as one already in this tournament (case and outer spaces
+        aside) is most often the same person entered twice: only with ``confirm_same_name``
+        ticked. Editing a person never asks."""
+        if self.errors or self.instance.pk is not None or cleaned.get("confirm_same_name"):
+            return
+        twin = Person.objects.filter(
+            tournament=self.instance.tournament,
+            first_name__iexact=cleaned["first_name"].strip(),
+            last_name__iexact=cleaned["last_name"].strip(),
+        ).first()
+        if twin is not None:
+            url = reverse(
+                "tournament:person_edit",
+                kwargs={"slug": self.instance.tournament.slug, "pk": twin.pk},
+            )
+            self.add_error(
+                "confirm_same_name",
+                format_html(
+                    'A person named <a href="{}" target="_blank" rel="noopener">{}</a> '
+                    "(opens in a new tab) is in this tournament already. Tick the box to "
+                    "add a second person of this name, or cancel.",
+                    url,
+                    twin.full_name,
+                ),
+            )
 
     def _clean_referee_loss(self, cleaned) -> None:
         """Taking away the last referee role deletes the referee record
@@ -385,6 +418,7 @@ class VolunteerForm(
             "confirm_availability",
             "confirm_referee",
             "confirm_reviews",
+            "confirm_same_name",
             DAYS_FIELD,
         }
         found = []

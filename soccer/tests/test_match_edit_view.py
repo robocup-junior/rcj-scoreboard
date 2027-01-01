@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.messages import get_messages
 from django.core.exceptions import ValidationError
 from django.db.models import F
 from django.urls import reverse
@@ -30,7 +31,7 @@ from soccer.tests.match_edit_view_helpers import _post, _url, _write_elsewhere
 from soccer.tests.match_edit_view_helpers import match as match
 from tests.audit_guard import unlogged_writes
 from tests.facets import facet
-from tests.helpers import assert_access, make_scorer
+from tests.helpers import assert_access, make_caller, make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -517,6 +518,117 @@ def facet_device_time(scorer_client, scorer, match):
         assert response.status_code == 302
         match.refresh_from_db()
         assert match.status == Match.Status.COMPLETED and match.device_submitted_at is None
+
+
+def _progress(match):
+    league = match.stage.league
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": match.stage_id}
+    return reverse("soccer:stage_progress", kwargs=kwargs)
+
+
+def test_a_score_typed_on_a_scheduled_match_is_asked_about(host_client, match):
+    response = _post(host_client, match, status="scheduled")
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert 'name="typed_score" value="complete"' in content
+    assert 'name="typed_score" value="discard"' in content
+    match.refresh_from_db()
+    assert (match.status, match.home_goals, match.version) == (Match.Status.SCHEDULED, None, 0)
+
+
+@pytest.mark.parametrize(
+    "answer, posted, status, goals",
+    [
+        ("complete", "scheduled", Match.Status.COMPLETED, (2, 1)),
+        ("discard", "scheduled", Match.Status.SCHEDULED, (None, None)),
+        # The status was changed while the question was open: a button still does what it says.
+        ("complete", "cancelled", Match.Status.COMPLETED, (2, 1)),
+        ("discard", "completed", Match.Status.SCHEDULED, (None, None)),
+    ],
+)
+def test_the_answer_about_a_typed_score_saves_and_lands_on_progress(
+    host_client, match, answer, posted, status, goals
+):
+    response = _post(host_client, match, status=posted, typed_score=answer)
+    assert response.status_code == 302
+    assert response["Location"] == _progress(match)
+    match.refresh_from_db()
+    assert (match.status, match.home_goals, match.away_goals) == (status, *goals)
+    expected = (
+        f"Saved: {match.home_team.name} 2:1 {match.away_team.name} ({match.code})."
+        if answer == "complete"
+        else f"Saved {match.code} without a result (status Scheduled)."
+    )
+    assert expected in [str(m) for m in get_messages(response.wsgi_request)]
+
+
+@pytest.mark.parametrize("resolution", ["manual", "keep_mine"])
+def test_completing_one_typed_score_requires_the_other(host_client, match, resolution):
+    response = _post(
+        host_client,
+        match,
+        status="scheduled",
+        away_goals="",
+        typed_score="complete",
+        resolution=resolution,
+    )
+    assert response.status_code == 400
+    assert b"Required for this status." in response.content
+    # The goal can be typed there, and "Keep mine" stays the way it is saved.
+    assert response.context["form"]["away_goals"].errors
+    kept = b'name="resolution" value="keep_mine"' in response.content
+    assert kept == (resolution == "keep_mine")
+    match.refresh_from_db()
+    assert match.version == 0
+
+
+def test_a_question_after_completing_a_typed_score_shows_the_status_completed(host_client, match):
+    cap = match.stage.league.scoring().goal_diff_cap
+    score = {"home_goals": str(cap + 1), "away_goals": "1"}
+    response = _post(host_client, match, status="scheduled", typed_score="complete", **score)
+    assert response.status_code == 200
+    assert [w["code"] for w in response.context["pending_warnings"]] == ["at_cap"]
+    shown = response.context["form"]
+    assert shown["status"].value() == Match.Status.COMPLETED
+    # What the page shows is what its resend saves: no hidden answer travels beside it.
+    assert b'name="typed_score"' not in response.content
+    resend = _post(host_client, match, status=shown["status"].value(), confirm="at_cap", **score)
+    assert resend.status_code == 302
+    match.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.COMPLETED, cap + 1)
+
+
+def test_a_referee_who_cannot_open_progress_lands_on_the_dashboard(client, tournament, stage):
+    match = MatchFactory(stage=stage, scheduled_start=timezone.now())  # referees need a time
+    client.force_login(make_caller("assigned_referee", tournament, match=match))
+    response = _post(client, match)
+    assert response.status_code == 302
+    assert response["Location"] == _dashboard(match)
+
+
+@pytest.mark.parametrize(
+    ("route", "kwarg", "missing"),
+    [
+        ("soccer:match_edit", "number", 9999),  # result staff or the match's referees
+        ("soccer:match_schedule", "number", 9999),  # a capability in the match's league
+        ("soccer:match_entry_row", "ref", "9999"),  # looked up by number or code
+        ("soccer:match_code_redirect", "code", "ZZ#9:99"),  # the old code addresses
+    ],
+)
+def test_an_account_with_no_role_cannot_tell_a_match_from_a_missing_one(
+    viewer_client, client_for, tournament, match, route, kwarg, missing
+):
+    tournament.is_public = True  # a private tournament is a 404 for this caller either way
+    tournament.save()
+
+    def url(value):
+        return reverse(route, kwargs={"slug": tournament.slug, kwarg: value})
+
+    there = viewer_client.get(url(match.code if kwarg == "code" else match.number))
+    gone = viewer_client.get(url(missing))
+    assert (there.status_code, gone.status_code) == (403, 403)
+    assert there.context["exception"] == gone.context["exception"]  # the reason on the page
+    assert client_for("host").get(url(missing)).status_code == 404  # staff are told as before
 
 
 @pytest.mark.django_db

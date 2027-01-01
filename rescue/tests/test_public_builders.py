@@ -18,6 +18,7 @@ from rescue.elements import library
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.maps.checks import RULES_TODO
+from rescue.maps.tile_library import connections
 from rescue.models import RescueElementType, RescueMap, RescueTileDesign
 from rescue.public import views
 from rescue.tests.line_map_helpers import library_designs
@@ -70,7 +71,7 @@ def browser_maze():
 
 
 @pytest.mark.django_db
-def test_a_fresh_site_offers_the_bundled_types_and_tiles_and_no_rules():
+def test_a_fresh_site_offers_the_bundled_types_and_tiles_and_no_rules(monkeypatch):
     assert not RescueTileDesign.objects.exists()
     for kind in ("maze", "line"):
         page = public_builder_context(kind)
@@ -89,6 +90,8 @@ def test_a_fresh_site_offers_the_bundled_types_and_tiles_and_no_rules():
         assert RULES_TODO not in {p.code for p in cards["problems"]}
     palette = env["palette"]  # the line page: the bundled tiles when the site library is empty
     assert "bundled-rcj-line-001" in palette and len(palette) >= 80
+    monkeypatch.delattr(connections, "_tracks")  # the next visit works out no tile again
+    assert public_builder_context("line")["builder_environment"]["palette"] == palette
     assert not RescueTileDesign.objects.exists()  # read from the bundled file, nothing written
 
 
