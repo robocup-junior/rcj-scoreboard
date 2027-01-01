@@ -338,10 +338,11 @@ class LeagueInterview:
     interviewers: int
     #: Teams with fewer assignments than ``interviewers_per_team``.
     short: int
-    #: Teams with enough assignments, of which a conflict leaves too few.
-    gap: int = 0
-    #: Teams without a time, when the Schedule step gave some team of the interview one.
-    no_time: int = 0
+    #: The teams (ids) with enough assignments, of which a conflict leaves too few.
+    gap: list[int] = field(default_factory=list)
+    #: The teams (ids) without a time, when the Schedule step gave some team of the interview
+    #: one.
+    no_time: list[int] = field(default_factory=list)
     #: Calendar items, not yet over, that name somebody who no longer interviews their teams.
     stale: list[TeamEvent] = field(default_factory=list)
     #: Calendar items, not yet over, with the calendar's warnings this to-do raises.
@@ -434,14 +435,14 @@ def load(ctx: TodoContext) -> dict[int, list[LeagueInterview]]:
     for interview in interviews:
         league = interview.league
         need = interview.interviewers_per_team
-        short = gap = 0
+        short, gap = 0, []
         slots = {}
         for team_id in teams_of[league.pk]:
             rows = facts.assignments.get((interview.pk, team_id), ())
             if len(rows) < need:
                 short += 1
             elif sum(1 for row in rows if not facts.left_out(row)) < need:
-                gap += 1
+                gap.append(team_id)
             if (slot := facts.scheduled.get((interview.pk, team_id))) is not None:
                 slots[team_id] = slot
         live = sorted(
@@ -457,7 +458,7 @@ def load(ctx: TodoContext) -> dict[int, list[LeagueInterview]]:
                 interviewers=len(holders.get(league.league_type, ())),
                 short=short,
                 gap=gap,
-                no_time=len(teams_of[league.pk]) - len(slots) if slots else 0,
+                no_time=[pk for pk in teams_of[league.pk] if pk not in slots] if slots else [],
                 stale=[events[pk] for pk in live if pk in stale],
                 overlaps=[(events[pk], warnings[pk]) for pk in live if pk in warnings],
                 reopen=reopen[interview.pk],
@@ -547,15 +548,22 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 step="interview_assign",
             )
         )
+
+    def per_team(name, teams):
+        """One key per team, so a dismissal does not hide the next team with that problem."""
+        return tuple(f"league:{league.pk}:{name}:{data.interview.pk}:{pk}" for pk in teams)
+
     if data.gap:
+        n = len(data.gap)
         out.append(
             item(
                 "interview_conflict_gap",
                 title=(
-                    f"{data.gap} {label} team{_s(data.gap)} "
-                    f"{'has' if data.gap == 1 else 'have'} fewer than {need} "
+                    f"{n} {label} team{_s(n)} "
+                    f"{'has' if n == 1 else 'have'} fewer than {need} "
                     f"interviewer{_s(need)} because of a conflict"
                 ),
+                covers=per_team("interview_conflict_gap", data.gap),
                 hint=(
                     "Assign another interviewer on the Interviewers tab, or confirm the "
                     "assignment there."
@@ -565,13 +573,12 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
             )
         )
     if data.no_time:
+        n = len(data.no_time)
         out.append(
             item(
                 NO_TIME,
-                title=(
-                    f"{data.no_time} {label} team{_s(data.no_time)} "
-                    f"{'has' if data.no_time == 1 else 'have'} no interview time"
-                ),
+                title=(f"{n} {label} team{_s(n)} {'has' if n == 1 else 'have'} no interview time"),
+                covers=per_team(NO_TIME, data.no_time),
                 hint=f"Schedule them on the Schedule step. {BY_STEP}",
                 url=url("schedule"),
                 step="interview_no_time",
@@ -655,9 +662,11 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 step="interview_score_missing",
                 due=data.missing_due,
                 during_event=True,
+                # With the scheduled end, as the interviewer's own item: a moved interview
+                # counts again.
                 covers=tuple(
                     f"league:{league.pk}:{SCORE_MISSING}:{row.interview.pk}:{row.team.pk}:"
-                    f"{row.interviewer.pk}"
+                    f"{row.interviewer.pk}:{row.ended_at.astimezone(UTC):%Y%m%dT%H%M}"
                     for row in data.missing
                 ),
             )

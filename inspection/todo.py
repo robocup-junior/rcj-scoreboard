@@ -194,7 +194,9 @@ def _blocked(league: League, found: list[Row], ctx: TodoContext) -> list[TodoIte
         _item(
             league,
             ctx,
-            starts,
+            # With the status: a robot that fails after "open conditions" were dismissed is
+            # listed again.
+            [(*robot, worst_status(statuses[robot])) for robot in starts],
             step="inspection_blocked",
             title=_robots(
                 count,

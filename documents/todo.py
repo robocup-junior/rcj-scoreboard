@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from zlib import crc32
 
 from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
@@ -366,11 +367,13 @@ def scoring_findings(league: League, data: LeagueDocuments, slug: str) -> list[d
         out.append(
             {
                 "key": f"league:{league.pk}:scoring_error",
-                "title": (
-                    f"The scoring of {league.abbrev} has an error: the overall ranking cannot "
-                    "be worked out"
-                ),
+                "title": f"The scoring of {league.abbrev} has an error",
                 "hint": data.scoring_errors[0],
+                # One key per error: dismissing one does not hide a later, different one.
+                "covers": tuple(
+                    f"league:{league.pk}:scoring_error:{crc32(message.encode()):08x}"
+                    for message in dict.fromkeys(data.scoring_errors)
+                ),
                 "url": url,
                 "required": True,
                 "step": "scoring_error",
