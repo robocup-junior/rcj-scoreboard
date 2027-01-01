@@ -70,6 +70,9 @@ def test_the_ranking_page_and_its_print_view_list_the_standings_for_the_committe
     # a run being judged and never scored is not a run of 0 points
     _played_run(stage=stage, team=team, status=RescueRun.Status.RUNNING, score=0)
     assert len(compute_ranking(stage)[0][0].games) == 1
+    # a typed result of 0 points with a time is one
+    _played_run(stage=stage, team=team, status=RescueRun.Status.RUNNING, score=0, time_seconds=90)
+    assert len(compute_ranking(stage)[0][0].games) == 2
     client.force_login(committee)
     for url in (
         _stage_ranking_url(tournament, stage.league, stage),

@@ -31,6 +31,7 @@ def state(feed, match, **over):
         "stage": "first_half",
         "ms": 65_000,
         "left": 535_000,
+        "down": False,
         "running": True,
         "as_of": now,
         "seen": now,

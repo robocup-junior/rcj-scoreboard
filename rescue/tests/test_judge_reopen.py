@@ -2,6 +2,7 @@
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -9,6 +10,7 @@ from core.tests.factories import TeamFactory
 from rescue.judge import signing
 from rescue.judge.models import RunSignature
 from rescue.models import RescueRun
+from rescue.rules.models import RescueStageRules
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, saved
 from rescue.tests.views_helpers import _member, _run_stage, _simulation_run
 
@@ -99,6 +101,16 @@ def test_a_reopen_clears_both_signatures_hands_the_run_back_and_writes_to_activi
     world.sign_both()
     assert world.post("submit", {"log": log}).json()["status"] == "signed"
     assert len(saved(world.refresh())["reopened"]) == 1
+
+
+def test_a_reopen_on_a_stage_without_rules_is_refused_with_a_message(client):
+    world = submitted(client)
+    RescueStageRules.objects.filter(stage=world.stage).delete()
+    client.force_login(_member(world.tournament, TournamentMembership.Role.HOST))
+    response = client.post(reopen_url(world), {"reason": "x"})
+    assert response.status_code == 302
+    assert "no scoring rules" in " ".join(str(m) for m in get_messages(response.wsgi_request))
+    assert world.refresh().status == RescueRun.Status.SIGNED
 
 
 def staff_edit(client, world, **changes):
