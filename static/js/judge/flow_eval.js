@@ -120,11 +120,19 @@
 
   // --- evaluating a flow graph ------------------------------------------------------------------------
 
-  function ev(b, s, f, n, c, d) {
-    d = d || 0;
-    if (d > 12) return undefined;
+  // `seen`: what each node said, so a node is worked out once; one still being worked out (a circle) says nothing.
+  function ev(b, s, f, n, c, seen) {
+    seen = seen || new Map();
+    if (!seen.has(n.id)) {
+      seen.set(n.id, undefined);
+      seen.set(n.id, says(b, s, f, n, c, seen));
+    }
+    return seen.get(n.id);
+  }
+
+  function says(b, s, f, n, c, seen) {
     const I = ins(f, n.id);
-    const sub = (x) => ev(b, s, f, x, c, d + 1);
+    const sub = (x) => ev(b, s, f, x, c, seen);
     switch (n.type) {
       case "loop": return true;
       case "src": return srcValue(b, s, n, c);
@@ -147,7 +155,10 @@
   }
 
   // An act runs when any of its inputs is true (a loop is always true).
-  const active = (b, s, f, act, c) => ins(f, act.id).some((x) => !!ev(b, s, f, x, c));
+  const active = (b, s, f, act, c) => {
+    const seen = new Map();
+    return ins(f, act.id).some((x) => !!ev(b, s, f, x, c, seen));
+  };
 
   function upLoop(f, id, seen) {
     seen = seen || new Set();
@@ -200,16 +211,18 @@
   };
 
   // "stretch" | "tile" | "once" | "never": from the loop above the Run flow's action that shows the group (the
-  // first one that hangs on a loop); a group shown by a condition alone is "once". Python: flows.repeat_of.
+  // first one that hangs on a loop). Without one, a group whose tile draws a block kept per stretch is
+  // "stretch" (it follows the stretch on show), any other "once". Python: flows.repeat_of.
   function repeatOf(b, g) {
     const run = flowOf(b, "run");
-    const acts = showActs(b, slotOf(b, g.id));
+    const slot = slotOf(b, g.id);
+    const acts = showActs(b, slot);
     if (!acts.length) return "never";
-    for (const a of acts) {
-      const loop = upLoop(run, a.id);
-      if (loop) return LOOP[loop.over];
-    }
-    return "once";
+    const loop = acts.map((a) => upLoop(run, a.id)).find(Boolean);
+    const over = loop ? LOOP[loop.over] : "once";
+    if (over !== "once") return over;
+    const feeds = b.screen.groups.some((x) => slotOf(b, x.id) === slot && x.members.some((m) => M().perRound(b, M().block(b, m))));
+    return feeds ? "stretch" : "once";
   }
 
   // Does the Run flow show the group (its slot) now: for the stretch and tile of `c`?
@@ -455,7 +468,6 @@
   // `read` of a score rule's sources at `row`: { answer: control id } at the row the control lives on,
   // { map: zone|last|victims|kind|linear }, { run: clock|left|round }.
   function reader(b, s, row, o) {
-    const now = nowOf(s, o.now);
     return (src) => {
       const [group, name] = Object.entries(src)[0];
       if (group === "answer") {
@@ -471,7 +483,8 @@
         case "victims": return ((b.map && b.map.facts) || {}).victims || 0;
         case "kind": case "linear": return row.tile != null ? tileFact(b, row.tile, name) : undefined;
         case "clock": return yn(o.clockRunning !== undefined ? o.clockRunning : !!(s.clock || {}).started_ms && (s.clock || {}).seconds == null);
-        case "left": return o.timeLeft !== undefined ? o.timeLeft : b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(s, now));
+        // as the server reads it (controls.time_left): the whole limit until the run has ended
+        case "left": return o.timeLeft !== undefined ? o.timeLeft : b.limit == null ? undefined : Math.max(0, b.limit - ((s.clock || {}).seconds || 0));
         default: return row.number;
       }
     };

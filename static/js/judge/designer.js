@@ -54,6 +54,15 @@
     return window.RCJJudge.Renderer.measureMinWidth(measureBundle(doc), id, device);
   };
 
+  // What a group's blocks keep per stretch is read off the rules' inputs and the draft's questions.
+  // Only the stored questions, as the server reads them: a new one gets its `per` from its group, not the reverse.
+  // A library template links nothing, so its blocks are read by id (`byId`).
+  D.Flow.entries = function () {
+    var controls = {};
+    Object.keys(S.stored).forEach(function (id) { controls[id] = { per: S.stored[id] }; });
+    return { inputs: S.data.bundle.inputs, controls: controls, byId: S.mode === "library" };
+  };
+
   var api = {
     doc: function () { return S.doc; },
     controls: function () { return S.controls; },

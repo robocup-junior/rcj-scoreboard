@@ -128,7 +128,8 @@
     }).catch(() => { throw new Error("Could not reach the server. Check the connection and try again."); });
     const json = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = new Error(json.message || "That did not work. Try again.");
+      const said = { 401: "You are signed out. Sign in again, then reload.", 423: "This tournament is archived, so nothing can be changed." };
+      const error = new Error(json.message || said[response.status] || "That did not work. Try again.");
       error.code = json.error;
       throw error;
     }
