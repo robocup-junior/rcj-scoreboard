@@ -578,7 +578,7 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             _WITHOUT_APPLICATION,
             f"GAP-{name.split(':')[1]}",
             "",
-            "applicant-only page (owner decision 2026-12-15, #691): linked from 'Your checklist'"
+            "applicant-only page (dbscoach's decision 2026-12-15, #691): linked from 'Your checklist'"
             " in the sidebar, which shows only to someone with an application; these callers"
             " hold a role and never applied",
         )

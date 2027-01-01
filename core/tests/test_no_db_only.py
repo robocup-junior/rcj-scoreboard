@@ -143,7 +143,7 @@ ADMIN_ONLY: dict[str, str] = {
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
     "core.RoleAssignment": "given and taken through core.people.service (assign_role, assign_roles); shown on the volunteer pages",
     "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
-    "core.SiteSettings": "site admins switch archive deletion (owner, 2026-12-20, #753) and sending mail (#184) on in Django admin",
+    "core.SiteSettings": "site admins switch archive deletion (dbscoach, 2026-12-20, #753) and sending mail (#184) on in Django admin",
     "inspection.ChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
     "rescue.RescueRuleSetVersion": "immutable snapshot written when a run is scored; its rule set's editor is the screen",
 }

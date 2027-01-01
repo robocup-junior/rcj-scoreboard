@@ -47,7 +47,7 @@ def test_site_scope_is_only_the_allowlist():
             "core.OrganizerRequest",
             "core.ShortLink",  # user OK 2026-11-07, ML-09 b
             "core.BackupRun",  # #769, needs the user's OK before merge
-            "core.SiteSettings",  # the owner's request 2026-12-20 (#753): log admin setting changes
+            "core.SiteSettings",  # dbscoach's request 2026-12-20 (#753): log admin setting changes
             "core.UnconfirmedApplication",  # #849: hidden from organizers until it is confirmed
         }
     )

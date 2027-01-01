@@ -222,7 +222,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Audit log:* the marker's e-mail and reason are masked like a person's.
 
 - **Enquiries: the contact page and e-mails to the tournament** (#690,
-  proposed 2026-12-13, to be confirmed by the owner):
+  proposed 2026-12-13, to be confirmed by dbscoach):
   - *What is kept:* the sender's name and e-mail address as they typed them or as the e-mail
     said, the subject, the text of each message, the staff's replies and notes, the status
     and who took it. Of an e-mail only the text is kept (cut after 20,000 characters): no
@@ -259,7 +259,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 
 - **Volunteer privacy notice and the two opt-in boxes** (#692, proposed 2026-12-14; archive
   blanking, the start from earlier answers, the notice draft and who must tick it decided by
-  the owner 2026-12-15):
+  dbscoach 2026-12-15):
   - *What is asked:* the volunteer form and the join-link form show a privacy notice and two
     boxes, both unticked: "Retain my data and my volunteering record for easier sign up in the
     future" and "Notify me of other RoboCup and related events that are looking for
@@ -345,7 +345,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     under "What is recorded" on "Your data". That page and their
     checklist say that the text changed since they confirmed it, and they can confirm the new
     one there. An organizer can send one e-mail about it (Volunteer applications, Form,
-    with the number of recipients shown before sending; the owner decided this 2026-12-15): to
+    with the number of recipients shown before sending; dbscoach decided this 2026-12-15): to
     every volunteer of the tournament who confirmed an older text and has an address. It is the
     saved text "Privacy notice changed" and links their page "Your data". A volunteer gets it
     once per text; the site never sends it on its own, and an archived tournament refuses it.
@@ -366,8 +366,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     The log never holds what archiving blanks: those fields are masked (see "Masked fields in
     the audit log").
 
-- **On site: check-ins, food vouchers and dietary requirements** (Shape 6, decided by the
-  owner). Three switches of a tournament (Volunteer applications, Rules), all off until its
+- **On site: check-ins, food vouchers and dietary requirements** (Shape 6, decided by
+  dbscoach). Three switches of a tournament (Volunteer applications, Rules), all off until its
   organizers turn them on.
   - *Check-ins and vouchers* are records of the tournament: who was checked in at which point on
     which day, who collected a food voucher on which day, when and by whom. Organizers and those
@@ -385,7 +385,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     application. The built-in privacy notice says who sees them; a site that kept the earlier
     draft (before the other limitations were asked, 2026-12-24) shows the present sentence once its admin saves the notice (see "Who writes the notice").
 
-- **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
+- **Cvent system registration and the symposium** (Shape 7, decided by dbscoach). Only an
   international tournament asks, on the volunteer form: "I need help with RoboCup registration",
   "Will you attend the RoboCup Symposium?" and "I need a visa invitation letter". All are off
   until ticked.
@@ -429,7 +429,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     to the volunteer links to their volunteer page and does not carry the letter.
   - *Kept* for everyone, "Retain my data" or not and whatever the site switch says, at the archive
     and also when the application is deleted: the letters are records of the tournament (decided
-    by the owner, 2026-12-29). The letter of a deleted application is listed on the page "Visa
+    by dbscoach, 2026-12-29). The letter of a deleted application is listed on the page "Visa
     letters" under the volunteer's name, and only those who manage all volunteers open it. The
     privacy notice says so, and so does the volunteer page of someone who has a letter, where they
     retract the application.
@@ -438,7 +438,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Audit log:* the file and its name are masked.
   - Where Cvent sends the letters, the Cvent file says who asked, and the scoreboard holds none.
 
-- **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
+- **Accommodation and proof of travel** (Shape 4, decided by dbscoach). While a tournament
   offers beds, a volunteer asks for one in their application (the nights and a free note) or, once
   accepted, on their volunteer page, where they also give a proof of travel (files, a link, or
   both, with an optional note). Only those who ask give a proof; a missing one only warns.
@@ -486,7 +486,7 @@ or the e-mail address when no name is set, as the review pages show organizers),
 every submitted interview score with its comments, interviewer name and the team's
 interview result. For a review or score marked as a conflict of interest the copy
 includes the reason the reviewer or interviewer gave, and it says when one was
-unassigned. The owner decided on 2026-12-16 and 2026-12-17 that judging is part of the
+unassigned. dbscoach decided on 2026-12-16 and 2026-12-17 that judging is part of the
 competition record. Drafts and scores or reviews not yet submitted stay out. A
 handed-in file missing from storage is skipped and listed in the ZIP's README. The
 audit CSV lists actions, actor and object IDs, and changed field names. It leaves out
