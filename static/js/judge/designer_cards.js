@@ -1,5 +1,5 @@
 /* The judge screen designer's Checks card, under the tabs. It reads what the server sent (`checks`; the To dos in it come
- * from the one function the Judge screen tile and the Rules page's strip use, so the lists are the same). Each row is a
+ * from the one function the Judge screen tile and the rule graph's warning use, so the lists are the same). Each row is a
  * button that jumps to the problem: it opens the tab, selects the region, scrolls it into view, flashes it and focuses the field
  * the Check is about (D.Reveal, designer.js `jump`). A Check with an `href` (an element type that feeds no rule input) is a link to
  * the page that answers it. */

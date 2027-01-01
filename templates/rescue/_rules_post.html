@@ -1,0 +1,1 @@
+{# The hidden fields of a form that posts to a stage's rules address (rules_url): the page to return to, and with change=1 the "Change rule set" dialog opens again there. #}{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">{% if change %}<input type="hidden" name="change" value="1">{% endif %}

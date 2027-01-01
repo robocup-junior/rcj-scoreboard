@@ -1,7 +1,7 @@
 """The stage's judge screen designer (spec D106 to D112): a page of its own, opened from the Judge
 screen tile of the stage. The page is drawn by ``static/js/judge/designer*.js`` from the JSON this
 view embeds; ``StageJudgeScreenDataView`` answers its previews (the bundle, links and Checks of
-an unsaved draft) and its Save. Who may open it: whoever may open the stage's Rules page."""
+an unsaved draft) and its Save. Who may open it: whoever may open the stage's rules."""
 
 from __future__ import annotations
 
@@ -141,7 +141,7 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
         if changed:
             messages.warning(
                 request,
-                "Its score actions changed the rules' score rules. Re-score the runs from the Rules page.",
+                "Its score actions changed the rules' score rules. Re-score the runs from the stage's Rules tile.",
             )
         return redirect(request.path)
 

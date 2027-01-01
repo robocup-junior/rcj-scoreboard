@@ -505,7 +505,7 @@ new migration: it creates `RescueRuleSet`, `RescueRuleSetVersion` and `RescueSta
 a one-off script; nothing is deployed yet.
 
 Rule graphs are never converted when their format changes: a stored graph in an older format
-is unreadable (the Rules page says so) and is rebuilt in the rule builder. The bundled library rule
+is unreadable (the rule graph says so) and is rebuilt in the rule builder. The bundled library rule
 sets (`rescue/rules/library/rcj-rule-sets.json`) are not loaded by `migrate`: the site admin's
 Rescue rule sets page (under Settings in the sidebar) loads them with its "Load the bundled
 rule sets" button, which adds or updates them by name, and the first stage of a league type that
@@ -554,7 +554,7 @@ tournament copies of "Rescue Maze 2027", where it still is 5 minutes (other valu
 run its stage's time limit, and updates the library's "Rescue Line Entry 2026" (the last stretch no
 longer needs the exit). Tournament copies of "Rescue Line Entry 2026" stay as they are: press
 "Update from library" on each to take the change. A new stage takes the rule set of its league's first stage, so a league on 2026 rules stays on them; a
-league without a stage starts on 2027. A stage switched to the 2027 rules on its Rules page needs its
+league without a stage starts on 2027. A stage switched to the 2027 rules under its Rules tile needs its
 element types, then the types in its maps, updated from the site library, or Evac Exit is not offered.
 
 ## Notes for the map builder release (#666)

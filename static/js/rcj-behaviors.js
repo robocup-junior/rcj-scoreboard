@@ -97,6 +97,17 @@
     if (close) close.closest("dialog").close();
   });
 
+  // ---- dialog[data-open-on-load="<query parameter>"] opens with the page ----------------
+  // The parameter that asked for it leaves the address, so a reload or Save does not reopen it.
+  (function () {
+    var dialog = doc.querySelector("dialog[data-open-on-load]");
+    if (!dialog || !dialog.showModal) return;
+    dialog.showModal();
+    var url = new URL(window.location.href);
+    url.searchParams.delete(dialog.dataset.openOnLoad);
+    window.history.replaceState(window.history.state, "", url);
+  })();
+
   // ---- [data-reveal-when="<name>" data-reveal-value="<val>"] ------------------------------
   (function () {
     function chosen(name) {
