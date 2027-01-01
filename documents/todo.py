@@ -30,6 +30,9 @@ from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
 from core.setup.todo_rules import DOCUMENTS, TodoKind
 from documents.models import Document, ReviewBlock, Reviewer
 
+#: The route of a league's Scoring graph editor, by sport (``RankingPageMixin.graph_tab_url``).
+_GRAPH_EDITORS = {"rescue": "rescue:ranking_graph_edit", "soccer": "soccer:ranking_graph_edit"}
+
 #: The to-dos of this module with settings (``core.setup.todo_rules``).
 KINDS: tuple[TodoKind, ...] = (
     TodoKind("item_deadline", "A document has no deadline", DOCUMENTS, due="the first day"),
@@ -60,19 +63,22 @@ KINDS: tuple[TodoKind, ...] = (
         lowest=24 * 60,
         highest=30 * 24 * 60,
     ),
+    # Only the sports with a Scoring graph editor have these two.
     TodoKind(
-        "scoring_error", "The scoring of a league has an error", DOCUMENTS, due="the first day"
+        "scoring_error",
+        "The scoring of a league has an error",
+        DOCUMENTS,
+        due="the first day",
+        sports=tuple(_GRAPH_EDITORS),
     ),
     TodoKind(
         "part_not_counted",
         "A part of a league is not connected in its scoring",
         DOCUMENTS,
         due="the first day",
+        sports=tuple(_GRAPH_EDITORS),
     ),
 )
-
-#: The route of a league's Scoring graph editor, by sport (``RankingPageMixin.graph_tab_url``).
-_GRAPH_EDITORS = {"rescue": "rescue:ranking_graph_edit", "soccer": "soccer:ranking_graph_edit"}
 
 
 @dataclass
