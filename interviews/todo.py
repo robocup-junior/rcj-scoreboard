@@ -640,6 +640,7 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 step="reopen_asked",
                 required=False,
                 due=None,
+                since=min(score.reopen_requested_at for score in data.reopen),
                 # The time of the request: dismissing one does not hide the next.
                 covers=tuple(
                     f"league:{league.pk}:interview_reopen:{score.pk}:"

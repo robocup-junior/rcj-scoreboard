@@ -84,6 +84,8 @@ class ReviewerProgress:
     conflict_confirmed: bool = False
     conflict_reason: str = ""
     reopen_requested: bool = False
+    #: When they asked to reopen it; None without ``reopen_requested``.
+    reopen_requested_at: object = None
     #: Organizer-only: ``[(block title or "Overall", text)]`` in rubric order, empty ones omitted.
     comments: list[tuple[str, str]] = field(default_factory=list)
 
@@ -229,6 +231,7 @@ class _ReviewerProgressIndex:
             else:
                 newest = submission.submitted_version() if submission else None
                 state = review_state(row, newest.pk if newest else None, answered)
+            asked_at = facts.reopen_requested_at if state == "submitted" else None
             out.append(
                 ReviewerProgress(
                     reviewer=user,
@@ -239,7 +242,8 @@ class _ReviewerProgressIndex:
                     conflict=reasons,
                     conflict_confirmed=bool(reasons) and confirmed,
                     conflict_reason=facts.conflict_reason,
-                    reopen_requested=bool(facts.reopen_requested_at and state == "submitted"),
+                    reopen_requested=bool(asked_at),
+                    reopen_requested_at=asked_at,
                     comments=self._comments_of(config, comments),
                 )
             )

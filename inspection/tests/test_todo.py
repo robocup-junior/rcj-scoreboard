@@ -9,7 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from core.dashboard.progress import rings
-from core.models import ReminderRule, UserPreference
+from core.models import ReminderRule, TodoDismissal, UserPreference
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
 from inspection.models import Inspection, InspectionPoint
@@ -170,6 +170,16 @@ def test_the_todos_for_robots_that_play_soon_or_today(stage):
         found = rings(league.tournament, phase="live", staff=ctx.staff, todo_ctx=ctx)
     assert [(r.done, r.total) for r in found if r.label == "Inspection cleared"] == [(0, 2)]
     assert not [q["sql"] for q in queries if '"inspection_' in q["sql"]]
+
+    # The status is in the key: open conditions that were dismissed do not hide a later fail.
+    assert [cover.rsplit(":", 1)[1] for cover in item.covers] == ["failed", "conditional"]
+    for cover in item.covers:
+        TodoDismissal.objects.create(tournament=league.tournament, key=cover)
+    assert inspection_items(league, "inspection_blocked")[0].dismissed
+    InspectionFactory(
+        robot=away, point=daily, inspection_date=NOW.date(), result=Inspection.Result.FAIL
+    )
+    assert not inspection_items(league, "inspection_blocked")[0].dismissed
 
     # A league that ignores a missing inspection asks for nothing.
     setup.on_missing = "ignore"

@@ -143,6 +143,7 @@ def test_the_organizers_are_asked_about_handins_nobody_can_review_and_about_reop
     [reopen] = _asked(s).values()
     assert reopen.title == f"1 reviewer asks to change a submitted review in {code}"
     assert (reopen.required, reopen.due) == (False, None)
+    assert reopen.since == review.reopen_requested_at  # hosts may set how long after it
     # Dismissing says no to this request; the next one, of a later submission, is asked again.
     assert reopen.covers == (
         f"{at}:reopen_asked:{s.document.pk}:{beta.pk}:{s.user.pk}"

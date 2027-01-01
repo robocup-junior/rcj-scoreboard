@@ -11,7 +11,8 @@ Each rule is read where its page reads it: the reviews from the Status page's ro
 (``documents.submissions.submission_rows``, without the points), the scoring from the check the
 Scoring graph tab counts (``documents.graphs.overall.graph_problems``). Nothing is scored here and
 nothing written: a league without a stored graph is left out, and an error that only shows when
-the teams' values are worked out is the Ranking page's to tell.
+the teams' values are worked out is the Ranking page's to tell. A league that has nothing to score
+yet is asked about a stored graph that is broken, not about one that is only empty.
 """
 
 from __future__ import annotations
@@ -53,7 +54,8 @@ KINDS: tuple[TodoKind, ...] = (
         "reopen_asked",
         "A reviewer or interviewer asks to change what they submitted",
         DOCUMENTS,
-        help="As soon as they ask. Dismissing the to-do says no.",
+        since="they asked",
+        help="Dismissing the to-do says no.",
     ),
     TodoKind(
         "reviews_missing",
@@ -126,8 +128,9 @@ def _load_rows(ctx: TodoContext, out) -> None:
 
 def _load_scoring(ctx: TodoContext, out) -> None:
     """The check of each league's stored graph: its errors, and the parts that do not count.
-    A league without a stored graph or without a part is left out. The documents and interviews
-    of all those leagues are read at once, so the cost does not grow with the leagues."""
+    A league without a stored graph is left out; one without a part is asked only about a graph
+    that is broken. The documents and interviews of all those leagues are read at once, so the
+    cost does not grow with the leagues."""
     from documents.graphs import adopt, library, overall, templates
     from interviews.models import Interview
 
@@ -158,8 +161,6 @@ def _load_scoring(ctx: TodoContext, out) -> None:
             documents=documents[league.pk],
             interviews=interviews[league.pk],
         )
-        if not parts:
-            continue
         made = templates.made_from(league, documents[league.pk], interviews[league.pk])
         data = out[league.pk]
         try:
@@ -169,8 +170,18 @@ def _load_scoring(ctx: TodoContext, out) -> None:
             data.scoring_errors = [f"The scoring graph cannot be read: {error}"]
             continue
         found, notes = overall.graph_problems(graph, league, parts, made)
+        wired = overall.result_is_wired(graph)
+        if not parts and not wired:
+            # Nothing to score yet and nothing wired: the graph a league starts with when the
+            # library has none for it. Only what else the check finds is an error.
+            results = {node["id"] for node in graph["nodes"] if node["type"] == "result"}
+            found = [
+                problem
+                for problem in found
+                if problem.code != "needs-input" or not results.issuperset(problem.nodes)
+            ]
         data.scoring_errors = [problem.message for problem in found]
-        if not overall.result_is_wired(graph):
+        if not parts or not wired:
             # No score at all (an error of the check): the notes would say so once per part.
             continue
         # ``part_problems`` has one such note for each part ``counted_keys`` lacks, in this order.
@@ -281,7 +292,7 @@ def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> 
     handed_in = [row for row in data.rows if row.handed_in]
     out = []
 
-    def add(step, title, hint, url, covers=(), *, required=True, due=ctx.event_start):
+    def add(step, title, hint, url, covers=(), *, required=True, due=ctx.event_start, since=None):
         key = f"{prefix}:{step}" + (
             ":documents" if step in ("conflict_gap", "reopen_asked") else ""
         )
@@ -295,6 +306,7 @@ def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> 
                 "step": step,
                 "covers": tuple(covers),
                 "due": due,
+                "since": since,
             }
         )
 
@@ -342,6 +354,8 @@ def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> 
             ],
             required=False,
             due=None,
+            # The oldest request: hosts may set how long after it the to-do appears.
+            since=min(progress.reopen_requested_at for _row, progress in asked),
         )
     if ctx.now >= ctx.event_start - ctx.rules.before("reviews_missing", league):
         n = sum(len(owed) for owed in pending_from_rows(handed_in).values())

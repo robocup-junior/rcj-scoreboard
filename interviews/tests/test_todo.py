@@ -147,7 +147,19 @@ def test_a_missing_score_is_asked_from_the_interviewer_first_and_the_organizers_
     save_rule(tournament, "interview_score_missing", Value(True, 7200), by=host)
     assert own_items(second, tournament, minutes(60)) == []
     assert not _found(_titles(host, tournament, minutes(119)), "missing after")
-    assert _found(_titles(host, tournament, minutes(120)), "missing after")
+
+    def missing(now):
+        (item,) = [i for i in _items(host, tournament, now) if "missing after" in i.title]
+        return item
+
+    # The organizers' to-do has one key per score, with the scheduled end in it.
+    late = missing(minutes(120))
+    assert late.covers == (
+        f"league:{league.pk}:interview_score_missing:{interview.pk}:{one.pk}:{second.pk}:"
+        f"{end.astimezone(datetime.UTC):%Y%m%dT%H%M}",
+    )
+    TodoDismissal.objects.create(tournament=tournament, key=late.covers[0])
+    assert missing(minutes(120)).dismissed
     save_rule(tournament, "interview_score_own", Value(True, 0), by=host)
     (again,) = own_items(second, tournament, minutes(0))
 
@@ -156,6 +168,8 @@ def test_a_missing_score_is_asked_from_the_interviewer_first_and_the_organizers_
     assert own_items(second, tournament, _at(tournament, 11)) == []
     (moved,) = own_items(second, tournament, _at(tournament, 11, 15))
     assert moved.key != again.key
+    # The moved interview is asked for again, also of the organizers who dismissed the first.
+    assert not missing(_at(tournament, 13, 15)).dismissed
 
 
 def test_the_todo_asks_for_times_names_conflicts_and_reopen_requests(
@@ -168,8 +182,20 @@ def test_the_todo_asks_for_times_names_conflicts_and_reopen_requests(
     def titles():
         return _titles(host, tournament, now)
 
+    def dismissed(text):
+        """Whether the to-do with ``text`` is dismissed, after dismissing what it covers now."""
+        (item,) = [i for i in _items(host, tournament, now) if text in i.title]
+        for key in item.covers:
+            TodoDismissal.objects.get_or_create(tournament=tournament, key=key)
+        (again,) = [i for i in _items(host, tournament, now) if text in i.title]
+        return item.dismissed, again.dismissed
+
     # Team Two has no time; before the Schedule step gave any team one, nothing is asked.
     assert _found(titles(), "no interview time") == ["1 IR team has no interview time"]
+    # A dismissal counts for the teams it was made for: the next team brings the to-do back.
+    assert dismissed("no interview time") == (False, True)
+    TeamFactory(league=league, name="Three")
+    assert dismissed("2 IR teams have no interview time") == (False, True)
     assert not _found(_titles(host, tournament, _at(tournament, 11)), "people who no longer")
     interview.calendar_items.clear()
     assert not _found(titles(), "no interview time")
@@ -181,6 +207,13 @@ def test_the_todo_asks_for_times_names_conflicts_and_reopen_requests(
     assert _found(titles(), "because of a conflict") == [
         "1 IR team has fewer than 2 interviewers because of a conflict"
     ]
+    assert dismissed("because of a conflict") == (False, True)
+    other = two.contacts.create(email=second.email)
+    assert dismissed("2 IR teams have fewer than 2 interviewers because of a conflict") == (
+        False,
+        True,
+    )
+    other.delete()
     confirmed = InterviewAssignment.objects.get(team=one, interviewer=first)
     confirmed.conflict_confirmed = True
     confirmed.save()
@@ -200,7 +233,7 @@ def test_the_todo_asks_for_times_names_conflicts_and_reopen_requests(
     score.save()
     (asked,) = [i for i in _items(host, tournament, now) if "asks to change" in i.title]
     assert asked.title == "1 interviewer asks to change a submitted score in IR"
-    assert not asked.required
+    assert (asked.required, asked.since) == (False, now)
     TodoDismissal.objects.create(tournament=tournament, key=asked.covers[0])
     (asked,) = [i for i in _items(host, tournament, now) if "asks to change" in i.title]
     assert asked.dismissed
