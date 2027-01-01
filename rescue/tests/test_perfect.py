@@ -119,6 +119,19 @@ def test_a_perfect_line_entry_run_also_reaches_every_checkpoint_and_shows_up():
     assert maximum_score(rules, doc)["score"] == score_of(rules, doc, log["inputs"])
 
 
+def test_a_fake_target_scores_nothing_even_when_the_judge_marks_it_identified():
+    rules = rule_set("Rescue Maze 2027")
+    doc = maze_map(("cognitive", {"rings": ["Y"] * 4 + ["K"]}))
+    doc["elements"][0]["option"] = "fake"
+    key = "cognitive@0,0,0#north"
+    ticked = {"in_victims": {key: {"scored": True, "kits": 0}}}  # a log from before the change
+    assert score_of(rules, doc, ticked) == score_of(rules, doc, {})
+    assert not perfect_inputs(rules.effective_layout(), rules.definition, doc)["inputs"].get(
+        "in_victims"
+    )
+    assert maximum_score(rules, doc)["score"] == maximum_score(rules, maze_map())["score"]
+
+
 def test_no_rule_set_or_a_league_without_a_map_has_no_maximum():
     assert maximum_score(None, line_map()) is None
     assert maximum_score(rule_set("Rescue Line 2027"), None) is None

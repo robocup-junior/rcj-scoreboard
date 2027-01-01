@@ -1,6 +1,6 @@
 /*
  * "New type" on the public builder: the visitor makes an element type of their own (a name, where it
- * goes, a colour, the effects the algorithms read, hand fields to fill in on each one). It is not
+ * goes, a colour, the effects the algorithms read). It is not
  * linked to any rules, goes into the map's `types` (so into the export and the draft) and never to the
  * server. The form is rendered by templates/rescue/public/_new_type.html.
  *
@@ -25,14 +25,12 @@
     const box = page.querySelector("[data-new-type]");
     const name = box.querySelector("[data-nt-name]");
     const colour = box.querySelector("[data-nt-colour]");
-    const holder = box.querySelector("[data-nt-fields]");
     const error = box.querySelector("[data-nt-error]");
     const placements = Array.from(box.querySelectorAll("[data-nt-placement] button"));
     const roles = Array.from(box.querySelectorAll("[data-nt-role] button"));
     const effectBoxes = Array.from(box.querySelectorAll("[data-nt-effect]"));
     let placement = "icon";
     let role = "";
-    let fields = [];
 
     function fail(text) {
       error.textContent = text;
@@ -69,48 +67,22 @@
       });
     }));
 
-    const fieldList = root.RCJRescueFields.mount({
-      holder,
-      addButton: box.querySelector("[data-nt-add-field]"),
-      fields,
-      rowAttr: "data-nt-field",
-      idPrefix: "nt-show-",
-      inputClass: "form-control form-control-sm",
-      removeClass: "btn btn-sm",
-      showKey: "show",
-      optionsAsArray: false,
-    });
-
     box.querySelector("[data-nt-create]").addEventListener("click", () => {
       error.hidden = true;
       const title = name.value.trim();
       if (!title) return fail(gettext("Give the type a name."));
       if (ed.doc.types.some((t) => t.name.toLowerCase() === title.toLowerCase())) return fail(interpolate(gettext("This map already has a type called %(name)s."), { name: title }, true));
-      const keys = new Set();
-      const hand = [];
-      for (const f of fields) {
-        const label = f.label.trim();
-        if (!label) return fail(gettext("Give every field a name."));
-        const field = { key: slug(label, keys), label, kind: f.kind, show_on_map: f.show };
-        keys.add(field.key);
-        if (f.kind === "choice") {
-          field.options = f.options.split("\n").map((s) => s.trim()).filter(Boolean);
-          if (!field.options.length) return fail(interpolate(gettext("The field %(name)s needs at least one option, one per line."), { name: label }, true));
-        }
-        hand.push(field);
-      }
       const taken = new Set(ed.doc.types.map((t) => t.id));
       (ed.env.library || []).forEach((g) => g.types.forEach((t) => taken.add(t.id)));
       const effects = {};
       box.querySelectorAll("[data-nt-effect]").forEach((c) => { effects[c.dataset.ntEffect] = c.checked; });
       const type = {
         id: slug(title, taken), name: title, group: GROUP, league: ed.doc.league, icon: null, placement, role,
-        colour: colour.value, link: null, effects, fields: hand, source: "", hash: "",
+        colour: colour.value, link: null, effects, fields: [], source: "", hash: "",
       };
       ed.edit("new type", (d) => { P.addType(d, type); });
       ed.arm(type.id);
       name.value = "";
-      fieldList.reset();
       box.open = false;
       ed.say(interpolate(gettext("%(type)s is on this map's list now. Pick a tile, wall or corner to place it."), { type: title }, true));
     });

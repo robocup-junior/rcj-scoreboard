@@ -198,11 +198,9 @@
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 0; cursor: pointer;
   border: 1px solid rgba(0, 0, 0, .45); border-radius: 50%;
 }
-.rings-ring:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 2; }
+.rings-ring:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .rings-readout { margin: 0; }
 .rings-state { text-transform: none; }
-.rings-generator { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.rings-generator-label { font-size: 12px; color: var(--ink-2); }
 
 /* The guide. */
 .builder-guide {
@@ -298,13 +296,14 @@
 .med-card-head:active { cursor: grabbing; }
 .med-card-title .inspector-title { margin: 0; font-size: 14px; }
 .med-card-close { min-width: 32px; min-height: 32px; line-height: 1; }
+.med-card .btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .med-card-body { padding: 10px; overflow: auto; }
 .med-card .inspector-field { margin-bottom: 8px; }
-.med-face-icon { width: 22px; height: 22px; }
+.inspector-picture { width: 26px; height: 26px; flex: none; }
 .rings-picker { display: flex; gap: 6px; }
 .rings-swatch { width: 32px; height: 32px; border: 2px solid rgba(0, 0, 0, .35); border-radius: 50%; padding: 0; cursor: pointer; }
 .rings-swatch[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }
-.rings-ring[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 2; }
+.rings-ring[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 1px; }
 .builder-guide nav.builder-guide-nav { flex-wrap: wrap; margin: 0 0 8px; }
 .builder-guide [data-go][aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 
@@ -320,6 +319,25 @@
 .swatch-custom input[type="color"]::-webkit-color-swatch { border: 0; }
 .swatch-custom input[type="color"]::-moz-color-swatch { border: 0; }
 .element-preview { position: sticky; top: 1rem; }
+.option-picture { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; font-weight: 700; }
+.option-picture img { width: 100%; height: 100%; object-fit: contain; }
+.option-rings { width: 1.75rem; height: 1.75rem; border-radius: 50%; }
+.option-chars { width: 4rem; }
+[data-options] td { min-width: 3rem; }
+[data-options] input[data-key="name"] { min-width: 8rem; }
+[data-options] select { min-width: 8rem; }
+/* Where the form is too narrow for the table (not the window: the sidebar takes its share), each option is a block. */
+[data-options] { container-type: inline-size; }
+@container (max-width: 56rem) {
+  [data-options] thead { display: none; }
+  [data-options] table, [data-options] tbody { display: block; }
+  [data-options] tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  [data-options] td { grid-column: 2; display: block; min-width: 0; padding: 0; border: 0; }
+  [data-options] td:first-child { grid-column: 1; grid-row: 1; }
+  [data-options] td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+  [data-options] td > .d-flex { flex-wrap: wrap; }
+  [data-options] td > .d-flex > select { flex: 1 1 8rem; width: auto; }
+}
 
 /* The Line tile editor's drawing area (templates/rescue/_tile_editor.html). */
 .tile-editor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }

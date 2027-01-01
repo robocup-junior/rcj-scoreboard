@@ -53,12 +53,22 @@ def maze_map(*placed, size=2):
 # --- map fields and judge fields -------------------------------------------------------------
 
 
-def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_from_the_walls():
+def test_a_victim_placed_on_an_any_type_keeps_the_victim_type_it_said():
+    definition = maze_map(("smiley", 0, 0, 0, "north", {"type": "smiley", "state": "harmed"}))
+    smiley = next(t for t in definition["types"] if t["id"] == "smiley")
+    smiley["link"]["values"] = {}  # "Any", as rescue.0011 leaves it
+    victim = next(e for e in definition["elements"] if e["type"] == "smiley")
+    victim["option"] = "stable"
+    (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
+    assert (row["type"], row["state"]) == ("smiley", "stable")
+
+
+def test_a_cognitive_target_takes_its_state_from_its_option_and_the_tile_kind_from_the_walls():
     rings = {"rings": ["G", "G", "Y", "Y", "Y"]}
     # a 5 x 5 maze with the start in the corner: the tile beside the border is linear, the middle floats
     definition = maze_map(
         ("cognitive", 2, 2, 0, "north", rings), ("cognitive", 4, 2, 0, "north", rings), size=5
-    )
+    )  # the option the map names says the state: the first is Harmed, what these rings give
     rows = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
     assert [(r["type"], r["state"], r["tile"]) for r in rows] == [
         ("other", "harmed", "floating"),

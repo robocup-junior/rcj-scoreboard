@@ -111,7 +111,7 @@ def test_a_league_is_offered_exactly_the_effects_and_roles_its_type_may_have(lea
         offered_effects
         == {
             "line": {"ends_stretch", "zone_entrance", "zone_exit"},
-            "maze": {"no_entry", "ends_stretch"},
+            "maze": {"no_entry"},
         }[league]
     )
     assert offered_roles == ({"start"} if league == "maze" else set())

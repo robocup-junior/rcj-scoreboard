@@ -279,7 +279,6 @@ SCRIPTS = (
     "static/js/rescue_editor_selection.js",
     "static/js/rescue_editor_tools.js",
     "static/js/rescue_editor_view.js",
-    "static/js/rescue_element_form.js",
     "static/js/rescue_maze_overlay.js",
     "static/js/rich_text_editor.js",
 )

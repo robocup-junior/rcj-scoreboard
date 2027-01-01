@@ -190,6 +190,6 @@ def test_no_way_back_to_the_start_is_a_to_do_unless_the_rules_pay_an_exit_bonus(
 
 
 def test_a_hole_is_no_way_through():
-    doc = maze_doc(elements=[("checkpoint", (2, 0, 0), None)])
+    doc = maze_doc(elements=[("phi", (2, 0, 0), "north")])
     doc["holes"] = [[1, 0]]
-    assert set(codes(maze_path_problems(doc))) == {"no-way-to-checkpoint"}
+    assert set(codes(maze_path_problems(doc))) == {"no-way-to-victim"}

@@ -137,7 +137,7 @@ def render_line_map_png(doc, floor=0, detail=1):
 def render_maze_map_png(doc, floor=0, detail=1):
     """Render one floor (default 0) of a Rescue Maze map document to a flattened RGB image: the tiles
     (a tile type that paints the tile in its colour), the walls on the edges and round the holes, the
-    start tile, checkpoints and the initials of what sits on a tile or wall."""
+    start tile and the initials of what sits on a tile or wall."""
     width, length = doc["size"]["width"], doc["size"]["length"]
     k = detail
     wall, tile_px = _MAZE_WALL_PX * k, _MAZE_TILE_PX * k
@@ -175,7 +175,7 @@ def render_maze_map_png(doc, floor=0, detail=1):
                 [px, py, px + tile_px, py + tile_px], fill=color, outline=_MAZE_BORDER_COLOR
             )
             labels = [
-                "CP" if effect(types[e["type"]], "ends_stretch") else types[e["type"]]["name"][:2]
+                types[e["type"]]["name"][:2]
                 for e in here
                 if types[e["type"]]["placement"] != "fill"
             ]

@@ -61,8 +61,6 @@ def test_anyone_draws_walls_places_a_library_type_and_makes_a_type_of_their_own(
     page.locator("[data-nt-name]").fill("Traffic cone")
     page.locator('[data-nt-placement] [data-value="fill"]').click()
     page.locator('[data-nt-effect="no_entry"]').check()
-    page.locator("[data-nt-add-field]").click()
-    page.locator('[data-nt-field] input[type="text"]').fill("Colour of the cone")
     page.locator("[data-nt-create]").click()
     made = next(t for t in doc(page)["types"] if t["id"] == "traffic-cone")
     assert (made["placement"], made["link"], made["source"], made["group"]) == (
@@ -71,7 +69,7 @@ def test_anyone_draws_walls_places_a_library_type_and_makes_a_type_of_their_own(
         "",
         "My types",
     )
-    assert made["effects"]["no_entry"] is True and made["fields"][0]["key"] == "colour-of-the-cone"
+    assert made["effects"]["no_entry"] is True and made["fields"] == []
     assert page.evaluate("rcjEditor.armed") == "traffic-cone"
     click(page, 2.5, 2.5)
     assert [e["tile"] for e in elements(page, "traffic-cone")] == [[2, 2, 0]]

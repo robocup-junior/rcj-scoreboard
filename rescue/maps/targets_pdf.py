@@ -146,8 +146,9 @@ def assemble(streams: list[str], page: tuple[float, float] = (PAGE_W, PAGE_H)) -
 
 
 def targets_of(doc: dict) -> list[dict]:
-    """One entry for :func:`render` per placement of a type with a rings field whose rings make
-    a full pattern."""
+    """One entry for :func:`render` per cognitive target (a placement whose option has rings)
+    with a full pattern (the Checks card names the others)."""
+    from rescue.elements import options as element_options
     from rescue.maps import model as map_model
     from rescue.maps.rings import rings_state
 
@@ -155,18 +156,20 @@ def targets_of(doc: dict) -> list[dict]:
     types = map_model.types(doc)
     for e in map_model.ordered(doc["elements"]):
         element_type = types[e["type"]]
-        attr = next((f for f in element_type["fields"] if f["kind"] == "rings"), None)
-        if attr is None:
+        ring = element_options.ring_rule(element_type)
+        if ring is None or not element_options.has_rings(
+            element_options.option_of(element_type, e)
+        ):
             continue
-        rings = e["attrs"].get(attr["key"])
-        state = rings_state(rings, attr["rings"])
+        rings = e["attrs"].get(ring[0])
+        state = rings_state(rings, ring[1])
         if state is None:
             continue
         x, y, z = e["tile"]
         found.append(
             {
                 "rings": rings,
-                "state": state.capitalize(),
+                "state": state or "No option",
                 "label": e["attrs"].get("name")
                 or f"{element_type['name']} @ ({x + 1}, {y + 1}{f', floor {z}' if z else ''})",
             }

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
+from rescue.elements import options as element_options
 from rescue.elements.schema import effect, role_tiles
 from rescue.maps import elements, line_placement
 from rescue.maps import format as map_format
@@ -195,37 +196,27 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
     return found
 
 
-def _rings_field(element_type: dict) -> dict | None:
-    return next((f for f in element_type["fields"] if f["kind"] == "rings"), None)
-
-
 def _cognitive(doc: dict, types: dict) -> list[MapProblem]:
-    """The state of a cognitive target is its rings' (D70): rings that are no full pattern, a stored
-    state that is not what they make, and rings that make no state unless the target says fake."""
+    """A cognitive target's rings must give the option it has (D70)."""
     found = []
     for e in doc["elements"]:
-        field = _rings_field(types[e["type"]])
-        if field is None:
+        element_type = types[e["type"]]
+        ring = element_options.ring_rule(element_type)
+        option = element_options.option_of(element_type, e)
+        if ring is None or not element_options.has_rings(option):
             continue
-        rule, key = field["rings"], map_model.tile_key(e["tile"])
-        read = rings_state(e["attrs"].get(field["key"]), rule)
-        stored = e["attrs"].get(field.get("decides") or "state")
+        field, rule = ring
+        key = map_model.tile_key(e["tile"])
+        read = rings_state(e["attrs"].get(field), rule)
         words = {
-            **_on_tile(types[e["type"]], e["tile"]),
+            **_on_tile(element_type, e["tile"]),
             "count": rule["count"],
-            "stored": stored,
-            "read": read,
+            "option": option["name"],
         }
         if read is None:
             message = _("%(type)s on %(tile)s has no full pattern of %(count)s rings.")
-        elif stored is not None and stored != read:
-            message = _(
-                "%(type)s on %(tile)s says it is %(stored)s, but its rings make it %(read)s."
-            )
-        elif read == rule["other"] and stored != read:
-            message = _(
-                "%(type)s on %(tile)s has rings that make no state: mark it %(read)s on purpose, or change them."
-            )
+        elif read != option["name"]:
+            message = _("%(type)s on %(tile)s is %(option)s, but its rings do not give that.")
         else:
             continue
         found.append(
@@ -303,10 +294,19 @@ def _type_updates(doc: dict, types: dict) -> list[MapProblem]:
             )
         if reset := e.get("reset"):
             labels = {f["key"]: f["label"] for f in t["fields"]}
+            names = {o["id"]: o["name"] for o in t.get("options") or ()}
             values = "; ".join(
-                _("%(field)s is now %(value)s")
+                (
+                    _("“%(was)s” was removed and it is now %(value)s")
+                    % {"was": reset["option_was"], "value": names[v]}
+                    if "option_was" in reset
+                    else _("it is now %(value)s") % {"value": names[v]}
+                )
+                if k == "option"
+                else _("%(field)s is now %(value)s")
                 % {"field": labels.get(k, k), "value": _value_words(v)}
                 for k, v in reset.items()
+                if k != "option_was"
             )
             found.append(
                 MapProblem(

@@ -1,5 +1,5 @@
 {% load i18n %}
-{# "New type" on the public builder: a type of the visitor's own. It goes into the map (and its export), never to the server; static/js/rescue_editor_newtype.js reads this form. #}
+{# "New type" on the public builder: a type of the visitor's own. It goes into the map (and its export), never to the server; static/js/rescue_editor_public.js reads this form. #}
 <details class="mt-2 med-newtype" data-new-type>
   <summary>{% translate "New type" %}</summary>
   <div class="mt-2">
@@ -38,11 +38,6 @@
       {% endfor %}
     </fieldset>
     {% endif %}
-    <div class="mb-2">
-      <div class="inspector-note">{% translate "Fields to fill in on each one" %}</div>
-      <div data-nt-fields></div>
-      <button type="button" class="btn btn-sm mt-1" data-nt-add-field>{% translate "Add a field" %}</button>
-    </div>
     <p class="inspector-note">{% translate "A type you make here scores nothing: it is not linked to any rules. It is kept in the map and its export." %}</p>
     <p class="is-danger" role="alert" data-nt-error hidden></p>
     <button type="button" class="btn btn-sm btn-primary" data-nt-create>{% translate "Add to this map" %}</button>

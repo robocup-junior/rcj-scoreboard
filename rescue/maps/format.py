@@ -37,7 +37,8 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
                 Ids are stable (``<type>@x,y,z#<wall, corner or n>``), never reused for another type.
                 ``reset`` ({field: value}) marks the values a type update put there because the old
                 ones no longer fit (:func:`rescue.elements.embed.update_embedded`); an entry is
-                dropped on read once ``attrs`` holds something else.
+                dropped on read once ``attrs`` holds something else. With a reset option,
+                ``option_was`` is the name of the removed one.
     -- Line only --
     tiles       [{x, y, z, design, rotation: 0 | 90 | 180 | 270, mirror}]  every placed tile
     tile_set    {id, designs: {<design id>: {name?, kind, role, shapes, edges, links, paths,
@@ -372,12 +373,22 @@ def _elements(data, size, types, holes):
             )
         element["attrs"] = _attrs(raw.get("attrs"), f"Element {id_}")
         _check_attrs(element, element_type, f"Element {id_}")
+        if options := element_type.get("options"):
+            option = raw.get("option", options[0]["id"])
+            if option not in [o["id"] for o in options]:
+                raise MapFormatError(f"Element {id_}: its type has no option {option}.")
+            element["option"] = option
         # a value a type update put there stays marked until the organizer changes or keeps it
+        marked = _attrs(raw.get("reset"), f"Element {id_}: reset")
+        was = marked.pop("option_was", None)  # the name of the removed option the note is about
         reset = {
             key: value
-            for key, value in _attrs(raw.get("reset"), f"Element {id_}: reset").items()
-            if element["attrs"].get(key) == value
+            for key, value in marked.items()
+            if (key != "option" or "option" in element)
+            and (element.get("option") if key == "option" else element["attrs"].get(key)) == value
         }
+        if "option" in reset and isinstance(was, str):
+            reset["option_was"] = was
         if reset:
             element["reset"] = reset
         if type_id == schema.FLOOR_CHANGE:
