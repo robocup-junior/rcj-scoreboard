@@ -49,7 +49,9 @@ KINDS = (
     ),
 )
 
-ACTION_BACKUPS = "Check the backup cron job on the server and the failed runs on the backup page."
+ACTION_BACKUPS = (
+    "Check the backup schedule (crontab) on the server and the failed runs on the backup page."
+)
 
 
 def tasks(now, rules):
@@ -72,7 +74,7 @@ def _backups(now, rules):
             SiteTask(
                 step="backups_never",
                 title="No backup has ever succeeded on this server.",
-                action="Install the backup cron job (docs/runbook-restore.md) and run a first backup.",
+                action="Add the backups to the server's crontab (docs/runbook-restore.md) and run a first backup.",
                 url=url,
                 link_text="Backups",
                 persistent=True,

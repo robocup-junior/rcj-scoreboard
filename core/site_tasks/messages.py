@@ -32,7 +32,7 @@ KINDS = (
     ),
     TodoKind(
         "mail_refused",
-        "The mail server refuses messages",
+        "The e-mail server refuses messages",
         SITE,
         limit=5,
         lowest=2,
@@ -74,8 +74,8 @@ def tasks(now, rules) -> list[SiteTask]:
         items.append(
             SiteTask(
                 step="mail_refused",
-                title=f"The mail server refused the last {count} messages.",
-                action="Check the mail server and its settings (EMAIL_HOST, the password).",
+                title=f"The e-mail server refused the last {count} messages.",
+                action="Check the e-mail server and its settings (EMAIL_HOST, the password).",
                 url=url,
                 link_text=LINK_TEXT,
                 persistent=True,
