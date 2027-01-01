@@ -1,8 +1,12 @@
 """The institutions that back the invented regions, and their teams."""
 
-from regional import institutions
+import secrets
+
+from django.utils import timezone
+
+from regional import institutions, invitations, leagues
 from regional.demo import YOU, Demo, user
-from regional.models import Institution, StandInTeam
+from regional.models import Institution, Invitation, Seat, StandInTeam
 
 # (name, kind, admin)
 INSTITUTIONS = (
@@ -31,6 +35,7 @@ def build(demo: Demo) -> None:
     _coast(demo)
     _valley(demo)
     _hills(demo)
+    _invitations(demo)
 
 
 def _coast(demo: Demo) -> None:
@@ -95,26 +100,93 @@ def _valley(demo: Demo) -> None:
     )
 
 
+def _invitation(region, by, email, kind, **fields) -> Invitation:
+    return Invitation.objects.create(
+        region=region,
+        email=email,
+        kind=kind,
+        invited_by=by,
+        token_hash=invitations.token_hash(secrets.token_urlsafe(32)),
+        **fields,
+    )
+
+
 def _hills(demo: Demo) -> None:
     region = demo.hills
     school = Institution.objects.create(
         region=region,
         name="Amber Hills Grammar School",
+        kind=Institution.Kind.SCHOOL,
         country="AT",
         letter_leagues=["junior-soccer", "junior-rescue"],
-        letter_resources="The school's hall for a tournament each spring.",
-        letter_roadmap="A first regional tournament in spring 2027.",
-        letter_signed_name="Head of school",
+        letter_resources=("The sports hall for two days each spring, and two teachers as mentors."),
+        letter_roadmap="A school tournament in 2027, a regional tournament from 2028.",
+        letter_signed_name="Petra Lang, head of school",
     )
+    office = user("office@ahgs.example.org")
+    petra = user("petra.lang@ahgs.example.org")
     noor = user("noor@example.org")
-    institutions.add_admin(school, noor)
-    institutions.sign_letter(school, noor)
+    institutions.add_admin(school, office)
+    institutions.add_admin(school, petra, by=office)
+    institutions.add_admin(school, noor, by=office)
+    institutions.sign_letter(school, petra)
     institutions.confirm_institution(school, demo.admin)
     team = StandInTeam.objects.create(
         region=region,
         institution=school,
-        name="Amber Sparks",
+        name="Hill Strikers",
         league="junior-soccer",
-        mentor=user("mina@example.org"),
+        mentor=user("jo@ahgs.example.org"),
     )
     institutions.confirm_team(team, noor)
+    _invitation(
+        region,
+        office,
+        "t.berger@ahgs.example.org",
+        Invitation.Kind.INSTITUTION_ADMIN,
+        institution=school,
+    )
+
+    mina = user("mina@example.org")
+    club = institutions.add_unclaimed(region, "Amber Hills Robotics Club", mina)
+    club.kind = Institution.Kind.CLUB
+    club.save(update_fields=["kind", "updated_at"])
+    StandInTeam.objects.create(
+        region=region,
+        institution=club,
+        name="Amber Sparks",
+        league="junior-soccer",
+        mentor=mina,
+    )
+    _invitation(
+        region,
+        mina,
+        "club@ahrc.example.org",
+        Invitation.Kind.INSTITUTION_ADMIN,
+        institution=club,
+    )
+    institutions.ask(
+        club, user("lior@example.org"), "I chair the club and run its soccer evenings."
+    )
+
+    college = Institution.objects.create(
+        region=region,
+        name="Ridgeway Technical College",
+        kind=Institution.Kind.SCHOOL,
+        country="AT",
+    )
+    institutions.add_admin(college, user("office@ridgeway.example.org"))
+    institutions.ask(college, user("dana@ridgeway.example.org"), "I teach robotics at the college.")
+
+
+def _invitations(demo: Demo) -> None:
+    _invitation(
+        demo.coast,
+        user(YOU),
+        "h.yilmaz@example.org",
+        Invitation.Kind.BOARD_SEAT,
+        role=Seat.Role.LEAGUE_REP,
+        branch=leagues.MAJOR,
+        league="major-soccer-msl",
+        starts_on=timezone.localdate(),
+    )

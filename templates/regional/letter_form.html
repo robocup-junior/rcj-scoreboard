@@ -10,7 +10,7 @@
 <div class="main-head">
   <div>
     <div class="eyebrow">{{ institution.name }}</div>
-    <h1>Sign the letter of intent</h1>
+    <h1>{% if institution.letter_signed_at %}Change the letter of intent and sign again{% else %}Sign the letter of intent{% endif %}</h1>
     <div class="sub">
       The Federation asks every institution behind a new region for a letter of intent. You
       write it here and sign it with your name; no paper is needed.
@@ -38,6 +38,7 @@
   </div>
 </div>
 
-{% url 'regional:region' region.slug as cancel_url %}
-{% include "regional/_founding_form.html" with submit_label="Sign the letter" %}
+{% url 'regional:institution' region.slug institution.pk as cancel_url %}
+{% if institution.letter_signed_at %}{% include "regional/_founding_form.html" with submit_label="Sign again" %}
+{% else %}{% include "regional/_founding_form.html" with submit_label="Sign the letter" %}{% endif %}
 {% endblock %}

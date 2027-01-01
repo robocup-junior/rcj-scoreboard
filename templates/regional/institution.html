@@ -70,7 +70,7 @@
         {% include "tournament/_form_field.html" with field=invite_form.email %}
         <button type="submit" class="btn btn-primary">Invite</button>
       </form>
-      <p class="small">Each institution admin can sign the letter of intent and confirm teams. The invited person accepts the invitation first, with or without an account.</p>
+      <p class="small mt-2 mb-0">Each institution admin can sign the letter of intent and confirm teams. The invited person accepts the invitation first, with or without an account.</p>
     </div>
   {% endif %}
 </div>
@@ -85,7 +85,7 @@
         <form method="post" action="{% url 'regional:institution_ask' region.slug institution.pk %}" novalidate>
           {% csrf_token %}
           {% include "tournament/_form_field.html" with field=ask_form.message %}
-          <div class="small">{% if unclaimed %}A site admin reads this and decides.{% else %}The institution admins of {{ institution.name }} read this and decide.{% endif %}</div>
+          <div class="small mb-2">{% if unclaimed %}A site admin reads this and decides.{% else %}The institution admins of {{ institution.name }} read this and decide.{% endif %}</div>
           <button type="submit" class="btn btn-primary">Ask to act for it</button>
         </form>
       {% endif %}

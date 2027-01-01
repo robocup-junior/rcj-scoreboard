@@ -13,7 +13,7 @@
     <h1>Board</h1>
     <div class="sub">
       The chairs and the league representatives of the region. Junior representatives are
-      elected by the teams of their league, the chairs by the Board members of their branch.
+      elected by the teams of their league, the chairs by the Board members of their branch. Major members are invited by e-mail and show here when they have accepted.
     </div>
   </div>
   <div class="main-head-actions">
@@ -21,7 +21,7 @@
       <a class="btn" href="{% url 'regional:application' region.slug %}">Application to the Federation</a>
     {% endif %}
     {% if standing.manager %}
-      <a class="btn btn-primary" href="{% url 'regional:seat_add' region.slug %}">Add a Major member by hand</a>
+      <a class="btn btn-primary" href="{% url 'regional:seat_add' region.slug %}">Add a member by hand</a>
     {% endif %}
   </div>
 </div>

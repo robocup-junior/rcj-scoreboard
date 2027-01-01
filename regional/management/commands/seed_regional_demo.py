@@ -61,6 +61,8 @@ class Command(BaseCommand):
         self.stdout.write(
             "Built Lantern Coast (checked), Marble Valley and Amber Hills (being founded).\n"
             f"Sign in as {YOU} (founder, mentor of a Rescue team) or {ADMIN} (site admin):\n"
+            "Amber Hills has an institution with three admins, one nobody has claimed, "
+            "and open invitations.\n"
             "request a link on /accounts/login/ and read it from the server's output.\n"
             f"Vote at /regions/{COAST}/elections/{demo.open_election.pk}/, then run this command "
             "with\n--vote to let the invented voters cast theirs, and close the election."

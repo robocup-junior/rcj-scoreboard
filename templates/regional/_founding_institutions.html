@@ -1,22 +1,23 @@
-{# The institutions of a region. Expects ``institutions`` (each with ``admins`` and ``acts``), ``region``, ``standing``; ``insider`` adds the account column and the upload action. #}
+{# The institutions of a region. Expects ``institutions`` (each with ``admins`` and ``acts``; one without admins is not claimed), ``region``, ``standing``; ``insider`` adds the admins column and the upload action. #}
 <table class="table table-sm table-borderless" aria-label="Institutions">
-  <thead><tr><th scope="col">Institution</th>{% if insider %}<th scope="col">Account</th>{% endif %}<th scope="col">Confirmed</th><th scope="col">Letter of intent</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+  <thead><tr><th scope="col">Institution</th>{% if insider %}<th scope="col">Institution admins</th>{% endif %}<th scope="col">Confirmed</th><th scope="col">Letter of intent</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
   <tbody>
     {% for institution in institutions %}
       <tr>
         <td>
-          <div class="fw-semibold">{{ institution.name }}</div>
-          <div class="muted">{{ institution.get_kind_display }} · {{ institution.country_name }}</div>
+          <div class="fw-semibold"><a href="{% url 'regional:institution' region.slug institution.pk %}">{{ institution.name }}</a></div>
+          <div class="muted">{{ institution.get_kind_display }}{% if institution.country %} · {{ institution.country_name }}{% endif %}</div>
         </td>
-        {% if insider %}<td>{% for admin in institution.admins %}{{ admin.email }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>{% endif %}
+        {% if insider %}<td>{% for admin in institution.admins %}{{ admin.email }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">nobody yet</span>{% endfor %}</td>{% endif %}
         <td>
-          {% if institution.confirmed_at %}<span class="pill ok">Confirmed</span>
+          {% if not institution.admins %}<span class="pill">Not claimed</span>
+          {% elif institution.confirmed_at %}<span class="pill ok">Confirmed by a site admin</span>
           {% else %}<span class="pill warn">Waiting for a site admin</span>{% endif %}
         </td>
         <td>{% include "regional/_founding_letter.html" %}</td>
         <td class="text-end">
           {% if institution.acts %}
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:institution_letter' region.slug institution.pk %}">{% if institution.letter_signed_at %}Sign again{% else %}Sign the letter{% endif %}</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:institution_letter' region.slug institution.pk %}">{% if institution.letter_signed_at %}Change and sign again{% else %}Sign the letter{% endif %}</a>
           {% endif %}
           {% if standing.manager %}
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:institution_scan_upload' region.slug institution.pk %}">Upload a scan</a>
