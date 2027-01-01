@@ -418,7 +418,7 @@ def test_rules_against_the_federation_are_flagged_and_saved_all_the_same(client)
     assert saved.status_code == 302
     assert draft.changed_clauses == ["rules_league_rep_vote"]
     assert region.bylaws.get().changed_clauses == ["rules_league_rep_vote"]
-    warning = "league representatives are elected by the teams of their league in the region."
+    warning = "the league representatives still represent the teams of their league in the region."
     for page in (on_bylaws, on_editor, on_motion):
         assert page.count("data-changed-rules") == 1 and warning in page
     assert "data-changed-clauses" not in on_motion

@@ -409,7 +409,7 @@ def test_the_motion_shows_the_proposed_text_and_names_the_changed_clauses(client
     ).content.decode()
 
     assert "10.1 The Regional Committee keeps a website in English" in page
-    warning = "Article 9.2: complaints are acknowledged within one month"
+    warning = "Article 9.2: the procedure for complaints has a timeline."
     assert (warning in page, warning in draft_page) == (by_hand, by_hand)
     assert (ours in page) == by_hand
     assert page.count("data-changed-clauses") == by_hand

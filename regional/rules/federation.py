@@ -105,7 +105,8 @@ REQUIRED = (
     Requirement(
         "rules_league_rep_vote",
         "league_rep_vote",
-        "league representatives are elected by the teams of their league in the region.",
+        "democratic processes ensure that the league representatives still represent the teams "
+        "of their league in the region.",
         "ask whether the person is the mentor of a confirmed team of the election's league, "
         "and give one vote for each team.",
         _teams_elect,

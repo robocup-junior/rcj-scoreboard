@@ -2,10 +2,11 @@
 board wrote by hand still contains them.
 
 Each clause is named once here: where it stands in the generated text
-(``regional.bylaws.template.articles``) and what it stands for. The Federation's Regional
-Committee Procedures were not at hand when this list was written, so ``stands_for`` words what
-the generated clause itself says, and the list holds the clauses of the generated text that no
-setting of the region can change in substance.
+(``regional.bylaws.template.articles``) and what it stands for: the requirement in the
+Federation's procedures "RoboCup Regional Committees", version 1.2 of 19 June 2026, that the
+board goes against when it takes the clause back. A generated clause can say more than the
+procedures ask; ``stands_for`` says only what they ask. Clauses without such a requirement are
+not listed.
 
 A hand-written text keeps a clause when it contains the clause's generated wording. Both are
 compared with every run of whitespace read as one space, and without the clause's number, so
@@ -37,112 +38,113 @@ REQUIRED = (
         "authority",
         1,
         2,
-        "the Regional Committee stands under the authority of the RoboCup Federation.",
+        "only the Board of Trustees of the RoboCup Federation accredits a Regional Committee, "
+        "and it can take the accreditation back.",
     ),
+    Clause("promotion", 2, 1, "the Regional Committee promotes RoboCup in its region."),
     Clause(
         "standards",
         2,
         3,
-        "the Regional Committee upholds the standards, rules and branding of RoboCup.",
+        "the Regional Committee maintains the standards of RoboCup, adopts its international "
+        "rules and uses its name and logos as the brand guidelines say.",
     ),
     Clause(
         "board",
         3,
         2,
-        "the Board has one chair for each branch and one representative for each participating "
-        "league.",
+        "the Board has at least one member for each league with active teams, and one chair each "
+        "for Junior and Major when the region has both.",
     ),
     Clause(
         "league_representatives",
         3,
         3,
-        "league representatives are elected by the active teams of their league in the region.",
+        "democratic processes ensure that the league representatives still represent the teams "
+        "of their league in the region.",
     ),
+    Clause("chair_contact", 4, 1, "the chair is the main contact for the RoboCup Federation."),
     Clause(
         "chair_term",
         4,
         2,
-        "the Federation's procedures allow a term of at most three years for a chair, and one "
-        "re-election followed by a break.",
+        "a chair serves a term of at most three years, can be re-elected once, and then steps "
+        "down for at least one year.",
     ),
     Clause(
-        "decisions", 5, 1, "decisions are made in a transparent, documented and democratic way."
-    ),
-    Clause(
-        "results",
+        "decisions",
         5,
-        5,
-        "the results of all votes are recorded and are available to the Board of Trustees of the "
-        "RoboCup Federation on request.",
+        1,
+        "all major decisions are made by transparent, well-documented democratic votes.",
     ),
     Clause(
         "election_cycle",
         6,
         1,
-        "chairs and league representatives are elected again at the end of every term.",
+        "the chair is elected at least every three years.",
     ),
     Clause(
         "events",
         7,
         2,
-        "regional events follow the RoboCup and RoboCupJunior rules, make no profit and use the "
-        "official branding.",
+        "no event under the RoboCup name is organized to make a profit, and events follow the "
+        "international rules and the brand guidelines.",
     ),
     Clause(
         "rule_adaptations",
         7,
         3,
-        "local adaptations of the rules are written down, published and announced before the "
-        "competition.",
+        "local adaptations of the rules are documented, publicly accessible and announced to the "
+        "teams before the competition.",
     ),
     Clause(
         "qualification",
         8,
         1,
-        "the qualification of Junior teams for international events is fair, inclusive, "
-        "transparent, documented and non-profit.",
+        "the qualification of Junior teams is open to all students of the region, has a clear "
+        "process and makes no profit.",
         junior=True,
     ),
     Clause(
         "qualification_published",
         8,
         2,
-        "the qualification criteria and results are published.",
+        "the results of the Junior qualification are publicly accessible.",
         junior=True,
     ),
     Clause(
         "complaints",
         9,
         1,
-        "any team, participant or stakeholder may file a complaint about governance, an event "
-        "or qualification.",
+        "there is a procedure for complaints about events under the RoboCup name and, with "
+        "Junior teams, about qualification results.",
     ),
     Clause(
         "complaints_handling",
         9,
         2,
-        "complaints are acknowledged within one month and handled by a panel whose procedure is "
-        "public.",
+        "the procedure for complaints has a timeline.",
     ),
     Clause(
         "website",
         10,
         1,
-        "the Regional Committee keeps a website in English with its composition, procedures, "
-        "bylaws, rule adaptations, qualification criteria and annual reports.",
+        "the Regional Committee keeps a website in English that describes the RoboCup activities "
+        "in the region.",
     ),
     Clause(
         "annual_report",
         10,
         2,
-        "the Regional Committee reports to the RoboCup Federation in English every year.",
+        "the Regional Committee publishes a report in English every year, with its composition, "
+        "active teams, events, tournaments, finances and plans.",
     ),
     Clause(
         "amendments",
         11,
         1,
-        "the bylaws are amended by a documented vote of the Board, and the Board of Trustees of "
-        "the RoboCup Federation is told of every amendment.",
+        "the bylaws are amended by a documented democratic vote, and the Board of Trustees of "
+        "the RoboCup Federation always has the current version.",
     ),
 )
 BY_KEY = {clause.key: clause for clause in REQUIRED}
