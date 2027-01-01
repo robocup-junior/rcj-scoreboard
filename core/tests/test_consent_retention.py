@@ -192,7 +192,14 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
 #: What stays on a person when their tournament is archived: the record of who did what.
 STAYS = {
     *("id", "tournament", "user", "first_name", "last_name", "status", "created_at"),
-    *("league_type", "disciplines", "group_league", "general_volunteer", "accommodation_block"),
+    *(
+        "league_type",
+        "disciplines",
+        "group_league",
+        "group_sport",
+        "general_volunteer",
+        "accommodation_block",
+    ),
     "registration_support",
     *("applied_at", "applied_late", "join_link", "decided_by", "decided_at", "answered_at"),
     *("handed_back_at", "info_asked_at", "chosen_at", "retraction_requested_at"),

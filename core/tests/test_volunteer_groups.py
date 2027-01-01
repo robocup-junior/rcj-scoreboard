@@ -87,11 +87,10 @@ def test_the_suggested_group_follows_the_best_wish_that_names_one(tournament, le
 
     assert suggested(("Judge", "Rescue Line"), ("First aid", None)) == str(line.pk)
     assert suggested(("First aid", None), ("Judge", "Rescue Line")) == GENERAL
-    # A sport's role without a league: clear while the sport has one league, not with two.
+    # A sport's role without a league: the sport's one league, or the whole sport when it has two.
     assert suggested(("Rescue helper", None)) == str(line.pk)
     leagues.append(LeagueFactory(tournament=tournament, name="Rescue Maze", league_type="rescue"))
-    assert suggested(("Rescue helper", None)) == ""
-    assert suggested(("Rescue helper", None), ("First aid", None)) == GENERAL
+    assert suggested(("Rescue helper", None)) == "sport-rescue"
 
 
 @pytest.mark.django_db
@@ -135,6 +134,34 @@ def test_a_committee_gives_its_leagues_roles_and_the_general_ones(tournament, le
     assert shown == [True, False]
     tabs = [tab["label"] for tab in committee.get(_url(tournament)).context["tabs"]]
     assert tabs == ["Rescue Line (1)", "General Volunteers (1)"]
+
+
+@pytest.mark.django_db
+def test_a_committee_moves_people_between_the_leagues_of_its_sport_only(tournament, league, line):
+    """Somebody in the whole of Rescue waits for its committee to pick the league."""
+    maze = LeagueFactory(tournament=tournament, name="Rescue Maze", league_type="rescue")
+    judge = permission_role(tournament, "rescue.judge")
+    committee = _login(make_caller("rescue.committee", tournament))
+    person = _accepted(tournament, group_sport="rescue")
+    whole = "sport-rescue"
+
+    _save(committee, tournament, whole, person, roles=[judge.pk], group=whole)
+    assert _roles(person) == {judge.name}
+    for refused in (league.pk, GENERAL, "sport-soccer"):
+        answer = _save(committee, tournament, whole, person, roles=[judge.pk], group=refused)
+        person.refresh_from_db()
+        assert (answer.status_code, person.group_sport) == (400, "rescue")
+    _save(committee, tournament, whole, person, roles=[judge.pk], group=maze.pk)
+    person.refresh_from_db()
+    assert (person.group_league, person.group_sport) == (maze, "")
+    _save(committee, tournament, maze.pk, person, roles=[judge.pk], group=whole)
+    person.refresh_from_db()
+    assert (person.group_league, person.group_sport) == (None, "rescue")
+
+    # Deleting the leagues takes the whole sport from the pickers, not its tab from the page.
+    maze.delete()
+    [tab] = [tab for tab in committee.get(_url(tournament, whole)).context["tabs"] if tab["active"]]
+    assert tab["label"] == "Rescue, any league (1)"
 
 
 @pytest.mark.django_db

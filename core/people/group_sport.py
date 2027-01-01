@@ -3,9 +3,42 @@ approvers: ``core.people.approval`` and ``core.people.approvers`` must not impor
 
 from core.people.approval_models import ApplicationDecision, ApprovalMode
 from core.people.models import Person
+from core.roles import SPORTS_ORDERED, Sport
 
-#: The value a picker posts for General Volunteers; a league posts its id.
+#: The value a picker posts for General Volunteers; a league posts its id, and a whole sport
+#: (:func:`sport_value`) this prefix and its name.
 GENERAL = "general"
+_SPORT = "sport-"
+
+#: The fields a group is kept in (:func:`core.people.groups.set_group`).
+GROUP_FIELDS = ("group_league", "group_sport", "general_volunteer")
+
+
+def leave_group(person) -> None:
+    """Take ``person`` out of their group. Saves nothing."""
+    person.group_league, person.group_sport, person.general_volunteer = None, "", False
+
+
+def sport_value(sport: str) -> str:
+    """The picker value of the whole of ``sport``, whose committee picks the league later."""
+    return f"{_SPORT}{sport}"
+
+
+def sport_in(value: str) -> str:
+    """The sport a :func:`sport_value` names, ``""`` for any other group."""
+    sport = value.removeprefix(_SPORT)
+    return sport if sport != value and sport in Sport else ""
+
+
+def sport_of_group(person) -> str:
+    """The sport of ``person``'s league, or the whole sport they are in; else ``""``."""
+    return person.group_league.league_type if person.group_league_id else person.group_sport
+
+
+def split_sports(leagues) -> list[Sport]:
+    """The sports with several ``leagues``: those somebody can be sent to as a whole."""
+    of_sport = [league.league_type for league in leagues]
+    return [sport for sport in SPORTS_ORDERED if of_sport.count(sport) > 1]
 
 
 def international(person) -> bool:
@@ -36,20 +69,19 @@ def shown_sport(person) -> str | None:
     accepted, whom the rule does not cover."""
     if person.status == Person.Status.APPROVED:
         return None
-    sent = person.status == Person.Status.APPLIED and person.group_league_id
-    return person.group_league.league_type if sent else ""
+    return sport_of_group(person) if person.status == Person.Status.APPLIED else ""
 
 
 def join_group_sport(person) -> None:
-    """Make the sport of ``person``'s league their first one, so its committee finds them."""
-    if person.group_league_id:
-        person.set_disciplines([person.group_league.league_type, *person.discipline_list])
+    """Make the sport of ``person``'s group their first one, so its committee finds them."""
+    if sport := sport_of_group(person):
+        person.set_disciplines([sport, *person.discipline_list])
         person.save(update_fields=["league_type", "disciplines"])
 
 
 def wished_groups(person, leagues) -> list[str]:
     """The groups ``person``'s role wishes name, best first. A wish for a sport's role that names
-    no league counts only when the sport has one league here."""
+    no league is for the sport's one league here, or for the whole sport when it has several."""
     found = []
     for wish in sorted(person.preferred_roles or [], key=lambda wish: wish["rank"]):
         if wish["league"]:
@@ -58,8 +90,9 @@ def wished_groups(person, leagues) -> list[str]:
                 found.append(str(league.pk))
         elif sport := person.role_wish_sport(wish):
             of_sport = [league for league in leagues if league.league_type == sport]
-            if len(of_sport) == 1:
-                found.append(str(of_sport[0].pk))
+            if of_sport:
+                one = len(of_sport) == 1
+                found.append(str(of_sport[0].pk) if one else sport_value(sport))
         else:
             found.append(GENERAL)
     return list(dict.fromkeys(found))
@@ -70,7 +103,7 @@ def routed_sport(person) -> str:
     organizer or the LOC sent it (:func:`shown_sport`), until it is chosen; empty when it is with
     the organizers. Someone accepted stays with the committee of their league."""
     if person.status == Person.Status.APPROVED:
-        return person.group_league.league_type if person.group_league_id else ""
+        return sport_of_group(person)
     return "" if person.chosen_at else shown_sport(person) or ""
 
 
@@ -78,7 +111,7 @@ def committee_sports_of(person) -> set[str]:
     """The sports whose league committees ``person`` is with: that of :func:`routed_sport`.
     Someone accepted who has no group yet stays with those of their wishes and disciplines."""
     if person.status == Person.Status.APPROVED and not (
-        person.group_league_id or person.general_volunteer
+        sport_of_group(person) or person.general_volunteer
     ):
         return person.wished_sports() | set(person.discipline_list)
     return {routed_sport(person)} - {""}

@@ -259,6 +259,26 @@ def test_a_committee_accepts_and_the_email_comes_last(event, host):
     assert not person.assignments.exists()  # the roles come later
 
 
+def test_a_whole_sport_goes_to_its_committee_which_picks_the_league(event, host):
+    maze = LeagueFactory(tournament=event, league_type="rescue", name="Maze")
+    rescue, soccer = chair(event), chair(event, "soccer.committee")
+    person = applicant(event, event.rescue)
+    whole = {"group": "sport-rescue", "group_shown": "1"}
+    post(host, event, person, "league", **whole)
+    assert (person.status, person.group_league, person.group_sport) == (S.APPLIED, None, "rescue")
+    assert (seat(rescue, event, person), seat(soccer, event, person)) == (LEAGUE, "")
+    post(rescue, event, person, "back", note="Not for us")
+    assert (person.group_sport, seat(rescue, event, person)) == ("", "")
+
+    post(host, event, person, "league", **whole)
+    post(rescue, event, person, "choose", group=maze.pk, group_shown="1")
+    assert (person.group_league, person.group_sport, bool(person.chosen_at)) == (maze, "", True)
+    # A sport with one league has nothing to pick: there is only the league.
+    other = applicant(event, event.soccer)
+    post(host, event, other, "league", group="sport-soccer", group_shown="1")
+    assert (other.group_league, other.group_sport) == (None, "")
+
+
 def test_a_committee_reads_nothing_of_the_waiting_list(event, host):
     rescue, person = chair(event), applicant(event, event.rescue, applied_late=True)
     send(event, person, event.rescue)

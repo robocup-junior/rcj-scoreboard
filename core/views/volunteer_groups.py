@@ -22,12 +22,11 @@ from core.ids import parse_pk
 from core.mail.volunteer_texts import address, notify_grant
 from core.mixins import RoleRequiredMixin, TournamentLockedPostMixin
 from core.people.default_roles import is_committee
-from core.people.group_sport import join_group_sport
+from core.people.group_sport import join_group_sport, sport_value
 from core.people.groups import (
     GENERAL,
     NONE,
     GroupRights,
-    group_choices,
     group_label,
     group_value,
     in_group,
@@ -85,7 +84,7 @@ def _saved(people, moved) -> str:
 
 class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView):
     """GET one group (``?group=``: a league's id, ``general`` or ``none``); POST the whole page.
-    Each row posts ``roles-<id>``, for those who place people ``group-<id>``, and what it showed
+    Each row posts ``roles-<id>``, for those who move people ``group-<id>``, and what it showed
     (``token-<id>``, ``shown-<id>``). Only the rows that differ from what they showed are saved,
     and when someone else changed one of those meanwhile, nothing is. ``give_role`` goes to the
     ticked ``volunteers`` on top of their row's own picks. The caller's own row is only shown,
@@ -93,7 +92,7 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
 
     template_name = "people/groups.html"
     rechecks_rights = True
-    rights_read = ("rights", "tabs", "group", "givable")
+    rights_read = ("rights", "tabs", "group", "givable", "targets")
     required_role = "the organizers, the volunteer approvers and the league committees"
 
     @cached_property
@@ -117,6 +116,11 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
     def givable(self) -> list:
         return self.rights.givable(self.group)
 
+    @cached_property
+    def targets(self) -> list[tuple[str, str]]:
+        """The groups the caller may move the people of this one to."""
+        return self.rights.targets(self.group)
+
     @property
     def page_url(self) -> str:
         url = reverse("tournament:volunteer_groups", kwargs={"slug": self.tournament.slug})
@@ -136,8 +140,13 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
         }
         rest = accepted.aggregate(
             general=Count("pk", filter=Q(general_volunteer=True)),
-            none=Count("pk", filter=Q(group_league=None, general_volunteer=False)),
+            none=Count("pk", filter=Q(group_league=None, group_sport="", general_volunteer=False)),
         )
+        by_sport = accepted.exclude(group_sport="").values("group_sport")
+        counts |= {
+            sport_value(row["group_sport"]): row["n"]
+            for row in by_sport.annotate(n=Count("pk")).order_by()
+        }
         return {**counts, GENERAL: rest["general"], NONE: rest["none"]}
 
     def rows(self, kept) -> list[dict]:
@@ -149,7 +158,8 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
         givable = {role.pk: role for role in self.givable}
         mark_application(people, self.tournament)
         # A league's volunteers need a role of the competition; a job alone lets nobody score.
-        needed = is_competition_role if self.rights.league(self.group) else bool
+        needed = is_competition_role if self.rights.sport(self.group) else bool
+        targets = dict(self.targets)
         rows = []
         for person in people:
             held = _held(person)
@@ -172,7 +182,14 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
                 ),
                 "general": choices(role for role in offered if not is_competition_role(role)),
                 "ticked": [str(pk) for pk in here],
-                "group": group_value(person) or suggested_group(person, self.rights.all_leagues),
+                "group": group_value(person)
+                or next(
+                    filter(
+                        targets.__contains__,
+                        [suggested_group(person, self.rights.all_leagues)],
+                    ),
+                    "",
+                ),
                 "without_role": not any(map(needed, held)),
                 "token": _token(person),
                 "shown": _shown(group_value(person), here),
@@ -186,7 +203,6 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
         rows = self.rows(kept or {})
         counts = self.counts()
         base = self.page_url.partition("?")[0]
-        league = self.rights.league(self.group)
         return super().get_context_data(
             tabs=tab_list(
                 self.group,
@@ -200,13 +216,14 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
             rows=rows,
             without_role=sum(row["without_role"] for row in rows),
             places=self.rights.places,
+            moves=bool(self.targets),
             gives=bool(self.givable),
             # Nobody gets a committee seat along with others.
             role_choices=choices(role for role in self.givable if not is_committee(role)),
             ticked_people=self.request.POST.getlist("volunteers") if kept is not None else [],
             give_role=self.request.POST.get("give_role", "") if kept is not None else "",
-            league_tab=league is not None,
-            group_choices=group_choices(self.rights.all_leagues),
+            league_tab=bool(self.rights.sport(self.group)),
+            group_choices=self.targets,
             stale=stale,
             latest_url=self.page_url,
             **kwargs,
@@ -272,9 +289,9 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
         if not all(picks.roles <= set(givable) for picks in wanted.values()):
             error = "You cannot give one of those roles here. Nothing was saved."
             return self.refuse(picked, 400, error=error)
-        groups = {value for value, _label in group_choices(self.rights.all_leagues)}
-        if self.rights.places and any(p.group and p.group not in groups for p in wanted.values()):
-            error = "Pick a league or General Volunteers. Nothing was saved."
+        groups = {"", self.group, *dict(self.targets)}
+        if self.targets and any(picks.group not in groups for picks in wanted.values()):
+            error = "Pick one of the groups in the list. Nothing was saved."
             return self.refuse(picked, 400, error=error)
 
         moved = [person for person in people if self.save(person, wanted[person.pk], givable)]
@@ -284,7 +301,7 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
     def save(self, person, picks, givable) -> bool:
         """Save one row, already checked; whether ``person`` changed group. One message tells
         them their new roles once everything is saved."""
-        group = picks.group if self.rights.places else ""
+        group = picks.group if self.targets else ""
         moved = bool(group) and group != group_value(person)
         if moved:
             set_group(person, group, self.rights.all_leagues)

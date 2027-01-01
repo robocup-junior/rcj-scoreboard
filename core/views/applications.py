@@ -99,14 +99,15 @@ def tab_people(tab, *, committee) -> Q:
     league committee, whose Accepted also has those whose acceptance email is not sent yet."""
     S = Person.Status
     applied, chosen = Q(status=S.APPLIED), Q(chosen_at__isnull=False)
+    unsent = Q(group_league=None, group_sport="")
     accepted = Q(status=S.APPROVED) & ACCEPTED_LISTED
     if committee:
         waiting, accepted = applied & ~chosen, accepted | (applied & chosen)
     else:
-        waiting = applied & ~chosen & Q(group_league=None)
+        waiting = applied & ~chosen & unsent
     return {
         "waiting": waiting,
-        "committee": applied & ~chosen & Q(group_league__isnull=False),
+        "committee": applied & ~chosen & ~unsent,
         "emails": applied & chosen,
         "waitlist": Q(status=S.WAITLISTED),
         "approved": accepted,

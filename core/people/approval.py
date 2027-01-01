@@ -16,8 +16,8 @@ move accepts, finishes the acceptance.
 Three seats decide (:mod:`core.people.approvers` says who sits in which): an exec (an organizer)
 takes every step. The league committee the application is with, and the LOC for its own region,
 accept, ask the volunteer for more information, or hand the application back; the LOC also sends
-it to a league committee. They turn nobody down and handle no waiting list. Someone on the
-waiting list is offered a place, and is accepted once they confirm it.
+it to a league committee. They turn nobody down and handle no waiting list. An organizer
+moves someone off the waiting list, and the application then takes every step a new one does.
 """
 
 import json
@@ -30,7 +30,14 @@ from django.utils.crypto import salted_hmac
 from core.activity.audit import audit_context
 from core.models import PendingToast
 from core.people.approval_models import ApplicationDecision
-from core.people.group_sport import committees_accept, international, join_group_sport
+from core.people.group_sport import (
+    GROUP_FIELDS,
+    committees_accept,
+    international,
+    join_group_sport,
+    leave_group,
+    sport_of_group,
+)
 from core.people.models import REFEREE_WISH, Person, Role
 from core.people.referee_answers import answered_leagues, keep_decided
 from core.people.role_rules import role_warnings
@@ -146,7 +153,7 @@ def seen_state(person, mode) -> str:
             status,
             *(mark.isoformat() if mark else "" for mark in marks),
             str(last),
-            f"{person.group_league_id or ''}{'general' if person.general_volunteer else ''}",
+            f"{person.group_league_id or person.group_sport}{'general' if person.general_volunteer else ''}",
             person.applied_at.isoformat() if person.applied_at else "",
             _digest(person),
         )
@@ -284,8 +291,8 @@ def record(person, move: Move, *, actor, warnings=(), note="") -> ApplicationDec
             elif move.action not in KEEPS.get(name, ()):
                 setattr(person, name, None)
         if move.action == A.HAND_BACK:
-            person.group_league, person.general_volunteer = None, False
-            person.save(update_fields=["group_league", "general_volunteer"])
+            leave_group(person)
+            person.save(update_fields=GROUP_FIELDS)
         person.save(update_fields=MARKS)
         return ApplicationDecision.objects.create(
             person=person,
@@ -399,7 +406,7 @@ def accept_sports(person, disciplines=()) -> None:
     sport their application is for (``Person.wished_sports``) and ``disciplines`` (when there is
     exactly one); ``disciplines`` (a join link's) are added either way. Someone placed in a
     group helps with its sport first, General Volunteers with none (``core.people.groups``)."""
-    if person.group_league_id or person.general_volunteer:
+    if sport_of_group(person) or person.general_volunteer:
         join_group_sport(person)
         disciplines = [*person.discipline_list, *disciplines]
         person.set_disciplines(disciplines)

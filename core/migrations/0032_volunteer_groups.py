@@ -202,6 +202,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name='person',
+            name='group_sport',
+            field=models.CharField(blank=True, choices=[('soccer', 'Soccer'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], db_default='', default='', max_length=10),
+        ),
+        migrations.AddField(
+            model_name='person',
             name='handed_back_at',
             field=models.DateTimeField(blank=True, help_text='When a league committee or the LOC handed the application back to the organizers.', null=True),
         ),
@@ -227,7 +232,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='person',
-            constraint=models.CheckConstraint(condition=models.Q(('group_league', None), ('general_volunteer', False), _connector='OR'), name='core_person_one_group'),
+            constraint=models.CheckConstraint(condition=models.Q(models.Q(('group_league', None), ('group_sport', '')), models.Q(('general_volunteer', False), ('group_league', None)), models.Q(('general_volunteer', False), ('group_sport', '')), _connector='OR'), name='core_person_one_group'),
         ),
         migrations.RunPython(one_flow, migrations.RunPython.noop),
         migrations.RemoveField(

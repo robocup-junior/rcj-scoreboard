@@ -34,8 +34,8 @@ from core.people.availability import (
     save_days,
 )
 from core.people.default_roles import assignable_keys, in_role_order
-from core.people.group_sport import shown_sport
-from core.people.groups import first_league, group_choices, suggested_group
+from core.people.group_sport import leave_group, shown_sport, sport_of_group
+from core.people.groups import first_league, group_choices, league_choices, suggested_group
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person, Role, share_leagues
 from core.people.qualification_service import save_values
 from core.people.role_rules import role_warnings
@@ -171,7 +171,7 @@ def waiting_tab(staff, person) -> str:
         return "applications"
     if person.chosen_at:
         return "applications_emails"
-    return "applications_committee" if person.group_league_id else "applications"
+    return "applications_committee" if sport_of_group(person) else "applications"
 
 
 def decidable_applications(user, tournament, staff, people) -> list[Person]:
@@ -335,23 +335,22 @@ def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) 
 
 def group_options(tournament, staff, seat, leagues=None) -> list[tuple[str, str]]:
     """The groups someone deciding from ``seat`` may accept a volunteer into: a league committee
-    its own leagues, the organizers and the LOC every league and General Volunteers."""
+    its own leagues (or its whole sport), the organizers and the LOC every group."""
     leagues = list(tournament.leagues.all()) if leagues is None else leagues
     if seat != LEAGUE:
         return group_choices(leagues)
-    return [
-        (str(league.pk), league.name)
-        for league in leagues
-        if Cap.VOLUNTEERS_MANAGE in staff.caps(None, league.league_type)
-    ]
+    return league_choices(
+        [lg for lg in leagues if Cap.VOLUNTEERS_MANAGE in staff.caps(None, lg.league_type)]
+    )
 
 
 def add_group_picks(tournament, staff, people) -> list[Person]:
     """Give each of ``people`` (with their ``viewer``) what the Accept dialog needs:
     ``group_picks`` and ``group_pick``, the groups to pick from (:func:`group_options`) and the
-    suggested one (``core.people.groups``); ``league_picks`` and ``league_pick``, the leagues an
-    organizer or the LOC can send the application to and the first one the person chose; ``role_warnings``, what the wished roles ask that the person falls short
-    of; and ``block_picks``, the accommodation blocks to pick from."""
+    suggested one (``core.people.groups``); ``league_picks`` and ``league_pick``, the leagues and
+    whole sports an organizer or the LOC can send the application to and the first one the person
+    chose; ``with_committee``, whether it was sent to one; ``role_warnings``, what the wished roles
+    ask that the person falls short of; and ``block_picks``, the accommodation blocks to pick from."""
     leagues = list(tournament.leagues.all())
     options = cache(lambda seat: group_options(tournament, staff, seat, leagues))
     blocks = block_choices(tournament)
@@ -363,9 +362,8 @@ def add_group_picks(tournament, staff, people) -> list[Person]:
         suggested = suggested_group(person, leagues) or first_league(person, leagues)
         offered = {value for value, _label in person.group_picks}
         person.group_pick = suggested if suggested in offered else ""
-        person.league_picks = (
-            [(str(league.pk), league.name) for league in leagues] if seat in (EXEC, LOC) else []
-        )
+        person.league_picks = league_choices(leagues) if seat in (EXEC, LOC) else []
+        person.with_committee = bool(sport_of_group(person))
         person.league_pick = first_league(person, leagues)
         person.role_warnings = role_warnings(person, wished_roles(person, roles)) if seat else []
         person.role_idp = f"application-{person.pk}"
@@ -535,7 +533,7 @@ def record_application(
             and person.status != Person.Status.WITHDRAWN
         )
         if person.status == Person.Status.WITHDRAWN:
-            person.group_league, person.general_volunteer = None, False
+            leave_group(person)
         if waits and join_link is None:
             join_link = person.join_link
             picks = _with_league_picks(person, picks, referee_answers)

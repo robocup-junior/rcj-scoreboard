@@ -7,6 +7,7 @@ keeps an older settings page from overwriting another organizer's change to thes
 """
 
 from django import forms
+from django.db.models import Q
 from django.urls import reverse
 from django.utils.html import format_html
 
@@ -77,7 +78,9 @@ class ApplicationRulesForm(ModelForm):
             "committees_accept", self.instance.committees_accept
         )
         sent = self.instance.people.filter(
-            status=Person.Status.APPLIED, group_league__isnull=False, chosen_at__isnull=True
+            Q(group_league__isnull=False) | ~Q(group_sport=""),
+            status=Person.Status.APPLIED,
+            chosen_at__isnull=True,
         )
         if not stays and sent.exists():
             page = reverse("tournament:applications_committee", kwargs={"slug": self.instance.slug})

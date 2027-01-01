@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags role_marks %}
-{# The Groups page (core.views.volunteer_groups.VolunteerGroupsView): the accepted volunteers of one group and their roles. Needs tabs, group, group_name, rows, without_role, places (the viewer picks groups), gives (the viewer gives roles here), league_tab (a league's group), group_choices, role_choices (what the ticked volunteers can be given), ticked_people and give_role (kept from a refused save); a row with own is the viewer's, only shown; stale when a save was refused because a row changed. #}
+{# The Groups page (core.views.volunteer_groups.VolunteerGroupsView): the accepted volunteers of one group and their roles. Needs tabs, group, group_name, rows, without_role, places (the viewer fills every group), moves (the viewer picks the group of these people), gives (the viewer gives roles here), league_tab (a league's group), group_choices, role_choices (what the ticked volunteers can be given), ticked_people and give_role (kept from a refused save); a row with own is the viewer's, only shown; stale when a save was refused because a row changed. #}
 
 {% block title %}Volunteer groups · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -29,7 +29,7 @@
           <th scope="col" class="col-league">Preferred league</th>
           <th scope="col" class="col-days">Days available</th>
           <th scope="col">Roles</th>
-          {% if places %}<th scope="col" class="col-group">Group</th>{% endif %}
+          {% if moves %}<th scope="col" class="col-group">Group</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -47,7 +47,7 @@
             {% if row.general %}{% with label=league_tab|yesno:"General roles,Roles" shown=league_tab|yesno:"General,Roles" %}{% picklist "roles-"|add:row.key row.general selected=row.ticked popover=shown empty="none" noun="roles" submit=False label=label id="volunteer-"|add:row.key|add:"-general" %}{% endwith %}{% endif %}
             </div>
           </div></td>
-          {% if places %}<td data-label="Group">{% if row.own %}{{ row.group_name|default:"None yet" }}{% else %}{% picklist "group-"|add:row.key group_choices selected=row.group single=True submit=False label="Group" empty="Pick a group" id="volunteer-"|add:row.key|add:"-group" %}{% endif %}</td>{% endif %}
+          {% if moves %}<td data-label="Group">{% if row.own %}{{ row.group_name|default:"None yet" }}{% else %}{% picklist "group-"|add:row.key group_choices selected=row.group single=True submit=False label="Group" empty="Pick a group" id="volunteer-"|add:row.key|add:"-group" %}{% endif %}</td>{% endif %}
         </tr>
         {% endwith %}{% endfor %}
       </tbody>

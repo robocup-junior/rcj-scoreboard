@@ -136,7 +136,7 @@ def decide_application(request, tournament_pk, target, action, *, note="", messa
 def _place(person, tournament, staff, seat, action, posted):
     """Put ``person`` in the posted ``group``, else (nothing was shown) in the suggested one, and
     for a league committee in the first league they chose. A committee's group is one of its own
-    leagues, and an application is only sent to a league."""
+    leagues or its whole sport, and an application is only sent to a league or a whole sport."""
     leagues = list(tournament.leagues.all())
     value = posted.get("group", "")
     if not posted.get("group_shown"):
@@ -178,6 +178,12 @@ def _mails(person, action, outcome, note, message) -> list:
     if action == A.ASK:
         return [fill(Purpose.INFO_NEEDED, question=note)]
     return []
+
+
+def _committee(person) -> str:
+    """The committee ``person``'s application is with: "Rescue Line league committee", or
+    "Rescue committee" for the whole sport."""
+    return f"{group_label(person)} {'league ' if person.group_league_id else ''}committee"
 
 
 class _ApplicationDeciderMixin(RoleRequiredMixin):
@@ -269,7 +275,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, View):
         text = {
             A.APPROVE: f"Accepted {name} for {group}.",
             A.CHOOSE: f"Accepted {name} for {group}. The acceptance email is not sent yet.",
-            A.LEAGUE: f"Sent {name} to the {group} league committee.",
+            A.LEAGUE: f"Sent {name} to the {_committee(person)}.",
             A.HAND_BACK: f"Handed {name} back to the {to if done.action == A.HAND_BACK else ''}.",
             A.ASK: f"Asked {name} for more information.",
             A.UNLIST: f"Moved {name} off the waiting list. The application is under To vet now.",

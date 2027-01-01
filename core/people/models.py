@@ -471,9 +471,17 @@ class Person(models.Model):
         help_text="The block picked for their bed when they were accepted; empty: their roles' "
         "block.",
     )
-    #: Their group (``core.people.groups``): a league, or General Volunteers; neither: none yet.
+    #: Their group (``core.people.groups``): a league, a whole sport whose committee has yet to
+    #: pick the league (``group_sport``), or General Volunteers; none of the three: none yet.
     group_league = models.ForeignKey(
         "core.League", on_delete=models.SET_NULL, null=True, blank=True, related_name="volunteers"
+    )
+    group_sport = models.CharField(
+        max_length=10,
+        choices=[(s.value, s.label) for s in Sport],
+        blank=True,
+        default="",
+        db_default="",
     )
     general_volunteer = models.BooleanField(default=False, db_default=False)
     applied_at = models.DateTimeField(null=True, blank=True)
@@ -604,7 +612,11 @@ class Person(models.Model):
                 name="core_person_league_type_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(group_league=None) | models.Q(general_volunteer=False),
+                condition=(
+                    models.Q(group_league=None, group_sport="")
+                    | models.Q(group_league=None, general_volunteer=False)
+                    | models.Q(group_sport="", general_volunteer=False)
+                ),
                 name="core_person_one_group",
             ),
             models.UniqueConstraint(
