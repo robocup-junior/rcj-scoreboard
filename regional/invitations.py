@@ -26,9 +26,11 @@ from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
+from django_ratelimit.core import is_ratelimited
 
 from core import site_address
 from core.models import PendingToast, User
+from core.views.auth import _site_mail_key
 from regional import board, founding, institutions, leagues
 from regional.bylaws import template
 from regional.models import Institution, Invitation, Member, Region, Seat
@@ -48,6 +50,7 @@ LIMIT_REACHED = (
     f"You have sent {A_DAY} invitations in the last 24 hours, and that is the most one "
     "person can send in a day. Nothing was sent. Try again tomorrow."
 )
+BUSY = "Too many invitations are being sent right now. Nothing was sent. Try again later."
 NOT_SENT = "The invitation could not be sent. Nothing was saved. Try again later."
 GONE = (
     "This invitation cannot be accepted any more. Ask the person who invited you to send a new one."
@@ -177,6 +180,19 @@ def _send(invitation: Invitation, token: str) -> bool:
     return True
 
 
+def _site_rate(_group, _request):
+    return f"{settings.REGIONAL_INVITATIONS_PER_HOUR}/h"
+
+
+def _site_ceiling_reached() -> bool:
+    """Count one invitation mail against the site's hourly ceiling
+    (``REGIONAL_INVITATIONS_PER_HOUR``), the way the sign-in counts new accounts; True when
+    this one is over it. One bucket for the whole site: no request is looked at."""
+    return is_ratelimited(
+        None, group="regional-invitation-site", key=_site_mail_key, rate=_site_rate, increment=True
+    )
+
+
 @transaction.atomic
 def invite(
     region: Region,
@@ -192,8 +208,9 @@ def invite(
 
     Whether ``by`` may invite is the caller's to check. Raises ``Refused`` when ``by`` has
     sent ``A_DAY`` invitations in the last 24 hours, when an invitation of this kind to the
-    address is open in the region, when the seat is not one that is given by hand, or when
-    the mail did not go out; nothing is kept then. Does the same for an address with and
+    address is open in the region, when the seat is not one that is given by hand, when the
+    whole site has sent ``REGIONAL_INVITATIONS_PER_HOUR`` invitations this hour, or when the
+    mail did not go out; nothing is kept then. Does the same for an address with and
     without an account.
     """
     email, now = normalise(email), timezone.now()
@@ -218,6 +235,10 @@ def invite(
     if same.filter(created_at__gt=now - KEPT).exists():
         raise Refused(still_open)
     same.delete()  # expired; the open-once constraint would hold them against the new one
+    # Last of the refusals, so only an invitation that would go out is counted.
+    if _site_ceiling_reached():
+        logger.warning("invitation not sent: the site's hourly ceiling is reached")
+        raise Refused(BUSY)
     token = secrets.token_urlsafe(32)
     try:
         with transaction.atomic():

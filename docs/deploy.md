@@ -94,6 +94,10 @@ House style matches `rcj-slot-manager`.
      visitor that new addresses cannot be served right now. Existing accounts
      are never blocked by it, and invite mails sent when an organizer adds a person
      do not count. Raise it for a very large event.
+   - Invitation mails of the regions (to a board seat or to act for an
+     institution) are capped site-wide: `REGIONAL_INVITATIONS_PER_HOUR`
+     (default 100). Past it, nobody's invitation is sent until the hour is
+     over, and the page asks to try again later.
    - **Cap the request body size.** Django enforces the per-file limits
      only after the body has been parsed to temp storage, so the proxy
      cap is the real guard against oversized uploads. Keep a small

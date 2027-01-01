@@ -133,6 +133,11 @@ TRUSTED_PROXY_HOPS = env.int("TRUSTED_PROXY_HOPS", default=0)
 # the "link sent" page tells every visitor that new addresses cannot be served right now.
 LOGIN_EMAILS_PER_HOUR = env.int("LOGIN_EMAILS_PER_HOUR", default=500)
 
+# Site-wide ceiling per hour on invitation mails of the regions (regional.invitations): each
+# person sends five a day, and accounts are free, so this bounds what many accounts send
+# together. Past it nobody's invitation goes out until the hour is over.
+REGIONAL_INVITATIONS_PER_HOUR = env.int("REGIONAL_INVITATIONS_PER_HOUR", default=100)
+
 AUTH_USER_MODEL = "core.User"
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -358,6 +363,7 @@ if not DEBUG:
     if LOGIN_EMAILS_PER_HOUR < 1:
         raise ImproperlyConfigured("LOGIN_EMAILS_PER_HOUR must be at least 1.")
     for _name in (
+        "REGIONAL_INVITATIONS_PER_HOUR",
         "NOTIFY_SEND_PER_MINUTE",
         "NOTIFY_EMAILS_PER_HOUR",
         "NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR",

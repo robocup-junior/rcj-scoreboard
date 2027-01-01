@@ -63,7 +63,7 @@
       </div>
       <div class="panel-body">
         <dl class="kv">
-          <dt>Account</dt><dd>{% for admin in institution.admins %}{{ admin.email }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>
+          <dt>Institution admins</dt><dd>{% for admin in institution.admins %}{{ admin.email }}{% if not forloop.last %}, {% endif %}{% empty %}nobody yet{% endfor %}</dd>
           {% if institution.website %}<dt>Website</dt><dd><a href="{{ institution.website }}" rel="noopener">{{ institution.website }}</a></dd>{% endif %}
           <dt>Letter of intent</dt><dd>{% include "regional/_founding_letter.html" %}</dd>
           {% if institution.letter_signed_at %}

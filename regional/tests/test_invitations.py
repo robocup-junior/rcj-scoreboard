@@ -120,6 +120,21 @@ def test_a_person_sends_five_invitations_a_day_over_all_regions():
     invitations.invite(RegionFactory(), sender, "p7@example.org", SEAT, seat=_seat())
 
 
+def test_the_whole_site_sends_only_so_many_invitations_an_hour(settings):
+    settings.REGIONAL_INVITATIONS_PER_HOUR = 2
+    for number in range(2):
+        invitations.invite(
+            RegionFactory(), UserFactory(), f"p{number}@example.org", SEAT, seat=_seat()
+        )
+
+    with pytest.raises(invitations.Refused) as refused:
+        invitations.invite(RegionFactory(), UserFactory(), "p3@example.org", SEAT, seat=_seat())
+
+    assert str(refused.value) == invitations.BUSY
+    assert not any(char.isdigit() for char in invitations.BUSY)
+    assert (len(mail.outbox), Invitation.objects.count()) == (2, 2)
+
+
 @pytest.mark.parametrize(
     ("then", "sent"),
     [
