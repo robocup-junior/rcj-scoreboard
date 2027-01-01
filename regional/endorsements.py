@@ -36,8 +36,8 @@ def _open_for(option: Option, user) -> None:
     """Refuse unless ``user`` may endorse ``option`` or take an endorsement of it back now."""
     if option.member is None:
         raise Refused("Only a candidate can be endorsed.")
-    if option.election.is_closed:
-        raise Refused("The vote is closed. Endorsements can no longer be given or taken back.")
+    if option.election.state != Election.State.ANNOUNCED:
+        raise Refused("Voting has opened. Endorsements can no longer be given or taken back.")
     if option.member.user_id == user.pk:
         raise Refused("You cannot endorse your own candidacy.")
 

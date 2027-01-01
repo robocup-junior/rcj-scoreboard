@@ -186,12 +186,11 @@ def test_a_candidacy_the_rules_bar_is_refused_with_their_reason(monkeypatch):
     ("who", "state", "endorsed"),
     [
         ("anybody", Election.State.ANNOUNCED, True),
-        ("anybody", Election.State.VOTING, True),
-        ("anybody", Election.State.CLOSED, False),
+        ("anybody", Election.State.VOTING, False),
         ("the candidate", Election.State.ANNOUNCED, False),
     ],
 )
-def test_anybody_but_the_candidate_endorses_once_until_the_vote_closes(who, state, endorsed):
+def test_anybody_but_the_candidate_endorses_once_until_voting_opens(who, state, endorsed):
     election = ElectionFactory()
     option = service.stand(election, MemberFactory(region=election.region), "")
     Election.objects.filter(pk=election.pk).update(state=state)

@@ -51,7 +51,7 @@
     </table>
     <div class="panel-body small muted">
       An endorsement is public and carries your name. Anybody with an account can endorse a candidate.
-      {% if not election.is_closed %}You can take yours back until the vote closes.{% endif %}
+      {% if election.state == "announced" %}You can take yours back until voting opens.{% endif %}
     </div>
   {% else %}
     <div class="panel-empty">Nobody stands yet.</div>
