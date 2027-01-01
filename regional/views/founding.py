@@ -102,7 +102,9 @@ class RegionView(RegionMixin, TemplateView):
             ctx["founders"] = founding.with_backing(
                 region, members.filter(founder=Member.Founder.YES)
             )
-            ctx["asked"] = with_tokens(members.filter(founder=Member.Founder.ASKED))
+            ctx["asked"] = with_tokens(
+                founding.with_backing(region, members.filter(founder=Member.Founder.ASKED))
+            )
             ctx["answers"] = answers(region)
         else:
             shown = shown.filter(pk__in=own)
