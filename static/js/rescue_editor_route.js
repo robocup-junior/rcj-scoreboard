@@ -323,20 +323,6 @@
     return { end, passages };
   }
 
-  // The direction number of each passage: the n-th distinct (enter, exit) the route has driven over
-  // its tile, counting from 0.
-  function directions(passages) {
-    const seen = new Map();
-    return passages.map((p) => {
-      const k = p.tile.join(",");
-      const known = seen.get(k) || new Map();
-      seen.set(k, known);
-      const d = p.enter + ">" + p.exit;
-      if (!known.has(d)) known.set(d, known.size);
-      return known.get(d);
-    });
-  }
-
   // The placed tiles that sit beside another whose edge points do not meet theirs: [{tile, side}] for
   // each tile edge where the two tiles are placed and either has a point, but the points differ.
   function mismatches(doc) {
@@ -357,5 +343,5 @@
     return found;
   }
 
-  E.route = { turnPoint, turned, turnedRoutes, neighboursMatch, Course, route, directions, mismatches, isGoal, marks, zoneTiles };
+  E.route = { turnPoint, turned, turnedRoutes, neighboursMatch, Course, route, mismatches, isGoal, marks, zoneTiles };
 })(this);

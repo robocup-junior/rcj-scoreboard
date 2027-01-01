@@ -72,8 +72,6 @@ def line_ops(palette: dict) -> dict:
         "place_tile": lambda d, *a: placement.place_tile(d, palette, *a),
         "rotate_tile": placement.rotate_tile,
         "remove_tile": placement.remove_tile,
-        "set_start": placement.set_start,
-        "clear_start": placement.clear_start,
         "mirror_tile": placement.mirror_tile,
         "place_element": placement.place_element,
         "remove_element": placement.remove_element,

@@ -149,7 +149,6 @@ def test_map_editor_post_keeps_the_definition_when_a_related_run_is_locked(
             "name": replacement_definition["name"],
             "live_victims": replacement_definition["victims"]["live"],
             "dead_victims": replacement_definition["victims"]["dead"],
-            "league_type": "standard",
             "definition_json": json.dumps(replacement_definition),
         },
     )

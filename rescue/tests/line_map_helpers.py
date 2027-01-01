@@ -78,6 +78,13 @@ DESIGNS = {
     # the end tile takes the line in from any side (a test tile: a real one has one connection)
     "goal": design({"west": "east", "north": "south"}, role="end"),
     "stub": design({"west": "east", "east": "west"}),
+    # a start tile: its line begins inside it and leaves east
+    "begin": {
+        "shapes": [
+            {"kind": "line", "colour": "#000000", "width": 15, "points": [CENTRE, _MID["east"]]}
+        ],
+        "role": "start",
+    },
 }
 
 

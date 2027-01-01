@@ -14,7 +14,7 @@ from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from rescue.maps import model as map_model
 from rescue.maps.elements import LINE, MAZE
-from rescue.models import RescueMap
+from rescue.models import RescueMap, RescueRun
 from rescue.rules.layout.check import MUST
 from rescue.views.guards import _is_maze_stage, _require_map_stage, _require_rescue_stage
 from rescue.views.map_elements import check_environment, map_cards
@@ -158,6 +158,14 @@ class RescueMapReadyView(CapabilityRequiredMixin, StageScopedMixin, View):
             course.is_finished = False
         else:
             document = map_model.load(course)
+            played = course.runs.filter(status__in=RescueRun.PLAYED_STATUSES).exists()
+            if not played and map_model.outdated(document, stage):
+                messages.error(
+                    request,
+                    "Open the map in the builder and save it first: its start or league type "
+                    "is out of date.",
+                )
+                return self._back(kwargs, stage)
             if not is_complete(course.course_check, document):
                 messages.error(request, "Tick every tile before marking the map ready.")
                 return self._back(kwargs, stage)

@@ -185,7 +185,7 @@ def test_a_map_with_judged_runs_is_locked_and_can_be_duplicated(host_client, tou
     assert host_client.get(url).context["locked"] is True
     assert host_client.post(url, {"action": "duplicate", "name": "Changed"}).status_code == 302
     copy_ = RescueMap.objects.exclude(pk=map_.pk).get(stage=stage)
-    assert (copy_.name, copy_.definition) == ("Played copy", map_.definition)
+    assert (copy_.name, copy_.definition["tiles"]) == ("Played copy", map_.definition["tiles"])
 
 
 def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
@@ -204,7 +204,6 @@ def test_the_page_posts_back_the_document_it_was_given_and_it_is_what_is_saved(
             "name": "Round trip",
             "live_victims": 2,
             "dead_victims": 1,
-            "league_type": "standard",
             "definition_json": json.dumps(sent),
         },
     )

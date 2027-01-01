@@ -74,7 +74,6 @@ def test_every_rescue_form_shows_the_not_saved_summary_and_returns_400_on_a_fail
             "name": "",
             "live_victims": 0,
             "dead_victims": 0,
-            "league_type": "standard",
             "definition_json": json.dumps(_line_map_document()),
         },
     )

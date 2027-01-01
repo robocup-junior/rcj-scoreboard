@@ -163,7 +163,7 @@ def _line_map_document(**overrides):
                 "tile_set": {
                     "id": "line-2026",
                     "designs": {
-                        "straight": DESIGNS["h"],
+                        "straight": DESIGNS["begin"],
                         "corner": design(
                             {"west": "south", "south": "west"},
                             links=[

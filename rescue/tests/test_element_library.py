@@ -549,7 +549,7 @@ def test_saving_a_type_updates_the_unlocked_maps_and_a_page_opened_before_still_
 
     # the page opened before (or its restored draft) still saves, with the newer type
     form = page.context["form"]
-    post = {name: form[name].value() for name in ("name", "league_type", "token")}
+    post = {name: form[name].value() for name in ("name", "token")}
     post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(doc)}
     assert client.post(editor, post).status_code == 302
     assert type_of(stored(open_map))["name"] == "Arch"
@@ -574,7 +574,7 @@ def test_a_save_takes_newer_types_and_keeps_what_the_map_changed_in_its_copy(cli
     changed(gate, colour="#000000")  # behind the map's back: nothing updated it
     editor = stage_url("rescue:stage_map_editor", stage, map_pk=map_.pk)
     form = client.get(editor).context["form"]
-    post = {name: form[name].value() for name in ("name", "league_type", "token")}
+    post = {name: form[name].value() for name in ("name", "token")}
     post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(old)}
     assert client.post(editor, post).status_code == 302
     after = stored(map_)
@@ -621,7 +621,7 @@ def test_a_page_opened_before_a_type_was_deleted_saves_and_keeps_its_last_versio
     map_ = RescueMapFactory(stage=stage, definition=doc)
     editor = stage_url("rescue:stage_map_editor", stage, map_pk=map_.pk)
     form = client.get(editor).context["form"]
-    post = {name: form[name].value() for name in ("name", "league_type", "token")}
+    post = {name: form[name].value() for name in ("name", "token")}
     post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(doc)}
     if edited:
         changed(gate, colour="#000000")

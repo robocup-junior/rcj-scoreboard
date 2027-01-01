@@ -123,8 +123,9 @@ def test_the_shape_tool_and_the_view_zoom_pan_and_fit(host_page, smoke):
         size = doc(page)["size"]
         assert (size["width"], size["length"]) == size_after, rim
         after = page.evaluate("[rcjEditor.view.scale, rcjEditor.view.ox, rcjEditor.view.oy]")
-        # the same tile is under the same pixel, whatever the coordinates the add shifted
-        assert at(page, *tile_after) == pytest.approx(tile_point), rim
+        # the same tile is under the same pixel, whatever the coordinates the add shifted (the
+        # "Unsaved changes" pill moves the stage by a fraction of a pixel)
+        assert at(page, *tile_after) == pytest.approx(tile_point, abs=0.5), rim
         # zoom never moves; the pan only follows the coordinates a west or north add shifts
         assert after[0] == before[0], rim
         assert (after[1] == before[1]) == (rim != "west"), rim
@@ -435,24 +436,24 @@ def test_the_form_saves_and_an_unsaved_map_warns_before_leaving_and_the_draft_co
     host_page, smoke
 ):
     page, map_ = maze(host_page, smoke)
-    # stage: undo of a league type change puts the radio back and the save posts it
-    standard = page.locator("[data-map-league-type][value=standard]")
-    assert standard.is_checked()
-    page.locator("[data-map-league-type][value=entry]").evaluate("r => r.click()")
-    assert doc(page)["league_type"] == "entry"
-    page.locator("[data-builder-undo]").click()
-    assert standard.is_checked()
-    page.locator("[data-builder-form]").evaluate(
-        "f => f.dispatchEvent(new Event('submit', {cancelable: true}))"
-    )
-    posted = json.loads(page.locator("input[name=definition_json]").input_value())
-    assert posted["league_type"] == "standard"
-    # stage: saving posts the document and the page comes back with it
+    # stage: Save map is off until something changes, and off again when it is undone
+    save = page.get_by_role("button", name="Save map")
+    state = page.locator("[data-builder-state]")
+    expect(state).to_have_text("No changes")
+    expect(save).to_be_disabled()
     tool(page, "wall")
     drag(page, (1, 1), (2, 1))
+    expect(state).to_have_text("Unsaved changes")
+    expect(save).to_be_enabled()
+    page.locator("[data-builder-undo]").click()
+    expect(state).to_have_text("No changes")
+    expect(save).to_be_disabled()
+    # stage: saving posts the document and the page comes back with it
+    drag(page, (1, 1), (2, 1))
     with page.expect_navigation():
-        page.get_by_role("button", name="Save map").click()
+        save.click()
     page.wait_for_selector(".med-svg")
+    expect(state).to_contain_text("Saved ")
     assert {"x": 1, "y": 1, "z": 0, "side": "north"} in saved_document(map_)["walls"]
     assert walls(page) == [(1, 1, 0, "north")]
     assert json.loads(page.locator("#map-document").text_content())["walls"]

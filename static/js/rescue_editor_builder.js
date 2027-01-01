@@ -146,35 +146,11 @@
     ["change", "live"].forEach((n) => ed.on(n, syncCounts));
     syncCounts();
 
-    const route = page.querySelector("[data-line-route]");
+    const end = page.querySelector("[data-line-end]");
     function renderRoute() {
-      if (!route) return;
+      if (!end) return;
       const r = ed.derived("route", (d) => E.route.route(d));
-      const end = page.querySelector("[data-line-end]");
-      if (end) end.textContent = { goal: gettext("The line reaches the end tile."), zone: gettext("The line ends at the evacuation zone's entrance."), left: gettext("The line is left before the end."), loop: gettext("The route loops."), none: gettext("The start tile has no line yet.") }[r.end];
-      route.replaceChildren();
-      const dirs = E.route.directions(r.passages);
-      r.passages.forEach((p, i) => {
-        const li = document.createElement("li");
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "line-passage";
-        const n = document.createElement("span");
-        n.className = "line-passage-n";
-        n.textContent = String(p.n + 1);
-        const text = document.createElement("span");
-        const parts = ["(" + (p.tile[0] + 1) + ", " + (p.tile[1] + 1) + ") " + (D.WHERE_NAMES[p.enter] || pgettext("route", "start")) + " → " + (D.WHERE_NAMES[p.exit] || pgettext("route", "end"))];
-        if (p.checkpoint) parts.push(pgettext("route", "checkpoint"));
-        if (dirs[i]) parts.push(interpolate(pgettext("route", "direction %(number)s"), { number: dirs[i] + 1 }, true));
-        text.textContent = parts.join(" · ");
-        b.append(n, text);
-        b.addEventListener("click", () => {
-          ed.setFloor(p.tile[2]);
-          ed.select({ kind: "region", z: p.tile[2], x0: p.tile[0], y0: p.tile[1], x1: p.tile[0], y1: p.tile[1] });
-        });
-        li.appendChild(b);
-        route.appendChild(li);
-      });
+      end.textContent = !ed.doc.start ? gettext("No start tile yet.") : { goal: gettext("The line reaches the end tile."), zone: gettext("The line ends at the evacuation zone's entrance."), left: gettext("The line is left before the end."), loop: gettext("The route loops."), none: gettext("The start tile has no line yet.") }[r.end];
     }
     ["change", "live"].forEach((n) => ed.on(n, renderRoute));
     renderRoute();
@@ -219,11 +195,27 @@
     });
     // Name and the victims are the form's: they count as unsaved changes too.
     const formState = () => [name.value, live ? live.value : "", dead ? dead.value : ""].join("|");
-    let savedForm = formState();
+    // From the defaults: a reload that puts typed values back (Firefox) must still count them as unsaved.
+    let savedForm = [name, live, dead].map((f) => (f ? f.defaultValue : "")).join("|");
     const baseDirty = ed.dirty.bind(ed);
     const baseSaved = ed.markSaved.bind(ed);
     ed.dirty = () => baseDirty() || formState() !== savedForm;
     ed.markSaved = () => { baseSaved(); savedForm = formState(); };
+
+    // Save map is off while nothing changed; the pill beside it says which it is.
+    const save = page.querySelector("[data-builder-save]");
+    const state = page.querySelector("[data-builder-state]");
+    function syncSave() {
+      if (!state) return; // locked and public pages have none
+      const dirty = ed.dirty();
+      save.disabled = !dirty;
+      state.textContent = dirty ? gettext("Unsaved changes") : env.savedAt ? interpolate(gettext("Saved %(time)s"), { time: env.savedAt }, true) : gettext("No changes");
+      state.className = "pill " + (dirty ? "warn" : env.savedAt ? "ok" : "mute");
+    }
+    ed.on("change", syncSave);
+    [name, live, dead].forEach((f) => { if (f) f.addEventListener("input", syncSave); });
+    root.addEventListener("pageshow", syncSave); // restored values arrive after this script ran
+    syncSave();
 
     // The map on screen with the form's fields in it: what is posted, exported and kept as a draft.
     ed.snapshot = documentToPost;
