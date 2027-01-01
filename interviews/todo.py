@@ -27,6 +27,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, Team, tournament_tz
+from core.notifications.wording import fmt_when
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
@@ -240,10 +241,8 @@ def _personal(facts, rules, now, make, *, only=None) -> dict[int, list[TodoItem]
                 league=league,
                 stage=None,
                 phase=PHASE_SETUP + 6,
-                title=(
-                    f"Score {row.team.name}: the interview ended at "
-                    f"{row.ended_at.astimezone(tz):%H:%M}"
-                ),
+                # With the day and the zone, as every time on the site.
+                title=f"Score {row.team.name}: the interview ended {fmt_when(row.ended_at, tz)}",
                 hint="Enter and submit your score while the interview is fresh.",
                 url=score_url(row.interview, row.team),
                 cap=Cap.INTERVIEW_SCORE,

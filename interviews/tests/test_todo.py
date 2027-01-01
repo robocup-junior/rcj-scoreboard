@@ -1,6 +1,7 @@
 """The dashboard to-do asks for what a league's interview lacks."""
 
 import datetime
+import re
 
 import pytest
 from django.db import connection
@@ -118,7 +119,10 @@ def test_a_missing_score_is_asked_from_the_interviewer_first_and_the_organizers_
     assert not _found(_titles(host, tournament, minutes(9)), "Score ")
 
     (mine,) = own_items(first, tournament, minutes(10))
-    assert mine.title == "Score One: the interview ended at 10:15"
+    # The day and the zone are named (Europe/London in winter or summer).
+    assert re.fullmatch(
+        r"Score One: the interview ended \w{3} \d+ \w{3} 10:15 (GMT|BST)", mine.title
+    )
     assert mine.url == reverse(
         "interviews:score", kwargs={"slug": tournament.slug, "pk": interview.pk, "team_pk": one.pk}
     )
