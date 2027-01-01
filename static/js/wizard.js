@@ -5,6 +5,11 @@
 (function () {
   var bar = document.querySelector('[data-wizard-bar]');
   if (!bar) return;
+  // A filter change (tab_swap.js) brings a new bar and runs this again: end the last run's
+  // listeners, or they keep the replaced part of the page in memory.
+  if (window.rcjWizardRun) window.rcjWizardRun.abort();
+  window.rcjWizardRun = new AbortController();
+  var signal = window.rcjWizardRun.signal;
   // The bar sticks right under the sticky page heading (its height varies with wrapping).
   function stickUnderHeading() {
     var head = document.querySelector('.main-head');
@@ -12,7 +17,7 @@
     bar.style.setProperty('--wizard-top', (48 + top) + 'px');
   }
   stickUnderHeading();
-  window.addEventListener('resize', stickUnderHeading);
+  window.addEventListener('resize', stickUnderHeading, { signal: signal });
   var dialog = bar.querySelector('[data-wizard-dialog]');
   var watched = [];
   var pending = null;
@@ -40,7 +45,7 @@
     watched = watched.filter(function (w) { return w.form.isConnected; });
     var form = e.detail.root;
     if (form.matches('form') && isEditable(form)) watched.push({ form: form, before: serialize(form) });
-  });
+  }, { signal: signal });
 
   function dirty() {
     // A form that starts from defaults nothing has saved yet (the leagues ticked for you) counts
@@ -60,7 +65,7 @@
   if (document.readyState === 'complete') {
     setTimeout(snapshot, 0);
   } else {
-    window.addEventListener('load', function () { setTimeout(snapshot, 0); });
+    window.addEventListener('load', function () { setTimeout(snapshot, 0); }, { signal: signal });
   }
 
   // Save every changed form of the page in turn, then make the move (V5-20). A refused save

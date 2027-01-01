@@ -823,19 +823,6 @@ def share_leagues(people, tournament) -> list:
     return people
 
 
-def next_external_id(tournament) -> str:
-    """One past the highest numeric id in this tournament, or ``"1"`` when there is none.
-
-    Only digit-only ids count: a third-party system may use anything as a key, and
-    guessing a successor for ``VOL-2026/a`` would be worse than suggesting nothing.
-    """
-    highest = 0
-    for value in tournament.people.exclude(external_id="").values_list("external_id", flat=True):
-        if value.isdigit():
-            highest = max(highest, int(value))
-    return str(highest + 1)
-
-
 class RoleAssignment(models.Model):
     """A role a person was given. A role with a ``permission`` makes it what an approved
     person may change here; deleting it also drops the reviewer rows that permission made

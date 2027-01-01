@@ -19,7 +19,6 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
-from core.models import Team
 from core.roles import Cap
 from core.web.actions import SessionReportMixin, StageActionView, StageReportView
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, FillNeedsConfirmation, generate_fixtures
@@ -221,9 +220,11 @@ class _SelectionPostMixin:
 
         ids = [int(i) for i in dict.fromkeys(selected)]
         if current and set(ids) != entered and not request.POST.get("confirm_replace"):
-            names = {t.pk: t.name for t in Team.objects.filter(pk__in=ids)}
-            if plan is not None:
-                names.update({c.team.pk: c.team.name for c in plan.choices})
+            # The stage already has teams: say which go and which come before writing. Both
+            # routes come through here, so neither names a team from outside the league.
+            names = {c.team.pk: c.team.name for c in plan.choices}
+            if refusal := _outside_league_text(plan, ids, names):
+                return None, on_invalid(refusal)
             hand_set = [e.team_id for e in current] != ranked_order(self.stage, current)
             return None, self.render_to_response(
                 self.get_context_data(
@@ -289,6 +290,15 @@ def _reset_seeds_text(entries, by_rank) -> dict:
         "by": "the order of the ranking: "
         + _seed_list([(e.team.name, new_seed[e.team_id]) for e in changed]),
     }
+
+
+def _outside_league_text(plan, chosen, names) -> str:
+    """The refusal for ticked ids that name no team of the league, worded as the save words it.
+
+    ``names`` holds every team of the league (``plan.choices``). Checked before the change is
+    described, so the page never names a team of another league or tournament."""
+    missing = [i for i in chosen if i not in names]
+    return f"Team(s) {missing} are not in {plan.target.league.abbrev}." if missing else ""
 
 
 def _teams_change_text(source, current, chosen, names, hand_set) -> dict:

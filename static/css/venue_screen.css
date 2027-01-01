@@ -76,6 +76,15 @@
   0%, 20% { transform: translateX(0); }
   80%, 100% { transform: translateX(var(--marquee-shift)); }
 }
+/* With a live score: beside the names, one line high; "last update …" goes under it. */
+.venue li.has-live { grid-template-columns: 3em 3.2em minmax(0, 1fr) auto fit-content(6em); }
+.venue .live-match { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 0 .4em; overflow: visible; }
+.venue .live-match.is-quiet { min-width: 8em; }
+.venue .live-clock { text-align: right; }
+.venue .live-tag { display: none; } /* the header says it for the whole screen */
+.venue .is-final .live-tag { display: block; }
+.venue .live-note { grid-column: 1 / -1; font-size: .55em; line-height: 1.1; text-align: right; }
+.venue .live-feed { margin-left: auto; font-size: .7em; color: var(--ink-2); }
 .venue li + li { border-top: 1px solid var(--line); }
 .venue li .mono { color: var(--accent); font-weight: 600; }
 .venue li.now { background: #fff4ec; }
@@ -137,6 +146,12 @@
   .venue li > * { white-space: normal; overflow-wrap: anywhere; }
   .venue li strong { grid-column: 2; grid-row: 1; }
   .venue-label { grid-column: 1; }
+  .venue li.has-live { grid-template-columns: 3.3em 1fr; }
+  .venue li.has-live .venue-place { grid-column: 2; }
+  .venue .live-match { grid-column: 2; grid-template-columns: auto auto auto 1fr; }
+  .venue .live-clock { text-align: left; }
+  .venue .live-tag { display: block; }
+  .venue .live-note { font-size: .85em; text-align: left; }
   .venue-place { text-align: left; }
   .venue .panel--soccer li, .venue .panel--rescue li, .venue .panel--ranking li { grid-template-columns: 2em minmax(0, 1fr) auto auto auto auto; }
   .venue footer { height: auto; flex-direction: column; gap: 16px; font-size: 14px; }

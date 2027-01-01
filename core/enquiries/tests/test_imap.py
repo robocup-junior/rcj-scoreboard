@@ -356,6 +356,25 @@ def test_an_answer_lands_on_its_enquiry_by_our_signed_message_id_only_and_replie
     assert [m.kind for m in third.messages.all()] == ["in", "out", "in"]
 
 
+def test_the_mailbox_page_names_only_the_other_readers_the_caller_may_see(
+    server, tournament, host_client
+):
+    """A shared mailbox: a public tournament is named, a private one the caller has no link to
+    is only counted."""
+    public = TournamentFactory(name="Open Cup", is_public=True)
+    hidden = TournamentFactory(name="Secret Cup", is_public=False)
+    for one in (tournament, public, hidden):
+        _reads(one, ADDRESS)
+    server.box(ADDRESS, readers=(tournament, public, hidden))
+
+    page = host_client.get(reverse("tournament:mail_enquiry_mailbox", args=[tournament.slug]))
+
+    html = page.content.decode()
+    assert "Open Cup" in html and "Secret Cup" not in html
+    assert [row.tournament for row in page.context["shared"]] == [public]
+    assert page.context["shared_hidden"] == 1
+
+
 def _with_allowlist(server, settings, address, ids):
     """A mailbox of ``address`` that one tournament reads, whose allowlist is made ``ids`` (None:
     absent); returns the fake box and that tournament's settings page."""
