@@ -67,7 +67,7 @@ def last_and_next(tournament, field, upcoming, now) -> list[Match]:
         if match.status in Match.REPORTED_STATUSES and is_here_today(match)
     ]
     last = max(over, key=lambda match: match.scheduled_start, default=None)
-    coming = next((m for m in upcoming if is_here_today(m) and m.scheduled_start > now), None)
+    coming = next((m for m in upcoming if is_here_today(m)), None)
     if last:
         cap = last.stage.league.goal_diff_cap
         last.result = result_text(last, cap) or last.get_status_display()
