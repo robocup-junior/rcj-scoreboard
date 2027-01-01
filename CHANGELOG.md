@@ -1,5 +1,11 @@
 # What changed
 
+## 2027-01-01
+
+### Added
+- **Displays** The live score of a soccer field gets into OBS by dragging a link from the new page "Score for OBS". The page shows the steps with pictures and the pixel sizes for Full HD and Ultra HD. Organizers can copy its link for volunteers, who need no account; it works until the tournament ends, also while the tournament is private.
+- **Displays** Between two matches, the overlay for livestreams shows the last result and the next match on the field.
+
 ## 2026-12-31
 
 ### Added

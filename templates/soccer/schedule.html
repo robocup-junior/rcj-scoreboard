@@ -87,4 +87,8 @@
     </div>
   {% endfor %}
   {% endtimezone %}
+  {% if fields %}
+  {% url 'soccer:overlays' slug=tournament.slug as obs_url %}
+  <p class="text-muted d-print-none">{% blocktranslate trimmed %}Do you stream a field? <a href="{{ obs_url }}">Score for OBS</a> puts the live score over your video.{% endblocktranslate %}</p>
+  {% endif %}
 {% endblock %}

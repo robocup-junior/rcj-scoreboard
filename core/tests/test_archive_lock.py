@@ -120,6 +120,7 @@ READ_ONLY = frozenset(
         "soccer:schedule",
         "soccer:live_scores",
         "soccer:field_overlay",
+        "soccer:overlays",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:league_standings",
