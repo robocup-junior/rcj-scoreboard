@@ -1,0 +1,42 @@
+{% extends "accounts/_auth_page.html" %}
+{# The page a mailed invitation opens. ``state`` is "sign_in" (signed out), "accept" (the account of the invited address) or "other" (another account: only ``refusal`` is set, and nothing of the invitation is shown). Otherwise expects ``invitation``, ``token``, ``days``; "sign_in" adds ``sign_in_url``, "accept" adds ``form``. #}
+
+{% block title %}Invitation · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">Invitation</span>{% endblock %}
+{% block auth_heading %}{% if state == "other" %}This invitation is not for this account{% else %}You are invited{% endif %}{% endblock %}
+{% block auth_sub %}
+  {% if state == "other" %}{{ refusal }}
+  {% elif invitation.kind == "institution" %}{{ invitation.invited_by.get_full_name|default:invitation.invited_by.email }} invites you to act for {{ invitation.institution.name }} in the region {{ invitation.region.name }}. An institution admin signs the institution's letter of intent and confirms its teams.
+  {% else %}{{ invitation.invited_by.get_full_name|default:invitation.invited_by.email }} invites you to a seat on the board of the region {{ invitation.region.name }}: {{ invitation.seat_title }}, from {{ invitation.starts_on|date:"j F Y" }}.{% endif %}
+{% endblock %}
+
+{% block auth_body %}
+{% if state == "sign_in" %}
+  <p style="color:var(--ink-2)">
+    To accept, first sign in with the e-mail address this invitation was sent to. You need no
+    password and no earlier account: enter that address, and we send you an e-mail with a
+    sign-in link. Open it in this browser, then press “Accept the invitation”. If you do not
+    want to accept, close this page and nothing happens.
+  </p>
+  <a class="btn btn-primary w-100" href="{{ sign_in_url }}">Sign in</a>
+{% elif state == "accept" %}
+  <form method="post" action="{% url 'regional:invitation' %}" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
+    {% include "_error_summary.html" %}
+    {% if form.asks_profile %}
+      <p style="color:var(--ink-2)">You have no part in {{ invitation.region.name }} yet, so the region asks who you are. This is your profile, the same in every region.</p>
+      {% for field in form %}
+        {% include "tournament/_form_field.html" with field=field %}
+      {% endfor %}
+    {% endif %}
+    <p style="color:var(--ink-2)">You accept as <strong>{{ request.user.email }}</strong>. The invitation can be accepted until {{ invitation.expires_at|date:"j F Y" }}.</p>
+    <button type="submit" class="btn btn-primary w-100">Accept the invitation</button>
+  </form>
+{% else %}
+  <form method="post" action="{% url 'accounts:logout' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-outline-secondary w-100">Sign out</button>
+  </form>
+{% endif %}
+{% endblock %}

@@ -49,14 +49,14 @@ class InstitutionForm(ModelForm):
         name = self.cleaned_data["name"].strip()
         if self.region.institutions.filter(name__iexact=name).exists():
             raise forms.ValidationError(
-                f"{name} is already registered in {self.region.name}. Ask its account to sign "
-                "the letter, or use another name."
+                f"{name} is already registered in {self.region.name}. Open it from the "
+                "region's page and ask to act for it, or use another name."
             )
         return name
 
 
 class LetterForm(ModelForm):
-    """The letter of intent, as the institution's account signs it."""
+    """The letter of intent, as one of the institution's admins signs it."""
 
     letter_leagues = forms.MultipleChoiceField(
         label="Leagues the institution will take part in",
@@ -107,3 +107,18 @@ class ScanForm(forms.Form):
         if scan.size > SCAN_MAX_BYTES:
             raise forms.ValidationError("The file is larger than 5 MB.")
         return scan
+
+
+class AskForm(forms.Form):
+    """A person asks to act for an institution and says who they are there."""
+
+    message = forms.CharField(
+        label="Who you are there", max_length=1000, widget=forms.Textarea(attrs={"rows": 3})
+    )
+
+
+class InviteAdminForm(forms.Form):
+    """The address of a person invited to act for an institution. Any address is taken: the
+    form never looks up whether it has an account."""
+
+    email = forms.EmailField(label="E-mail of another person")

@@ -1,4 +1,4 @@
-"""The board: entering a Major member by hand, and ending or removing that term."""
+"""The board: inviting a member by hand, and ending or removing a term entered by hand."""
 
 import datetime
 
@@ -6,11 +6,10 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import UserFactory
 from regional import leagues
-from regional.forms.committee import SeatByHandForm, default_end
-from regional.models import BylawsVersion, Member, Seat
-from regional.tests.factories import MemberFactory, RegionFactory, SeatFactory
+from regional.forms.committee import SeatInviteForm
+from regional.models import Seat
+from regional.tests.factories import RegionFactory, SeatFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -19,77 +18,51 @@ MAJOR_LEAGUE = leagues.MAJOR_LEAGUES[0].key
 
 def _form(region, **data):
     filled = {
-        "email": "",
-        "name": "Ada",
-        "affiliation": "A university",
+        "email": "grace@example.org",
         "role": Seat.Role.LEAGUE_REP,
         "league": MAJOR_LEAGUE,
         "starts_on": "2026-03-01",
-        "ends_on": "",
         **data,
     }
-    return SeatByHandForm(filled, region=region)
-
-
-def test_entering_a_person_new_to_the_region_gives_them_a_profile_and_a_major_seat():
-    region = RegionFactory()
-    user = UserFactory()
-    form = _form(region, email=user.email.upper())
-    assert form.is_valid(), form.errors
-
-    seat = form.save()
-
-    assert Member.objects.get(region=region, user=user).name == "Ada"
-    assert (seat.branch, seat.league, seat.by_hand) == (leagues.MAJOR, MAJOR_LEAGUE, True)
-    assert seat.election is None
-    # The default bylaws give a league representative two years.
-    assert seat.ends_on == datetime.date(2028, 2, 29)
+    return SeatInviteForm(filled, region=region)
 
 
 @pytest.mark.parametrize(
-    ("data", "field"),
+    ("whole_board", "data", "seat"),
     [
-        ({"email": "nobody@example.org"}, "email"),
-        ({"league": ""}, "league"),
-        ({"name": ""}, "name"),
-        ({"ends_on": "2026-02-01"}, "ends_on"),
+        # A region founded here gives only Major seats by hand.
+        (False, {}, (Seat.Role.LEAGUE_REP, leagues.MAJOR, MAJOR_LEAGUE)),
+        (
+            False,
+            {"role": Seat.Role.MEMBER, "branch": leagues.JUNIOR},
+            (Seat.Role.MEMBER, leagues.MAJOR, ""),
+        ),
+        (False, {"role": Seat.Role.CHAIR}, None),
+        (False, {"league": ""}, None),
+        (False, {"league": "junior-soccer"}, None),
+        (False, {"email": "not an address"}, None),
+        # One added with its committee enters every seat.
+        (
+            True,
+            {"role": Seat.Role.CHAIR, "branch": leagues.JUNIOR},
+            (Seat.Role.CHAIR, leagues.JUNIOR, ""),
+        ),
+        (
+            True,
+            {"branch": leagues.JUNIOR, "league": "junior-soccer"},
+            (Seat.Role.LEAGUE_REP, leagues.JUNIOR, "junior-soccer"),
+        ),
+        (True, {"branch": leagues.JUNIOR}, None),  # a Major league for a Junior seat
     ],
 )
-def test_entry_is_refused(data, field):
-    region = RegionFactory()
-    known = UserFactory()
+def test_the_seats_a_region_gives_by_hand(whole_board, data, seat):
+    region = RegionFactory(added_with_committee=whole_board)
 
-    form = _form(region, **{"email": known.email, **data})
+    form = _form(region, **data)
 
-    assert not form.is_valid()
-    assert list(form.errors) == [field]
-
-
-def test_person_with_a_profile_keeps_it_and_a_member_seat_has_no_league():
-    member = MemberFactory(name="Grace")
-    form = _form(
-        member.region, email=member.user.email, name="", affiliation="", role=Seat.Role.MEMBER
-    )
-    assert form.is_valid(), form.errors
-
-    seat = form.save()
-
-    assert (seat.member, seat.league) == (member, "")
-    assert Member.objects.filter(region=member.region).count() == 1
-
-
-def test_default_end_follows_the_term_in_the_bylaws_in_force():
-    region = RegionFactory()
-    BylawsVersion.objects.create(
-        region=region,
-        number=1,
-        settings={"rep_term_years": 1},
-        text="",
-        state=BylawsVersion.State.ADOPTED,
-        proposed_by=region.created_by,
-    )
-
-    assert default_end(region, datetime.date(2026, 3, 1)) == datetime.date(2027, 2, 28)
+    assert form.is_valid() is (seat is not None), form.errors
+    if seat:
+        assert tuple(form.seat()[name] for name in ("role", "branch", "league")) == seat
 
 
 def test_a_term_entered_by_hand_can_be_removed_before_its_first_day(admin_client):

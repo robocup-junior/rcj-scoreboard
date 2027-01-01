@@ -40,7 +40,7 @@ def _person(region: Region, who: str):
     elif who == "mentor":
         StandInTeamFactory(institution=school, mentor=user)
     elif who == "institution":
-        InstitutionFactory(region=region, account=user)
+        InstitutionFactory(region=region, admin=user)
     elif who == "board member":
         SeatFactory(member=MemberFactory(region=region, user=user))
     elif who == "chair":

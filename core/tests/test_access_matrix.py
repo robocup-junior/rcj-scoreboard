@@ -417,6 +417,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "league": "line",  # the league of a new site element type
         "slug": "no-such-region",
         "uid": "00000000-0000-0000-0000-000000000000",  # no election has it
+        "row": 1,  # an admin or a request of an institution; the world holds no region
         "language": "de",  # script_catalog
         "version": "1",
     }

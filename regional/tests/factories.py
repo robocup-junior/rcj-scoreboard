@@ -5,7 +5,16 @@ from django.utils import timezone
 
 from core.tests.factories import UserFactory
 from regional import leagues
-from regional.models import Election, Institution, Member, Profile, Region, Seat, StandInTeam
+from regional.models import (
+    Election,
+    Institution,
+    InstitutionAdmin,
+    Member,
+    Profile,
+    Region,
+    Seat,
+    StandInTeam,
+)
 
 
 class RegionFactory(factory.django.DjangoModelFactory):
@@ -47,7 +56,8 @@ class MemberFactory(factory.django.DjangoModelFactory):
 
 
 class InstitutionFactory(factory.django.DjangoModelFactory):
-    """Confirmed and with a signed letter of intent unless told otherwise."""
+    """Confirmed, with a signed letter of intent and one admin (``admin``) unless told
+    otherwise; ``admin=None`` makes it unclaimed."""
 
     class Meta:
         model = Institution
@@ -55,13 +65,22 @@ class InstitutionFactory(factory.django.DjangoModelFactory):
     region = factory.SubFactory(RegionFactory)
     name = factory.Sequence(lambda n: f"School {n}")
     country = "AT"
-    account = factory.SubFactory(UserFactory)
+    admin = factory.SubFactory(UserFactory)
     confirmed_at = factory.LazyFunction(timezone.now)
     letter_leagues = ["junior-soccer"]
     letter_resources = "A room and two mentors."
     letter_roadmap = "A regional tournament every spring."
     letter_signed_at = factory.LazyFunction(timezone.now)
     letter_signed_name = "Head of school"
+
+    @classmethod
+    def _create(cls, model_class, *args, admin, **kwargs):
+        institution = super()._create(model_class, *args, **kwargs)
+        if admin is not None:
+            InstitutionAdmin.objects.create(
+                institution=institution, user=admin, state=InstitutionAdmin.State.YES
+            )
+        return institution
 
 
 class StandInTeamFactory(factory.django.DjangoModelFactory):

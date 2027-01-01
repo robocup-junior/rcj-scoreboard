@@ -604,6 +604,16 @@ EXPECTED_GATES = {
         "regional:institution_add",
         "regional:team_add",
         "regional:election_endorse",
+        # An institution's page: the view shows each person the parts that concern them, and
+        # anybody signed in may ask to act for the institution.
+        "regional:institution",
+        "regional:institution_ask",
+        # Each checks in the view who may: an admin of the institution (a site admin while it
+        # has none, or to remove one), the sender of an invitation or a manager of the region.
+        "regional:institution_request",
+        "regional:institution_admin_remove",
+        "regional:institution_invite",
+        "regional:invitation_take_back",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",
@@ -779,8 +789,11 @@ EXPECTED_GATES = {
         "regional:ballot_roll",
         "regional:ballot_cast",
         "regional:ballot_list",
-        "regional:institution_letter",  # the institution's own account, checked in the view
-        "regional:team_confirm",  # the team's institution account or a site admin, in the view
+        "regional:institution_letter",  # an admin of the institution, checked in the view
+        "regional:team_confirm",  # an admin of the team's institution or a site admin, in the view
+        # The token in the mailed link is the credential; only the account of the invited
+        # address accepts, by a POST.
+        "regional:invitation",
         # The public map builders: no sign-in, nothing stored (the POSTs answer for the map they are given).
         "rescue_public:home",
         "rescue_public:line",

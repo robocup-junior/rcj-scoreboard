@@ -1,4 +1,4 @@
-"""A region's board and the Major members entered by hand."""
+"""A region's board and the members invited to it by hand."""
 
 import datetime
 
@@ -10,9 +10,9 @@ from django.views import View
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView
 
-from regional import access, leagues
+from regional import access, invitations, leagues
 from regional.bylaws import template
-from regional.forms.committee import SeatByHandForm
+from regional.forms.committee import SeatInviteForm
 from regional.models import Member, Region, Seat
 from regional.views.base import RegionMixin
 
@@ -51,21 +51,42 @@ class CommitteeView(RegionMixin, TemplateView):
 
 
 class SeatAddView(RegionMixin, FormView):
+    """A founder or chair invites a person by e-mail to a seat on the board. The seat is
+    created when the person accepts (``regional.invitations.accept``); until then the
+    invitation is listed here and can be taken back. The page answers the same for an
+    address with and without an account."""
+
     need = access.MANAGER
     template_name = "regional/seat_form.html"
-    form_class = SeatByHandForm
+    form_class = SeatInviteForm
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "region": self.region}
 
     def get_context_data(self, **kwargs):
         settings, _ = template.in_force(self.region)
-        return super().get_context_data(rep_term_years=settings["rep_term_years"], **kwargs)
+        pending = invitations.open_invitations().filter(
+            region=self.region, kind=invitations.BOARD_SEAT
+        )
+        return super().get_context_data(
+            rep_term_years=settings["rep_term_years"], invitations=list(pending), **kwargs
+        )
 
     def form_valid(self, form):
-        seat = form.save()
-        messages.success(self.request, f"Added {seat.member.name} to the board: {seat.title}.")
-        return redirect("regional:committee", slug=self.region.slug)
+        email = invitations.normalise(form.cleaned_data["email"])
+        try:
+            invitations.invite(
+                self.region, self.request.user, email, invitations.BOARD_SEAT, seat=form.seat()
+            )
+        except invitations.Refused as exc:
+            form.add_error(None, str(exc))
+            return self.form_invalid(form)
+        messages.success(
+            self.request,
+            f"An invitation went to {email}. The seat shows on the board when the person "
+            "has accepted.",
+        )
+        return redirect("regional:seat_add", slug=self.region.slug)
 
 
 class SeatEndView(RegionMixin, View):

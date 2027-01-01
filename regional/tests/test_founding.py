@@ -59,7 +59,7 @@ def _passing_region(**values) -> Region:
     """A region being founded that lacks nothing for the check."""
     region = _founding_region(ready=2, teams=["junior-soccer", "junior-rescue"], **values)
     founder = MemberFactory(region=region, founder=Member.Founder.YES)
-    InstitutionFactory(region=region, account=founder.user)
+    InstitutionFactory(region=region, admin=founder.user)
     return region
 
 
@@ -72,9 +72,9 @@ def _tie(region: Region, tie: str, founder=Member.Founder.YES) -> None:
         return InstitutionFactory(region=region, letter_signed_at=None, **values)
 
     if tie == "confirmed institution":
-        school(account=user)
+        school(admin=user)
     elif tie == "unconfirmed institution":
-        school(account=user, confirmed_at=None)
+        school(admin=user, confirmed_at=None)
     elif tie == "confirmed team":
         StandInTeamFactory(institution=school(), mentor=user, league="junior-onstage")
     elif tie == "team of an unconfirmed institution":
@@ -413,7 +413,7 @@ def _person(who: str, state=Region.State.FOUNDING):
         if who == "board member":
             SeatFactory(member=member)
     elif who == "institution admin":
-        InstitutionFactory(region=region, account=user)
+        InstitutionFactory(region=region, admin=user)
     elif who == "mentor":
         StandInTeamFactory(institution=InstitutionFactory(region=region), mentor=user)
     elif who == "signed out":
@@ -470,7 +470,7 @@ def test_each_person_sees_the_steps_to_the_application_that_are_theirs(who, step
 def test_the_steps_say_what_is_done_and_which_one_is_next():
     region = _founding_region(ready=3, teams=["junior-soccer"])
     founder = MemberFactory(region=region, founder=Member.Founder.YES)
-    InstitutionFactory(region=region, account=founder.user, letter_signed_at=None)
+    InstitutionFactory(region=region, admin=founder.user, letter_signed_at=None)
     SeatFactory(member=founder, role="league_rep", league="junior-soccer")
 
     guide = founding.guide(region, access.standing(region, founder.user))

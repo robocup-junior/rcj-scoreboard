@@ -2,6 +2,7 @@
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from django_countries import countries
 
 from regional import leagues
@@ -23,10 +24,11 @@ class Institution(models.Model):
     region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name="institutions")
     name = models.CharField(max_length=200)
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.SCHOOL)
-    country = models.CharField(max_length=2)
+    #: Blank on an institution a mentor typed with a team, when the region spans countries.
+    country = models.CharField(max_length=2, blank=True, default="")
     website = models.URLField(blank=True, default="")
-    account = models.ForeignKey(
-        USER, on_delete=models.PROTECT, related_name="regional_institutions"
+    added_by = models.ForeignKey(
+        USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -36,7 +38,8 @@ class Institution(models.Model):
         USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
 
-    # The letter of intent: signed here by the institution's account, or a scan a founder uploads.
+    # The letter of intent in force: signed here by one of the institution's admins, or a scan
+    # a founder uploads. Signing again replaces it.
     letter_leagues = models.JSONField(default=list, blank=True)
     letter_resources = models.TextField(blank=True, default="")
     letter_roadmap = models.TextField(blank=True, default="")
@@ -72,11 +75,49 @@ class Institution(models.Model):
         return [leagues.league_name(key) for key in self.letter_leagues]
 
 
+class InstitutionAdmin(models.Model):
+    """One account that acts for an institution (``YES``), or has asked to (``ASKED``).
+
+    Read through ``regional.institutions`` (``acts_for``, ``admins_of``), nowhere else. An
+    institution without a ``YES`` row is unclaimed: nobody signs its letter or confirms its
+    teams.
+    """
+
+    class State(models.TextChoices):
+        ASKED = "asked", "Asked to act for it"
+        YES = "yes", "Institution admin"
+
+    institution = models.ForeignKey(
+        Institution, on_delete=models.CASCADE, related_name="admin_rows"
+    )
+    user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name="+")
+    state = models.CharField(max_length=5, choices=State.choices)
+    #: What the person wrote when they asked: who they are at the institution.
+    message = models.TextField(blank=True, default="", max_length=1000)
+    #: Who made the person an admin: the admin or site admin who accepted the request, or who
+    #: sent the invitation. Empty for the person who registered the institution.
+    added_by = models.ForeignKey(
+        USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    added_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["added_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "user"], name="regional_institution_admin_once"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} for {self.institution}"
+
+
 class StandInTeam(models.Model):
     """A team of the region, as little of one as an election needs: a name, a league, a mentor.
 
     A stand-in. Team profiles (Prehistoriq Shape 46) replace it; until then a team exists here
-    once its mentor has entered it and its institution's account has confirmed it. A confirmed
+    once its mentor has entered it and one of its institution's admins has confirmed it. A confirmed
     team has one vote in the election of its league's representative, cast by the mentor.
     """
 

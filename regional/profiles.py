@@ -50,16 +50,3 @@ def save_person(user, values: dict) -> Profile:
     )
     user.regional_profile = profile
     return profile
-
-
-def fill_blanks(user, *, name: str, affiliation: str) -> None:
-    """Give an account without a name or an affiliation the ones somebody else entered for it.
-    What the person wrote themselves is never replaced."""
-    if name and not user.get_full_name():
-        user.first_name, _, user.last_name = name.strip().rpartition(" ")
-        if not user.first_name:
-            user.first_name, user.last_name = user.last_name, ""
-        user.save(update_fields=ACCOUNT_FIELDS)
-    profile = of(user)
-    if affiliation and profile is None:
-        user.regional_profile = Profile.objects.create(user=user, affiliation=affiliation)

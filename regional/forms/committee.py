@@ -1,123 +1,68 @@
-"""Entering a Major board member by hand.
+"""Inviting a person to a seat on the board by hand.
 
 Major teams are not on this site, so nobody here could elect their representatives; a founder
-or chair enters them. Junior representatives and both chairs are elected.
+or chair invites them by e-mail, and the seat is created when the person accepts. In a region
+founded here the Junior representatives and both chairs are elected. A region that a site
+admin added with its committee enters its whole board this way.
 """
 
-import datetime
-
 from django import forms
-from django.db import transaction
 from django.utils import timezone
 
-from core.models import User
 from core.web.widgets import PickList
-from regional import board, leagues, profiles
-from regional.bylaws import template
-from regional.models import Member, Region, Seat
+from regional import leagues
+from regional.models import Seat
 
-_ROLES = [
-    (Seat.Role.LEAGUE_REP.value, "League representative"),
-    (Seat.Role.MEMBER.value, "Member"),
-]
 _DATE = {"type": "date"}
 
 
-def default_end(region: Region, starts_on: datetime.date) -> datetime.date:
-    """The last day of a representative's term that starts on ``starts_on``, per the bylaws."""
-    settings, _ = template.in_force(region)
-    return board.term_end(starts_on, settings["rep_term_years"])
+class SeatInviteForm(forms.Form):
+    """An address and the seat it is invited to. Any address is taken: the form never looks
+    up whether it has an account, and says the same for every one."""
 
-
-class SeatByHandForm(forms.Form):
-    email = forms.EmailField(
-        label="Email of the person's account",
-        help_text="The person needs an account on this site before they can be entered.",
+    email = forms.EmailField(label="E-mail")
+    role = forms.ChoiceField(widget=PickList(single=True, label="Role"))
+    branch = forms.ChoiceField(
+        choices=leagues.BRANCH_CHOICES, widget=PickList(single=True, label="Branch")
     )
-    name = forms.CharField(
-        max_length=120,
-        required=False,
-        help_text="Needed when the person's account has no name yet.",
-    )
-    affiliation = forms.CharField(
-        max_length=200,
-        required=False,
-        help_text=(
-            "The university, club or company they belong to. "
-            "Needed when the person has not filled in a profile yet."
-        ),
-    )
-    role = forms.ChoiceField(choices=_ROLES, widget=PickList(single=True, label="Role"))
     league = forms.ChoiceField(
-        label="Major league",
         required=False,
-        choices=[("", "No league"), *leagues.choices(leagues.MAJOR_LEAGUES)],
-        widget=PickList(single=True, label="Major league"),
+        widget=PickList(single=True, label="League"),
         help_text="The league a representative speaks for. Leave empty for a member.",
     )
     starts_on = forms.DateField(label="First day of the term", widget=forms.DateInput(attrs=_DATE))
-    ends_on = forms.DateField(
-        label="Last day of the term",
-        required=False,
-        widget=forms.DateInput(attrs=_DATE),
-        help_text=(
-            "Leave empty for the term the bylaws in force give a league representative, "
-            "counted from the first day."
-        ),
-    )
 
     def __init__(self, *args, region, **kwargs):
         self.region = region
-        today = timezone.localdate()
-        kwargs["initial"] = {
-            "starts_on": today,
-            "ends_on": default_end(region, today),
-            **kwargs.get("initial", {}),
-        }
+        kwargs["initial"] = {"starts_on": timezone.localdate(), **kwargs.get("initial", {})}
         super().__init__(*args, **kwargs)
-
-    def clean_email(self):
-        email = self.cleaned_data["email"]
-        self.user = User.objects.filter(email__iexact=email).first()
-        if self.user is None:
-            raise forms.ValidationError(
-                f"No account with the email {email}. Ask the person to sign up on this site "
-                "first, then enter them here."
-            )
-        return email
+        #: Whether every seat is entered by hand here, the chairs and the Junior ones too.
+        self.whole_board = region.added_with_committee
+        roles = [Seat.Role.MEMBER, Seat.Role.LEAGUE_REP]
+        offered = leagues.MAJOR_LEAGUES
+        if self.whole_board:
+            roles.append(Seat.Role.CHAIR)
+            offered = leagues.LEAGUES
+        else:
+            # Only Major seats are given by hand, so there is nothing to pick.
+            del self.fields["branch"]
+            self.fields["league"].label = "Major league"
+        self.fields["role"].choices = [(role.value, role.label) for role in roles]
+        self.fields["league"].choices = [("", "No league"), *leagues.choices(offered)]
 
     def clean(self):
         cleaned = super().clean()
-        user = getattr(self, "user", None)
-        self.member = user and Member.objects.filter(region=self.region, user=user).first()
-        if user and not user.get_full_name() and not cleaned.get("name"):
-            self.add_error("name", "Enter this: the person's account has no name yet.")
-        if user and profiles.of(user) is None and not cleaned.get("affiliation"):
-            self.add_error("affiliation", "Enter this: the person has not filled in a profile yet.")
-        representative = cleaned.get("role") == Seat.Role.LEAGUE_REP
-        if representative and not cleaned.get("league"):
-            self.add_error("league", "Pick the league this person represents.")
-        if not representative:
+        if not self.whole_board:
+            cleaned["branch"] = leagues.MAJOR
+        league = cleaned.get("league")
+        if cleaned.get("role") != Seat.Role.LEAGUE_REP:
             cleaned["league"] = ""
-        starts_on = cleaned.get("starts_on")
-        if starts_on and not cleaned.get("ends_on") and "ends_on" not in self.errors:
-            cleaned["ends_on"] = default_end(self.region, starts_on)
-        if starts_on and cleaned.get("ends_on") and cleaned["ends_on"] < starts_on:
-            self.add_error("ends_on", "The last day cannot be before the first day.")
+        elif not league:
+            self.add_error("league", "Pick the league this person represents.")
+        elif cleaned.get("branch") and leagues.branch_of(league) != cleaned["branch"]:
+            self.add_error("league", "Pick a league of the branch you chose.")
         return cleaned
 
-    @transaction.atomic
-    def save(self) -> Seat:
-        data = self.cleaned_data
-        profiles.fill_blanks(self.user, name=data["name"], affiliation=data["affiliation"])
-        member = self.member or Member.objects.create(region=self.region, user=self.user)
-        return Seat.objects.create(
-            region=self.region,
-            member=member,
-            role=data["role"],
-            branch=leagues.MAJOR,
-            league=data["league"],
-            starts_on=data["starts_on"],
-            ends_on=data["ends_on"],
-            by_hand=True,
-        )
+    def seat(self) -> dict:
+        """The seat as ``regional.invitations.invite`` takes it."""
+        return {name: self.cleaned_data[name] for name in ("role", "branch", "league", "starts_on")}

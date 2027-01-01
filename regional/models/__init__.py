@@ -11,7 +11,8 @@ from regional.models.election import (
     RollEntry,
     Voter,
 )
-from regional.models.institution import Institution, StandInTeam
+from regional.models.institution import Institution, InstitutionAdmin, StandInTeam
+from regional.models.invitation import Invitation
 from regional.models.people import Member, Profile, Seat
 from regional.models.region import INSTITUTIONS_NEEDED, Region
 
@@ -22,6 +23,8 @@ __all__ = [
     "Election",
     "Endorsement",
     "Institution",
+    "InstitutionAdmin",
+    "Invitation",
     "KeyCopy",
     "Member",
     "OpenVote",

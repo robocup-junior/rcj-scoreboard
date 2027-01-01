@@ -32,6 +32,13 @@ GLOBAL = {
     "regional:contact_public": G_REGION_PEOPLE,
     "regional:profile_picture": G_REGION_PEOPLE,  # the caller's own picture; nobody here has one
     "regional:institution_add": G_REGION_PEOPLE,
+    "regional:invitation": G_PUBLIC,  # the mailed token is the credential; none here, a 400
+    "regional:institution": G_REGION_PEOPLE,
+    "regional:institution_ask": G_REGION_PEOPLE,
+    "regional:institution_request": G_REGION_PEOPLE,
+    "regional:institution_admin_remove": G_REGION_PEOPLE,
+    "regional:institution_invite": G_REGION_PEOPLE,
+    "regional:invitation_take_back": G_REGION_PEOPLE,
     "regional:institution_letter": G_REGION_PEOPLE,
     "regional:institution_scan_upload": G_REGION_PEOPLE,
     "regional:institution_scan": G_REGION_PEOPLE,

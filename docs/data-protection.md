@@ -193,6 +193,17 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *How long:* until the account is deleted. On the profile page the person can empty the bio
     and the contact line and remove the picture; the affiliation is required. See Open for what
     is not decided.
+- **Invitations in a region** ([#856](https://github.com/robocup-junior/rcj-scoreboard/pull/856)):
+  an invitation to a board seat or to act for an institution stores the invited e-mail address
+  (`regional.Invitation`), whether or not it has an account, with who sent it and when.
+  - *When it is written:* when a founder, a chair, an institution admin or the mentor who typed
+    a new institution sends one. Each person can send five a day.
+  - *Who sees it:* the sender, the founders and board of the region, and for an institution
+    its admins. No page says whether the address has an account, and the page the mailed link
+    opens shows the invitation only to somebody who holds that link.
+  - *How long:* the link works for 14 days or until the invitation is taken back; the row is
+    kept, and an expired one is deleted when the same address is invited again. Automatic
+    deletion is not built.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 

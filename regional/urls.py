@@ -8,6 +8,7 @@ from regional.views import (
     elections,
     founding,
     institutions,
+    invitations,
     keys,
     review,
     teams,
@@ -28,6 +29,8 @@ urlpatterns = [
     path("ballot/<uuid:uid>/roll/", ballots.roll, name="ballot_roll"),
     path("ballot/<uuid:uid>/cast/", ballots.cast, name="ballot_cast"),
     path("ballot/<uuid:uid>/ballots/", ballots.ballots, name="ballot_list"),
+    # The accept page of a mailed invitation: ``?token=`` is the credential.
+    path("invitation/", invitations.InvitationView.as_view(), name="invitation"),
     path("<slug:slug>/", founding.RegionView.as_view(), name="region"),
     path("<slug:slug>/edit/", founding.RegionEditView.as_view(), name="edit"),
     path("<slug:slug>/join/", founding.JoinView.as_view(), name="join"),
@@ -46,6 +49,28 @@ urlpatterns = [
         "<slug:slug>/institutions/add/",
         institutions.InstitutionAddView.as_view(),
         name="institution_add",
+    ),
+    path(_INSTITUTION, institutions.InstitutionView.as_view(), name="institution"),
+    path(_INSTITUTION + "ask/", institutions.InstitutionAskView.as_view(), name="institution_ask"),
+    path(
+        _INSTITUTION + "requests/<int:row>/",
+        institutions.InstitutionRequestView.as_view(),
+        name="institution_request",
+    ),
+    path(
+        _INSTITUTION + "admins/<int:row>/remove/",
+        institutions.InstitutionAdminRemoveView.as_view(),
+        name="institution_admin_remove",
+    ),
+    path(
+        _INSTITUTION + "invite/",
+        institutions.InstitutionInviteView.as_view(),
+        name="institution_invite",
+    ),
+    path(
+        "<slug:slug>/invitations/<int:pk>/take-back/",
+        invitations.TakeBackView.as_view(),
+        name="invitation_take_back",
     ),
     path(
         _INSTITUTION + "letter/", institutions.LetterSignView.as_view(), name="institution_letter"
