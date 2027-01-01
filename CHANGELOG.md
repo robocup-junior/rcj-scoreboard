@@ -3,7 +3,7 @@
 ## 2026-12-31
 
 ### Added
-- **To-do list** Hosts can set when most kinds of to-do appear and move to Now, and switch most of them off (To-do settings, linked from Notification settings and from each open to-do). Under "Where" they can choose one sport or one league. Site admins set the defaults for every tournament.
+- **To-do list** Hosts can set when most kinds of to-do appear and move to Now, and switch most of them off (To-do settings, linked from Notification settings and from each open to-do). Some can appear a set time after an event, for example after a goal arrived late. Under "Where" they can choose one sport or one league. Site admins set the defaults for every tournament.
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 - **To-do list** Reviews: a to-do when a hand-in has no reviewer, when a conflict leaves it with none, and when a reviewer asks to change a submitted review (dismissing the to-do says no). From 7 days before the first day, an optional to-do shows how many reviews are still missing.
 - **To-do list** Scoring: a to-do when a league's scoring graph has an error, and one for each part that is not connected to the score. Each part can be dismissed on its own.

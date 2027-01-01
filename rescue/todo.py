@@ -205,6 +205,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         stage_item(
             "enter_results",
             3,
+            since=stats.oldest_unscored,
             title=f"Score the runs of {stage.name}",
             hint=(
                 f"{stats.unscored_past} run(s) started without a score."

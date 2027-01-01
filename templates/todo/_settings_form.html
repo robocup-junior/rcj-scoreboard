@@ -2,8 +2,8 @@
 {# The form of todo/settings.html. #}
 {% if tournament %}{% include "_back_link.html" %}{% endif %}
 <h1 class="h4 mb-3">To-do settings</h1>
-<div class="panel mb-3"><div class="panel-body">
-  <p class="card-intro">{% if where %}Only to-dos that belong to a league are listed here. A line that you do not change takes its value from the sport, the tournament or the site.{% elif tournament %}Which to-dos show in this tournament, and when. A line that you leave at the default follows the site's default.{% else %}The defaults for every tournament. Its hosts can change them for their tournament.{% if form.has_site_kinds %} A line marked “Site” is a to-do of the site admins, and only they change it.{% endif %}{% endif %} Leave Appears empty: the to-do appears as soon as it applies. Leave Now from empty: it moves to Now {{ form.common_now }} before it is due, like all to-dos.</p>
+<div class="panel mb-3 todo-set-panel"><div class="panel-body">
+  <p class="card-intro">{% if where %}Only to-dos that belong to a league are listed here. A line that you do not change takes its value from the sport, the tournament or the site.{% elif tournament %}Which to-dos show in this tournament, and when. A line that you leave at the default follows the site's default.{% else %}The defaults for every tournament. Its hosts can change them for their tournament.{% if form.has_site_kinds %} A line marked “Site” is a to-do of the site admins, and only they change it.{% endif %}{% endif %}</p>
   {% if places %}
     {# Another place is another page: save before you change it. #}
     <form method="get" class="todo-set-where" data-auto-submit>
@@ -30,9 +30,11 @@
         <div class="todo-set">{% for row in group.rows %}{% include "todo/_settings_row.html" %}{% endfor %}</div>
       </details>
     {% endfor %}
-    <div class="todo-set-save">
+    <div class="todo-set-save" data-todo-set-save>
       <button class="btn btn-primary" type="submit">Save</button>
-      <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Back</a>
+      <button class="btn" type="button" data-todo-set-undo hidden>Undo my changes</button>
+      <span data-todo-set-unsaved aria-live="polite"></span>
+      <a class="btn btn-outline-secondary todo-set-back" href="{{ cancel_url }}">Back</a>
     </div>
   </form>
 </div></div>

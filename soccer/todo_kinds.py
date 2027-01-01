@@ -13,7 +13,10 @@ KINDS = (
         "generate_fixtures", "Generate the fixtures of a stage", FIXTURES, due="its first match"
     ),
     TodoKind(
-        "swiss_round", "Generate the next Swiss round", FIXTURES, help="When a round is over."
+        "swiss_round",
+        "Generate the next Swiss round",
+        FIXTURES,
+        since="the last result of the stage",
     ),
     TodoKind(
         "swiss_round_ready",
@@ -21,12 +24,14 @@ KINDS = (
         FIXTURES,
         help="As soon as it is paired.",
     ),
-    TodoKind("advance", "Advance teams to the next stage", FIXTURES, help="When a stage is over."),
+    TodoKind(
+        "advance", "Advance teams to the next stage", FIXTURES, since="the last result of the stage"
+    ),
     TodoKind(
         "shared_place",
         "Teams share a place: set the places by hand",
         FIXTURES,
-        help="When a stage is over.",
+        since="the last result of the stage",
     ),
     TodoKind(
         "withdrawn_matches",
@@ -71,14 +76,14 @@ KINDS = (
         "played_untimed",
         "A match was played but has no time",
         SCHEDULE,
-        help="As soon as it has a result.",
+        since="its result was saved",
     ),
     TodoKind("match_note", "Review the note on a match", RESULTS, due="the team's next match"),
     TodoKind(
         "publish_final_ranking",
         "Publish the final ranking",
         RESULTS,
-        help="When the last stage is over.",
+        since="the last result of the stage",
     ),
     TodoKind(
         "referees",
