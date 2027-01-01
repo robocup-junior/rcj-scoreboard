@@ -158,8 +158,9 @@ def site_items(now: datetime) -> list[TodoItem]:
 
 def lapse_solved(now: datetime) -> int:
     """Delete the acknowledgements of solved problems, so that a problem comes back when it
-    happens again, and those older than their item's ``ack_lasts``. Returns how many. Only rows without a tournament whose key is of a site task's kind. With
-    nothing acknowledged it is one query."""
+    happens again, and those older than their item's ``ack_lasts``. Returns how many.
+    Only rows without a tournament whose key is of a site task's kind. With nothing acknowledged
+    it is one query."""
     # PR #965 lapses the tournaments' dismissals itself; merging the two branches joins them.
     from core.models import TodoDismissal
 
