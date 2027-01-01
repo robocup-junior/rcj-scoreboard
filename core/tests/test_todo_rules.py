@@ -8,6 +8,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.conf import settings
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import ReminderRule
 from core.notifications import reminders
@@ -25,6 +26,7 @@ KINDS = (
     TodoKind("t_silent", "No live score", after_s=60, lowest=45, highest=900, unit="the update"),
     TodoKind("t_referees", "Too few referees", before=240, lowest=15, due="the match", urgent=True),
     TodoKind("t_contact", "A team has no contact", due="the first day"),
+    TodoKind("t_ended", "The stage is over", since="the last result"),
     TodoKind("t_mail", "Mail refused", limit=5, lowest=0, highest=50, unit="attempts", site=True),
 )
 
@@ -146,7 +148,12 @@ def test_hosts_change_their_tournaments_numbers(kinds, tournament, host_client, 
     assert (data["n_t_referees"], data["u_t_referees"]) == (4, "hours")
     data |= {"n_t_referees": "90", "u_t_referees": "minutes", "w_t_referees": "2"}
     del data["on_t_contact"]
+    assert data["u_t_ended"] == "asap" and "n_t_ended" not in data
+    data["u_t_ended"] = "minutes"
 
+    empty = host_client.post(url, data)
+    assert empty.context["form"].errors == {"n_t_ended": ["Enter a number."]}
+    data["n_t_ended"] = "20"
     assert host_client.post(url, data | {"n_t_silent": "20"}).status_code == 400
     assert not ReminderRule.objects.filter(category__startswith="todo.").exists()
     assert host_client.post(url, data).status_code == 302
@@ -155,6 +162,7 @@ def test_hosts_change_their_tournaments_numbers(kinds, tournament, host_client, 
     assert rules.now_window("t_referees") == timedelta(hours=2)
     assert rules.now_window("t_contact") == timedelta(hours=4)  # as all to-dos
     assert not rules.on("t_contact")
+    assert rules.value("t_ended").number == 20 * 60
 
     assert "Use the default: Too few referees" in host_client.get(url).content.decode()
     assert host_client.post(url, _posted(host_client.get(url)) | {"reset": "t_referees"})
@@ -221,6 +229,30 @@ def test_when_a_to_do_appears_and_moves_to_now(kinds, tournament, host):
     assert listed(1) == []
 
 
+def test_a_to_do_appears_some_time_after_its_event(kinds, tournament, host):
+    save_rule(tournament, "t_ended", Value(number=1200), by=host)
+    rules, now = TodoRules.load(tournament), timezone.now()
+    shown = [
+        rules.appears("t_ended", None, None, now, now - timedelta(minutes=ago)) for ago in (19, 20)
+    ]
+    assert shown == [False, True]
+    assert rules.appears("t_ended", None, None, now)  # when it happened is not known
+
+
+def test_a_line_at_the_common_start_of_now_follows_it(kinds, tournament, host_client):
+    """Every line shows the common 4 hours as its own value; a save must not store it as one."""
+    url = reverse("tournament:todo_settings", args=[tournament.slug])
+    data = _posted(host_client.get(url)) | {f"n_{NOW}": "6"}
+    assert data["w_t_contact"] == 4
+    assert host_client.post(url, data).status_code == 302
+    assert TodoRules.load(tournament).now_window("t_contact") == timedelta(hours=6)
+    assert ReminderRule.objects.filter(category__startswith="todo.").count() == 1
+    # The site's own number for a line may be the same as the common one: still left alone.
+    _set(None, "t_contact", {"now": 360})
+    assert host_client.post(url, _posted(host_client.get(url))).status_code == 302
+    assert ReminderRule.objects.filter(tournament=tournament).count() == 1
+
+
 def test_a_host_goes_from_a_to_do_to_its_settings(tournament, league, host_client, client_for):
     dashboard = reverse("tournament:dashboard", args=[tournament.slug])
     link = "?kind=teams#kind-teams"
@@ -254,7 +286,11 @@ def test_a_league_has_settings_of_its_own(kinds, tournament, host_client, host):
     assert hours == [1, 8, 4] and rules.before("t_referees") == timedelta(hours=4)
 
     line = lines(soccer.pk)["t_referees"]
-    assert (line["source"], line["default"], line["own"]) == ("Soccer", "8 hours", True)
+    assert (line["source"], line["default"], line["own"]) == (
+        "Soccer",
+        "8 hours, Now from 4 hours",
+        True,
+    )
     assert lines("")["t_referees"]["narrower"] == ["Soccer", "SV"]
     # Only what a league of that sport has.
     assert "swiss_round" in lines("soccer") and "swiss_round" not in lines(rescue.pk)
