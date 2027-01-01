@@ -38,6 +38,10 @@
     }
   }
 
+  // tab_swap.js runs this again after a filter change: add the listeners once per document.
+  if (document.documentElement.dataset.editorTabsWired) return;
+  document.documentElement.dataset.editorTabsWired = "1";
+
   document.addEventListener("click", function (event) {
     const link = event.target.closest('nav.page-tabs[data-tabs="panels"] a[data-tab]');
     if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

@@ -19,7 +19,7 @@ from rescue.maps.checks import RULES_TODO, check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
 from rescue.maps.path_checks import maze_path_problems
 from rescue.maps.taps import judge_taps
-from rescue.maps.tile_library import connections, palette, stage_tiles
+from rescue.maps.tile_library import palette, stage_tiles
 from rescue.rules.layout import model as layout_model
 from rescue.rules.layout.check import MUST, NOTE, TODO
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
@@ -255,7 +255,7 @@ def _palette_entry(d: dict) -> dict:
         **{k: d[k] for k in ("id", "name", "kind", "role", "shapes", "edges", "links")},
         "paths": d["paths"],
         "labels": d["labels"],
-        "routes": connections.design_routes(connections.document_design(d)),
+        "routes": d["routes"],
     }
 
 

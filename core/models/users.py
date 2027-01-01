@@ -11,6 +11,24 @@ from django.db.models.functions import Lower
 from core.regions import region_choices
 
 
+@models.EmailField.register_lookup
+class SameEmail(models.Lookup):
+    """``email__iexact`` that ignores case and nothing else."""
+
+    lookup_name = "iexact"
+
+    def get_prep_lookup(self):
+        value = super().get_prep_lookup()
+        return value.lower() if isinstance(value, str) else value
+
+    def as_sql(self, compiler, connection):
+        lhs, lhs_params = self.process_lhs(compiler, connection)
+        rhs, rhs_params = self.process_rhs(compiler, connection)
+        if not self.rhs_is_direct_value():
+            rhs = f"LOWER({rhs})"
+        return f"LOWER({lhs}) = {rhs}", (*lhs_params, *rhs_params)
+
+
 class UserManager(BaseUserManager):
     @classmethod
     def normalize_email(cls, email):

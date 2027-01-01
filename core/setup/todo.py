@@ -341,6 +341,10 @@ def tournament_todo(
 
         for item in volunteer_todo.items(ctx):
             shared.setdefault(item.key, item)
+        from core.calendar import screen_todo
+
+        for item in screen_todo.items(ctx):
+            shared.setdefault(item.key, item)
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
     return grouped

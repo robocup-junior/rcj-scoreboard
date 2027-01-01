@@ -21,6 +21,7 @@ from core.enquiries.models import Enquiry, EnquiryMailbox
 from core.mixins import CapabilityRequiredMixin
 from core.people.checklist import step_label
 from core.roles import Cap
+from core.scopes import tournaments_visible_to
 from core.web.ui import tab_list
 
 #: The most enquiries one tab lists.
@@ -203,12 +204,22 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
         mailbox = self._mailbox()
         allowed = accounts_for(self.tournament.pk)
         selected = mailbox.address in allowed
-        shared = live_readers(mailbox.address) if selected else []
+        others = (
+            live_readers(mailbox.address).exclude(tournament=self.tournament) if selected else []
+        )
+        # A tournament the caller may not see is counted, never named.
+        visible = set(
+            tournaments_visible_to(self.request.user, self.request)
+            .filter(pk__in=[row.tournament_id for row in others])
+            .values_list("pk", flat=True)
+        )
+        shared = [row for row in others if row.tournament_id in visible]
         return self.render_to_response(
             self.get_context_data(
                 form=form or EnquiryMailboxForm(instance=mailbox),
                 mailbox=mailbox if selected else None,
-                shared=[row for row in shared if row.tournament_id != self.tournament.pk],
+                shared=shared,
+                shared_hidden=len(others) - len(shared),
                 configured=bool(allowed),
                 revoked=bool(mailbox.address) and not selected,
                 who_sees=access.WHO_SEES,
