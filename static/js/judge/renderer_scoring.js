@@ -33,7 +33,7 @@
     const end = done
       ? `${pill(`✓ Ended at ${mmss(s.clock.seconds)}`, "ok")}${review()}`
       : `${btn(ctx, "End of run", { a: "end" }, "rj-main rj-fill", { disabled: !(s.clock || {}).started_ms && !ctx.design })}${typed ? review() : `<span class="rj-then">then Review and sign →</span>`}`;
-    return `<div class="rj-card rj-runctl"><div class="rj-foot-row">${undo}${redo}<span class="rj-score" role="status" aria-live="polite" aria-busy="${!!score.pending}"><span class="rj-k">Score so far</span> <b data-score>${esc(ctx.design ? "112" : shown)}</b></span></div><div class="rj-foot-row">${end}</div></div>`;
+    return `<div class="rj-card rj-runctl"><div class="rj-foot-row">${undo}${redo}<span class="rj-score" role="status" aria-live="polite" aria-busy="${!!score.pending}"><span class="rj-k">Score so far</span> <b data-score>${esc(ctx.design ? "112" : shown)}</b>${score.error && score.value != null ? ` ${pill("not updated", "warn")}` : ""}</span></div><div class="rj-foot-row">${end}</div></div>`;
   };
 
   J.pages.scoring = (ctx) => {

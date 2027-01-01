@@ -27,6 +27,7 @@ from django.utils import timezone
 
 from core.activity.audit import log_bulk
 from soccer.models import LiveEvent, LiveState, Match
+from soccer.models.live import CONTROLLER_KEY
 from soccer.services.match_writes import parse_device_time
 
 VERSION = 1
@@ -54,9 +55,16 @@ _CLOCK_WAS_SET = datetime.timedelta(seconds=5)
 _LAG_GROWS = 0.001
 #: Two goals of one team this close together may be one goal counted twice.
 DOUBLE_GOAL_WINDOW = datetime.timedelta(seconds=5)
-#: What the audit log says about them. ``key`` is the phone.
+#: What the audit log says about them. ``key`` is the phone or controller.
 _LOGGED_FIELDS = ("type", "home", "away", "game_stage", "game_ms", "at", "key", "data")
-_STAGES = frozenset(LiveEvent.GameStage.values)
+_STAGES = frozenset(
+    {
+        LiveEvent.Stage.FIRST_HALF,
+        LiveEvent.Stage.HALF_TIME,
+        LiveEvent.Stage.SECOND_HALF,
+        LiveEvent.Stage.FULL_TIME,
+    }
+)
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+")
 _UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
@@ -348,9 +356,14 @@ def store_events(match, batch, checked, now) -> list[dict]:
             results.append({"id": item.id, "status": "rejected", "reason": "id_reused"})
     if fresh:
         _follow(match, batch, fresh, now)
-        LiveEvent.objects.bulk_create(fresh)
-        log_bulk(fresh, action=LogEntry.Action.CREATE, changes_for=_logged_changes)
+        log_events(fresh)
     return results
+
+
+def log_events(events):
+    """Save the events, in the audit log too."""
+    LiveEvent.objects.bulk_create(events)
+    log_bulk(events, action=LogEntry.Action.CREATE, changes_for=_logged_changes)
 
 
 def _logged_changes(event):
@@ -363,14 +376,26 @@ def _follow(match, batch, fresh, now):
     """Move the live state to the newest event of the run it follows. A new run takes over, but
     not one that began earlier: its phone was offline while another one started."""
     # Locked: heartbeats write to it without the tournament lock.
-    state = LiveState.objects.select_for_update().filter(match=match).first()
+    states = LiveState.objects.select_for_update().filter(match=match)
+    state = states.first()
+    if state is None:
+        # A controller may be adding the row now; it holds the match's lock while it does.
+        Match.objects.select_for_update(no_key=True).filter(pk=match.pk).exists()
+        state = states.first()
     seen = set(LiveEvent.objects.filter(match=match).values_list("key", "run").distinct())
     newest = None
     for event in fresh:
         run = (event.key, event.run)
         if run not in seen:
             seen.add(run)
-            if state is None or event.server_at >= state.began_at:
+            if (
+                state is None
+                or state.source == LiveState.Source.CONTROLLER
+                or event.server_at >= state.began_at
+            ):
+                # A new start loads the planned teams, a takeover goes on with those that play.
+                goes_on = state is not None and event.type == "takeover"
+                home, away = state.teams if goes_on else (match.home_team_id, match.away_team_id)
                 state = LiveState(
                     pk=state.pk if state else None,
                     match=match,
@@ -378,8 +403,9 @@ def _follow(match, batch, fresh, now):
                     run=event.run,
                     seq=0,
                     began_at=event.server_at,
-                    home_team_id=match.home_team_id,
-                    away_team_id=match.away_team_id,
+                    home_team_id=home,
+                    away_team_id=away,
+                    follows_plan=goes_on and state.follows_plan,
                 )
         if run != (state.key, state.run) or event.seq <= state.seq:
             continue
@@ -397,6 +423,13 @@ def _follow(match, batch, fresh, now):
         return
     state.home, state.away = newest.home, newest.away
     state.save()
+
+
+def _same_length(state, game_ms, remaining_ms) -> bool:
+    """Whether the time played and the time left still add up: else one of them was corrected."""
+    if not game_ms or remaining_ms is None:
+        return True  # one of them is not sent
+    return abs(state.game_ms + state.remaining_ms - game_ms - remaining_ms) < 1000
 
 
 def set_clock(state, reading, *, at, sent_at, now):
@@ -420,14 +453,19 @@ def set_clock(state, reading, *, at, sent_at, now):
         state.running
         and reading["running"]
         and state.game_stage == reading["game_stage"]
-        and state.game_ms + state.remaining_ms == game_ms + remaining_ms
+        and (state.remaining_ms is None) == (remaining_ms is None)
+        and _same_length(state, game_ms, remaining_ms)
     ):
-        ahead = state.game_ms + (as_of - state.as_of) / _MS - game_ms
-        rounded = 999 if game_ms % 1000 == 0 else 0
+        # Not every controller sends both (MSL only the time played).
+        shown = game_ms if remaining_ms is None else -remaining_ms
+        counted = state.game_ms if remaining_ms is None else -state.remaining_ms
+        ahead = counted + (as_of - state.as_of) / _MS - shown
+        rounded = 999 if shown % 1000 == 0 else 0
         if -_SLACK_MS <= ahead <= rounded + _SLACK_MS:
             return
         if 0 < ahead < 2 * rounded:
-            game_ms, remaining_ms = game_ms + rounded, max(0, remaining_ms - rounded)
+            game_ms += rounded
+            remaining_ms = remaining_ms and max(0, remaining_ms - rounded)
     state.game_stage, state.running = reading["game_stage"], reading["running"]
     state.game_ms, state.remaining_ms, state.as_of = game_ms, remaining_ms, as_of
 
@@ -457,11 +495,11 @@ def apply_clock(match, batch, now) -> bool:
 
 
 def resume_state(match, now) -> dict | None:
-    """What a second phone needs to go on with ``match``, or None: nothing seen, or it is over.
+    """What a second phone needs to go on with ``match``, or None: no phone seen, or it is over.
 
     Times are ages on the server's clock, so the phone's own clock does not matter.
     """
-    state = LiveState.objects.filter(match=match).first()
+    state = LiveState.objects.filter(match=match, source=LiveState.Source.PHONE).first()
     if state is None or match.status != Match.Status.SCHEDULED:
         return None
     # The clock when the phone was last heard, in the whole seconds of the format.
@@ -469,7 +507,7 @@ def resume_state(match, now) -> dict | None:
     if state.running:
         passed = min(max(0, (state.last_seen - state.as_of) // _MS), state.remaining_ms)
         passed -= (passed - state.remaining_ms) % 1000
-    in_half = state.game_stage != LiveState.GameStage.HALF_TIME
+    in_half = state.game_stage != LiveState.Stage.HALF_TIME
     return {
         "key": state.key,
         "run": str(state.run),
@@ -491,7 +529,7 @@ def _age_ms(moment, now):
 
 
 def _robots_out(state):
-    if state.game_stage == LiveState.GameStage.FULL_TIME:
+    if state.game_stage == LiveState.Stage.FULL_TIME:
         return []
     events = LiveEvent.objects.filter(
         match=state.match_id,
@@ -547,6 +585,7 @@ def replaced_runs(**events) -> dict[tuple, int]:
             type__in=("goal", "goal_removed"),
             **events,
         )
+        .exclude(key__startswith=CONTROLLER_KEY)
         .values_list("match", "key", "run")
         .annotate(first=Min("seq"))
         .order_by("first")
@@ -565,6 +604,10 @@ def of_runs(runs) -> Q:
 
 
 # --- The to-do --------------------------------------------------------------------------
+
+
+#: For ``live_timeline.goal_text``.
+_WHO_PLAYS = ("home_team", "away_team", "live_state__home_team", "live_state__away_team")
 
 
 def result_mismatches(tournament) -> list[Match]:
@@ -609,7 +652,7 @@ def late_goals(tournament) -> list[Match]:
         Match.objects.filter(
             status__in=(Match.Status.SCHEDULED, Match.Status.COMPLETED), pk__in=late
         )
-        .select_related("stage", "home_team", "away_team", "live_state")
+        .select_related("stage", *_WHO_PLAYS)
         .order_by("number", "pk")
     )
     found = []
@@ -659,7 +702,7 @@ def possible_double_goals(tournament) -> list[tuple[LiveEvent, LiveEvent]]:
             type__in=("goal", "goal_removed", "goals_confirmed"),
             match__in=current.filter(Exists(close), type="goal").values("match"),
         )
-        .select_related("match__stage")
+        .select_related("match__stage", *(f"match__{name}" for name in _WHO_PLAYS))
         .defer("payload", "signature")
         .order_by("match__number", "match_id", "key", "run", "seq")
     )
@@ -676,6 +719,8 @@ def _pairs(events):
     previous = {}
     for goal in events:
         if goal.type != "goal" or goal.data["automatic"] or str(goal.event_id) in removed:
+            continue
+        if goal.from_controller:  # no referee tapped it twice
             continue
         first = previous.get(goal.data["side"])
         previous[goal.data["side"]] = goal

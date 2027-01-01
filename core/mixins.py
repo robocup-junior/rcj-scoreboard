@@ -393,7 +393,7 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
 
 def _run_under_tournament_lock(view, request, handler, *args, **kwargs):
     actions = getattr(view, "locked_post_actions", None)
-    if actions is not None and request.POST.get("action") not in actions:
+    if actions is not None and view.posted_action(request) not in actions:
         return handler(request, *args, **kwargs)
     if getattr(view, "_tournament_locked", False):
         return handler(request, *args, **kwargs)
@@ -431,6 +431,10 @@ class TournamentLockedPostMixin:
     """
 
     locked_post_actions: tuple[str, ...] | None = None
+
+    def posted_action(self, request):
+        """What ``locked_post_actions`` is matched against; a view with a JSON body overrides it."""
+        return request.POST.get("action")
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)

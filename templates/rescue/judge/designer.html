@@ -1,5 +1,5 @@
 {% extends base_template|default:"tournament/_base_tournament.html" %}
-{% load static picklist_tags %}
+{% load static picklist_tags ui %}
 {# The judge screen designer, one page in two modes. Stage: a stage's own screen (extends the tournament frame). Library (mode == "library", base_template is the site frame): a site library template, its facts in a header card. static/js/judge/designer*.js draw the tabs (Screen, Blocks, Flow), the cards and the live preview (judge/renderer.js) from #jd-data; the server draws the rest. #}
 {% block page_title %}{% if mode == "library" %}{{ template.name }} · Judge screen templates · {% else %}{{ stage.name }} · Judge screen · {% endif %}{% endblock %}
 {% block topbar_crumbs_extra %}{% if mode != "library" %}<span class="sep">/</span><span class="cur">Judge screen</span>{% endif %}{% endblock %}
@@ -113,5 +113,35 @@
 <script src="{% static 'js/judge/designer_flow_graph.js' %}"></script>
 <script src="{% static 'js/judge/designer_flow.js' %}"></script>
 <script src="{% static 'js/judge/designer.js' %}"></script>
+{% endif %}
+{% if mode != "library" %}
+{% include "_error_summary.html" with summary_errors=template_errors stale=template_stale %}
+{% if own_templates %}
+{% card title="This tournament's templates" count=own_templates|length flush=True %}
+  <p class="card-intro">The templates this tournament saved for this kind of stage. Renaming or deleting one never changes a stage's judge screen.</p>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="This tournament's templates">
+      <thead><tr><th>Name</th><th></th></tr></thead>
+      <tbody>
+        {% for t, typed, token in own_templates %}
+        <tr data-template="{{ t.pk }}">
+          <td>{% if tournament.is_archived %}{{ t.name }}{% else %}
+            <form method="post" class="d-flex gap-2">{% csrf_token %}
+              <input type="hidden" name="action" value="rename_template"><input type="hidden" name="template" value="{{ t.pk }}"><input type="hidden" name="token" value="{{ token }}">
+              <input type="text" class="form-control form-control-sm" name="name" value="{{ typed }}" maxlength="120" required aria-label="Name of {{ t.name }}">
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Rename</button>
+            </form>{% endif %}</td>
+          <td>{% if not tournament.is_archived %}
+            <form method="post" data-confirm="Delete {{ t.name }}? Judge screens made from it stay as they are and only lose Update available." data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
+              <input type="hidden" name="action" value="delete_template"><input type="hidden" name="template" value="{{ t.pk }}"><input type="hidden" name="token" value="{{ token }}">
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}
+{% endif %}
 {% endif %}
 {% endblock %}

@@ -27,12 +27,6 @@
   };
 
 
-  // Does an element repeat per stretch (a stretch's lack of progress, a per-round control)?
-  const perRound = (b, el) => {
-    const l = el.link || {};
-    return !!(l.field && M.isRoundInput(b, l.input)) || !!(l.control && b.controls[l.control] && b.controls[l.control].per === "round");
-  };
-
   function valueText(ctx, el, r) {
     const { b, s } = ctx;
     if (ctx.design) return el.kind === "counter" ? "0" : el.kind === "list" ? "None" : "✕ No";
@@ -128,19 +122,22 @@
   // The stretches Review lists the block for. One a flow keeps hidden is left out, unless something was entered
   // while it showed: that still scores, so it is listed, read only.
   // `gone(r)`: no switch draws the block's group on stretch `r` (null: on any), so only what was entered is listed.
-  function entries(ctx, el, only, gone) {
+  // `listed`: the paths a shown block lists; two blocks can fill one (LoP on the run's stretches and in the zone),
+  // so a hidden entry of such a path is left out.
+  function entries(ctx, el, only, gone, listed) {
     const { b, s } = ctx;
-    const rounds = !ctx.design && perRound(b, el) ? only || M.rounds(b) : [null];
+    const rounds = !ctx.design && M.perRound(b, el) ? only || M.rounds(b) : [null];
     return rounds.map((r) => {
       const hidden = !ctx.design && ((gone && gone(r)) || J.Flow.blockState(b, s, el.id, J.Flow.cursor(b, s, r ? { round: r } : {})).hidden);
-      const path = hidden ? M.elementPath(b, el, r) : null;
-      return hidden && !(path && M.get(s, path) != null) ? null : { r, hidden };
+      const path = ctx.design ? null : M.elementPath(b, el, r);
+      const twice = hidden && (!path || M.get(s, path) == null || (listed && listed.has(path.join("/"))));
+      return twice ? null : { r, hidden, path };
     }).filter(Boolean);
   }
 
-  function blockItems(ctx, els, open, only, gone) {
+  function blockItems(ctx, els, open, only, gone, listed) {
     const { b, s } = ctx;
-    return `<div class="rj-items">${els.map((el) => entries(ctx, el, only, gone).map(({ r, hidden }) => {
+    return `<div class="rj-items">${els.map((el) => entries(ctx, el, only, gone, listed).map(({ r, hidden }) => {
       const c2 = r ? { ...ctx, s: { ...s, round: r.id } } : ctx;
       const name = `${el.label}${r ? ` · stretch ${M.roundNumber(b, r)}` : ""}`;
       const mark = badge(!ctx.design && corrected(ctx, M.elementPath(b, el, r)));
@@ -156,7 +153,7 @@
     const seen = new Set();
     const placed = ["land", "port", "phone"].flatMap((d) => (all[d] || []).slice().sort((p, q) => p.y - q.y || p.x - q.x))
       .filter((t) => !seen.has(t.ref) && seen.add(t.ref));
-    const out = [];
+    const cards = []; // { id, label, els, only, gone }, drawn once every shown path is known
     const listed = new Set(); // switched-in groups: one card, whichever places they can take
     placed.forEach((t) => {
       const [kind, id] = [t.ref.slice(0, 1), t.ref.slice(2)];
@@ -174,7 +171,7 @@
         const drawnOn = (r, is) => (r ? [r] : only || M.rounds(b).length ? only || M.rounds(b) : [null])
           .some((x) => is(F.stateGroup(b, ctx.s, id, F.cursor(b, ctx.s, x ? { round: x } : {}))));
         const away = !ctx.design && g ? (r) => !drawnOn(r, (at) => at === id) : null;
-        if (els.some((el) => entries(ctx, el, only, away).length)) out.push(group(ctx, `grp:${id}`, g.label, (open) => blockItems(ctx, els, open, only, away), !locked(ctx)));
+        if (els.length) cards.push({ id: `grp:${id}`, label: g.label, els, only, gone: away });
         // the groups a switch draws in this one's place: their entries score too
         const drawn = Object.values((ctx.s.flow || {}).switched || {});
         const unplaced = J.Flow.placedGroups(b);
@@ -183,14 +180,18 @@
           const alt = M.group(b, other);
           const inside = alt.members.map((m) => M.block(b, m)).filter((e) => e && e.kind !== "text" && e.kind !== "button");
           const gone = (r) => !drawn.includes(other) && !drawnOn(r, (at) => at === other);
-          if (inside.some((el) => entries(ctx, el, only, gone).length)) out.push(group(ctx, `grp:${other}`, alt.label, (open) => blockItems(ctx, inside, open, only, gone), !locked(ctx)));
+          cards.push({ id: `grp:${other}`, label: alt.label, els: inside, only, gone });
         });
       } else if (kind === "b") {
         const el = M.block(b, id);
-        if (el && el.kind !== "text" && el.kind !== "button" && entries(ctx, el, false).length) out.push(group(ctx, `blk:${id}`, el.label, (open) => blockItems(ctx, [el], open, false), !locked(ctx)));
+        if (el && el.kind !== "text" && el.kind !== "button") cards.push({ id: `blk:${id}`, label: el.label, els: [el], only: false });
       }
     });
-    return out;
+    const shownPaths = new Set();
+    cards.forEach((c) => c.els.forEach((el) => entries(ctx, el, c.only, c.gone).forEach((e) => { if (!e.hidden && e.path) shownPaths.add(e.path.join("/")); })));
+    return cards
+      .filter((c) => c.els.some((el) => entries(ctx, el, c.only, c.gone, shownPaths).length))
+      .map((c) => group(ctx, c.id, c.label, (open) => blockItems(ctx, c.els, open, c.only, c.gone, shownPaths), !locked(ctx)));
   }
 
   function timeGroup(ctx) {

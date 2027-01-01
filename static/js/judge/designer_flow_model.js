@@ -104,16 +104,28 @@
     return rf.nodes.filter(function (n) { return n.type === "act" && n.do === "show" && n.tgt === "g:" + gid; });
   }
 
-  // How often a group's tile repeats on the judge's page, read from the Run flow: "stretch" | "tile" |
-  // "once" | "never" (no `show` reaches it).
+  // How often a group's tile repeats on the judge's page: "stretch" | "tile" | "once" | "never" (no `show`
+  // reaches it). The judge page's rule (flow_eval.js repeatOf): a loop over stretches or tiles, else "stretch"
+  // when the tile draws a block kept per stretch. `D.Flow.entries()`: the rules' { inputs, controls }.
   function repeatOf(doc, gid) {
     var rf = flowOf(doc, "run"), acts = showActs(doc, gid).filter(function (a) { return ins(rf, a.id).length; }), i, lp;
     if (!acts.length) return "never";
     for (i = 0; i < acts.length; i++) {
       lp = upLoop(rf, acts[i].id);
-      if (lp) return { stretches: "stretch", tiles: "tile", once: "once" }[lp.over] || "once";
+      if (lp) break;
     }
-    return "once";
+    var over = (lp && { stretches: "stretch", tiles: "tile" }[lp.over]) || "once";
+    if (over !== "once") return over;
+    var slot = rootSlot(doc, gid), rules = D.Flow.entries(), M = window.RCJJudge.Model;
+    // A template's block takes the link its id names when a stage copies it (screen.link_by_id).
+    function linked(el) {
+      if (!el || el.link || !rules.byId) return el;
+      var p = el.id.split(".");
+      return { link: p[1] ? { input: p[0], field: p[1] } : { control: el.id } };
+    }
+    return doc.groups.some(function (g) {
+      return rootSlot(doc, g.id) === slot && g.members.some(function (m) { return M.perRound(rules, linked(block(doc, m))); });
+    }) ? "stretch" : "once";
   }
 
   // The `per` a control gets from the group its block sits in (the server derives the same).

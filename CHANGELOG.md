@@ -1,5 +1,10 @@
 # What changed
 
+## 2026-12-31
+
+### Added
+- **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
+
 ## 2026-12-30
 
 ### Added
