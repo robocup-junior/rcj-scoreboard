@@ -25,9 +25,6 @@ EXEMPT_DATA_MIGRATIONS = {
     "rescue/migrations/0010_remove_rescuetiledesign_kind.py": (
         "drops the ignored tile kind from the designs stored in maps, which read the same as before"
     ),
-    "rescue/migrations/0009_judge_screens.py": (
-        "updates rows of the site library for the 2027 defaults (no tournament to log against)"
-    ),
     "core/migrations/0023_volunteer_form.py": (
         "moves the arrival and departure times from the bed request to its volunteer, unchanged, "
         "and adds a trigger that clears the new columns on archive"

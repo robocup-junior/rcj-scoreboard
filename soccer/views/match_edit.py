@@ -56,6 +56,7 @@ from soccer.referees.assignments import (
 from soccer.results.scoring import result_warnings, unconfirmed
 from soccer.results.team_notes import referee_notes
 from soccer.schedule import warnings as registry
+from soccer.services import live_push, live_teams
 from soccer.services.live_timeline import timeline
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_teams import (
@@ -634,8 +635,16 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
                 match, home, away, version=version, confirmed=request.POST.get("confirm") == "1"
             )
         except TeamChangeNeedsConfirmation as exc:
+            live = live_push.followed().filter(match=match).first()
             context = self.get_context_data(
-                match=match, warnings=exc.warnings, home=home, away=away, version=version
+                match=match,
+                warnings=exc.warnings,
+                home=home,
+                away=away,
+                version=version,
+                # Somebody reports the match now, with other teams than it is about to have.
+                asks_live=live is not None
+                and set(live.teams) != {home and home.pk, away and away.pk},
             )
             return render(request, "soccer/match_teams_confirm.html", context)
         except TeamChangeError as exc:
@@ -644,6 +653,9 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
         if removed is None:
             messages.info(request, f"{match.code} already has these teams.")
             return redirect(self.edit_url(match))
+        if "show_live" in request.POST:
+            match.refresh_from_db()
+            live_teams.follow_plan(match, host=request.user)
         wait = " Publish it to tell the teams." if match.is_published else ""
         messages.success(request, f"Teams of {match.code} changed.{wait}")
         if removed:

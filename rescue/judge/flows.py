@@ -242,7 +242,9 @@ def _flow_problem(key: str, flow) -> str | None:
             return found
     seen = set()
     for link in links:
-        if not isinstance(link, dict) or not {link.get("from"), link.get("to")} <= ids:
+        if not isinstance(link, dict) or not all(
+            isinstance(end, str) and end in ids for end in (link.get("from"), link.get("to"))
+        ):
             return f"{where} has a link between nodes that do not exist."
         if link["from"] == link["to"]:
             return f"{where} has a node linked to itself."
@@ -264,7 +266,11 @@ def _node_problem(n: dict, where: str) -> str | None:
         case "loop":
             ok = n.get("over") in OVERS and n.get("until") in UNTILS
         case "src":
-            ok = n.get("key") in SOURCES and (n.get("block") is None or isinstance(n["block"], str))
+            ok = (
+                isinstance(n.get("key"), str)
+                and n["key"] in SOURCES
+                and (n.get("block") is None or isinstance(n["block"], str))
+            )
         case "cond":
             ok = n.get("val") is None or isinstance(n["val"], str)
         case "cmp":
@@ -403,22 +409,35 @@ def run_shows(doc: dict, group_id: str, ix: dict | None = None) -> list[dict]:
 
 
 def repeat_of(
-    doc: dict, group_id: str, *, ix: dict | None = None, placed: set | None = None
+    doc: dict,
+    group_id: str,
+    *,
+    ix: dict | None = None,
+    placed: set | None = None,
+    per_stretch: set = frozenset(),
 ) -> str | None:
     """How often the Run flow draws the group: ``stretch`` (once per stretch), ``tile`` (once per
     tile the judge opens), ``once``, or None when nothing in the Run flow shows it. A group shown by
-    several actions takes the loop of the first one that hangs on a loop; a group shown by a condition
-    alone (the evacuation zone) is drawn once. A group drawn in another group's tile (a switch)
-    repeats as that group does. ``ix``, ``placed``: what :func:`repeats` works out once."""
+    several actions takes the loop of the first one that hangs on a loop. Without a loop over
+    stretches or tiles, a group whose tile draws a block of ``per_stretch``
+    (:meth:`rescue.judge.screen.Targets.per_stretch`) is ``stretch``. A group drawn in another
+    group's tile (a switch) repeats as that tile does. ``ix``, ``placed``: what :func:`repeats`
+    works out once."""
     run = doc["flows"][RUN]
     ix = ix if ix is not None else in_index(run)
-    shows = run_shows(doc, root_slot(doc, group_id, placed), ix)
+    placed = placed if placed is not None else placed_groups(doc)
+    slot = root_slot(doc, group_id, placed)
+    shows = run_shows(doc, slot, ix)
     if not shows:
         return None
-    for act in shows:
-        if loop := up_loop(run, act["id"], None, ix):
-            return REPEAT_OF_LOOP[loop["over"]]
-    return "once"
+    loop = next((found for a in shows if (found := up_loop(run, a["id"], None, ix))), None)
+    over = REPEAT_OF_LOOP[loop["over"]] if loop else "once"
+    if over == "once" and any(
+        root_slot(doc, g["id"], placed) == slot and per_stretch & set(g["members"])
+        for g in doc["groups"]
+    ):
+        return "stretch"
+    return over
 
 
 def repeats(doc: dict) -> dict[str, str | None]:
@@ -451,10 +470,11 @@ def shown_groups(doc: dict) -> set[str]:
     return shown
 
 
-def per_of(doc: dict, block_id: str) -> str:
+def per_of(doc: dict, block_id: str, per_stretch: set = frozenset()) -> str:
     """How a Yes/No question's answer is kept for the block: ``round`` (per stretch), ``tile`` or
     ``run``, from the group it sits in."""
     for g in doc["groups"]:
         if block_id in g["members"]:
-            return {"stretch": "round", "tile": "tile"}.get(repeat_of(doc, g["id"]), "run")
+            repeat = repeat_of(doc, g["id"], per_stretch=per_stretch)
+            return {"stretch": "round", "tile": "tile"}.get(repeat, "run")
     return "run"

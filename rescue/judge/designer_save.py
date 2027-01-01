@@ -18,7 +18,8 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
-from core.concurrency import Stale, check_tokens
+from core.concurrency import Stale, check_token, check_tokens
+from core.ids import parse_pk
 from core.models import tournament_tz
 from rescue.judge import designer_state, flow_rules, flow_share, flows, screen
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
@@ -47,27 +48,29 @@ class Refused(Exception):
         self.message, self.status = message, status
 
 
-def _per_of(layout: dict) -> dict[str, str]:
+def _per_of(layout: dict, targets: screen.Targets) -> dict[str, str]:
     """``{control id: "round" | "tile" | "run"}`` of the Yes/No blocks linked to a control: how often
-    the group they sit in is drawn, from the Run flow (:func:`rescue.judge.flows.per_of`)."""
+    the group they sit in is drawn (:func:`rescue.judge.flows.per_of`)."""
+    stretch = targets.per_stretch(layout["blocks"])
     return {
-        b["link"]["control"]: flows.per_of(layout, b["id"])
+        b["link"]["control"]: flows.per_of(layout, b["id"], stretch)
         for b in layout["blocks"]
         if b["link"] and "control" in b["link"]
     }
 
 
-def clean_controls(posted, stored: dict, nodes: dict, layout: dict) -> dict:
+def clean_controls(posted, targets: screen.Targets, layout: dict) -> dict:
     """The rule set's controls (the Yes/No questions) as the designer posted them, cut down to what a
     browser may set: a question's label. What the rules own (``fills``, an existing question's
-    ``per``) is read from ``stored``; a new question is asked per stretch, per
-    tile or per run as the group its block sits in is drawn (``layout``'s Run flow). A question's
+    ``per``) is read from the stored ``targets``; a new question is asked per stretch, per
+    tile or per run as the group its block sits in is drawn (``layout``'s). A question's
     rules are not posted: they live in the flows and are compiled into the rule set's score
     rules, so ``when`` is always empty. Raises :class:`Refused` for a malformed one or the removal
     of a control the rules need."""
     if not isinstance(posted, dict) or len(posted) > MAX_CONTROLS:
         raise Refused("The questions of this judge screen are malformed.")
-    per_of = _per_of(layout)
+    stored, nodes = targets.controls, targets.nodes
+    per_of = _per_of(layout, targets)
     out = {}
     for cid, raw in posted.items():
         if not isinstance(cid, str) or not CONTROL_ID.fullmatch(cid) or not isinstance(raw, dict):
@@ -118,7 +121,7 @@ def read_draft(stage, payload: dict, *, preview: bool = True) -> Draft:
     except screen.ScreenFormatError as error:
         raise Refused(str(error)) from error
     stored = targets.controls
-    controls = clean_controls(payload.get("controls"), stored, targets.nodes, layout)
+    controls = clean_controls(payload.get("controls"), targets, layout)
     targets.controls = controls
     for b in layout["blocks"]:
         link = b["link"]
@@ -313,10 +316,7 @@ def chosen_template(stage, value) -> RescueJudgeScreenTemplate | None:
     site library's or its tournament's, for its league type), or None for ``"empty"``."""
     if value == "empty":
         return None
-    text = str(value)
-    template = (
-        screen.templates_for(stage).filter(pk=int(text)).first() if text.isdecimal() else None
-    )
+    template = screen.templates_for(stage).filter(pk=parse_pk(value)).first()
     if template is None:
         raise Refused("That template is not one this stage can use.", 404)
     return template
@@ -340,16 +340,7 @@ def save_as_template(stage, payload: dict) -> RescueJudgeScreenTemplate:
     type: its links are cleared (a template links nothing). Raises :class:`Refused` for a name that is
     taken or a screen with a Must fix."""
     tournament = stage.league.tournament
-    name = " ".join(str(payload.get("name") or "").split())
-    if not name:
-        raise Refused("Give the template a name.")
-    if len(name) > NAME_MAX:
-        raise Refused(f"Use at most {NAME_MAX} characters for the name.")
-    taken = RescueJudgeScreenTemplate.objects.filter(
-        Q(tournament__isnull=True) | Q(tournament=tournament), name__iexact=name
-    )
-    if taken.exists() or name.lower() in {n.lower() for n in library.bundled_template_names()}:
-        raise Refused(f"There is already a template called {name}.")
+    name = _free_name(tournament, payload.get("name"))
     if tournament.rescue_judge_screen_templates.count() >= MAX_TOURNAMENT_TEMPLATES:
         raise Refused(f"A tournament can keep {MAX_TOURNAMENT_TEMPLATES} templates of its own.")
     rule_set = rule_set_for(stage)
@@ -371,6 +362,72 @@ def save_as_template(stage, payload: dict) -> RescueJudgeScreenTemplate:
             )
     except IntegrityError:
         raise Refused(f"There is already a template called {name}.") from None
+
+
+def _free_name(tournament, posted, row=None) -> str:
+    """``posted`` as the name of a template of ``tournament`` (``row``: the one being renamed), or
+    :class:`Refused`."""
+    name = " ".join(str(posted or "").split())
+    if not name:
+        raise Refused("Give the template a name.")
+    if len(name) > NAME_MAX:
+        raise Refused(f"Use at most {NAME_MAX} characters for the name.")
+    taken = RescueJudgeScreenTemplate.objects.filter(
+        Q(tournament__isnull=True) | Q(tournament=tournament), name__iexact=name
+    ).exclude(pk=getattr(row, "pk", None))
+    if taken.exists() or name.lower() in {n.lower() for n in library.bundled_template_names()}:
+        raise Refused(f"There is already a template called {name}.")
+    return name
+
+
+def own_templates(stage):
+    """The tournament's own templates that ``stage``'s screen can start from."""
+    return screen.templates_for(stage).filter(tournament=stage.league.tournament)
+
+
+def _current_template(stage, pk, token) -> RescueJudgeScreenTemplate:
+    """The posted own template, locked; 409 when it is gone or was changed since the page."""
+    row = own_templates(stage).select_for_update().filter(pk=parse_pk(pk)).first()
+    if row is None:
+        raise Refused("That template was deleted already.", 409)
+    try:
+        check_token(row, token)
+    except Stale as error:
+        raise Refused(str(error), 409) from error
+    return row
+
+
+@transaction.atomic
+def rename_template(stage, pk, token, posted_name) -> str:
+    row = _current_template(stage, pk, token)
+    row.name = _free_name(stage.league.tournament, posted_name, row)
+    try:
+        with transaction.atomic():  # two renames to one name: the second loses
+            row.save(update_fields=["name", "updated_at"])
+    except IntegrityError:
+        raise Refused(f"There is already a template called {row.name}.") from None
+    return row.name
+
+
+@transaction.atomic
+def delete_template(stage, pk, token) -> str:
+    row = _current_template(stage, pk, token)
+    name = row.name
+    delete_row(row)
+    return name
+
+
+@transaction.atomic
+def delete_row(row: RescueJudgeScreenTemplate) -> int:
+    """Delete a template. The stages that copied it keep their screens and lose only the link (no
+    more "Update available"), saved one by one so the change is logged. Returns how many stages were
+    unlinked."""
+    screens = list(row.screens.all())
+    for stage_screen in screens:
+        stage_screen.template = None
+        stage_screen.save(update_fields=["template", "updated_at"])
+    row.delete()
+    return len(screens)
 
 
 def rule_problem(rule_set, rules: list[dict]) -> str:

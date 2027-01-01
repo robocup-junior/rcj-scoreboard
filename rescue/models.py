@@ -200,7 +200,7 @@ class RescueRun(models.Model):
         RUNNING = "running", "Running"
         SCORED = "scored", "Scored"
         SIGNED = "signed", "Signed"
-        #: The team did not come: a played run with score 0 and no time (``run_writes.set_no_show``).
+        #: The team did not come: a played run with score 0 and the run limit as time (``run_writes.set_no_show``).
         NO_SHOW = "no_show", "No show"
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_runs")
