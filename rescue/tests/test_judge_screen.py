@@ -275,6 +275,20 @@ def test_an_arrangement_blocks_or_groups_that_do_not_hold_together_are_refused_w
             lambda s: s["blocks"].extend({"id": f"x{i}", "kind": "text"} for i in range(300)),
             "too many blocks",
         ),
+        (
+            lambda s: s["layouts"]["scoring"]["land"].extend([{}] * 600),
+            "too many tiles",
+        ),
+        (
+            lambda s: s["flows"]["run"]["nodes"].append(
+                {"id": "bad", "type": "src", "key": ["answer"]}
+            ),
+            "is malformed",
+        ),
+        (
+            lambda s: s["flows"]["run"]["links"].append({"from": ["a"], "to": "b"}),
+            "nodes that do not exist",
+        ),
     ]
     for change, said in arrangements:
         layout = line_screen()
