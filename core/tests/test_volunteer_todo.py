@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from auditlog.models import LogEntry
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
@@ -328,9 +329,16 @@ def facet_the_mailbox_is_an_item_while_it_fails_lags_or_sets_mail_aside(
     assert late.due == now - timedelta(hours=1)
     assert late.url == _url("mail_enquiries", tournament)
 
-    # Dismissed, it stays away until something new goes wrong: here a failure.
+    # Dismissed, it stays away until something new goes wrong: here a failure. A committee that
+    # answers enquiries dismisses it for itself.
     _dismiss(host_client, tournament, key)
     assert _volunteer_items(tournament, host)[key].dismissed
+    soccer = make_caller("soccer.committee", tournament)
+    assert not _volunteer_items(tournament, soccer)[key].dismissed
+    committee = Client()
+    committee.force_login(soccer)
+    _dismiss(committee, tournament, key)
+    assert _volunteer_items(tournament, soccer)[key].dismissed
     failing = read(last_error="The mailbox refused the sign-in.")
     assert not failing.dismissed
     assert "The mailbox refused the sign-in." in failing.hint

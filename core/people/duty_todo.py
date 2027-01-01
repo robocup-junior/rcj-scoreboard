@@ -107,9 +107,8 @@ class _Duty:
     start: datetime
     end: datetime
     url: str
+    #: Empty for a calendar item for the whole competition: no committee's own.
     league_ids: frozenset[int] = frozenset()
-    #: A calendar item for the whole competition: no committee's own.
-    wide: bool = False
 
 
 class _Scope:
@@ -127,7 +126,7 @@ class _Scope:
         return {lg.pk for lg in self._viewer.leagues if Cap.SCHEDULE_EDIT in caps(lg)}
 
     def owns(self, duty: _Duty) -> bool:
-        return self.all or (not duty.wide and bool(duty.league_ids & self.mine))
+        return self.all or bool(duty.league_ids & self.mine)
 
     def sees(self, *duties: _Duty) -> bool:
         return any(self.owns(duty) for duty in duties)
@@ -168,10 +167,9 @@ class _Found:
     def event_duties(self) -> dict[int, _Duty]:
         out = {}
         for event in self.events:
-            wide = event.is_competition_wide
             league_ids = (
                 frozenset()
-                if wide
+                if event.is_competition_wide
                 else frozenset(
                     event_league_ids(
                         event,
@@ -187,7 +185,6 @@ class _Found:
                 event.ends_at,
                 self.viewer.url("team_event_edit", pk=event.pk),
                 league_ids,
-                wide,
             )
         return out
 
@@ -378,6 +375,14 @@ def _overlaps(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
     if not clashes:
         return
     names = seats.user_names(ctx.tournament, clashes)
+
+    def shown(duty) -> str:
+        # A committee sees its own side of a pair; the other may be another sport's duty or a
+        # calendar item its calendar does not show, so only its time is named.
+        if scope.owns(duty):
+            return _when(ctx, duty)
+        return f"another duty ({_span(ctx, duty.start, duty.end)})"
+
     for user_id, pairs in clashes.items():
         first = pairs[0][0]
         # A calendar item the viewer may change, else the calendar on the day of the first.
@@ -389,9 +394,17 @@ def _overlaps(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
                 "overlaps",
                 user_id,
                 title=f"{names.get(user_id, '')} is assigned to two things at the same time",
-                hint=_named([f"{_when(ctx, a)} and {_when(ctx, b)}" for a, b in pairs])
+                # The viewer's own side first, so a hint never opens with "another duty".
+                hint=_named(
+                    [
+                        f"{shown(a)} and {shown(b)}"
+                        if scope.owns(a)
+                        else f"{shown(b)} and {shown(a)}"
+                        for a, b in pairs
+                    ]
+                )
                 + ". Take them off one of them.",
-                url=(mine[0] if mine else first).url,
+                url=mine[0].url if mine else found._calendar(first.start),
                 due=first.start,
                 # One per overlap, the duties in time order.
                 covers=tuple(f":{a.ref}-{b.ref}" for a, b in pairs),

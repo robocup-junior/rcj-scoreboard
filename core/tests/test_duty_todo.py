@@ -171,9 +171,19 @@ def test_a_committee_sees_the_duties_of_its_own_leagues(tournament, league, at):
             _event(tournament, at(start), at(start + 1), user).leagues.set([scope])
     _event(tournament, at(5), at(6), ada)  # for everybody, as is the next
     _event(tournament, at(5), at(6), ada)
-    [item] = _items(tournament, soccer_committee, "volunteer_overlaps")
-    assert item.title.startswith("Ada ") and item.hint.count(" and ") == 1
-    assert [lg.pk for lg in item.leagues] == [league.pk]
+    # Bea's soccer desk clashes with a Rescue item: the committee sees her, not its name.
+    desk = _event(tournament, at(8), at(9), bea, name="Soccer desk")
+    desk.leagues.set([league])
+    _event(tournament, at(8), at(9), bea, name="Rescue desk").leagues.set([rescue])
+    found = _items(tournament, soccer_committee, "volunteer_overlaps")
+    items = {item.title.split()[0]: item for item in found}
+    assert set(items) == {"Ada", "Bea"} and items["Ada"].hint.count(" and ") == 1
+    assert [lg.pk for lg in items["Ada"].leagues] == [league.pk]
+    assert "Soccer desk (" in items["Bea"].hint and " and another duty (" in items["Bea"].hint
+    assert "Rescue desk" not in items["Bea"].hint
+    assert items["Bea"].url == reverse(
+        "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": desk.pk}
+    )
     assert len(_items(tournament, make_caller("host", tournament), "volunteer_overlaps")) == 2
 
 

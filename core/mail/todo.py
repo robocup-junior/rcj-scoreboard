@@ -6,15 +6,15 @@ and a committee for the mail of its sports.
 Only ``error`` counts. ``dropped`` is a mail someone stopped, or one that archiving deleted
 before it went out (``core.notifications.outbox``); neither is a failure. Each viewer dismisses
 the line for themselves, as a committee sees other mail than the organizers; it comes back when
-another e-mail fails, as it covers the newest failure. A failure stays on the page until
-the mail is sent again from the page that sent it (Cvent registration, visa letters) or the line
-is dismissed. Lost mail that left the site is out of its reach.
+another e-mail fails, as it covers how many have failed, settled or not. A failure stays on the
+page until the mail is sent again from the page that sent it (Cvent registration, visa letters)
+or the line is dismissed. Lost mail that left the site is out of its reach.
 
-A volunteer's failure no longer counts once a later e-mail of the same purpose to the same
-volunteer did not fail: that is how "Send again" on the Cvent registration and visa letter pages
-settles one, as those pages read only the last such e-mail. Other mail names no purpose that
-would tell a later e-mail apart, so its failures count until the line is dismissed. A failed
-follow confirmation is left out: it went to an address someone typed into the public form.
+A Cvent registration or visa letter e-mail that failed no longer counts once a later one of the
+same purpose to the same volunteer went out: that is "Send again" on those pages, which read only
+the last such e-mail. Other mail has no "Send again" and may send several e-mails of one purpose
+at once, so its failures count until the line is dismissed. A failed follow confirmation is left
+out: it went to an address someone typed into the public form.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from __future__ import annotations
 from django.db.models import Count, Exists, Max, OuterRef, Q
 from django.urls import reverse
 
-from core.mail.models import OutboundEmail
+from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.scope import visible_emails
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
@@ -43,11 +43,11 @@ def items(ctx: TodoContext) -> list[TodoItem]:
     open_ = Q(settled=False)
     found = (
         failures(visible_emails(ctx.tournament, ctx.staff))
-        # The newest failure of all, settled or not: a dismissed line comes back only when
-        # another e-mail fails, not when the newest one is sent again.
+        # Every failure, settled or not: a dismissed line comes back when another e-mail fails,
+        # also an older queued one, and not when one is sent again.
         .aggregate(
             count=Count("pk", filter=open_),
-            newest=Max("pk"),
+            ever=Count("pk"),
             at=Max("created_at", filter=open_),
         )
     )
@@ -75,29 +75,34 @@ def items(ctx: TodoContext) -> list[TodoItem]:
             required=True,
             due=found["at"],
             done=False,
-            covers=(f"mail:failed:u{ctx.user.pk}:{found['newest']}",),
+            covers=(f"mail:failed:u{ctx.user.pk}:{found['ever']}",),
             own_dismissal=True,
         )
     ]
 
 
+#: The purposes whose page has "Send again" and reads only the last such e-mail.
+RESENT = (MailTemplate.Purpose.CVENT_REGISTERED, MailTemplate.Purpose.VISA_LETTER)
+#: A later e-mail that reached the server; one still queued may fail too.
+WENT_OUT = (OutboundEmail.Status.SENT, OutboundEmail.Status.OPENED, OutboundEmail.Status.CLICKED)
+
+
 def failures(emails):
-    """The e-mails of ``emails`` that ended in ``error``, each with ``settled``: a volunteer's
-    e-mail that a later one of the same purpose (``types``) to the same volunteer replaced and
-    that did not fail. Only a volunteer's e-mail names its purpose so; any other failure stays
-    until the line is dismissed. A follow confirmation goes to an address someone typed into the
-    public form, so its failure is nobody's to-do."""
+    """The e-mails of ``emails`` that ended in ``error``, each with ``settled``: a Cvent
+    registration or visa letter e-mail that a later one of the same purpose to the same volunteer
+    replaced, and that went out (the module docstring). A follow confirmation goes to an address
+    someone typed into the public form, so its failure is nobody's to-do."""
     Kind, Status = OutboundEmail.Kind, OutboundEmail.Status
-    again = (
-        OutboundEmail.objects.filter(kind=Kind.VOLUNTEER)
-        .filter(
-            tournament=OuterRef("tournament"),
-            person=OuterRef("person"),
-            kind=OuterRef("kind"),
-            types=OuterRef("types"),
-            pk__gt=OuterRef("pk"),
-        )
-        .exclude(status__in=(Status.ERROR, Status.DROPPED))
+    # The same kind and types as the failure, so the failure is of that purpose too.
+    again = OutboundEmail.objects.filter(
+        Q(types__has_tag=RESENT[0]) | Q(types__has_tag=RESENT[1]),
+        kind=Kind.VOLUNTEER,
+        status__in=WENT_OUT,
+        tournament=OuterRef("tournament"),
+        person=OuterRef("person"),
+        kind__exact=OuterRef("kind"),
+        types=OuterRef("types"),
+        pk__gt=OuterRef("pk"),
     )
     return (
         emails.filter(status=Status.ERROR)

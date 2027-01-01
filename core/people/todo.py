@@ -589,8 +589,9 @@ def _mailbox(ctx: TodoContext, viewer: _Viewer):
     if mailbox.set_aside:
         many = "e-mails were" if mailbox.set_aside != 1 else "e-mail was"
         problems.append(f"{mailbox.set_aside} {many} set aside: {mailbox.set_aside_reason}")
+        # Not the count: handling one would bring it back. Like a failure, by reason and day.
         reason = sha256(mailbox.set_aside_reason.encode()).hexdigest()[:16]
-        covers.append(f":aside:{mailbox.set_aside}:{reason}")
+        covers.append(f":aside:{reason}:{read.astimezone(ctx.tz):%Y-%m-%d}")
     if not problems:
         return
     yield (
@@ -604,6 +605,8 @@ def _mailbox(ctx: TodoContext, viewer: _Viewer):
             url=viewer.url("mail_enquiries"),
             due=read + ctx.rules.after(MAILBOX) if late else read,
             covers=tuple(covers),
+            # A committee that answers enquiries sees it too, and dismisses it for itself.
+            own_dismissal=True,
         ),
     )
 

@@ -47,14 +47,21 @@ def test_failed_mail_is_one_line_per_viewer_until_sent_again_or_dismissed(tourna
     _mail(tournament, Status.SENT, **composed)
     assert _failed_item(tournament, soccer).title == "1 e-mail could not be sent"
 
-    # Dismissed by the host alone. The visa letter e-mail, the newest failure, sent again
-    # settles it and keeps the line dismissed; another failure brings it back.
+    # A visa letter e-mail sent again settles the failure once it goes out, not while queued.
+    again = _mail(tournament, Status.QUEUED, **letter)
+    assert _failed_item(tournament, host).title == "2 e-mails could not be sent"
+    OutboundEmail.objects.filter(pk=again.pk).update(status=Status.SENT)
+    assert _failed_item(tournament, host).title == "1 e-mail could not be sent"
+
+    # Dismissed by the host alone. A failure settled afterwards keeps it dismissed; another
+    # failure brings it back, also of an e-mail queued before the newest failure.
+    queued = _mail(tournament, Status.QUEUED)
+    _mail(tournament, Status.ERROR, **letter)
     client.force_login(host)
     dismiss = reverse("tournament:todo_dismiss", kwargs={"slug": tournament.slug})
     assert client.post(dismiss, {"key": "mail:failed"}).status_code == 302
     assert not _failed_item(tournament, soccer).dismissed
     _mail(tournament, Status.SENT, **letter)
-    settled = _failed_item(tournament, host)
-    assert settled.title == "1 e-mail could not be sent" and settled.dismissed
-    _mail(tournament, Status.ERROR)
+    assert _failed_item(tournament, host).dismissed
+    OutboundEmail.objects.filter(pk=queued.pk).update(status=Status.ERROR)
     assert not _failed_item(tournament, host).dismissed
