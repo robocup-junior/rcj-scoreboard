@@ -89,7 +89,8 @@
     byGroup[group].push(type);
   });
 
-  ((RG.palette && RG.palette.groups) || []).forEach(function (group, index) {
+  // A page that only shows the graph has no buttons to add a node: the palette is the legend alone.
+  (RG.readOnly ? [] : (RG.palette && RG.palette.groups) || []).forEach(function (group, index) {
     if (!byGroup[group]) return;
     var box = el("div", "rg-pgroup");
     box.setAttribute("role", "group");

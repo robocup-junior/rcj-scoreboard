@@ -5,6 +5,7 @@ from django.db import models
 
 from regional.bylaws import clauses
 from regional.models.region import Region
+from regional.rules import federation
 
 USER = settings.AUTH_USER_MODEL
 
@@ -35,7 +36,8 @@ class BylawsVersion(models.Model):
     text = models.TextField()
     #: The whole text as the board wrote it; blank while it is the generated one.
     custom_text = models.TextField("Text of the bylaws", blank=True, default="")
-    #: The clauses required by the Federation that ``custom_text`` changes.
+    #: The clauses required by the Federation that ``custom_text`` changes, and the keys of
+    #: the Federation's requirements that ``rules`` do not meet (``regional.rules.federation``).
     changed_clauses = models.JSONField(default=list, blank=True)
     reason = models.TextField("Reason for the change", blank=True, default="", max_length=2000)
     feedback_sent_on = models.DateField(null=True, blank=True)
@@ -68,3 +70,8 @@ class BylawsVersion(models.Model):
     def changed(self) -> list[clauses.Clause]:
         """The required clauses that the hand-written text changes, in the order of the text."""
         return [clause for clause in clauses.REQUIRED if clause.key in self.changed_clauses]
+
+    @property
+    def changed_rules(self) -> list[federation.Requirement]:
+        """The Federation's requirements that the election rules do not meet."""
+        return [rule for rule in federation.REQUIRED if rule.key in self.changed_clauses]

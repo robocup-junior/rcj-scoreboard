@@ -12,6 +12,7 @@ from core.rule_graph.units import decimal_text, parse_decimal
 
 GROUPS = [
     "Input",
+    "Facts about a person",
     "Numbers",
     "Combine judges",
     "Overall",
@@ -383,6 +384,61 @@ _calc("weighted", "Weighted", "Overall", "The weighted sum of the parts wired in
       _weighted_ports, {"mode": "percent", "entries": []}, SCORING)  # fmt: skip
 _def("result", "final", "Score", "Final", "The number the team gets. Exactly one per graph.",
      "#2c1a10", {}, lambda n: [_num("score", "score")], SCORING)  # fmt: skip
+
+
+# Election rules: scopes ``election-stand`` and ``election-vote`` --------------------------------
+# The inputs are facts about one person in one election. The app that knows the people works each
+# fact out (``regional.rules.facts``) and hands it in as the node's run value.
+ELECTION = model.ELECTION_SCOPES
+FACTS = "Facts about a person"
+#: The values of a seat box's settings. ``election`` stands for the branch or the league of the
+#: election the rule is asked about; a league may also be the key of one league.
+SEAT_ROLES = ("any", "chair", "league_rep", "member")
+SEAT_BRANCHES = ("election", "any", "junior", "major")
+OF_ELECTION, ANY = "election", "any"
+SEAT_DEFAULTS = {"role": ANY, "branch": OF_ELECTION, "league": ANY}
+SLOT_POSITIONS = ("trustee", "executive", "committee")
+#: How many votes a person with a vote has: one, or one for each confirmed team they mentor.
+VOTE_UNITS = ("one", "team")
+SLOT_MANAGER_NOTE = (
+    "The scoreboard cannot read the slot manager yet, so this box says no for everybody."
+)
+
+for _t in ("number", "compare", "and", "or", "not"):
+    NODE_TYPES[_t] = replace(NODE_TYPES[_t], scopes=(*NODE_TYPES[_t].scopes, *ELECTION))
+
+
+def _fact(type, label, blurb, ports, defaults=None):
+    _def(type, "input", label, FACTS, blurb, INPUT_COLOR, defaults or {}, ports, ELECTION)
+
+
+_fact("seat_now", "Holds a seat now", "Whether the person sits on the board today, in the seat you pick.",
+      lambda n: [_out("holds", "yesno", "holds it")], dict(SEAT_DEFAULTS))  # fmt: skip
+_fact("seat_terms", "Terms in a seat, in a row",
+      "How many terms the person has served in the seat you pick, one after the other.",
+      lambda n: [_out("terms", "number", "terms")], {**SEAT_DEFAULTS, "break_years": 1})  # fmt: skip
+_fact("seat_years", "Years since a seat ended",
+      "The whole years since the person's last term in the seat you pick ended.",
+      lambda n: [_out("years", "number", "years"), _out("ever", "yesno", "held it before")],
+      dict(SEAT_DEFAULTS))  # fmt: skip
+_fact("region_part", "Has a part in the region",
+      "Whether the person is a founder, an institution admin, the mentor of a team or a board member there.",
+      lambda n: [_out("has", "yesno", "has a part")])  # fmt: skip
+_fact("team_mentor", "Is the mentor of a confirmed team",
+      "Whether the person mentors a team that its institution has confirmed, of a confirmed institution.",
+      lambda n: [_out("is", "yesno", "is a mentor")], {"league": OF_ELECTION})  # fmt: skip
+_fact("institution_admin", "Acts for a confirmed institution",
+      "Whether the person is an admin of an institution of the region that a site admin has confirmed.",
+      lambda n: [_out("acts", "yesno", "acts for one")])  # fmt: skip
+_fact("slot_position", "Holds a position in the slot manager",
+      "A trustee, executive or committee member. " + SLOT_MANAGER_NOTE,
+      lambda n: [_out("holds", "yesno", "holds it")], {"position": "trustee"})  # fmt: skip
+_def("may_stand", "final", "May stand", "Final",
+     "Whether the person may stand as a candidate. Exactly one per graph.", YESNO_COLOR, {},
+     lambda n: [_yes("answer", "yes / no")], (model.STAND,))  # fmt: skip
+_def("has_vote", "final", "Has a vote", "Final",
+     "Whether the person votes, and how many votes they have. Exactly one per graph.", YESNO_COLOR,
+     {"votes": "one"}, lambda n: [_yes("answer", "yes / no")], (model.VOTE,))  # fmt: skip
 
 
 def ports_of(node: dict) -> list[Port]:

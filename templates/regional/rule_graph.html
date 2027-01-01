@@ -1,0 +1,111 @@
+{% extends "rule_graph/editor.html" %}
+{% load ui picklist_tags %}
+{# One election rule as a graph (regional.views.rules): to read (read_only, for everybody who may read the bylaws) or to change inside the draft of the bylaws. Adds to the editor's context: region, rule, sentence, failed (the Federation's requirements the stored rule does not meet), try_elections, try_for; tried is what "Try it on a person" found (member, answer, election, teams). The page that only shows the rule also gets shown_version and may_change. #}
+{% block page_title %}{{ rule.title }} · Election rules of {{ region.name }} · {% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a><span class="sep">/</span><a href="{% url 'regional:bylaws' region.slug %}">Bylaws</a><span class="sep">/</span><a href="{% url 'regional:rules' region.slug %}">Election rules</a><span class="sep">/</span><span class="cur">{{ rule.title }}</span>
+{% endblock %}
+
+{% block tournament_head %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · election rules</div>
+    <h1>{{ rule.title }}</h1>
+    <div class="sub">
+      {% if not read_only %}
+        You are changing this rule in the draft of the bylaws. Nothing is in force until the board has voted.
+      {% elif shown_version %}
+        As version {{ shown_version.number }} of the bylaws has it ({{ shown_version.get_state_display|lower }}).
+      {% else %}
+        The rule in force.
+      {% endif %}
+    </div>
+  </div>
+  <div class="main-head-actions">
+    {% if read_only %}
+      {% if may_change %}<a class="btn btn-primary" href="{% url 'regional:rules' region.slug %}?change=1">Propose a change…</a>{% endif %}
+      <a class="btn" href="{% url 'regional:rules' region.slug %}">All election rules</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block editor_intro %}
+{% if rule_set.unreadable %}
+  <div class="alert alert-danger" role="alert" data-rule-unreadable>
+    The graph that is stored for this rule cannot be read, so the rule says no for everybody.
+    The graph below is the default rule{% if not read_only %}: change it as you need and save, and it takes the place of the one that cannot be read{% endif %}.
+  </div>
+{% endif %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">What it says</div></div>
+  <div class="panel-body">
+    <p class="mb-0" data-rule-sentence>{{ sentence }}</p>
+    {% if not read_only %}<p class="small muted mb-0 mt-1">This is the rule as it is stored. The sentence follows your changes once you have saved them.</p>{% endif %}
+  </div>
+</div>
+{% if failed %}{% include "regional/_rules_warning.html" %}{% endif %}
+{% if not read_only %}
+  <div class="alert alert-danger" role="note">
+    <strong>The Federation's requirements still apply.</strong>
+    Its procedures ask that league representatives represent the teams of their league and region, and that the board elects the chair.
+    Rules that go against the procedures can cost the region its accreditation. A rule that goes against them is saved all the same, with a red warning on the draft and on the motion.
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block canvas_inputs %}Read the graph from left to right. Each line carries the answer of one box to the next: an orange line carries a number, a green line a yes or a no. Blue boxes are facts about the person, read from seats, teams and institutions. The other boxes compare numbers and combine answers (Compare, And, Or, Not). The last box is the result.{% endblock %}
+
+{% block editor_extra %}
+{% card title="Facts about a person" id="rule-facts-card" %}
+  <p>The boxes of this kind of graph:</p>
+  <ul>
+    <li>Holds a seat now</li>
+    <li>Terms in a seat, in a row</li>
+    <li>Years since a seat ended</li>
+    <li>Has a part in the region</li>
+    <li>Is the mentor of a confirmed team</li>
+    <li>Acts for a confirmed institution</li>
+    <li>Holds a position in the slot manager (trustee, executive, committee member)</li>
+  </ul>
+  <p>A box about a seat has settings for which seat is meant: the role, Junior or Major, and the league. A box about a team has a setting for the league.</p>
+  <p class="mb-0">The last box always says no for now: the positions are kept in the slot manager, and the scoreboard cannot read it yet.</p>
+{% endcard %}
+{% endblock %}
+
+{% block try_card %}
+{% if can_try %}
+{% card title="Try it on a person" id="rg-try-card" %}
+  <p class="muted">What the rule says for one person, and why{% if not read_only %}, with the changes on this page, before you save them{% endif %}. Nothing is stored.</p>
+  <div class="d-flex flex-wrap gap-2 align-items-end">
+    <div><span class="form-label d-block">Person</span>{% picklist "try_run" try_choices selected=try_run single=True label="Person" submit=False empty="Pick a person" id="try-run" %}</div>
+    {% if try_elections %}<div><span class="form-label d-block">In the election of</span>{% picklist "try_for" try_elections selected=try_for single=True label="Election" submit=False empty="The first of the region" id="try-for" %}</div>{% endif %}
+    <button type="submit" name="action" value="try" class="btn btn-outline-secondary">Try it</button>
+  </div>
+  {% if tried %}
+    {% if tried.error %}<p class="mt-3 mb-0">{{ tried.error }}</p>{% else %}
+    <div class="mt-3" data-tried>
+      <p class="mb-1"><strong>{{ tried.member.name }}</strong>{% if tried.election %} · {{ tried.election }}{% endif %}</p>
+      {% if tried.answer.facts %}
+        <dl class="kv">
+          {% for label, value in tried.answer.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+        </dl>
+      {% endif %}
+      <p class="mb-0">
+        {% if rule.what == "stand" %}
+          {% if tried.answer.yes %}<span class="pill ok">May stand</span>{% else %}<span class="pill danger">May not stand</span>{% endif %}
+        {% else %}
+          {% if tried.answer.yes %}<span class="pill ok">Has a vote</span>{% else %}<span class="pill danger">Has no vote</span>{% endif %}
+        {% endif %}
+        {{ tried.answer.reason }}
+        {% if rule.what == "vote" and tried.answer.yes %}
+          {% if tried.answer.votes == "team" %}One vote for each confirmed team: {{ tried.teams }} vote{{ tried.teams|pluralize }}.{% else %}One vote.{% endif %}
+        {% endif %}
+      </p>
+    </div>
+    {% endif %}
+  {% endif %}
+{% endcard %}
+{% endif %}
+{% endblock %}

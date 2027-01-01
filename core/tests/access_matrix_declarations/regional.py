@@ -24,6 +24,8 @@ GLOBAL = {
     "regional:region": G_REGION_PUBLIC,
     "regional:committee": G_REGION_PUBLIC,
     "regional:bylaws": G_REGION_PUBLIC,
+    "regional:rules": G_REGION_PUBLIC,
+    "regional:rule_graph": G_REGION_PUBLIC,
     "regional:election": G_REGION_PUBLIC,
     "regional:member_picture": G_REGION_PUBLIC,
     "regional:edit": G_REGION_PEOPLE,
@@ -53,6 +55,7 @@ GLOBAL = {
     "regional:bylaws_draft_sent": G_REGION_PEOPLE,
     "regional:bylaws_draft_call": G_REGION_PEOPLE,
     "regional:bylaws_draft_discard": G_REGION_PEOPLE,
+    "regional:rule_edit": G_REGION_PEOPLE,
     "regional:election_new": G_REGION_PEOPLE,
     "regional:election_stand": G_REGION_PEOPLE,
     "regional:election_endorse": G_REGION_PEOPLE,  # anybody with an account, in a region

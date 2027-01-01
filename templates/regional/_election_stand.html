@@ -6,11 +6,15 @@
   </div>
   <div class="panel-body">
     {% if standing_bar %}
-      <p class="mb-0"><span class="pill danger">You may not stand</span> {{ standing_bar }}</p>
+      <p class="mb-0">
+        <span class="pill danger">You may not stand</span> {{ standing_bar }}
+        <a href="{% url 'regional:rules' region.slug %}">Read the rules</a>
+      </p>
     {% else %}
       <p>
         <span class="pill ok">You may stand</span>
         {% if my_candidacy %}You stand in this election. You can change your statement or withdraw until voting opens.{% else %}The rules of this election let you come forward.{% endif %}
+        <a href="{% url 'regional:rules' region.slug %}">Read the rules</a>
       </p>
       <form method="post" action="{% url 'regional:election_stand' region.slug election.pk %}" novalidate style="max-width:720px">
         {% csrf_token %}

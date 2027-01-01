@@ -6,11 +6,15 @@ board (``regional.models.BylawsVersion``); until the first vote the defaults her
 """
 
 import datetime
+from dataclasses import dataclass
 
 from regional import leagues
 from regional.ballot.tally import SIMPLE, TWO_THIRDS
 from regional.bylaws import clauses
 from regional.models import BylawsVersion, Region
+from regional.rules import defaults as rule_defaults
+from regional.rules import federation
+from regional.rules.sentences import sentence as rule_sentence
 
 MAJORITIES = {SIMPLE: "a simple majority", TWO_THIRDS: "a two-thirds majority"}
 MAJORITY_CHOICES = [(SIMPLE, "Simple majority"), (TWO_THIRDS, "Two-thirds majority")]
@@ -149,11 +153,40 @@ def changes(region: Region, old: BylawsVersion | None, new: BylawsVersion) -> li
         if was != now
     ]
     lines += _article_changes(old.items, new.items)
-    if old.rules != new.rules:
-        lines.append("Election rules changed")
+    for change in rule_changes(old.rules, new.rules):
+        title = f"{change.rule.title[0].lower()}{change.rule.title[1:]}"
+        # Boxes that do not lead to the result change the graph and not what the rule says.
+        said = (
+            f"{change.was} → {change.now}"
+            if change.was != change.now
+            else f"the graph changed, and the rule still says: {change.now}"
+        )
+        lines.append(f"Election rule changed, {title}: {said}")
     if old.custom_text != new.custom_text:
         lines.append("The whole text changed")
     return lines
+
+
+@dataclass(frozen=True)
+class RuleChange:
+    rule: rule_defaults.Rule
+    #: The rule as a sentence, before and after.
+    was: str
+    now: str
+
+
+def rule_changes(old_rules, new_rules) -> list[RuleChange]:
+    """The election rules that differ between two versions' ``rules``, each with its old and
+    its new sentence. Where the boxes of a graph are drawn is no difference."""
+    return [
+        RuleChange(
+            rule,
+            rule_sentence(rule.key, rule_defaults.graph_of(old_rules, rule.key)),
+            rule_sentence(rule.key, rule_defaults.graph_of(new_rules, rule.key)),
+        )
+        for rule in rule_defaults.RULES
+        if not rule_defaults.same(rule.key, old_rules, new_rules)
+    ]
 
 
 def _branches(region: Region) -> list[str]:
@@ -338,6 +371,15 @@ def changed_clauses(region: Region, settings: dict, text: str) -> list[str]:
     """The keys of the required clauses that the hand-written ``text`` leaves out or words
     differently from the text generated for these settings."""
     return clauses.changed(required_clauses(region, settings), text)
+
+
+def against_requirements(region: Region, version: BylawsVersion) -> list[str]:
+    """What ``BylawsVersion.changed_clauses`` holds for a version as it is now: the required
+    clauses its hand-written text changes, then the Federation's requirements that its
+    election rules do not meet (``regional.rules.federation``)."""
+    text = version.custom_text
+    written = changed_clauses(region, version.settings, text) if text else []
+    return [*written, *federation.failed(version.rules)]
 
 
 def text_in_force(version: BylawsVersion) -> str:

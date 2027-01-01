@@ -161,10 +161,69 @@ def _scoring_fields(t: str, choices=None) -> list[Field] | None:
     return None
 
 
+SEAT_ROLE_CHOICES = [
+    ("any", "Any seat"),
+    ("chair", "Chair"),
+    ("league_rep", "League representative"),
+    ("member", "Member"),
+]
+SEAT_BRANCH_CHOICES = [
+    ("election", "The branch of the election"),
+    ("any", "Junior or Major"),
+    ("junior", "Junior"),
+    ("major", "Major"),
+]
+LEAGUE_CHOICES = [("election", "The league of the election"), ("any", "Any league")]
+POSITION_CHOICES = [
+    ("trustee", "RCF trustee"),
+    ("executive", "RoboCupJunior executive"),
+    ("committee", "Committee member"),
+]
+VOTE_CHOICES = [
+    ("one", "One vote each"),
+    ("team", "One vote for each confirmed team, cast by its mentor"),
+]
+_LEAGUE_HELP = "“election”, “any”, or the key of one league."
+
+
+def _league_field(choices) -> Field:
+    """Which league a box means; a pick list where the page hands in the region's leagues."""
+    if choices is None or "league" not in choices:
+        return Field("league", "League", "text", help=_LEAGUE_HELP)
+    return _select("league", "League", [*LEAGUE_CHOICES, *choices["league"]])
+
+
+def _election_fields(t: str, choices=None) -> list[Field] | None:
+    """The pop-up fields of the boxes of an election rule, or ``None`` for any other type."""
+    if t in ("seat_now", "seat_terms", "seat_years"):
+        seat = [
+            _select("role", "Seat", SEAT_ROLE_CHOICES),
+            _select("branch", "Branch", SEAT_BRANCH_CHOICES),
+            _league_field(choices),
+        ]
+        if t == "seat_terms":
+            seat.append(
+                _int(
+                    "break_years",
+                    "A break shorter than this many years does not start the count again",
+                )
+            )
+        return seat
+    if t == "team_mentor":
+        return [_league_field(choices)]
+    if t == "slot_position":
+        return [_select("position", "Position", POSITION_CHOICES)]
+    if t == "has_vote":
+        return [_select("votes", "Votes", VOTE_CHOICES)]
+    return None
+
+
 def _fields(node: dict, choices=None) -> list[Field]:
     t = node.get("type")
     if (scoring := _scoring_fields(t, choices)) is not None:
         return scoring
+    if (election := _election_fields(t, choices)) is not None:
+        return election
     if t == "count":
         return [
             _int("min", "Lowest", nullable=True, help="Leave empty for no lowest."),
@@ -424,6 +483,10 @@ def read_settings(item: dict, values: dict, choices=None) -> tuple[dict, dict[st
                 raise ValueError("Enter a whole number of at least 1.")
             if item.get("type") == "round" and f.key == "decimals" and not 0 <= value <= 6:
                 raise ValueError("Enter a number from 0 to 6.")
+            if f.key == "break_years" and not 1 <= value <= 100:
+                raise ValueError("Enter a number of years from 1 to 100.")
+            if f.key == "league" and f.kind == "text" and not value:
+                raise ValueError("Enter “election”, “any” or the key of a league.")
         except ValueError as error:
             errors[f.key] = str(error)
             continue

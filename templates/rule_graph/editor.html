@@ -1,6 +1,6 @@
 {% extends base_template %}
 {% load static ui picklist_tags %}
-{# The rule graph editor's page shell (a page extends it and fills editor_intro, and may add cards after the canvas in editor_extra). The script (rule_graph_*.js) fills #rg-palette, #rg-canvas and #rg-problems from the hidden graph field and #rg-data, and keeps the hidden field current; the server draws everything else. Needs: rule_set, graph_text, rg_data, problems, changes, old_format, back_url, used_by, copies, can_try; a stage's editor also stage and rules_url. #}
+{# The rule graph editor's page shell (a page extends it and fills editor_intro, and may add cards after the canvas in editor_extra). The script (rule_graph_*.js) fills #rg-palette, #rg-canvas and #rg-problems from the hidden graph field and #rg-data, and keeps the hidden field current; the server draws everything else. Needs: rule_set, graph_text, rg_data, problems, changes, old_format, back_url, used_by, copies, can_try; a stage's editor also stage and rules_url. With read_only the page only shows the graph: no buttons that add, wire or save, and the script changes nothing (RuleGraph.readOnly). #}
 {% block page_title %}{{ rule_set.name }} · {% endblock %}
 {% block topbar_crumbs_extra %}{% if rules_url %}<span class="sep">/</span><a href="{{ rules_url }}">Rules</a>{% endif %}<span class="sep">/</span><span class="cur">{{ rule_set.name }}</span>{% endblock %}
 {% block tournament_heading %}{{ rule_set.name }}{% endblock %}
@@ -28,15 +28,15 @@
 </div>
 {% endif %}
 
-<form method="post" id="rule-editor-form" data-rg-editor data-rg-endpoint="{{ request.get_full_path }}" data-rg-view-key="{{ request.path }}"{% if changes %} data-unsaved{% endif %} novalidate>
+<form method="post" id="rule-editor-form" data-rg-editor{% if read_only %} data-rg-readonly{% endif %} data-rg-endpoint="{{ request.get_full_path }}" data-rg-view-key="{{ request.path }}"{% if changes and not read_only %} data-unsaved{% endif %} novalidate>
   {% csrf_token %}
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <input type="hidden" name="graph" id="rg-graph" value="{{ graph_text }}">
   <input type="hidden" name="base_hash" value="{{ base_hash }}">
   {{ rg_data|json_script:"rg-data" }}
   {# The first submit button is the one Enter presses: it is Save, not Try. #}
-  <button type="submit" name="action" value="save" class="d-none" tabindex="-1" aria-hidden="true">Save</button>
-  <div class="alert alert-warning" role="status" data-rg-changes{% if not changes %} hidden{% endif %}>
+  {% if not read_only %}<button type="submit" name="action" value="save" class="d-none" tabindex="-1" aria-hidden="true">Save</button>{% endif %}
+  <div class="alert alert-warning" role="status" data-rg-changes{% if not changes or read_only %} hidden{% endif %}>
     <strong>Not saved yet.</strong> Save to keep the changes, or Cancel to drop them.
     <ul class="mb-0" data-rg-changes-list>{% for text in changes %}<li>{{ text }}</li>{% endfor %}{% if more_changes %}<li>and {{ more_changes }} more.</li>{% endif %}</ul>
   </div>
@@ -47,8 +47,10 @@
     <div class="rg-palette" id="rg-palette" data-rg-palette role="group" aria-label="Add a node"></div>
     <div class="rg-toolbar" data-rg-toolbar>
       <div class="rg-toolbar-left">
+        {% if not read_only %}
         <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-duplicate title="Copy the selected nodes (Ctrl+D)" disabled>Duplicate</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-connect-selected title="Wire the selected node to others without a mouse" disabled>Connect</button>
+        {% endif %}
         <span class="d-inline-flex gap-1" role="group" aria-label="View">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-zoom-out aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
           <button type="button" class="btn btn-sm btn-outline-secondary rg-zoom-pct" data-rg-zoom-pct title="Reset to 100% (0)">100%</button>
@@ -59,6 +61,9 @@
         <button type="button" class="btn btn-sm btn-outline-secondary" data-rg-size-reset>Default size</button>
       </div>
       <div class="rg-toolbar-right">
+        {% if read_only %}
+        <span class="muted small">The wheel zooms, and a drag on empty space moves the view.</span>
+        {% else %}
         <details class="info-tip">
           <summary aria-label="About the editor" title="About the editor">i</summary>
           <div class="info-tip-body rg-info">
@@ -69,6 +74,7 @@
         {% if problem_card %}
         <button type="button" class="btn btn-sm btn-outline-secondary rg-problem-jump" data-rg-problems-jump title="Go to the problem list"{% if not problems %} disabled{% endif %}><span id="rg-problem-count" aria-live="polite">{% if problems %}{{ problems|length }} problem{{ problems|length|pluralize }}{% else %}No problems{% endif %}</span><span aria-hidden="true"{% if not problems %} hidden{% endif %} data-rg-jump-arrow> &darr;</span></button>
         {% else %}<span class="muted small" id="rg-problem-count" aria-live="polite">{% if problems %}{{ problems|length }} problem{{ problems|length|pluralize }}{% else %}No problems{% endif %}</span>{% endif %}
+        {% endif %}
       </div>
     </div>
     <div id="rg-canvas" class="rg-canvas" data-rg-canvas{% if start_full %} data-rg-start-full{% endif %} tabindex="0" aria-label="Rule graph"></div>
@@ -82,6 +88,7 @@
 
   {% block editor_extra %}{% endblock %}
 
+  {% block try_card %}
   {% if can_try %}
   {% card title="Try these changes" id="rg-try-card" %}
     <p class="muted">Score a run that was already scored with the changes on this page, before you save them. Nothing is stored.</p>
@@ -100,11 +107,14 @@
     {% endif %}
   {% endcard %}
   {% endif %}
+  {% endblock %}
 
+  {% if not read_only %}
   <div class="d-flex flex-wrap gap-2 align-items-center mt-3 rg-savebar">
     <button type="submit" name="action" value="save" class="btn btn-primary">Save</button>
     <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
   </div>
+  {% endif %}
 </form>
 <dialog id="rg-dialog" class="rg-dialog" data-rg-dialog aria-labelledby="rg-popup-title"></dialog>
 <script src="{% static 'js/rule_graph_editor.js' %}"></script>

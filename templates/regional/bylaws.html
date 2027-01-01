@@ -37,6 +37,7 @@
   </div>
   <div class="main-head-actions">
     <button type="button" class="btn" onclick="window.print()">Print</button>
+    <a class="btn" href="{% url 'regional:rules' region.slug %}">Election rules</a>
     {% if can_start %}
       <a class="btn btn-primary" href="{% url 'regional:bylaws_propose' region.slug %}">Propose a change</a>
     {% endif %}

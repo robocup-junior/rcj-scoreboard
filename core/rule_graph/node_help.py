@@ -365,3 +365,25 @@ _h("weighted", "Adds the parts of the ranking, each times its weight. In \"perce
                                             {"key": "run", "label": "Run", "weight": "80"}]}))  # fmt: skip
 _h("result", "The score the team gets. Every scoring graph has exactly one.", "One number: the score.",
    "Nothing: it is the end of the graph.")  # fmt: skip
+
+# Election rules: facts about one person in one election ---------------------------------------------
+
+_SEAT_IN = "Nothing is wired in: the seat is picked in the settings (which seat, Junior or Major, which league)."
+_h("seat_now", "Whether the person sits on the region's board today, in the seat you pick: any seat, a chair, a league representative or a member.",
+   _SEAT_IN, "Yes when the person holds such a seat today, else no.")  # fmt: skip
+_h("seat_terms", "How many terms the person has served in the seat you pick, one after the other. A break shorter than the number of years in the settings does not start the count again.",
+   _SEAT_IN, "The number of terms in the person's latest row of terms; 0 for somebody who never held the seat.")  # fmt: skip
+_h("seat_years", "How long ago the person's last term in the seat you pick ended.",
+   _SEAT_IN, "The whole years since that term ended (0 while it runs, and for somebody who never held the seat), and whether the person held the seat before.")  # fmt: skip
+_h("region_part", "Whether the person has a part in the region: founder, institution admin, mentor of a team or board member.",
+   "Nothing is wired in.", "Yes or no.")  # fmt: skip
+_h("team_mentor", "Whether the person is the mentor of a team that its institution has confirmed, when a site admin has confirmed the institution. The setting says which league the team must be in.",
+   "Nothing is wired in.", "Yes or no.")  # fmt: skip
+_h("institution_admin", "Whether the person acts for an institution of the region that a site admin has confirmed.",
+   "Nothing is wired in.", "Yes or no.")  # fmt: skip
+_h("slot_position", "Whether the person is an RCF trustee, a RoboCupJunior executive or a committee member. These positions are kept in the slot manager, which the scoreboard cannot read yet.",
+   "Nothing is wired in.", "Always no, until the scoreboard can read the slot manager.")  # fmt: skip
+_h("may_stand", "The answer of the rule: whether the person may stand as a candidate. Every rule has exactly one.",
+   "One yes / no.", "Nothing: it is the end of the graph.")  # fmt: skip
+_h("has_vote", "The answer of the rule: whether the person votes. The setting says how many votes: one each, or one for each confirmed team the person mentors.",
+   "One yes / no.", "Nothing: it is the end of the graph.")  # fmt: skip

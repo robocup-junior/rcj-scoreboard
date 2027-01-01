@@ -138,6 +138,30 @@ def _text(line):
     return lambda s: line
 
 
+_SEAT_ROLES = {
+    "any": "any seat",
+    "chair": "chair",
+    "league_rep": "league representative",
+    "member": "member",
+}
+_SEAT_BRANCHES = {"election": "the election's branch", "junior": "Junior", "major": "Major"}
+_VOTES = {"one": "one vote each", "team": "one vote for each team"}
+_POSITIONS = {"trustee": "trustee", "executive": "executive", "committee": "committee member"}
+
+
+def _league(s) -> str:
+    league = s.get("league")
+    if not isinstance(league, str) or league in ("", "any"):
+        return ""
+    return "the election's league" if league == "election" else league
+
+
+def _seat(s) -> str:
+    """Which seat a box means: "chair · the election's branch"."""
+    parts = [_pick(s, "role", _SEAT_ROLES), _league(s) or _pick(s, "branch", _SEAT_BRANCHES)]
+    return " \u00b7 ".join(p for p in parts if p)
+
+
 _SUMMARIES = {
     "count": _range,
     "capped": lambda s: f"0{DASH}{m}" if (m := whole(s.get("max"))) is not None else "",
@@ -176,6 +200,14 @@ _SUMMARIES = {
     "allstages": lambda s: _pick(
         s, "combine", {"average": "average of stages", "sum": "sum of stages"}
     ),
+    "seat_now": _seat,
+    "seat_terms": _seat,
+    "seat_years": _seat,
+    "team_mentor": lambda s: _league(s) or "any league",
+    "slot_position": lambda s: " \u00b7 ".join(
+        p for p in (_pick(s, "position", _POSITIONS), "always no for now") if p
+    ),
+    "has_vote": lambda s: _pick(s, "votes", _VOTES),
 }
 
 

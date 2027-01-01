@@ -9,6 +9,7 @@ from django.utils import timezone
 from regional.bylaws import clauses, drafts, template
 from regional.forms.bylaws import BylawsDraftForm
 from regional.models import BylawsVersion, Election, Region
+from regional.rules import defaults as rule_defaults
 from regional.tests.factories import MemberFactory, RegionFactory
 
 TRAVEL = {"title": "Travel support", "text": "Teams may get help to travel."}
@@ -257,7 +258,13 @@ def test_the_one_field_for_elections_sets_league_representatives_and_chairs(user
         ({"items": [TRAVEL, {"title": "Visits", "text": "Yearly."}]}, "Article added: Visits"),
         ({"items": []}, "Article removed: Travel support"),
         ({"items": [{**TRAVEL, "text": "No."}]}, "Article changed: Travel support"),
-        ({"rules": {"chair": {}}}, "Election rules changed"),
+        (
+            {"rules": {"motion_vote": rule_defaults.default_graph("league_rep_vote")}},
+            "Election rule changed, who votes on a motion: Everybody who holds a seat on the "
+            "board when voting opens. One vote each. → Each team that its institution has "
+            "confirmed, when a site admin has confirmed the institution. One vote for each "
+            "team, cast by its mentor.",
+        ),
         ({"custom_text": "Ours."}, "The whole text changed"),
     ],
 )

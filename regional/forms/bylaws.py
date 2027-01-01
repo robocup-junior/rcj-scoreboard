@@ -149,9 +149,7 @@ class BylawsDraftForm(ModelForm):
         self.instance.settings = settings
         self.instance.items = items
         self.instance.custom_text = cleaned["custom_text"] = text
-        self.instance.changed_clauses = (
-            template.changed_clauses(self.region, settings, text) if text else []
-        )
+        self.instance.changed_clauses = template.against_requirements(self.region, self.instance)
         if self.action == "propose":
             refused = drafts.bar(self.instance)
             if refused:

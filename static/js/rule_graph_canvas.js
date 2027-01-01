@@ -585,8 +585,10 @@
     if (ev.button !== 0 || ev.isPrimary === false || ev.target.closest(".rg-fold")) return;
     var port = ev.target.closest(".rg-port");
     var node = ev.target.closest(".rg-node");
-    if (port) drag = { kind: "wire", src: portInfo(port), x: ev.clientX, y: ev.clientY, active: false };
-    else if (node && ev.pointerType !== "touch") { // a one-finger drag on a node scrolls the page instead
+    if (port) {
+      if (RG.readOnly) return; // nothing is wired on a page that only shows the graph
+      drag = { kind: "wire", src: portInfo(port), x: ev.clientX, y: ev.clientY, active: false };
+    } else if (node && ev.pointerType !== "touch") { // a one-finger drag on a node scrolls the page instead
       var found = findNode(RG.state.graph, node.dataset.rgId);
       if (!found || !found.pos) return;
       // A selected node takes the whole selection with it; an unselected one moves alone.
@@ -844,6 +846,7 @@
   }
 
   function remove(targets) {
+    if (RG.readOnly) return; // a page that only shows the graph removes nothing
     var graph = RG.state.graph;
     var nodes = {};
     var links = {};

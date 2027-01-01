@@ -1,4 +1,5 @@
 {# The region's draft on the bylaws page; expects ``draft`` and ``draft_changes``. #}
+{% load regional_rules %}
 <div class="panel d-print-none">
   <div class="panel-head">
     <div class="panel-title">Draft of version {{ draft.number }}</div>
@@ -12,7 +13,13 @@
     {% else %}
       <p>It changes nothing yet.</p>
     {% endif %}
+    {% rule_changes draft as changed_rules %}
+    {% if changed_rules %}
+      <p class="mb-1">Election rules as the draft has them:</p>
+      <ul>{% for change in changed_rules %}<li>{{ change.rule.title }}: <a href="{% url 'regional:rule_graph' region.slug change.rule.key %}?version={{ draft.number }}">open the graph</a> · <a href="{% url 'regional:rule_edit' region.slug change.rule.key %}?next={% url 'regional:bylaws' region.slug %}">change it</a></li>{% endfor %}</ul>
+    {% endif %}
     {% if draft.changed %}{% include "regional/bylaws_warning.html" with changed=draft.changed %}{% endif %}
+    {% if draft.changed_rules %}{% include "regional/_rules_warning.html" with failed=draft.changed_rules %}{% endif %}
     {% if draft.feedback_sent_on %}
       <p><span class="pill">Sent for feedback</span> {{ draft.feedback_sent_on|date:"j F Y" }}</p>
       <p>

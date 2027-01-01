@@ -11,6 +11,7 @@ from regional.views import (
     invitations,
     keys,
     review,
+    rules,
     teams,
 )
 
@@ -109,6 +110,13 @@ urlpatterns = [
         "<slug:slug>/bylaws/draft/discard/",
         bylaws.DiscardView.as_view(),
         name="bylaws_draft_discard",
+    ),
+    path("<slug:slug>/bylaws/rules/", rules.RulesView.as_view(), name="rules"),
+    path("<slug:slug>/bylaws/rules/<slug:rule>/", rules.RuleGraphView.as_view(), name="rule_graph"),
+    path(
+        "<slug:slug>/bylaws/draft/rules/<slug:rule>/",
+        rules.RuleEditView.as_view(),
+        name="rule_edit",
     ),
     path("<slug:slug>/elections/new/", elections.NewView.as_view(), name="election_new"),
     path(_ELECTION, elections.ElectionView.as_view(), name="election"),

@@ -65,11 +65,7 @@ def propose(draft: BylawsVersion, user) -> Election:
     draft.created_at = timezone.now()
     draft.text = template.render(draft.region, draft.settings, items=draft.items)
     # The region's leagues and name may have changed since the draft was saved.
-    draft.changed_clauses = (
-        template.changed_clauses(draft.region, draft.settings, draft.custom_text)
-        if draft.custom_text
-        else []
-    )
+    draft.changed_clauses = template.against_requirements(draft.region, draft)
     draft.save()
     return service.call_motion(
         draft.region,

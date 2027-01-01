@@ -565,6 +565,8 @@ EXPECTED_GATES = {
         "regional:region",
         "regional:committee",
         "regional:bylaws",
+        "regional:rules",
+        "regional:rule_graph",
         "regional:member_picture",
     },
     # A vote's own page: the public rule signed out; signed in, every region not declined,
@@ -586,6 +588,7 @@ EXPECTED_GATES = {
         "regional:bylaws_draft_sent",
         "regional:bylaws_draft_call",
         "regional:bylaws_draft_discard",
+        "regional:rule_edit",
     },
     "RegionMixin(manager)": {
         "regional:edit",

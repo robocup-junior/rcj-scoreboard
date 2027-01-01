@@ -73,6 +73,22 @@ Topological order; a node runs when everything wired into it has run. Unbound in
 
 **Size limits.** A number a node produces has at most 40 digits in its numerator and in its denominator (`MAX_DIGITS`); a node that would go over (Power is refused before it computes) is a `NodeError` naming it, "The value of “X” is too large.", in the dry run and when judging alike. Final's `score` and `raw` must lie within ±2147483647 and `time` within 0..2147483647 (what the run columns hold): a Final outside that is a `NodeError` too, so judging, Re-score and Try show a sentence ("The rules cannot score this run") and never store the value.
 
+### Election rules (scopes `election-stand` and `election-vote`)
+
+A graph whose `league` is `election-stand` or `election-vote` is an election rule of a region (`regional/rules/`): it answers yes or no for one person in one election. It holds the generic nodes `number`, `compare`, `and`, `or` and `not`, the input nodes below and exactly one final node; every other node type is a `wrong-scope` error there, and these types are a `wrong-scope` error in every other graph. An input is a fact about the person; the app works it out (`regional.rules.facts`) and hands it in as the node's run value.
+
+| type | settings | outputs |
+|---|---|---|
+| `seat_now` | `role` (`any`, `chair`, `league_rep`, `member`), `branch` (`election`, `any`, `junior`, `major`), `league` (`election`, `any` or a league key) | `holds` yes/no |
+| `seat_terms` | as `seat_now`, and `break_years` (1 to 100): a break shorter than that does not start the count again | `terms` number |
+| `seat_years` | as `seat_now` | `years` number (whole years since the last term ended; 0 while it runs and for none), `ever` yes/no |
+| `region_part` | none | `has` yes/no |
+| `team_mentor` | `league` (`election`, `any` or a league key) | `is` yes/no |
+| `institution_admin` | none | `acts` yes/no |
+| `slot_position` | `position` (`trustee`, `executive`, `committee`) | `holds` yes/no: always no until the scoreboard can read the slot manager; the check adds the note `slot-manager` |
+
+Final: `may_stand` (scope `election-stand`) or `has_vote` (scope `election-vote`, setting `votes`: `one` vote each, or `team` for one vote for each confirmed team the person mentors), each with the input `answer` 1..1 (yes/no). `evaluate_answer(graph, facts)` gives the answer and every node's outputs. A node that does not lead to the final node is a note here, not an error. The dry run asks the rule about a person every fact is true of and about one with none.
+
 ### Binds
 
 Unchanged: the table under "Binds" below still names the adapter value for each bundled input.

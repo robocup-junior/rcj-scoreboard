@@ -5,20 +5,9 @@ import datetime
 from django.utils import timezone
 
 from regional import leagues
-from regional.models import Member, Region, Seat
-
-#: A chair serves at most this many terms in a row (Bylaw Template, Art. 4.2) ...
-CHAIR_TERMS_IN_A_ROW = 2
-#: ... and may stand again this many years after the last of them ended.
-CHAIR_BREAK_YEARS = 1
-
-
-def plus_years(day: datetime.date, years: int) -> datetime.date:
-    """The same day ``years`` later; 28 Feb for a 29 Feb that the later year does not have."""
-    try:
-        return day.replace(year=day.year + years)
-    except ValueError:
-        return day.replace(year=day.year + years, day=28)
+from regional.models import Election, Member, Region, Seat
+from regional.rules import defaults, in_force
+from regional.rules.facts import Book, plus_years
 
 
 def term_end(start: datetime.date, years: int) -> datetime.date:
@@ -43,27 +32,19 @@ def branches(region: Region) -> list[str]:
 
 
 def chair_bar(member: Member, branch: str, today: datetime.date | None = None) -> str:
-    """Why ``member`` may not stand for chair of ``branch`` today; empty when they may.
+    """Why ``member`` may not be chair of ``branch`` from ``today``; empty when they may.
 
-    Two terms in a row is the most; after them the person sits out for a year. A break shorter
-    than that year does not start the count again.
+    It is the rule of the region's bylaws on who may stand as chair, asked as if a chair of
+    that branch were elected on that day. Until a board changes the rule: two terms in a row
+    is the most; after them the person sits out for a year, and a break shorter than that
+    year does not start the count again.
     """
-    today = today or timezone.localdate()
-    terms = sorted(
-        Seat.objects.filter(member=member, role=Seat.Role.CHAIR, branch=branch),
-        key=lambda seat: seat.starts_on,
-    )
-    in_a_row = 0
-    free_from = None
-    for seat in terms:
-        in_a_row = 1 if free_from is None or seat.starts_on >= free_from else in_a_row + 1
-        free_from = plus_years(seat.last_day, CHAIR_BREAK_YEARS) + datetime.timedelta(days=1)
-    if in_a_row >= CHAIR_TERMS_IN_A_ROW and today < free_from:
-        return (
-            f"{member.name} has been chair for {CHAIR_TERMS_IN_A_ROW} terms in a row and may "
-            f"stand again from {free_from:%-d %b %Y}."
-        )
-    return ""
+    asked = Election(region=member.region, kind=Election.Kind.CHAIR, branch=branch)
+    ruling = in_force.ruling(asked, defaults.STAND, Book(member.region, today))
+    answer = ruling.of(member.user)
+    if answer.yes:
+        return ""
+    return answer.reason or f"The rules do not let {member.name} stand as chair."
 
 
 def seat_winner(election, member: Member, today: datetime.date | None = None) -> Seat:
