@@ -738,9 +738,14 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 - The migrations belong to django-allauth and add its tables `account_emailaddress` and
   `account_emailconfirmation`. Both stay empty: the address of an account is on the account.
+- Migration `account` 0006 also changes accounts: it writes every `core_user.email` in small
+  letters. The scoreboard has saved addresses that way all along, so this touches only addresses
+  that came into the database another way. The activity log gets no entry for it.
 - People who are signed in stay signed in. A sign-in e-mail sent before the deploy no longer
   works; ask for a new one.
-- **Going back:** the old code ignores the two tables.
+- **Going back:** the old code ignores the two tables. Addresses that 0006 changed stay in small
+  letters: nothing keeps the old spelling. The old code finds the accounts all the same, as it
+  ignores case.
 
 ## Notes for applying without signing in (#849, migration core 0027_unconfirmed_application)
 

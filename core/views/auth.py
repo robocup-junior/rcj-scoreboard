@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.forms import ConfirmLoginCodeForm, RequestLoginCodeForm
+from allauth.account.internal.stagekit import LOGIN_SESSION_KEY
 from allauth.account.utils import perform_login
 from allauth.account.views import ConfirmLoginCodeView, RequestLoginCodeView
 from django.conf import settings
@@ -278,13 +279,14 @@ class CodeView(ConfirmLoginCodeView):
     template_name = "accounts/login_sent.html"
 
     def dispatch(self, request, *args, **kwargs):
-        if SESSION_KEY in request.session:
+        if LOGIN_SESSION_KEY in request.session:  # allauth's entry, gone once the code is given up
             # allauth has this page for signed-out visitors only; here somebody signed in may
             # ask for an e-mail to another address, and stays signed in until its code is typed.
             request.user = AnonymousUser()
         response = super().dispatch(request, *args, **kwargs)
-        if getattr(response, "url", None) == reverse("accounts:login"):
-            # allauth gave the code up: too old, or no tries left.
+        given_up = getattr(response, "url", None) == reverse("accounts:login")
+        if given_up and not request.user.is_authenticated:  # signed in, it is where they want to go
+            # allauth gave the code up: too old, or no tries left. The link may still work.
             if request.method == "POST":
                 messages.error(request, gettext("That code no longer works. Ask for a new e-mail."))
             response["Location"] = append_next(response.url, safe_next_url(request))

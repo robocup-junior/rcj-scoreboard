@@ -280,14 +280,17 @@ def test_five_wrong_codes_void_the_code_even_when_sent_at_once(client, requested
     assert _is_signed_in_as(client, requested)
 
 
+@pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_past_the_limit_on_typed_codes_the_answer_does_not_depend_on_the_code(
-    client, requested, monkeypatch
-):
-    """Or it would tell a right code from a wrong one, at no cost."""
-    monkeypatch.setattr(auth, "is_ratelimited", lambda *args, **kwargs: False)
-    monkeypatch.setattr("django_ratelimit.decorators.is_ratelimited", lambda **kwargs: True)
-    answers = [_type_code(client, code) for code in (mailed_code(), "BBBBBBBB")]
+def test_the_601st_typed_code_is_refused_and_the_answer_does_not_depend_on_it(client, requested):
+    """Or it would tell a right code from a wrong one, at no cost. Slow (some seconds): it takes
+    600 requests to reach the limit."""
+    right = mailed_code()
+    somebody = Client()  # behind the same address
+    _post(somebody, "someone.else@example.test")
+    for _ in range(600):
+        assert _type_code(somebody, "no code").status_code == 200
+    answers = [_type_code(client, code) for code in (right, "BBBBBBBB")]
     assert [a.status_code for a in answers] == [429, 429]
     assert _page(answers[0], requested.email) == _page(answers[1], requested.email)
     assert b"Too many codes tried" in answers[0].content and not _signed_in(client)
@@ -387,6 +390,32 @@ def test_a_signed_in_visitor_of_the_code_page_is_sent_to_this_site_only(client):
         assert client.get(SENT_URL, {"next": asked})["Location"] == sent
 
 
+@pytest.mark.parametrize("why", ["no tries left", "too old"])
+def test_a_signed_in_person_is_one_again_once_the_code_is_given_up(client, monkeypatch, why):
+    """And the link of that e-mail still works for its hour."""
+    first, second = UserFactory(), UserFactory()
+    client.force_login(first)
+    _post(client, second.email)
+    if why == "too old":
+        _pass_time(monkeypatch, 15 * 60 + 1)
+    for _ in range(settings.ACCOUNT_LOGIN_BY_CODE_MAX_ATTEMPTS):
+        given_up = _type_code(client, "BBBBBBBB")
+        if given_up.status_code == 302:
+            break
+    assert given_up["Location"] == LOGIN_URL
+    assert client.get(SENT_URL, {"next": "/profile/"})["Location"] == "/profile/"
+    assert _is_signed_in_as(client, first)
+    client.get(mailed_link())
+    assert _is_signed_in_as(client, second)
+
+
+def test_signing_in_on_the_way_to_the_sign_in_page_says_nothing_about_an_old_code(client):
+    client.post(LOGIN_URL, {"email": UserFactory().email, "next": LOGIN_URL})
+    response = client.post(SENT_URL, {"code": mailed_code(), "next": LOGIN_URL}, follow=True)
+    assert response.redirect_chain == [(LOGIN_URL, 302)] and _signed_in(client)
+    assert b"no longer works" not in response.content
+
+
 def test_people_signed_in_by_an_earlier_link_stay_signed_in(client):
     client.force_login(UserFactory(), backend="sesame.backends.ModelBackend")
     assert client.get(reverse("core:profile")).status_code == 200
@@ -473,14 +502,23 @@ def _post_via_proxy(client, email, forwarded_for):
 @pytest.mark.sweep
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(TRUSTED_PROXY_HOPS=1)
-def test_a_hall_behind_one_address_gets_200_mails_an_hour(client):
+@pytest.mark.parametrize(
+    "one, same, other",
+    [
+        ("203.0.113.1", "203.0.113.1", "203.0.113.2"),
+        # IPv6: a network (/64) counts as one, as a single phone can use all its addresses.
+        ("2001:db8:0:1::a", "2001:db8:0:1:ffff::b", "2001:db8:0:2::a"),
+    ],
+    ids=["IPv4", "IPv6"],
+)
+def test_a_hall_behind_one_address_gets_200_mails_an_hour(client, one, same, other):
     """Slow (about 1 s): it takes 200 requests to reach the limit."""
     for i in range(200):
-        assert _post_via_proxy(client, f"a{i}@example.test", "203.0.113.1").status_code == 302
-    limited = _post_via_proxy(client, "a200@example.test", "203.0.113.1")
+        assert _post_via_proxy(client, f"a{i}@example.test", one).status_code == 302
+    limited = _post_via_proxy(client, "a200@example.test", same)
     assert limited.status_code == 429 and len(mail.outbox) == 200
     assert b"Too many sign-in requests" in limited.content and b"a200@" in limited.content
-    assert _post_via_proxy(client, "b0@example.test", "203.0.113.2").status_code == 302
+    assert _post_via_proxy(client, "b0@example.test", other).status_code == 302
 
 
 @pytest.mark.sweep
