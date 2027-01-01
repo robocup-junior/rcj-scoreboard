@@ -20,6 +20,7 @@ from rescue.judge import bundle, flow
 from rescue.judge.models import RunSignature
 from rescue.models import RescueRun
 from rescue.rules.rescore import REASON_MAX
+from rescue.rules.service import NoRuleSet
 from rescue.run_page import run_url
 from rescue.run_writes import lock_run
 from rescue.views.guards import _require_map_stage, _require_rescue_stage
@@ -78,6 +79,10 @@ class RescueRunReopenView(CapabilityRequiredMixin, StageScopedMixin, View):
             reopen(run, request.user, request.POST.get("reason", ""), bundle.flow_inputs(stage))
         except flow.JudgeError as error:
             messages.error(request, error.message)
+        except NoRuleSet:
+            messages.error(
+                request, "This stage has no scoring rules yet. Choose them on the stage page."
+            )
         else:
             messages.success(request, "Run reopened. The judge can correct it and submit again.")
         return redirect(run_url(run))

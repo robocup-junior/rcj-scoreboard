@@ -13,6 +13,8 @@ ADDRESS_RATE = "6000/h"
 # their own limits: per link, and per address for a venue whose phones share one.
 LIVE_RATE = "120/m"
 LIVE_ADDRESS_RATE = "3000/m"
+#: All controllers of one feed token together.
+LIVE_TOKEN_RATE = "1200/m"
 #: What a limited phone is told to wait; the window is a minute.
 LIVE_RETRY_AFTER = 60
 
