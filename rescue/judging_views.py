@@ -164,7 +164,7 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         )
 
     def _save_no_show(self, request, stage, run):
-        """The judge's "No show": score 0, no time, the run locked like a signed one. Only a run
+        """The judge's "No show": score 0, the run limit as time, the run locked like a signed one. Only a run
         not yet started (``run_writes.plan_status``, the rule of the staff paths): a run with a
         result is never wiped from this button, however stale the judge's screen."""
         refusal, _wipes = plan_status(run, RescueRun.Status.NO_SHOW)

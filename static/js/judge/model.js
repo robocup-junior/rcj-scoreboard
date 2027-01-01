@@ -50,8 +50,8 @@
 
   const block = (b, id) => b.screen.blocks.find((x) => x.id === id) || null;
   const group = (b, id) => b.screen.groups.find((x) => x.id === id) || null;
-  // Does the Run flow show the group now (for the stretch the judge is on)? flow_eval.js reads the flow.
-  const groupShown = (b, s, g) => J.Flow.runShows(b, s, g.id, J.Flow.cursor(b, s));
+  // Does the Run flow show the group now (a group per stretch: for the stretch on show)? flow_eval.js reads the flow.
+  const groupShown = (b, s, g) => J.Flow.runShows(b, s, g.id, J.Flow.cursor(b, s, J.Flow.repeatOf(b, g) === "stretch" ? { round: viewRound(b, s) } : {}));
 
   // The tiles of `page` for `device`: the stored arrangement, or (the device has none) the landscape
   // one stacked full width in reading order, top to bottom, left to right (px, 8 apart).
@@ -66,6 +66,12 @@
 
   const input = (b, id) => b.inputs[id] || null;
   const isRoundInput = (b, id) => ["stretches", "last_stretch"].includes((input(b, id) || {}).rows);
+  // Does a block keep an entry per stretch (a stretch's lack of progress, a per-round question)? What makes its group
+  // follow the stretch on show (flow_eval.js repeatOf). Python: screen.Targets.per_stretch.
+  const perRound = (b, el) => {
+    const l = (el && el.link) || {};
+    return !!(l.field && isRoundInput(b, l.input)) || !!(l.control && (b.controls[l.control] || {}).per === "round");
+  };
   const label = (b, id) => (input(b, id) || {}).label || id;
 
   // --- controls -----------------------------------------------------------------------------------
@@ -442,6 +448,6 @@
     get, set, copy, rounds, round, viewRound, isLastRound, input, label, control, controlRow,
     block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, elementPath, elementValue, bounds,
     listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState,
-    mapRows, tileSummary, rowName, correctedPaths, isRoundInput, tap,
+    mapRows, tileSummary, rowName, correctedPaths, isRoundInput, perRound, tap,
   };
 })(window);

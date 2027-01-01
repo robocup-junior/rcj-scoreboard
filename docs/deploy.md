@@ -546,8 +546,14 @@ entered in it before are not carried over.
 
 The bundled Rescue rule sets are now the 2027 ones. Rule sets, judge screen templates and tournament
 copies already stored stay as they are. `migrate` updates the site library's "Rescue Maze 2027"
-limit, the zone exit's link and the Maze checkpoint, and labels the library Line tiles for 2027. A
-new stage takes the rule set of its league's first stage, so a league on 2026 rules stays on them; a
+limit, the zone exit's link and the Maze checkpoint, and labels the library Line tiles for 2027.
+
+The judge's clock stops at the rule set's time limit. `migrate` raises it from 5 to 8 minutes in
+"Rescue Line 2026" and "Rescue Maze 2026", in the library and in tournament copies, and in
+tournament copies of "Rescue Maze 2027", where it still is 5 minutes (other values stay; archived tournaments are not touched). It also gives every No show
+run its stage's time limit, and updates the library's "Rescue Line Entry 2026" (the last stretch no
+longer needs the exit). Tournament copies of "Rescue Line Entry 2026" stay as they are: press
+"Update from library" on each to take the change. A new stage takes the rule set of its league's first stage, so a league on 2026 rules stays on them; a
 league without a stage starts on 2027. A stage switched to the 2027 rules on its Rules page needs its
 element types, then the types in its maps, updated from the site library, or Evac Exit is not offered.
 
@@ -856,6 +862,22 @@ unarchiving restores cleared answers.
 
   ```sql
   DROP TABLE soccer_livestate, soccer_liveevent;
+  ```
+
+## Notes for the game controllers release (#912, migration soccer 0005)
+
+- **Going back:** roll forward, as AGENTS.md § Migrations says. The code before this release
+  cannot save a live score while the new columns of `soccer_livestate` are there, and it cannot read what some
+  controllers wrote. So the revert PR's migration removes both, and the three new tables with the
+  controllers' tokens, updates and team names. Saved results stay.
+
+  ```sql
+  DELETE FROM soccer_livestate WHERE source = 'controller';
+  DELETE FROM soccer_liveevent WHERE key LIKE 'gc:%';
+  DROP TABLE soccer_controllerupdate, soccer_livefeedtoken, soccer_controllerteam;
+  ALTER TABLE soccer_livestate DROP COLUMN source, DROP COLUMN turned, DROP COLUMN follows_plan,
+    ALTER COLUMN remaining_ms SET NOT NULL;
+  ALTER TABLE soccer_liveevent ALTER COLUMN remaining_ms SET NOT NULL;
   ```
 
 ## Prometheus metrics

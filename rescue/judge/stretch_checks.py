@@ -60,8 +60,9 @@ def _all(values) -> bool | None:
 class _Screen:
     """The flows and arrangements of a linked screen, read at one :class:`Stretch`."""
 
-    def __init__(self, layout: dict):
-        self.layout = layout
+    def __init__(self, layout: dict, per_stretch: set = frozenset()):
+        self.layout, self.per_stretch = layout, per_stretch
+        self.values: dict[tuple[str, str, Stretch], object] = {}
         self.flows = layout["flows"]
         self.ins = {key: flows.in_index(flow) for key, flow in self.flows.items()}
         self.blocks = {b["id"]: b for b in layout["blocks"]}
@@ -69,9 +70,16 @@ class _Screen:
         self.placed = flows.placed_groups(layout)
         self.run_host = flows.run_host(layout, self.placed)
 
-    def value(self, key: str, node: dict, at: Stretch, depth: int = 0):
-        if depth > 12:  # a circle: its own Must fix
-            return None
+    def value(self, key: str, node: dict, at: Stretch):
+        """What the node says at ``at`` (None: the run decides), worked out once; a node that is
+        still being worked out (a circle: its own Must fix) reads as None."""
+        memo = (key, node["id"], at)
+        if memo not in self.values:
+            self.values[memo] = None
+            self.values[memo] = self._value(key, node, at)
+        return self.values[memo]
+
+    def _value(self, key: str, node: dict, at: Stretch):
         kind = node["type"]
         if kind == "loop":
             return True
@@ -83,8 +91,7 @@ class _Screen:
                 "m_victims": at.victims,
             }.get(node["key"])
         inputs = [
-            self.value(key, n, at, depth + 1)
-            for n in flows.ins(self.flows[key], node["id"], self.ins[key])
+            self.value(key, n, at) for n in flows.ins(self.flows[key], node["id"], self.ins[key])
         ]
         if kind == "and":
             return _all(inputs)
@@ -201,7 +208,7 @@ class _Screen:
         answered on the Scoring page, outside the groups that repeat per tile (not the run's exit
         tick: any page, a tile's pop-up too)."""
         if not blocks:
-            return "no block on the screen asks it", _add_here(self.layout)
+            return "no block on the screen asks it", _add_here(self.layout, self.per_stretch)
         pages = self.layout["layouts"]
         on_page = screen.placed_blocks(self.layout)
         block_id = blocks[0]
@@ -280,7 +287,7 @@ def checks(
     }
     if not counted:
         return []
-    view = _Screen(layout)
+    view = _Screen(layout, targets.per_stretch(layout["blocks"]))
     stage_exits = exit_ticks(targets.nodes, targets.types)
     linked = [(b["id"], b["link"]) for b in layout["blocks"] if b["link"]]
     asks = [
@@ -375,10 +382,15 @@ def checks(
     return list(found.values())
 
 
-def _add_here(layout: dict) -> str:
+def _add_here(layout: dict, per_stretch: set) -> str:
     """Where a missing question gets added: the members of the first group the Run flow shows for
     each stretch, else the Run flow."""
     group = next(
-        (g for g in layout["groups"] if flows.repeat_of(layout, g["id"]) == "stretch"), None
+        (
+            g
+            for g in layout["groups"]
+            if flows.repeat_of(layout, g["id"], per_stretch=per_stretch) == "stretch"
+        ),
+        None,
     )
     return f"grp:{group['id']}#members" if group else f"flow:{RUN}"

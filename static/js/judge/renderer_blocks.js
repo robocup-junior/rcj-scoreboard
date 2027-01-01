@@ -193,7 +193,8 @@
 
   const blockTile = (ctx, id) => {
     const el = M.block(ctx.b, id);
-    return el ? wrap(ctx, el) : "";
+    // a block kept per stretch is for the stretch on show, like a group's
+    return el ? wrap(ctx, el, M.perRound(ctx.b, el) ? M.viewRound(ctx.b, ctx.s) : undefined) : "";
   };
 
   // A group's tile: the group the flows have switched it to (with the way back), under the heading for
