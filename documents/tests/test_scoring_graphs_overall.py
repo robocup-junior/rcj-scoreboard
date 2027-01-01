@@ -2,8 +2,10 @@
 and one evaluation gives a team's total and what it lacks."""
 
 import copy
+import uuid
 from decimal import Decimal
 from fractions import Fraction
+from zlib import crc32
 
 import pytest
 from django.db import connection
@@ -122,13 +124,19 @@ def test_the_todo_tells_an_error_of_the_stored_graph_without_scoring(
 
     # One key per error: a dismissed error does not hide another one that comes later.
     (item,) = _scoring_items(rescue)
-    assert all(cover.startswith(f"{key}:") for cover in item.covers)
+    assert item.covers and all(cover.startswith(f"{key}:") for cover in item.covers)
     for cover in item.covers:
         TodoDismissal.objects.create(tournament=rescue.tournament, key=cover)
     assert _scoring_items(rescue)[0].dismissed
-    stored.definition = {"format": "another"} if hint.startswith("There") else _two_scores()
+    # A second error beside the dismissed one: the to-do is back, and its hint names the new one.
+    broken = _two_scores()
+    if hint.startswith("There"):
+        broken["nodes"].append(bundled.node_of("result3", "result", 2, 0))
+    stored.definition = broken
     stored.save()
-    assert not _scoring_items(rescue)[0].dismissed
+    (back,) = _scoring_items(rescue)
+    assert not back.dismissed
+    assert f"{key}:{crc32(back.hint.encode()):08x}" not in item.covers
 
     bare = make_rescue_league(rescue.tournament, abbrev="BARE")
     own = library.ensure_graph(bare)
@@ -141,8 +149,12 @@ def test_the_todo_tells_an_error_of_the_stored_graph_without_scoring(
 
 def test_the_todo_names_each_part_that_does_not_count_and_makes_no_graph(graph_world):
     rescue, _graph = graph_world
-    # A league with nothing to score yet is checked too, in the same queries.
-    library.ensure_graph(make_rescue_league(rescue.tournament, abbrev="BARE"))
+    # A league with nothing to score yet is checked too, in the same queries: also one whose
+    # graph names a template, which the notes of the Scoring graph tab would look up.
+    own = library.ensure_graph(make_rescue_league(rescue.tournament, abbrev="BARE"))
+    named = next(n for n in own.definition["nodes"] if n["settings"].get("part") == "document#1")
+    named["settings"]["part"] = f"document#{uuid.uuid4()}"
+    own.save()
     ctx = TodoContext.load(rescue.tournament, staff=None)
     assert len(ctx.leagues) == 2
     with CaptureQueriesContext(connection) as queries:

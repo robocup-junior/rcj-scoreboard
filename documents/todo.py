@@ -9,7 +9,7 @@ the sport's own provider. Missing hand-ins are not a to-do here (they are the St
 
 Each rule is read where its page reads it: the reviews from the Status page's rows
 (``documents.submissions.submission_rows``, without the points), the scoring from the check the
-Scoring graph tab counts (``documents.graphs.overall.graph_problems``). Nothing is scored here and
+Scoring graph tab counts (``documents.graphs.overall.graph_errors``). Nothing is scored here and
 nothing written: a league without a stored graph is left out, and an error that only shows when
 the teams' values are worked out is the Ranking page's to tell. A league that has nothing to score
 yet is asked about a stored graph that is broken, not about one that is only empty.
@@ -169,7 +169,7 @@ def _load_scoring(ctx: TodoContext, out) -> None:
             # The sentence of ``overall.graph_and_problem``, which the Ranking page shows.
             data.scoring_errors = [f"The scoring graph cannot be read: {error}"]
             continue
-        found, notes = overall.graph_problems(graph, league, parts, made)
+        found = overall.graph_errors(graph)
         wired = overall.result_is_wired(graph)
         if not parts and not wired:
             # Nothing to score yet and nothing wired: the graph a league starts with when the
@@ -186,6 +186,7 @@ def _load_scoring(ctx: TodoContext, out) -> None:
             continue
         # ``part_problems`` has one such note for each part ``counted_keys`` lacks, in this order.
         counted = overall.counted_keys(graph, parts)
+        notes = overall.part_problems(graph, parts)
         data.not_counted = list(
             zip(
                 (part.key for part in parts if part.key not in counted),
@@ -276,6 +277,14 @@ def _count(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one if n == 1 else many or one + 's'}"
 
 
+def oldest_open(ctx: TodoContext, covers, times):
+    """The earliest of ``times`` (one per key of ``covers``) whose key is not dismissed: the
+    ``since`` of a to-do about several requests, so a request an organizer said no to does not
+    bring the next one forward. Every one dismissed: the earliest of all."""
+    still = [at for key, at in zip(covers, times, strict=True) if key not in ctx.dismissed]
+    return min(still or times)
+
+
 def _status_url(league: League, slug: str) -> str:
     """The Status page with the reviewers' table narrowed to ``league``."""
     query = urlencode({"sport": league.league_type, "r_league": league.pk})
@@ -341,21 +350,23 @@ def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> 
     ]
     if asked:
         n = len({progress.reviewer.pk for _row, progress in asked})
+        covers = [
+            f"{prefix}:reopen_asked:{row.config.pk}:{row.team.pk}:{progress.reviewer.pk}"
+            f":{int(progress.submitted_at.timestamp())}"
+            for row, progress in asked
+        ]
         add(
             "reopen_asked",
             f"{_count(n, 'reviewer')} {'asks' if n == 1 else 'ask'} to change a submitted "
             f"review in {code}",
             "Reopen it on the Status page; dismiss to say no.",
             _status_url(league, slug),
-            [
-                f"{prefix}:reopen_asked:{row.config.pk}:{row.team.pk}:{progress.reviewer.pk}"
-                f":{int(progress.submitted_at.timestamp())}"
-                for row, progress in asked
-            ],
+            covers,
             required=False,
             due=None,
-            # The oldest request: hosts may set how long after it the to-do appears.
-            since=min(progress.reopen_requested_at for _row, progress in asked),
+            since=oldest_open(
+                ctx, covers, [progress.reopen_requested_at for _row, progress in asked]
+            ),
         )
     if ctx.now >= ctx.event_start - ctx.rules.before("reviews_missing", league):
         n = sum(len(owed) for owed in pending_from_rows(handed_in).values())
@@ -370,24 +381,31 @@ def review_findings(league: League, data: LeagueDocuments, ctx: TodoContext) -> 
     return out
 
 
-def scoring_findings(league: League, data: LeagueDocuments, slug: str) -> list[dict]:
+def scoring_findings(
+    league: League, data: LeagueDocuments, slug: str, dismissed=frozenset()
+) -> list[dict]:
     """What the check of the league's scoring graph found: one item when it has an error, and one
-    for each part that does not count (so a part left out on purpose is dismissed alone)."""
+    for each part that does not count (so a part left out on purpose is dismissed alone).
+    ``dismissed``: the dismissed keys, so the hint names an error nobody has dismissed."""
     if not (data.scoring_errors or data.not_counted):
         return []
     url = reverse(_GRAPH_EDITORS[league.league_type], kwargs={"slug": slug, "league": league.pk})
     out = []
     if data.scoring_errors:
+        # One key per error: dismissing one does not hide a later, different one.
+        keys = {
+            f"league:{league.pk}:scoring_error:{crc32(message.encode()):08x}": message
+            for message in data.scoring_errors
+        }
         out.append(
             {
                 "key": f"league:{league.pk}:scoring_error",
                 "title": f"The scoring of {league.abbrev} has an error",
-                "hint": data.scoring_errors[0],
-                # One key per error: dismissing one does not hide a later, different one.
-                "covers": tuple(
-                    f"league:{league.pk}:scoring_error:{crc32(message.encode()):08x}"
-                    for message in dict.fromkeys(data.scoring_errors)
+                "hint": next(
+                    (message for key, message in keys.items() if key not in dismissed),
+                    data.scoring_errors[0],
                 ),
+                "covers": tuple(keys),
                 "url": url,
                 "required": True,
                 "step": "scoring_error",
@@ -435,7 +453,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             done=False,
             **finding,
         )
-        for finding in scoring_findings(league, data, slug)
+        for finding in scoring_findings(league, data, slug, ctx.dismissed)
     ]
     return [
         ctx.item(

@@ -43,6 +43,7 @@ from core.team_events.service import (
     EventWarning,
 )
 from documents.conflicts import conflict_reasons_many
+from documents.todo import oldest_open
 from interviews.interviewer import left_out, score_url
 from interviews.models import Interview, InterviewAssignment, InterviewBlock, InterviewScore
 from interviews.schedule import scheduled_items
@@ -628,6 +629,12 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
         )
     if data.reopen:
         n = len({score.interviewer_id for score in data.reopen})
+        # The time of the request: dismissing one does not hide the next.
+        covers = tuple(
+            f"league:{league.pk}:interview_reopen:{score.pk}:"
+            f"{score.reopen_requested_at.astimezone(UTC):%Y%m%dT%H%M%S}"
+            for score in data.reopen
+        )
         out.append(
             item(
                 "interview_reopen_asked",
@@ -640,13 +647,10 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 step="reopen_asked",
                 required=False,
                 due=None,
-                since=min(score.reopen_requested_at for score in data.reopen),
-                # The time of the request: dismissing one does not hide the next.
-                covers=tuple(
-                    f"league:{league.pk}:interview_reopen:{score.pk}:"
-                    f"{score.reopen_requested_at.astimezone(UTC):%Y%m%dT%H%M%S}"
-                    for score in data.reopen
+                since=oldest_open(
+                    ctx, covers, [score.reopen_requested_at for score in data.reopen]
                 ),
+                covers=covers,
             )
         )
     if data.missing:

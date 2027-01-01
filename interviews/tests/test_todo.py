@@ -241,6 +241,16 @@ def test_the_todo_asks_for_times_names_conflicts_and_reopen_requests(
     score.save()
     (asked,) = [i for i in _items(host, tournament, now) if "asks to change" in i.title]
     assert not asked.dismissed
+    # An older request that was refused does not bring the open one forward.
+    older = score_by_title(
+        interview, two, second, {}, assign=False, reopen_requested_at=now - QUARTER
+    )
+    (asked,) = [i for i in _items(host, tournament, now) if "ask to change" in i.title]
+    assert asked.since == older.reopen_requested_at
+    (refused,) = [key for key in asked.covers if f":interview_reopen:{older.pk}:" in key]
+    TodoDismissal.objects.create(tournament=tournament, key=refused)
+    (asked,) = [i for i in _items(host, tournament, now) if "ask to change" in i.title]
+    assert asked.since == score.reopen_requested_at
 
 
 def _beside(w, t, name, team, start=None):
