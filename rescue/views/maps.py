@@ -7,7 +7,7 @@ from contextlib import suppress
 from itertools import groupby
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, ProtectedError
 from django.http import Http404, HttpResponse
@@ -88,7 +88,8 @@ def _eligible_save_as_stages(user, rescue_type):
     """Stages that may receive a "Save As" copy.
 
     The caller must have edit rights on the owning tournament
-    (``scopes.tournaments_editable_by``), the stage must be a Rescue
+    (``scopes.tournaments_editable_by``), which must not be archived
+    (an archived tournament is read-only), the stage must be a Rescue
     run-stage of the *same* rescue_type as the source map (a Line map may
     only land on a Line stage), and the stage must not have started
     running yet -- ``_map_has_locked_runs`` applied stage-wide instead of
@@ -102,6 +103,7 @@ def _eligible_save_as_stages(user, rescue_type):
     return (
         Stage.objects.filter(
             league__tournament__in=tournaments_editable_by(user),
+            league__tournament__is_archived=False,
             league_app=RESCUE_APP_LABEL,
             stage_type=rescue_type,
         )
@@ -443,7 +445,6 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     required_caps = Cap.TOURNAMENT_MAPS_COPY
 
-    @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
@@ -452,52 +453,47 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
         if not new_name:
             messages.error(request, "Enter a name for the new map.")
             return back_to_editor
+        # Looked up among the tournaments the caller can edit, independent of
+        # eligibility (which would also reject a locked/wrong-type stage the
+        # caller *can* edit): a stage of any other tournament gets the answer
+        # a missing one gets, so the caller never learns whether it exists.
         try:
             target_stage = Stage.objects.select_related("league", "league__tournament").get(
-                pk=request.POST.get("target_stage")
+                pk=request.POST.get("target_stage"),
+                league__tournament__in=tournaments_editable_by(request.user),
             )
         except Stage.DoesNotExist, ValueError, TypeError:
             messages.error(request, "Choose a target tournament/league/stage.")
             return back_to_editor
-        # Permission check first (403), independent of eligibility (which
-        # would also reject a locked/wrong-type stage the caller *can*
-        # edit) -- callers without any edit right on the target tournament
-        # must never learn whether that stage exists or is eligible.
-        if (
-            not tournaments_editable_by(request.user)
-            .filter(pk=target_stage.league.tournament_id)
-            .exists()
-        ):
-            raise PermissionDenied(
-                "Only hosts of the target tournament, its region admins "
-                "and site admins can save maps there."
+        with transaction.atomic():
+            # Dispatch checked the archive of the source tournament only; an
+            # archived target answers 423 like any other write to it (#213).
+            lock_tournament(target_stage.league.tournament_id)
+            map_.refresh_from_db()  # a type saved meanwhile is read
+            if (
+                not _eligible_save_as_stages(request.user, stage.stage_type)
+                .filter(pk=target_stage.pk)
+                .exists()
+            ):
+                messages.error(
+                    request,
+                    "That stage can't receive a copy right now "
+                    "(wrong map type, or it already has runs).",
+                )
+                return back_to_editor
+            definition = copy.deepcopy(map_.definition)
+            with suppress(map_format.MapFormatError):  # as for a duplicate
+                definition = embed.up_to_date(map_format.read(definition), target_stage)
+            new_map = RescueMap.objects.create(
+                stage=target_stage,
+                name=_unique_map_name(target_stage, new_name),
+                width=map_.width,
+                length=map_.length,
+                height=map_.height,
+                live_victims=map_.live_victims,
+                dead_victims=map_.dead_victims,
+                definition=definition,
             )
-        lock_tournament(target_stage.league.tournament_id)  # a type saved meanwhile is read
-        map_.refresh_from_db()
-        if (
-            not _eligible_save_as_stages(request.user, stage.stage_type)
-            .filter(pk=target_stage.pk)
-            .exists()
-        ):
-            messages.error(
-                request,
-                "That stage can't receive a copy right now "
-                "(wrong map type, or it already has runs).",
-            )
-            return back_to_editor
-        definition = copy.deepcopy(map_.definition)
-        with suppress(map_format.MapFormatError):  # as for a duplicate
-            definition = embed.up_to_date(map_format.read(definition), target_stage)
-        new_map = RescueMap.objects.create(
-            stage=target_stage,
-            name=_unique_map_name(target_stage, new_name),
-            width=map_.width,
-            length=map_.length,
-            height=map_.height,
-            live_victims=map_.live_victims,
-            dead_victims=map_.dead_victims,
-            definition=definition,
-        )
         messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
         return redirect(
             "rescue:stage_map_editor",

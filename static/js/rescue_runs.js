@@ -50,9 +50,11 @@
       button.setAttribute("data-confirm-label", "Clear and set");
       button.setAttribute("data-confirm-danger", "");
     };
+    // On the form, not on `document`: a filter swap (tab_swap.js) replaces the form and runs this
+    // script again, and a listener on `document` would keep every replaced form in memory.
     bulkForm.addEventListener("change", updateBulk);
     bulkForm.addEventListener("bulk:change", updateBulk);
-    document.addEventListener("picklist:change", updateBulk);
+    bulkForm.addEventListener("picklist:change", updateBulk);
     updateBulk();
   }
 })();

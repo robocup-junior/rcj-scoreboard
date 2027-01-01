@@ -10,7 +10,7 @@
 {% block confirm_lead %}{% endblock %}
 
 {% if not confirm_refused %}
-<div class="alert alert-warning">
+<div class="alert {% block confirm_warning_class %}alert-warning{% endblock %}">
   {% block confirm_warning %}{% endblock %}
 </div>
 {% endif %}

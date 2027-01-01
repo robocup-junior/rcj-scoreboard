@@ -51,4 +51,4 @@ EXPOSE 8000
 
 # scripts/start-web.sh wraps this with migrations in the compose stack.
 # Options: gunicorn.conf.py.
-CMD ["gunicorn", "rcj_scoreboard.wsgi"]
+CMD ["gunicorn", "rcj_scoreboard.asgi"]

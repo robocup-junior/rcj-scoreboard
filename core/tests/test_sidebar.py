@@ -116,7 +116,7 @@ def test_sports_group_the_leagues_follow_the_roles_and_keep_the_users_order(
     assert list(_sport_groups(host_client, dashboard(tournament))) == ["soccer", "rescue"]
     # Moving the sports one tournament shows leaves the others in their slots.
     tournament.leagues.filter(abbrev="SO").delete()
-    LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
+    LeagueFactory(tournament=tournament, abbrev="OS", order=4, league_type="onstage")
     host.nav_sport_order = []
     host.save()
     _post_order(host_client, ["soccer", "rescue", "onstage"])

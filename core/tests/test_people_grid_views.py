@@ -20,6 +20,7 @@ from core.tests.factories import (
 from core.tests.people_views_helpers import FETCH, _committee, _grid_save, _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
+from core.tests.person_page_helpers import person_page_data
 from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
@@ -105,6 +106,35 @@ def facet_add_person_by_email_with_roles(client, host_client, tournament, vocabu
     bea = Person.objects.get(tournament=tournament, email="bea@example.org")
     assert bea.discipline_list == ["rescue"], "added to the committee's own sport"
     assert permission_assignments(tournament, bea.user).get().granted_by == chair
+
+
+def facet_add_person_asks_before_adding_a_second_person_of_a_name(host_client, tournament):
+    url = _url("person_create", tournament)
+    assert host_client.get(url).context["form"]["external_id"].value() in (None, "")
+    first = PersonFactory(tournament=tournament, first_name="Sample", last_name="Helper")
+    PersonFactory(first_name="Other", last_name="Tournament")  # elsewhere: never asked about
+
+    def names():
+        return sorted(tournament.people.values_list("first_name", "last_name"))
+
+    before = names()
+    twin = {"first_name": " sample ", "last_name": "HELPER"}
+    held = host_client.post(url, twin)
+    assert held.status_code == 400 and names() == before
+    error = str(held.context["form"].errors["confirm_same_name"])
+    assert _url("person_edit", tournament, pk=first.pk) in error and 'target="_blank"' in error
+
+    assert host_client.post(url, {**twin, "confirm_same_name": "on"}).status_code == 302
+    assert names() == sorted([*before, ("sample", "HELPER")])
+    for other in ({"first_name": "Sample", "last_name": "Else"}, twin | {"first_name": "Other"}):
+        assert host_client.post(url, other).status_code == 302  # another name saves directly
+    assert len(names()) == len(before) + 3
+
+    # Editing never asks, not even a person whose name another one has.
+    data = {**person_page_data(first), "notes": "seen"}
+    assert host_client.post(_url("person_edit", tournament, pk=first.pk), data).status_code == 302
+    first.refresh_from_db()
+    assert first.notes == "seen"
 
 
 def facet_a_committee_cannot_add_a_person_with_a_role_it_cannot_give(
@@ -622,6 +652,7 @@ def test_the_people_grid_and_roles_page(
         locals(),
         facet_grid_post_by_committee_for_committee_role_is_forbidden,
         facet_add_person_by_email_with_roles,
+        facet_add_person_asks_before_adding_a_second_person_of_a_name,
         facet_a_committee_cannot_add_a_person_with_a_role_it_cannot_give,
         facet_the_grid_sends_no_sign_in_mail_for_the_referee_role,
         facet_the_grid_lays_out_filtered_rows_against_the_roles_that_matter,
