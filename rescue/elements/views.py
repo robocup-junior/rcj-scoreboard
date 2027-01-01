@@ -10,7 +10,7 @@ import json
 from collections import Counter
 
 from django.contrib import messages
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -166,6 +166,7 @@ class TypeEditMixin:
             icon = {"kind": "svg", "value": icons.ICONS[value]}
         return json.dumps(icon) if icon else ""
 
+    @transaction.atomic  # the stale check locks the row until the save
     def type_post(self, request):
         row = self.type_row()
         if request.POST.get("action") == "delete":
@@ -184,7 +185,7 @@ class TypeEditMixin:
             else:
                 messages.success(request, f"Saved {form.row.name}.")
                 return redirect(self.back_url())
-        return self.render_to_response(self.get_context_data(form=form), status=400)
+        return self.render_to_response(self.get_context_data(form=form), status=form.invalid_status)
 
 
 # --- the site library ---------------------------------------------------------------------------
@@ -382,7 +383,8 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                 return back
             text = copies.apply(stage, actor=request.user, found=found)
             messages.success(
-                request, f"Updated this stage from the site library: {text} Maps were not changed."
+                request,
+                f"Updated this stage from the site library: {text} Maps with judged runs keep their types.",
             )
             return back
         if action not in ("update", "copy", "delete"):
@@ -394,7 +396,8 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                 raise Http404
             copies.update_from_library(row)
             messages.success(
-                request, f"{row.name} now has the library's type. Maps were not changed."
+                request,
+                f"{row.name} now has the library's type. Maps with judged runs keep their types.",
             )
         elif action == "copy":
             messages.success(request, f"Copied as {copies.duplicate(row).name}.")

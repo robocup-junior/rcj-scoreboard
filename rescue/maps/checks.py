@@ -19,6 +19,7 @@ from django.utils.translation import ngettext
 
 from rescue.elements.schema import effect, role_tiles
 from rescue.maps import elements
+from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
 from rescue.maps.path_checks import line_path_problems, tile_label
@@ -257,6 +258,70 @@ def _entry(doc: dict, types: dict) -> list[MapProblem]:
     return found
 
 
+def _value_words(value) -> str:
+    if isinstance(value, bool):
+        return _("yes") if value else _("no")
+    if isinstance(value, list):
+        return ", ".join(map(str, value))
+    return str(value) if value != "" else _("empty")
+
+
+def _type_updates(doc: dict, types: dict) -> list[MapProblem]:
+    """What a changed element type left for the organizer (:func:`rescue.elements.embed.
+    update_embedded`): elements that share a place because their tile had none free (Must fix), and
+    values that were reset (a Note, until the organizer changes or keeps the value)."""
+    found, held = [], {}
+    for e in map_model.ordered(doc["elements"]):
+        t = types[e["type"]]
+        key = map_model.tile_key(e["tile"])
+        where = _on_tile(t, e["tile"])
+        spot = e.get("wall") or e.get("corner")
+        # one element per edge or corner of a tile, one of each type elsewhere on it
+        first = held.setdefault((key, spot or e["type"]), e)
+        if first is not e:
+            if not spot:
+                message = _(
+                    "%(type)s on %(tile)s shares the tile with %(other)s: move or remove one."
+                )
+            elif spot in map_format.CORNERS:
+                message = _(
+                    "%(type)s on %(tile)s shares a corner with %(other)s: move or remove one."
+                )
+            else:
+                message = _(
+                    "%(type)s on %(tile)s shares an edge with %(other)s: move or remove one."
+                )
+            found.append(
+                MapProblem(
+                    MUST,
+                    "stacked",
+                    message % {**where, "other": types[first["type"]]["name"]},
+                    tile=key,
+                    element=e["id"],
+                    tiles=(key,),
+                )
+            )
+        if reset := e.get("reset"):
+            labels = {f["key"]: f["label"] for f in t["fields"]}
+            values = "; ".join(
+                _("%(field)s is now %(value)s")
+                % {"field": labels.get(k, k), "value": _value_words(v)}
+                for k, v in reset.items()
+            )
+            found.append(
+                MapProblem(
+                    NOTE,
+                    "value-reset",
+                    _("%(type)s on %(tile)s: the element type changed, so %(values)s.")
+                    % {**where, "values": values},
+                    tile=key,
+                    element=e["id"],
+                    tiles=(key,),
+                )
+            )
+    return found
+
+
 def _unreachable(doc: dict) -> list[MapProblem]:
     reachable = analyse(doc).reachable
     lost = [
@@ -310,6 +375,7 @@ def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapPr
                 )
             )
     found += _victims(doc, types) + _cognitive(doc, types) + _entry(doc, types)
+    found += _type_updates(doc, types)
     if layout is not None and graph is not None:
         found += _removed_inputs(doc, graph)
         found += _rules_todo(layout, graph)
@@ -372,7 +438,7 @@ def _line_with_layout(doc: dict, layout: dict, graph: dict) -> list[MapProblem]:
 def check_line(doc: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
     """The problems of a Line map document, Must fix first: no start tile, the route (the path
     checks), the victims of the last stretch and what the rules and the tile set do not have."""
-    found = _geometry(doc) + line_path_problems(doc)
+    found = _geometry(doc) + line_path_problems(doc) + _type_updates(doc, map_model.types(doc))
     if layout is not None and graph is not None:
         found += _line_victims(doc, layout) + _line_with_layout(doc, layout, graph)
     return _sorted(found)

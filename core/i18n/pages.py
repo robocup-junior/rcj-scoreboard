@@ -225,7 +225,7 @@ PYTHON = (
     "rescue/calendar_feed.py::RescueFeed.ical",
     "rescue/elements/schema.py::EFFECTS,EFFECT_HINTS,ROLES,ROLE_TITLES,_ONLY",
     "rescue/maps/checks.py::_forbidden,_victims,_cognitive,_entry,_unreachable,"
-    "check_maze,_geometry,check_line",
+    "check_maze,_geometry,check_line,_type_updates,_value_words",
     "rescue/maps/format.py::OLDER,read,load_text",
     "rescue/maps/path_checks.py",
     "rescue/public/views.py",

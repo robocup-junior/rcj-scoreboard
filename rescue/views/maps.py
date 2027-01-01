@@ -24,6 +24,7 @@ from core.numbering import natural_name_key
 from core.roles import Cap
 from core.scopes import tournaments_editable_by
 from rescue.constants import RESCUE_APP_LABEL
+from rescue.elements import embed
 from rescue.forms import (
     RescueMapCreateForm,
     RescueMapEditorForm,
@@ -238,6 +239,8 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     def _duplicate(self, request, stage, source):
         """A new map from ``source`` (the form's unsaved edits, or the saved map when it is locked)."""
+        with suppress(map_format.MapFormatError):  # a stored definition that is no map stays
+            source.definition = embed.up_to_date(map_format.read(source.definition), stage)
         source.pk = None
         source.stage = stage
         source.name = _unique_map_name(stage, f"{source.name} copy")
@@ -410,6 +413,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
             map_.live_victims, map_.dead_victims = (
                 document["victims"][k] for k in ("live", "dead")
             )
+        document = embed.up_to_date(document, stage)
         map_.definition = {**document, "finished": False}  # ready comes from the check (D95)
         try:
             with import_context("rescue_map_json"), transaction.atomic():
@@ -465,6 +469,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
             # Dispatch checked the archive of the source tournament only; an
             # archived target answers 423 like any other write to it (#213).
             lock_tournament(target_stage.league.tournament_id)
+            map_.refresh_from_db()  # a type saved meanwhile is read
             if (
                 not _eligible_save_as_stages(request.user, stage.stage_type)
                 .filter(pk=target_stage.pk)
@@ -476,6 +481,9 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
                     "(wrong map type, or it already has runs).",
                 )
                 return back_to_editor
+            definition = copy.deepcopy(map_.definition)
+            with suppress(map_format.MapFormatError):  # as for a duplicate
+                definition = embed.up_to_date(map_format.read(definition), target_stage)
             new_map = RescueMap.objects.create(
                 stage=target_stage,
                 name=_unique_map_name(target_stage, new_name),
@@ -484,7 +492,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
                 height=map_.height,
                 live_victims=map_.live_victims,
                 dead_victims=map_.dead_victims,
-                definition=copy.deepcopy(map_.definition),
+                definition=definition,
             )
         messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
         return redirect(

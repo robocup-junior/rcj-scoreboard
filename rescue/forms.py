@@ -3,6 +3,7 @@
 import copy
 import datetime
 import json
+from contextlib import suppress
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -20,6 +21,7 @@ from rescue.constants import (
     RESCUE_LEAGUE_TYPE_STANDARD,
     RESCUE_STAGE_TYPE_CHOICES,
 )
+from rescue.elements import embed
 from rescue.elements.schema import role_tiles
 from rescue.judge.models import RunSignature
 from rescue.maps import format as map_format
@@ -188,6 +190,14 @@ class _MapEditorForm(ModelForm):
 
     token_extra_fields = ("definition", "course_check", "is_finished")
 
+    def token_values(self, obj):
+        values = super().token_values(obj)
+        with suppress(MapFormatError):  # a stored definition that is no map is compared whole
+            values["definition"] = embed.without_untouched_types(
+                map_format.read(values["definition"])
+            )
+        return values
+
     def _document(self, cleaned) -> dict:
         """What the builder posted as a map document; a post with none keeps the stored map."""
         return cleaned["definition_json"] or map_model.load(self.instance)
@@ -253,6 +263,9 @@ class _MapEditorForm(ModelForm):
                     "league_type": cleaned["league_type"],
                     **extra,
                 }
+            )
+            document = embed.up_to_date(
+                document, self.instance.stage, stored=map_model.load(self.instance)
             )
         except MapFormatError as exc:
             self.add_error("definition_json", str(exc))
