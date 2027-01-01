@@ -20,6 +20,7 @@ from core.views import (
     onsite,
     organizer_request,
     past_tournaments,
+    referee,
     sport,
     tournament,
     volunteer_list,
@@ -32,6 +33,8 @@ urlpatterns = [
     # Bearer-token iCal feed (#411): the 43-character token is the whole credential.
     path("ical/<str:token>.ics", ical_views.feed, name="ical_feed"),
     path("", tournament.HomeView.as_view(), name="home"),
+    # Where the referee app starts: the signed-in referee's My schedule.
+    path("app/", referee.AppStartView.as_view(), name="app_start"),
     path("whats-new/", changelog.WhatsNewView.as_view(), name="whats_new"),
     # The Ctrl K overlay: recent places, and the tournaments outside one.
     path("jump/", jump.JumpStateView.as_view(), name="jump"),

@@ -245,8 +245,7 @@ EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 # Seconds before a blocking SMTP connect/send gives up.
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 # Wall-clock budget for one bulk mail request; teams not reached in time are
-# reported for a resend. Keep MAIL_BATCH_SECONDS + EMAIL_TIMEOUT below the
-# gunicorn worker timeout (120 s in gunicorn.conf.py).
+# reported for a resend. The request holds one of the few web threads until then.
 MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 # The mailboxes `manage.py fetch_enquiry_mail` reads for enquiries (#690), as JSON keyed by
 # address: {"help@example.org": {"tournament_ids": [42], "host": "imap.example.org",
@@ -291,6 +290,8 @@ REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
 )
 REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjrefmate")
+# The server the app uses when its link names none. Links made on any other address name it.
+REFEREE_APP_DEFAULT_SERVER = "https://scoreboard.junior.robocup.org"
 
 # Where volunteers apply for a tournament whose people come from the slot manager. Empty: the
 # pages say so without a link (no slot manager API is called yet).

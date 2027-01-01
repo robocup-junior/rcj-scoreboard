@@ -253,6 +253,7 @@ SCRIPTS = (
     "static/js/card_notice.js",
     "static/js/deadline_local.js",
     "static/js/form_checks.js",
+    "static/js/live_scores.js",
     "static/js/jump_overlay.js",
     "static/js/local_time.js",
     "static/js/nav.js",

@@ -15,7 +15,9 @@
       <div class="panel-title">Pairings · {{ preview.proposal.match_count }} match{{ preview.proposal.match_count|pluralize:"es" }}</div>
     </div>
     <p class="form-actions-help" style="padding:0 18px">
-      Swap teams between pairings, bench a team or bring one in from {{ league.abbrev }}, then
+      Swap teams between pairings (click or drag one team onto
+      another<span data-turn-help>, or use ⇄ to turn a pair around</span>), bench a team or
+      bring one in from {{ league.abbrev }}, then
       <strong>Update preview</strong>. Nothing is saved until you generate.
     </p>
     <div class="table-wrap">
@@ -64,7 +66,7 @@
       <button type="submit" class="btn" formmethod="get" formaction="{{ page_url }}"
               form="action-confirm-form" id="update-preview">Update preview</button>
       <a class="btn btn-outline-secondary" href="{{ page_url }}">Reset pairings</a>
-      <span id="fixture-preview-status" class="form-actions-help" role="status" aria-live="polite"></span>
+      <span id="fixture-preview-status" class="form-actions-help seat-status" role="status" aria-live="polite"></span>
     </div>
     {% if preview.proposal.fills_count %}
       <p class="muted">

@@ -133,6 +133,7 @@
   {% endif %}
 
   {% card title="About them" id="about" %}
+    {% if form.confirm_same_name.errors or form.confirm_same_name.value %}{% include "tournament/_form_field.html" with field=form.confirm_same_name %}{% endif %}
     <div class="person-grid">
       {% include "tournament/_form_field.html" with field=form.first_name %}
       {% include "tournament/_form_field.html" with field=form.last_name %}
