@@ -3,8 +3,13 @@ the rule set's controls), what it refuses, and the library templates. What a scr
 in test_judge_screen.py; stages that share a rule set in test_judge_shared_rules.py; what a rule does
 to a score in the evaluator's tests."""
 
+import json
+from unittest import mock
+
 import pytest
 
+from core import archive
+from core.concurrency import token_for
 from core.tests.factories import TournamentFactory
 from rescue.elements.schema import validate_type
 from rescue.judge import designer_save, designer_state, screen
@@ -473,6 +478,52 @@ def test_what_the_page_offers_rule_targets_placement_notes_and_the_preview_map(c
     assert asked["bundle"]["map"]["id"] == second.pk
     odd = post_json(client, stage, {**body, "map": "not a number"}).json()
     assert odd["bundle"]["map"]["id"] == first.pk
+
+
+def test_only_a_write_takes_the_tournament_lock(client):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    with mock.patch("core.mixins.lock_tournament", wraps=archive.lock_tournament) as lock:
+        assert post_json(client, stage, {**body, "action": "preview"}).status_code == 200
+        assert not lock.called
+        assert post_json(client, stage, body).status_code == 200
+    assert lock.called
+
+
+def test_a_post_nested_too_deep_or_with_a_very_long_number_is_not_a_server_error(client):
+    stage = _run_stage()
+    body = {**save_body(opened(client, stage)), "action": "preview"}
+    assert post_json(client, stage, {**body, "map": "9" * 5000}).status_code == 200
+    deep = json.loads("[" * 500 + "]" * 500)
+    assert post_json(client, stage, {**body, "map": deep}).status_code == 400
+
+
+def test_a_tournaments_own_template_is_renamed_and_deleted_and_screens_keep_their_layout(client):
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    for name in ("Ours", "Other"):
+        assert save_as_template(client, stage, name).status_code == 200
+    ours = RescueJudgeScreenTemplate.objects.get(name="Ours")
+    assert use_template(client, stage, ours).status_code == 200
+    kept = screen.for_stage(stage).layout
+    url = stage_url(DESIGNER, stage)
+
+    def post(action, **data):
+        row = RescueJudgeScreenTemplate.objects.get(pk=ours.pk)
+        data = {"action": action, "template": ours.pk, "token": token_for(row), **data}
+        return client.post(url, data)
+
+    taken = post("rename_template", name="other")
+    assert taken.status_code == 400 and "already" in taken.content.decode()
+    stale = post("delete_template", token="2000-01-01T00:00:00+00:00")
+    assert stale.status_code == 409
+    assert post("rename_template", name="Hall B").status_code == 302
+    ours.refresh_from_db()
+    assert ours.name == "Hall B"
+    assert post("delete_template").status_code == 302
+    assert not RescueJudgeScreenTemplate.objects.filter(pk=ours.pk).exists()
+    row = screen.for_stage(stage)
+    assert row.template is None and row.layout == kept
 
 
 def test_an_archived_tournament_opens_the_designer_read_only_and_refuses_a_save(client):

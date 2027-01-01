@@ -1,9 +1,11 @@
 """The No show run status: the judge's button, the ranking, staff's undo and bulk action, the
 Runs list filter."""
 
+import importlib
 import json
 
 import pytest
+from django.apps import apps
 from django.contrib.messages import get_messages
 
 from core.models import TournamentMembership
@@ -153,3 +155,21 @@ def test_a_no_shows_run_time_is_not_a_result_so_it_can_be_moved_back_without_wip
     assert not has_result(run)
     assert plan_status(run, RescueRun.Status.PENDING) == (None, False)
     assert plan_status(run, RescueRun.Status.SCORED)[0] == "no result to mark as scored"
+
+
+@pytest.mark.sweep
+def test_0009_gives_stored_no_shows_the_run_time_limit_and_back(world):
+    migration = importlib.import_module("rescue.migrations.0009_judge_screens")
+    stage = world[1][RESCUE_STAGE_TYPE_LINE]
+    limit = time_limit(stage.pk)
+    old = _run(stage, status=NO_SHOW, score=0, time_seconds=0)
+    played = _run(stage, status=RescueRun.Status.SCORED, score=0, time_seconds=0)
+
+    def times():
+        return [RescueRun.objects.get(pk=r.pk).time_seconds for r in (old, played)]
+
+    migration.fill_no_show_times(apps, None)
+    migration.fill_no_show_times(apps, None)
+    assert times() == [limit, 0]
+    migration.clear_no_show_times(apps, None)
+    assert times() == [0, 0]

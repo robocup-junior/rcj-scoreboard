@@ -29,7 +29,7 @@
 {% endif %}
 {% if stale_runs %}
 <div class="alert alert-warning d-flex flex-wrap gap-2 align-items-center" role="status">
-  <span><strong>{{ stale_runs }} run{{ stale_runs|pluralize }} {{ stale_runs|pluralize:"was,were" }} scored before the last rule change.</strong> Re-score {{ stale_runs|pluralize:"it,them" }} to use the current rules.{% if kept_runs > 0 %} {{ kept_runs }} more {{ kept_runs|pluralize:"is,are" }} kept as {{ kept_runs|pluralize:"it is,they are" }} (signed or no show, or corrected by hand).{% endif %}</span>
+  <span><strong>{{ stale_runs }} run{{ stale_runs|pluralize }} {{ stale_runs|pluralize:"was,were" }} scored before the last rule change.</strong> Re-score {{ stale_runs|pluralize:"it,them" }} to use the current rules.{% if kept_runs > 0 %} {{ kept_runs }} more {{ kept_runs|pluralize:"is,are" }} kept as {{ kept_runs|pluralize:"it is,they are" }} (signed, no show, corrected by hand or judged on an earlier judge page).{% endif %}</span>
   <div class="btn-group ms-auto">
     <a class="btn btn-sm btn-primary" href="{% url 'rescue:stage_rescore' slug=tournament.slug abbrev=stage.league.abbrev pk=stage.pk %}">Re-score {{ stale_runs }} run{{ stale_runs|pluralize }}</a>
     <button type="button" class="btn btn-sm btn-primary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false"><span class="visually-hidden">More re-score options</span></button>
@@ -39,5 +39,5 @@
   </div>
 </div>
 {% elif kept_runs > 0 %}
-<p class="muted">{{ kept_runs }} scored run{{ kept_runs|pluralize }} still {{ kept_runs|pluralize:"uses,use" }} older rules and {{ kept_runs|pluralize:"is,are" }} kept as {{ kept_runs|pluralize:"it is,they are" }} (signed or no show, or corrected by hand).</p>
+<p class="muted">{{ kept_runs }} scored run{{ kept_runs|pluralize }} still {{ kept_runs|pluralize:"uses,use" }} older rules and {{ kept_runs|pluralize:"is,are" }} kept as {{ kept_runs|pluralize:"it is,they are" }} (signed, no show, corrected by hand or judged on an earlier judge page).</p>
 {% endif %}

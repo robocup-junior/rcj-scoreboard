@@ -22,6 +22,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.concurrency import ModelForm, Stale, check_token, token_for
+from core.ids import parse_pk
 from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView, library_copy_name
 from core.web.saved_filters import (
@@ -39,7 +40,7 @@ from rescue.judge import (
     flow_graph,
     screen,
 )
-from rescue.judge.designer_save import NAME_MAX, Refused
+from rescue.judge.designer_save import NAME_MAX, Refused, delete_row
 from rescue.judge.designer_views import json_body
 from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.judge.screen import without_links
@@ -219,23 +220,9 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
         return redirect("rescue_judge_templates:library_edit", pk=row.pk)
 
 
-@transaction.atomic
-def delete_row(row: RescueJudgeScreenTemplate) -> int:
-    """Delete a library template. The stages that copied it keep their screens and lose only the
-    link (no more "Update available"), saved one by one so the change is logged. Returns how many
-    stages were unlinked."""
-    screens = list(row.screens.all())
-    for stage_screen in screens:
-        stage_screen.template = None
-        stage_screen.save(update_fields=["template", "updated_at"])
-    row.delete()
-    return len(screens)
-
-
 def _posted_pk(request) -> int:
     """The posted ``template`` id; 0 (no such row, so a 404) for anything that is not a number."""
-    value = request.POST.get("template", "")
-    return int(value) if value.isascii() and value.isdigit() else 0
+    return parse_pk(request.POST.get("template")) or 0
 
 
 class LibraryEditView(SiteAdminRequiredMixin, TemplateView):

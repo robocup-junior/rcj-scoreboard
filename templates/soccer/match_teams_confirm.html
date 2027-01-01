@@ -25,6 +25,13 @@
   <input type="hidden" name="away_team" value="{{ away.pk|default:'' }}">
   <input type="hidden" name="version" value="{{ version }}">
   <input type="hidden" name="confirm" value="1">
+  {% if asks_live %}
+    <div class="form-check my-3">
+      <input class="form-check-input" type="checkbox" name="show_live" value="1" id="show-live" checked>
+      <label class="form-check-label" for="show-live">Also show {{ home.name|default:match.home_label }} vs {{ away.name|default:match.away_label }} in the live score, once the change is published</label>
+      <div class="form-text">The match is being reported live now. The goals so far stay: a new team takes over those of the team it replaces.</div>
+    </div>
+  {% endif %}
 {% endblock %}
 
 {% block confirm_submit %}

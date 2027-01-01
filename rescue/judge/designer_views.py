@@ -12,8 +12,11 @@ from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
+from core.concurrency import token_for
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin, TournamentLockedPostMixin
 from core.roles import Cap
 from core.web.widgets import PickGroup
@@ -55,14 +58,24 @@ def template_choices(stage) -> list:
 class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView):
     """The designer page. A posted ``update`` (the template this screen came from, changed since)
     replaces the presentation; choosing another template is a draft the designer makes (the data
-    view's ``template``) and Save writes."""
+    view's ``template``) and Save writes. ``rename_template`` and ``delete_template`` change the
+    tournament's own templates."""
 
     template_name = "rescue/judge/designer.html"
+    locked_post_actions = ("update", "rename_template", "delete_template")
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         stage = self._stage()
         ctx.update(tournament=self.tournament, league=stage.league, stage=stage)
+        # a refused rename or delete keeps what was typed, and the token it was typed over
+        refused_pk = ctx.get("refused_pk")
+        ctx["own_templates"] = [
+            (t, ctx["typed_name"], ctx["typed_token"])
+            if t.pk == refused_pk
+            else (t, t.name, token_for(t))
+            for t in designer_save.own_templates(stage)
+        ]
         try:
             rule_set = rule_set_for(stage)
         except NoRuleSet:
@@ -108,11 +121,13 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
+        action = request.POST.get("action")
+        if action in ("rename_template", "delete_template"):
+            return self.change_template(request, stage, action)
         try:
             row = screen.for_stage(stage)
         except NoRuleSet:
             raise Http404 from None
-        action = request.POST.get("action")
         if action != "update" or row.template is None:
             return HttpResponseBadRequest()
         template = row.template
@@ -130,11 +145,38 @@ class StageJudgeScreenView(TournamentLockedPostMixin, _StageMixin, TemplateView)
             )
         return redirect(request.path)
 
+    def change_template(self, request, stage, action):
+        posted = request.POST
+        pk, token = posted.get("template"), posted.get("token")
+        try:
+            if action == "delete_template":
+                done = f"Deleted {designer_save.delete_template(stage, pk, token)}."
+            else:
+                name = designer_save.rename_template(stage, pk, token, posted.get("name"))
+                done = f"Renamed the template to {name}."
+        except designer_save.Refused as refused:
+            context = self.get_context_data(
+                template_errors=[refused.message],
+                template_stale=refused.status == 409,
+                refused_pk=parse_pk(pk),
+                typed_name=posted.get("name", ""),
+                typed_token=token,
+            )
+            return self.render_to_response(context, status=refused.status)
+        messages.success(request, done)
+        return redirect(request.path)
 
-def _pk(value) -> int | None:
-    """The posted map id as a number, None for anything else (the stage's first map then)."""
-    text = str(value)
-    return int(text) if text.isascii() and text.isdigit() else None
+
+#: How deep a posted body may nest; a screen needs under ten. Deeper values cannot be formatted.
+MAX_DEPTH = 32
+
+
+def _shallow(value, left: int = MAX_DEPTH) -> bool:
+    if isinstance(value, dict):
+        value = value.values()
+    elif not isinstance(value, list):
+        return True
+    return left > 0 and all(_shallow(v, left - 1) for v in value)
 
 
 def json_body(request) -> dict | None:
@@ -143,7 +185,7 @@ def json_body(request) -> dict | None:
         payload = json.loads(request.body)
     except ValueError, RecursionError:
         return None
-    return payload if isinstance(payload, dict) else None
+    return payload if isinstance(payload, dict) and _shallow(payload) else None
 
 
 class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
@@ -152,6 +194,14 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
     ``save_template`` (``{"name", "layout", "controls"}``) stores the screen as a template of the tournament."""
 
     http_method_names = ["post", "options"]
+    locked_post_actions = ("save", "save_template")  # the rest only reads
+
+    @cached_property
+    def payload(self) -> dict | None:
+        return json_body(self.request)
+
+    def posted_action(self, request):
+        return (self.payload or {}).get("action")
 
     def locked_post(self, request, *args, **kwargs):
         stage = self._stage()
@@ -159,7 +209,7 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
             request.content_type == "application/x-www-form-urlencoded"
         ):  # the Flow tab's graph editor
             return flow_editor.handle(request.POST, lambda posted: self.state_of(stage, posted))
-        payload = json_body(request)
+        payload = self.payload
         if payload is None:
             return JsonResponse({"error": "That request could not be read."}, status=400)
         try:
@@ -205,7 +255,7 @@ class StageJudgeScreenDataView(TournamentLockedPostMixin, _StageMixin, View):
                 "score_rules": draft.score_rules,
                 "blocked": draft.blocked,
             },
-            map_pk=_pk(payload.get("map")),
+            map_pk=parse_pk(payload.get("map")),
         )
 
     def state_of(self, stage, payload: dict) -> dict:

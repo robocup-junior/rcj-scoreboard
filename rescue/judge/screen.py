@@ -229,6 +229,7 @@ def read(data, controls: dict | None = None, league: str | None = None) -> dict:
     for key in ("blocks", "groups", "elements"):
         if isinstance(data.get(key), list) and len(data[key]) > MAX_ITEMS:
             raise ScreenFormatError(f"The judge screen has too many {key} (at most {MAX_ITEMS}).")
+    _check_arrangement_lengths(data.get("layouts"))  # before the repairs, which are not linear
     if version < 3:
         from rescue.judge import upgrade
 
@@ -265,6 +266,16 @@ def read(data, controls: dict | None = None, league: str | None = None) -> dict:
     ):
         raise ScreenFormatError(found)
     return doc
+
+
+def _check_arrangement_lengths(layouts) -> None:
+    most = 2 * MAX_ITEMS  # every block and group once, and the fixed tiles
+    for devices in layouts.values() if isinstance(layouts, dict) else ():
+        for tiles_ in devices.values() if isinstance(devices, dict) else ():
+            if isinstance(tiles_, list) and len(tiles_) > most:
+                raise ScreenFormatError(
+                    f"An arrangement of the judge screen has too many tiles (at most {most})."
+                )
 
 
 def _check_clock(clock) -> None:
@@ -326,6 +337,18 @@ class Targets:
     def rounds(self) -> list[str]:
         """The list inputs whose rows are the stretches of a Line run, in graph order."""
         return [i for i in self.nodes if self.inputs.get(i, {}).get("rows") in ROUND_ROWS]
+
+    def per_stretch(self, blocks: list[dict]) -> set[str]:
+        """The ids of the (linked) blocks that keep an entry per stretch: they make their group
+        follow the stretch on show (:func:`flows.repeat_of`; the page's ``Model.perRound``)."""
+        rounds = set(self.rounds())
+        out = set()
+        for b in blocks:
+            link = b["link"] or {}
+            control = self.controls.get(link.get("control")) or {}
+            if ("field" in link and link.get("input") in rounds) or control.get("per") == "round":
+                out.add(b["id"])
+        return out
 
     def on_map(self, ident: str) -> bool:
         """Whether the judge enters input ``ident`` by tapping the map (what the placed elements and

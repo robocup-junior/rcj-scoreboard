@@ -66,7 +66,7 @@ from core.views import (
     volunteer_peers,
     volunteer_sections,
 )
-from soccer.views import autoplace, fixtures, swiss
+from soccer.views import autoplace, fixtures, live_feed, swiss
 
 app_name = "tournament"
 
@@ -584,6 +584,7 @@ urlpatterns = [
         name="calendar_reminders",
     ),
     path("audience/preview/", audience.AudiencePreviewView.as_view(), name="audience_preview"),
+    path("live-feed/", live_feed.LiveFeedView.as_view(), name="live_feed"),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
     path(
