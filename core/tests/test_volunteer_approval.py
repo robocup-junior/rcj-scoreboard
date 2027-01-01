@@ -25,7 +25,7 @@ from core.people.approval import (
     decide,
     plan,
 )
-from core.people.approval_models import ApprovalGroup, ApprovalMode
+from core.people.approval_models import ApprovalGroup
 from core.people.approvers import (
     awaiting_approval,
     committee_decides,
@@ -46,7 +46,7 @@ from core.tests.factories import LeagueFactory, UserFactory, loc_member, make_ap
 from core.tests.person_page_helpers import opened_page, person_url
 from core.tests.retract_helpers import make_volunteer
 from core.views import application_settings
-from tests.helpers import decide_data, give_permission
+from tests.helpers import decide_data, give_permission, make_international
 
 pytestmark = pytest.mark.django_db
 S = Person.Status
@@ -56,8 +56,7 @@ Purpose = MailTemplate.Purpose
 @pytest.fixture
 def event(tournament):
     """An international event with a Rescue and a Soccer league."""
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save()
+    make_international(tournament)
     tournament.rescue = LeagueFactory(tournament=tournament, league_type="rescue", name="Line")
     tournament.soccer = LeagueFactory(tournament=tournament, league_type="soccer", name="Vision")
     return tournament
@@ -161,7 +160,7 @@ def test_an_accepted_volunteer_without_a_group_stays_with_the_committees_of_thei
 
 def test_a_standard_event_has_no_loc_and_an_organizer_checks_everyone_first(event, host):
     loc, rescue = loc_member(event), chair(event)
-    event.approval_mode, event.committees_accept = ApprovalMode.REGULAR, True
+    event.acceptance_email_step = event.loc_decides = False
     event.save()
     person = applicant(event, event.rescue, region="australia")
     assert (seat(loc, event, person), seat(rescue, event, person)) == ("", "")
@@ -172,7 +171,7 @@ def test_a_standard_event_has_no_loc_and_an_organizer_checks_everyone_first(even
 
 
 def test_without_the_committees_step_the_organizers_accept(event, host, client):
-    event.approval_mode = ApprovalMode.REGULAR
+    event.committees_accept = event.acceptance_email_step = False
     event.save()
     one, general = applicant(event, event.rescue), applicant(event, GENERAL)
     client.force_login(host)

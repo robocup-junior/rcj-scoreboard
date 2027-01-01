@@ -105,7 +105,7 @@ def decide_application(request, tournament_pk, target, action, *, note="", messa
         if person is None:
             raise Refused(f"The application from {target.full_name} was already decided.")
         person.tournament = tournament
-        if posted.get("seen") != seen_state(person, tournament.approval_mode):
+        if posted.get("seen") != seen_state(person, tournament):
             raise Refused(changed_message(person))
         # Who the caller is to the application now: the check before the lock read their groups
         # and roles as they were then.

@@ -75,6 +75,7 @@ def own_leagues(apps, note):
 def one_flow(apps, schema_editor):
     """The two-side approval becomes the one of the execs, the league committees and the LOC:
 
+    - an international event gets the three approval steps, a standard one none of them;
     - an application held for the other side waits again;
     - junior execs of an international event become organizers (Volunteer Exec) if they could
       decide until now: an active account of an accepted volunteer, or an organizer already, in a
@@ -96,6 +97,10 @@ def one_flow(apps, schema_editor):
     def note(tournament_id, label, before, after):
         changes.setdefault(tournament_id, {})[label] = [str(before), str(after)]
 
+    steps = ("committees_accept", "loc_decides", "acceptance_email_step")
+    for place in model("Tournament").objects.filter(approval_mode="international"):
+        model("Tournament").objects.filter(pk=place.pk).update(**dict.fromkeys(steps, True))
+        note(place.pk, "approval steps", "none", "all three on")
     held = Person.objects.filter(status="held")
     for tournament_id in set(held.values_list("tournament_id", flat=True)):
         count = held.filter(tournament_id=tournament_id).count()
@@ -222,6 +227,16 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name='tournament',
+            name='loc_decides',
+            field=models.BooleanField(db_default=False, default=False, help_text='On: the local organizing committee checks the applications from its region in place of the organizers. Off: the organizers check those too.', verbose_name='The LOC decides the volunteers of its own region'),
+        ),
+        migrations.AddField(
+            model_name='tournament',
+            name='acceptance_email_step',
+            field=models.BooleanField(db_default=False, default=False, help_text='On: an accepted volunteer hears nothing until an organizer or the LOC sends the acceptance emails, for one or many at once. Off: accepting sends the email at once.', verbose_name='The acceptance email is a step of its own'),
+        ),
+        migrations.AddField(
+            model_name='tournament',
             name='volunteer_chat_url',
             field=models.URLField(blank=True, db_default='', default='', help_text='Linked in the messages Accepted and Not accepted. Empty: not mentioned.', verbose_name='Discord invitation'),
         ),
@@ -342,7 +357,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='tournament',
             name='approval_mode',
-            field=models.CharField(choices=[('regular', 'Standard tournament'), ('international', 'International tournament')], db_default='regular', default='regular', help_text='International tournament: the execs, the LOC, Cvent registration and visa letters.', max_length=13, verbose_name='Approval mode'),
+            field=models.CharField(choices=[('regular', 'Standard tournament'), ('international', 'International tournament')], db_default='regular', default='regular', help_text='International tournament: the execs, the LOC, Cvent registration and visa letters. The approval steps are switched on their own.', max_length=13, verbose_name='Approval mode'),
         ),
         # Labels: "email", not "e-mail".
         migrations.AlterField(

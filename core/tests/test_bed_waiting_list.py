@@ -19,11 +19,11 @@ from core.people.accommodation import (
 )
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
 from core.people.accommodation_waiting_list import waitlist
-from core.people.approval_models import ApprovalMode
 from core.people.checklist import checklist
 from core.people.models import Person
 from core.tests.factories import PersonFactory, UserFactory, loc_member
 from core.tests.retract_helpers import signed_in
+from tests.helpers import make_international
 
 pytestmark = pytest.mark.django_db
 
@@ -43,8 +43,7 @@ def tour(public_tournament):
 
 @pytest.fixture
 def international(tour):
-    tour.approval_mode = ApprovalMode.INTERNATIONAL
-    tour.save(update_fields=["approval_mode"])
+    make_international(tour)
     return tour
 
 

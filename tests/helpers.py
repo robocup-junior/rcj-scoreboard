@@ -366,7 +366,7 @@ def decide_data(person, decision, **data) -> dict:
     """What a decide button on ``person``'s application posts from a page loaded now:
     ``decision``, the ``seen`` state (``core.people.approval.seen_state``) and ``data``."""
     fresh = Person.objects.select_related("tournament").get(pk=person.pk)
-    return {"decision": decision, "seen": seen_state(fresh, fresh.tournament.approval_mode), **data}
+    return {"decision": decision, "seen": seen_state(fresh, fresh.tournament), **data}
 
 
 class _Forms(HTMLParser):
@@ -413,6 +413,17 @@ def form_data(page, action) -> dict:
         if form["action"] == action:
             return dict(form["fields"])
     raise AssertionError(f"No form posts to {action}")
+
+
+def make_international(tournament):
+    """An international event with the three approval steps, as the migration and the preset
+    "International" leave one."""
+    from core.people.approval_models import STEP_PRESETS, ApprovalMode
+
+    tournament.approval_mode = ApprovalMode.INTERNATIONAL
+    for step, on in STEP_PRESETS["international"].items():
+        setattr(tournament, step, on)
+    tournament.save()
 
 
 def shown_rules(page) -> dict:

@@ -17,7 +17,6 @@ from core.enquiries.overdue import REASON, release_overdue_assignments
 from core.management.commands.generate_regular_notifications import run_timed_work
 from core.models import RoleRequirement
 from core.people import response_times
-from core.people.approval_models import ApprovalMode
 from core.people.models import Person
 from core.people.service import assign_role
 from core.people.updates import keep_application, referee_rows, settle_application, shown_state
@@ -36,7 +35,7 @@ from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
 from soccer.tests.factories import RefereeFactory
 from tests.facets import run_facets
-from tests.helpers import decide_data, make_caller
+from tests.helpers import decide_data, make_caller, make_international
 
 pytestmark = pytest.mark.django_db
 
@@ -139,8 +138,7 @@ def facet_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change(tour
 
 
 def facet_each_application_is_an_item_for_those_who_decide_it(tournament, host):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    make_international(tournament)
     soccer = make_caller("soccer.committee", tournament)
     rescue = make_caller("rescue.committee", tournament)
     member = loc_member(tournament)

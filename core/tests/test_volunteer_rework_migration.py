@@ -15,6 +15,7 @@ from core.people.accommodation_models import AccommodationRequest
 from core.people.approval_models import ApprovalGroup
 from core.people.models import Person
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
+from core.views.applications import tab_people
 
 BEFORE = [("core", "0031_screen_last_seen_at")]
 
@@ -71,7 +72,19 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
         OldPerson.objects.create(tournament=place, first_name="J", user_id=user, status=status)
     loc = Group.objects.create(tournament=abroad, name="LOC", side="local")
     Group.objects.create(tournament=abroad, name="Execs", side="international")
-    held = OldPerson.objects.create(tournament=abroad, first_name="A", status="held")
+    held = OldPerson.objects.create(
+        tournament=abroad,
+        first_name="A",
+        status="held",
+        held_side="local",
+        hold_until=timezone.now(),
+    )
+    # One application in every other state, at both kinds of tournament: none of them moves.
+    open_ones = {
+        OldPerson.objects.create(tournament=place, first_name="S", status=status).pk: status
+        for place in (abroad, home)
+        for status in ("applied", "waitlist", "declined", "withdrawn")
+    }
     changed = OldPerson.objects.create(tournament=abroad, first_name="B", status="approved")
     apps.get_model("core", "AccommodationRequest").objects.create(
         person=changed,
@@ -133,7 +146,18 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     assert entry.changes["junior execs of Juniors not made organizers"] == ["0", "2"]
     assert not Tournament.objects.get(pk=home.pk).memberships.exists()
     assert [group.pk for group in ApprovalGroup.objects.all()] == [loc.pk]
+    kept = dict(Person.objects.filter(pk__in=open_ones).values_list("pk", "status"))
+    assert kept == open_ones
+    # Each waiting application is on the first list, with nothing sent and nothing forgotten.
+    waiting = tab_people("waiting", committee=False)
+    listed = set(place.people.filter(waiting).values_list("first_name", flat=True))
+    assert listed == {"A", "S"}
     assert Person.objects.get(pk=held.pk).status == "applied"
+    steps = ("committees_accept", "loc_decides", "acceptance_email_step")
+    assert list(Tournament.objects.filter(pk__in=places).order_by("pk").values_list(*steps)) == [
+        (True,) * 3,
+        (False,) * 3,
+    ]
     bed = AccommodationRequest.objects.get(person_id=changed.pk)
     assert bed.confirmed_nights == ["2027-04-08", "2027-04-09"]
     assert (bed.state, bed.decided_by_id) == ("confirmed", loc_member)

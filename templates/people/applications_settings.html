@@ -13,16 +13,16 @@
   <form method="post" action="{% url 'tournament:applications_rules' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <p class="form-text mt-0">{% if international %}The execs decide every application, a league committee those of its own leagues, and the LOC those from its region. One approval is enough, and nothing is decided by a timer.{% else %}The organizers decide every application, unless league committees choose their volunteers. One approval is enough, and nothing is decided by a timer.{% endif %}</p>
-    {% for field in rules_form.hidden_fields %}{{ field }}{% endfor %}
-    {% for field in rules_form.visible_fields %}
-      <div class="mb-2">
-        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
-        {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-    {% endfor %}
+    {{ rules_form.token }}
+    {% for field in rules_form.other_fields %}{% include "people/_rules_field.html" %}{% endfor %}
+    <h3 class="h6 mt-3" id="approval-steps">Approval steps</h3>
+    <p class="form-text mt-0">An organizer{% if international %} (exec){% endif %} checks every application first. These steps come on top, each on its own. Nothing is decided by a timer.</p>
+    {% for field in rules_form.step_fields %}{% include "people/_rules_field.html" %}{% endfor %}
+    <div class="d-flex flex-wrap gap-2 mb-1">
+      <button class="btn btn-sm btn-outline-secondary" type="submit" name="preset" value="international" aria-describedby="approval-presets">International: all three on</button>
+      <button class="btn btn-sm btn-outline-secondary" type="submit" name="preset" value="basic" aria-describedby="approval-presets">Basic: all three off</button>
+    </div>
+    <p class="form-text" id="approval-presets">International switches on that league committees choose, that the LOC decides its own region and that the acceptance email is a step of its own. Basic switches all three off: the organizers accept, and the email goes out at once. Both save this form and leave the kind of tournament as it is.</p>
     <button class="btn btn-sm btn-primary" type="submit">Save</button>
   </form>
 {% endcard %}
@@ -59,9 +59,9 @@
   </form>
 {% endcard %}
 
-{% if international %}
+{% if has_loc %}
 {% card title="Local organizing committee (LOC)" id="applications-groups" %}
-  <p class="card-intro">The LOC decides the applications from its region, reads all others and may write notes on them, confirms beds, reads the proofs of travel, writes to volunteers, and places people in groups and gives roles. A group without a host region decides nobody, places nobody and gives no roles; it does the rest. Only someone already in the tournament can join.</p>
+  <p class="card-intro">{% if tournament.loc_decides %}The LOC decides the applications from its region, reads all others{% else %}The LOC decides no applications while its approval step is off. It reads them{% endif %} and may write notes on them, confirms beds, reads the proofs of travel, writes to volunteers, and places people in groups and gives roles. A group without a host region decides nobody, places nobody and gives no roles; it does the rest. Only someone already in the tournament can join.</p>
   {% for group in approval_groups %}
     <div class="mb-3" data-approval-group>
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">

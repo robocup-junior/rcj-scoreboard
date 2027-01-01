@@ -117,7 +117,7 @@ def seen(person, tournament) -> str:
     """The ``seen`` token a decide form on ``person`` posts."""
     from core.people.approval import seen_state
 
-    return seen_state(person, tournament.approval_mode)
+    return seen_state(person, tournament)
 
 
 @register.filter

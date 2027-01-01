@@ -1,11 +1,11 @@
 """Where a volunteer application moves when someone decides it.
 
-Nothing happens because time ran out. An organizer (at an international tournament also the LOC,
-for its own region) vets every application first, and accepts it or sends it to a league committee.
-A standard tournament has the committees' step only when its organizers turn it on
-(``Tournament.committees_accept``), and there the committee's approval accepts. At an international one whoever accepts
-only *chooses* the application (``Person.chosen_at``), and the last step is the acceptance email,
-sent by an exec or the LOC, which accepts. :func:`plan` is the whole table
+Nothing happens because time ran out. An organizer vets every application first. The steps besides
+are switched on for each tournament (``core.people.approval_models.APPROVAL_STEPS``): the LOC vets
+its own region in place of the organizers (``loc_decides``), a league committee accepts the
+applications it is sent (``committees_accept``), and the acceptance email is a last step of its own
+(``acceptance_email_step``). With that one, whoever accepts only *chooses* the application
+(``Person.chosen_at``), and sending the email accepts it. :func:`plan` is the whole table
 of steps as a pure function: it gives the next state of an application, or raises
 :class:`Refused` with the reason for the decider. :func:`record` writes that state and its step
 in the decision log, and refuses when the application changed since ``plan`` read it;
@@ -29,11 +29,9 @@ from django.utils.crypto import salted_hmac
 
 from core.activity.audit import audit_context
 from core.models import PendingToast
-from core.people.approval_models import ApplicationDecision
+from core.people.approval_models import APPROVAL_STEPS, ApplicationDecision
 from core.people.group_sport import (
     GROUP_FIELDS,
-    committees_accept,
-    international,
     join_group_sport,
     leave_group,
     sport_of_group,
@@ -140,16 +138,16 @@ def _digest(person) -> str:
     return token.hexdigest()[:16]
 
 
-def seen_state(person, mode) -> str:
+def seen_state(person, tournament) -> str:
     """What a decide form shows of ``person``'s application, as the ``seen`` token it posts: the
-    kind of event, the state (with the group picked), the last decision, when they applied, and a
+    approval steps of ``tournament``, the state (with the group picked), the last decision, when they applied, and a
     keyed digest of what they sent (:func:`_sent`). The decide view refuses a decision whose token
     no longer matches. Reads their decisions, which the lists prefetch."""
     status, *marks = _state(person)
     last = max((step.pk for step in person.application_decisions.all()), default="")
     return "|".join(
         (
-            mode,
+            "".join(str(int(getattr(tournament, step))) for step in APPROVAL_STEPS),
             status,
             *(mark.isoformat() if mark else "" for mark in marks),
             str(last),
@@ -237,11 +235,11 @@ def plan(person, action, *, seat) -> Move:
         )
     if person.status not in before:
         raise Refused(DECIDED)
-    if action == A.APPROVE and international(person) and not person.chosen_at:
+    if action == A.APPROVE and person.tournament.acceptance_email_step and not person.chosen_at:
         raise Refused("Accept the application first: the acceptance email is the last step.")
-    if action == A.CHOOSE and not international(person):
+    if action == A.CHOOSE and not person.tournament.acceptance_email_step:
         raise Refused("One approval accepts at this tournament.")
-    if action == A.LEAGUE and not committees_accept(person.tournament):
+    if action == A.LEAGUE and not person.tournament.committees_accept:
         raise Refused("The organizers accept volunteers themselves at this tournament.")
     if action == A.CHOOSE and person.chosen_at:
         raise Refused(DECIDED)

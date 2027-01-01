@@ -12,13 +12,14 @@ from django.utils import timezone
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
 from core.management.commands import generate_regular_notifications as command
-from core.people.approval_models import ApplicationDecision, ApprovalMode
+from core.people.approval_models import ApplicationDecision
 from core.people.approvers import waiting_summary
 from core.people.models import Person
 from core.tests.factories import (
     TournamentFactory,
     make_applicant,
 )
+from tests.helpers import make_international
 
 A = ApplicationDecision.Action
 S = Person.Status
@@ -26,8 +27,7 @@ S = Person.Status
 
 @pytest.fixture
 def international(tournament):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    make_international(tournament)
     return tournament
 
 

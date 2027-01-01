@@ -18,7 +18,7 @@ from core.forms.notice import NoticeForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
-from core.people.approvers import may_join_group
+from core.people.approvers import has_loc, may_join_group
 from core.people.consent import NOTICE_TOO_LONG, mail_notice_change
 from core.people.drafts import remind_drafts, unsent_drafts
 from core.regions import region_choices
@@ -48,6 +48,7 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
             draft_count=unsent_drafts(self.tournament).count(),
             international=self.tournament.approval_mode == ApprovalMode.INTERNATIONAL,
+            has_loc=has_loc(self.tournament),
             no_region=NO_REGION,
             regions=[("", NO_REGION), *region_choices()],
             **kwargs,
@@ -186,8 +187,10 @@ class ApplicationGroupsView(_SettingsWrite):
     def _create(self, request, tournament):
         name = " ".join((request.POST.get("name") or "").split())
         region = request.POST.get("region") or ""
-        if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
-            messages.error(request, "Only an international tournament has an LOC.")
+        if not has_loc(tournament):
+            messages.error(
+                request, "This tournament has no LOC: switch its approval step on first."
+            )
         elif not 0 < len(name) <= GROUP_NAME_MAX:
             messages.error(request, f"A group needs a name of 1 to {GROUP_NAME_MAX} characters.")
         elif tournament.approval_groups.filter(name=name).exists():

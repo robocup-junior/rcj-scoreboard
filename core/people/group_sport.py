@@ -1,7 +1,7 @@
 """A volunteer's group and its sport. Apart from ``core.people.groups``, which reads the
 approvers: ``core.people.approval`` and ``core.people.approvers`` must not import it."""
 
-from core.people.approval_models import ApplicationDecision, ApprovalMode
+from core.people.approval_models import ApplicationDecision
 from core.people.models import Person
 from core.roles import SPORTS_ORDERED, Sport
 
@@ -39,16 +39,6 @@ def split_sports(leagues) -> list[Sport]:
     """The sports with several ``leagues``: those somebody can be sent to as a whole."""
     of_sport = [league.league_type for league in leagues]
     return [sport for sport in SPORTS_ORDERED if of_sport.count(sport) > 1]
-
-
-def international(person) -> bool:
-    return person.tournament.approval_mode == ApprovalMode.INTERNATIONAL
-
-
-def committees_accept(tournament) -> bool:
-    """Whether applications go to a league committee: always at an international tournament, at a
-    standard one when its organizers want that."""
-    return tournament.approval_mode == ApprovalMode.INTERNATIONAL or tournament.committees_accept
 
 
 def left_by_loc(person) -> bool:

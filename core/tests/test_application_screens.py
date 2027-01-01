@@ -31,7 +31,7 @@ from core.tests.factories import (
     make_applicant,
 )
 from tests.facets import run_facets
-from tests.helpers import decide_data, form_data, shown_rules
+from tests.helpers import decide_data, form_data, make_international, shown_rules
 
 pytestmark = pytest.mark.django_db
 
@@ -247,20 +247,22 @@ def _the_reminder_refuses_zero_and_empty_is_off(tournament, host_client):
     assert tournament.draft_reminder_days is None
 
 
-def _the_switch_to_standard_waits_for_the_acceptance_emails(tournament, host_client):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save()
+def _the_email_step_stays_while_an_acceptance_email_waits(tournament, host_client):
+    make_international(tournament)
     person = make_applicant(tournament=tournament, chosen_at=timezone.now())
-    response = _rules(host_client, tournament, approval_mode=ApprovalMode.REGULAR)
+    response = _rules(host_client, tournament, preset="basic")
     [said] = [str(message) for message in get_messages(response.wsgi_request)]
     assert f'<a href="{_url("applications_emails", tournament)}">' in said
+    steps = ("committees_accept", "loc_decides", "acceptance_email_step")
     tournament.refresh_from_db()
-    assert tournament.approval_mode == ApprovalMode.INTERNATIONAL
+    assert [getattr(tournament, step) for step in steps] == [True] * 3
     person.chosen_at = None
     person.save()
-    _rules(host_client, tournament, approval_mode=ApprovalMode.REGULAR)
-    tournament.refresh_from_db()
-    assert tournament.approval_mode == ApprovalMode.REGULAR
+    for preset, on in (("basic", False), ("international", True)):
+        _rules(host_client, tournament, preset=preset)
+        tournament.refresh_from_db()
+        assert [getattr(tournament, step) for step in steps] == [on] * 3
+        assert tournament.approval_mode == ApprovalMode.INTERNATIONAL  # a setting of its own
 
 
 def _the_committees_step_stays_while_an_application_is_with_one(tournament, host_client):
@@ -283,8 +285,7 @@ def _the_committees_step_stays_while_an_application_is_with_one(tournament, host
 def _a_tab_reads_as_much_for_three_rows_as_for_one(tournament, host, host_client, client_for):
     tab = "applications_waitlist"
     """Each row's comments load for all the rows at once."""
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    make_international(tournament)
     staff = staff_snapshot(host, tournament)
 
     def add_row():
@@ -353,7 +354,7 @@ def _the_rules_form_refuses_zero_and_a_stale_page(tournament, host_client, clien
     _a_rules_form_from_before_another_organizer_saved_saves_nothing(
         tournament, host_client, client_for
     )
-    _the_switch_to_standard_waits_for_the_acceptance_emails(tournament, host_client)
+    _the_email_step_stays_while_an_acceptance_email_waits(tournament, host_client)
 
 
 def test_the_application_screens(tournament, host, host_client, client_for):

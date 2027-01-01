@@ -33,12 +33,10 @@ from core.people.applications import (
     decidable_count,
 )
 from core.people.approval import rights_changed_message
-from core.people.approval_models import ApprovalMode
 from core.people.approvers import notice_handlers, on_loc, viewer_rights
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.comments import add_comment
 from core.people.drafts import unsent_drafts
-from core.people.group_sport import committees_accept
 from core.people.groups import GroupRights, group_label
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.referee_answers import answer_names, describe, may_see_answers
@@ -84,14 +82,12 @@ ACCEPTED_LISTED = (
 )
 #: The tabs a league committee sees; organizers and the LOC see them all.
 COMMITTEE_TABS = ("waiting", "approved")
-#: The tabs only an international tournament has.
-INTERNATIONAL_TABS = ("emails",)
 
 
 def missing_tabs(tournament) -> set[str]:
     """The tabs of a step ``tournament`` does not have."""
-    missing = set() if is_international(tournament) else set(INTERNATIONAL_TABS)
-    return missing if committees_accept(tournament) else missing | {"committee"}
+    steps = {"emails": tournament.acceptance_email_step, "committee": tournament.committees_accept}
+    return {tab for tab, on in steps.items() if not on}
 
 
 def tab_people(tab, *, committee) -> Q:
@@ -119,10 +115,6 @@ def tab_people(tab, *, committee) -> Q:
 def only_committee(staff, user, tournament) -> bool:
     """Whether the reader of the applications is on a league committee and nothing more."""
     return Cap.TOURNAMENT_VOLUNTEERS_MANAGE not in staff.caps() and not on_loc(user, tournament)
-
-
-def is_international(tournament) -> bool:
-    return tournament.approval_mode == ApprovalMode.INTERNATIONAL
 
 
 NOT_GIVEN = "none"
@@ -357,8 +349,6 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
             tabs=application_tabs(self, self.tab, updated=changed),
             changed_count=changed,
             is_organizer=organizer,
-            international=is_international(self.tournament),
-            committees_accept=committees_accept(self.tournament),
             **self._several(people),
             manages_volunteers=organizer,
             opens_groups=GroupRights(self.request.user, self.tournament, self.staff).opens,
@@ -382,7 +372,7 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
         """What the bar under the lists does with several ticked applications (``bulk``: the
         decision; empty: no bar) and, on Acceptance emails, the ``sample`` of the email."""
         # Whether the reader accepts here, or sends the application on to a committee.
-        accepts = self.only_committee or not committees_accept(self.tournament)
+        accepts = self.only_committee or not self.tournament.committees_accept
         steps = {
             "waiting": ("can_choose", "can_approve") if accepts else ("can_league",),
             "committee": ("can_choose",) if self.only_committee else ("can_league",),
@@ -400,7 +390,7 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
         if self.tab == "emails":
             bulk = "approve"
         elif accepts:
-            bulk = "choose" if is_international(self.tournament) else "approve"
+            bulk = "choose" if self.tournament.acceptance_email_step else "approve"
         if self.tab != "emails":
             return {"bulk": bulk, "bulk_leagues": ticked.league_picks}
         [mail, *_own] = acceptance_mails(ticked, (), group=group_label(ticked))

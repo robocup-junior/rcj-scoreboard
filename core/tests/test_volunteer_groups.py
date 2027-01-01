@@ -6,7 +6,6 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import RoleAssignment
-from core.people.approval_models import ApprovalMode
 from core.people.groups import GENERAL, NONE, suggested_group
 from core.people.models import Person
 from core.people.service import permission_role
@@ -18,7 +17,7 @@ from core.tests.factories import (
     loc_member,
     make_applicant,
 )
-from tests.helpers import decide_data, give_permission, make_caller
+from tests.helpers import decide_data, give_permission, make_caller, make_international
 
 S = Person.Status
 
@@ -183,8 +182,7 @@ def test_competition_roles_and_jobs_are_listed_apart_and_a_job_alone_is_flagged(
 
 @pytest.mark.django_db
 def test_the_loc_places_people_and_gives_roles_but_no_committee_seat(tournament, line):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    make_international(tournament)
     judge = permission_role(tournament, "rescue.judge")
     aid = RoleFactory(tournament=tournament, name="First aid")
     approver = _login(loc_member(tournament))
@@ -212,8 +210,7 @@ def test_the_loc_places_people_and_gives_roles_but_no_committee_seat(tournament,
 
 @pytest.mark.django_db
 def test_only_an_organizer_changes_their_own_row(host, host_client, tournament, line):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    make_international(tournament)
     judge = permission_role(tournament, "rescue.judge")
     chair, member = UserFactory(), loc_member(tournament)
     give_permission(chair, tournament, "rescue.committee")
@@ -310,8 +307,7 @@ def test_a_reviewer_role_is_not_taken_away_here(host_client, tournament, line):
 def test_an_approver_reads_the_league_first_and_the_role_where_roles_are_given(tournament, line):
     """They open no person page, so the dashboard and the Groups page carry the application. The
     Groups page, which gives the roles, says in the row which ones they asked for."""
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    make_international(tournament)
     approver = _login(loc_member(tournament))
     wishes = [{"rank": 1, "role_name": "Line judge", "league": "Rescue Line"}]
     waiting = make_applicant(tournament=tournament, referee=False, region="australia")

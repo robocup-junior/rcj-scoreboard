@@ -314,6 +314,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             "membership_role",
             "people_source",
             "approval_mode",
+            "loc_decides",
             "accommodation_enabled",
             "visa_letters_by",
             "letters_left",
@@ -330,6 +331,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         membership_role,
         people_source,
         approval_mode,
+        loc_decides,
         accommodation,
         letters_by,
         letters_left,
@@ -392,7 +394,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     slot_manager = people_source == Tournament.PeopleSource.SLOT_MANAGER
     international = approval_mode == ApprovalMode.INTERNATIONAL
-    regions = loc_regions(user, tournament_id) if international else None
+    regions = loc_regions(user, tournament_id) if international or loc_decides else None
     loc = regions is not None
     if loc and not application_count:
         application_count = decidable_count(user, slug, snapshot)

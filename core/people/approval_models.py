@@ -153,13 +153,23 @@ class UnconfirmedApplication(models.Model):
         return f"Unconfirmed application {self.pk} in tournament {self.tournament_id}"
 
 
+#: The approval steps a tournament switches on one by one, as fields of ``Tournament``. An organizer
+#: checks every application first, whatever is on.
+APPROVAL_STEPS = ("committees_accept", "loc_decides", "acceptance_email_step")
+#: What each preset of the settings page sets them to.
+STEP_PRESETS = {
+    "international": dict.fromkeys(APPROVAL_STEPS, True),
+    "basic": dict.fromkeys(APPROVAL_STEPS, False),
+}
+
+
 class ApprovalGroup(models.Model):
     """The LOC of an international event (local organizing committee), chosen by the execs. Its
     members decide the applications from their ``region`` and may write notes on the others
     (``core.people.approvers``). Without a region they decide nobody and give no roles, but still
     read and note the applications, confirm the beds with their proofs of travel and write to the
-    volunteers (``core.people.accommodation.confirms_beds``). In a standard event it grants
-    nothing."""
+    volunteers (``core.people.accommodation.confirms_beds``); so does every group while
+    ``Tournament.loc_decides`` is off. In a standard event without that step it grants nothing."""
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="approval_groups"

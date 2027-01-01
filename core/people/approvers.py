@@ -4,8 +4,8 @@
 - A league committee decides the applications that are with one of its leagues
   (:func:`routed_sport`): those an organizer or the LOC sent there. One committee serves all
   leagues of a sport, so Rescue has one for all of Rescue.
-- The LOC of an international event decides the volunteers of its own region in place of the
-  execs, whatever they picked: it accepts them or sends them to a league committee, and sends
+- With the step ``Tournament.loc_decides``, the LOC decides the volunteers of its own region in
+  place of the execs, whatever they picked: it accepts them or sends them to a league committee, and sends
   their acceptance email. It may read the others and write notes on them.
 
 Someone who only holds a role in a league decides nobody, and nobody decides their own
@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import cache, partial
 
 from django.contrib.auth import get_user_model
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from django.utils.translation import ngettext, npgettext, pgettext
 
@@ -55,25 +55,30 @@ def committee_reads(staff, applicant) -> bool:
 
 
 def _loc_members(tournament):
-    """The LOC members of ``tournament`` (or its pk) who may decide. Only an international event
-    has an LOC, and only its organizers and accepted volunteers are on it
+    """The LOC members of ``tournament`` (or its pk). Only an international event, or one whose
+    LOC decides, has an LOC, and only its organizers and accepted volunteers are on it
     (:func:`may_join_group`): withdrawing ends it."""
     here = {"tournament": OuterRef("group__tournament"), "user": OuterRef("user")}
     return ApprovalGroupMember.objects.filter(
         Exists(TournamentMembership.objects.filter(**here))
         | Exists(Person.objects.filter(**here, status=Person.Status.APPROVED)),
+        Q(group__tournament__approval_mode=ApprovalMode.INTERNATIONAL)
+        | Q(group__tournament__loc_decides=True),
         group__tournament=tournament,
-        group__tournament__approval_mode=ApprovalMode.INTERNATIONAL,
     )
 
 
 def loc_regions(user, tournament) -> frozenset[str] | None:
-    """The regions ``user`` decides for on the LOC of ``tournament`` (the tournament or its pk);
-    None for someone who is not on it."""
+    """The regions ``user`` decides for on the LOC of ``tournament`` (the tournament or its pk),
+    none while the LOC does not decide; None for someone who is not on it."""
     if not user.is_authenticated:
         return None
-    rows = _loc_members(tournament).filter(user=user).values_list("group__region", flat=True)
-    return frozenset(rows) - {""} if rows else None
+    rows = (
+        _loc_members(tournament)
+        .filter(user=user)
+        .values_list("group__region", "group__tournament__loc_decides")
+    )
+    return frozenset(region for region, decides in rows if region and decides) if rows else None
 
 
 def on_loc(user, tournament) -> bool:
@@ -91,15 +96,21 @@ def leave_loc(person) -> None:
     ).delete()
 
 
+def has_loc(tournament) -> bool:
+    return tournament.approval_mode == ApprovalMode.INTERNATIONAL or tournament.loc_decides
+
+
 def host_regions(tournament) -> frozenset[str]:
     """The LOC's regions: a volunteer from one is local to an international event."""
-    if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+    if not has_loc(tournament):
         return frozenset()
     return frozenset(tournament.approval_groups.exclude(region="").values_list("region", flat=True))
 
 
 def deciding_regions(tournament) -> frozenset[str]:
     """The regions whose volunteers the LOC of ``tournament`` decides: those with a member."""
+    if not tournament.loc_decides:
+        return frozenset()
     return frozenset(_loc_members(tournament).values_list("group__region", flat=True)) - {""}
 
 

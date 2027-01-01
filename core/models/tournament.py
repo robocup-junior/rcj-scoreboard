@@ -124,7 +124,10 @@ class Tournament(models.Model):
         choices=ApprovalMode.choices,
         default=ApprovalMode.REGULAR,
         db_default=ApprovalMode.REGULAR,
-        help_text="International tournament: the execs, the LOC, Cvent registration and visa letters.",
+        help_text=(
+            "International tournament: the execs, the LOC, Cvent registration and visa letters. "
+            "The approval steps are switched on their own."
+        ),
     )
     committees_accept = models.BooleanField(
         "League committees choose their volunteers",
@@ -133,6 +136,24 @@ class Tournament(models.Model):
         help_text=(
             "On: the organizers check every application first and send it to a league committee, "
             "which accepts it or hands it back. Off: the organizers accept volunteers themselves."
+        ),
+    )
+    loc_decides = models.BooleanField(
+        "The LOC decides the volunteers of its own region",
+        default=False,
+        db_default=False,
+        help_text=(
+            "On: the local organizing committee checks the applications from its region in place "
+            "of the organizers. Off: the organizers check those too."
+        ),
+    )
+    acceptance_email_step = models.BooleanField(
+        "The acceptance email is a step of its own",
+        default=False,
+        db_default=False,
+        help_text=(
+            "On: an accepted volunteer hears nothing until an organizer or the LOC sends the "
+            "acceptance emails, for one or many at once. Off: accepting sends the email at once."
         ),
     )
     volunteer_applications_close_on = models.DateField(

@@ -1,4 +1,4 @@
-"""Volunteer application settings: the kind of event, draft reminders, visa letters, the chat link
+"""Volunteer application settings: the kind of event, the approval steps, draft reminders, visa letters, the chat link
 and the On site switches (check-in, food vouchers).
 
 A draft reminder waits at least a day. Turning check-in on gives a tournament without check-in
@@ -13,7 +13,7 @@ from django.utils.html import format_html
 
 from core.concurrency import ModelForm
 from core.models import Tournament
-from core.people.approval_models import ApprovalMode
+from core.people.approval_models import APPROVAL_STEPS, STEP_PRESETS, ApprovalMode
 from core.people.models import Person
 from core.people.onsite import copy_site_points
 from core.people.response_times import KINDS
@@ -28,7 +28,7 @@ class ApplicationRulesForm(ModelForm):
         model = Tournament
         fields = (
             "approval_mode",
-            "committees_accept",
+            *APPROVAL_STEPS,
             "draft_reminder_days",
             "visa_letters_by",
             "volunteer_chat_url",
@@ -40,12 +40,12 @@ class ApplicationRulesForm(ModelForm):
             "visa_letters_by": PickList(single=True, label="Who sends visa letters?"),
         }
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, data=None, *args, **kwargs):
+        if data is not None and (preset := STEP_PRESETS.get(data.get("preset"))):
+            data = {**data.dict(), **{step: "on" if on else "" for step, on in preset.items()}}
+        super().__init__(data, *args, **kwargs)
         if self.instance.approval_mode != ApprovalMode.INTERNATIONAL:
             del self.fields["visa_letters_by"]  # only international tournaments ask
-        else:
-            del self.fields["committees_accept"]  # their committees always choose
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs["class"] = "form-check-input d-block"
@@ -53,12 +53,11 @@ class ApplicationRulesForm(ModelForm):
             if not isinstance(field.widget, PickList):
                 field.widget.attrs["class"] = "form-control"
 
-    def clean_approval_mode(self):
-        """Only an international tournament sends the acceptance emails as a step of their own, so
-        whoever waits for theirs would be on no list after the switch."""
-        mode = self.cleaned_data["approval_mode"]
+    def clean_acceptance_email_step(self):
+        """Without this step, whoever still waits for their acceptance email would be on no list."""
+        on = self.cleaned_data["acceptance_email_step"]
         waiting = self.instance.people.filter(status=Person.Status.APPLIED, chosen_at__isnull=False)
-        if mode != ApprovalMode.INTERNATIONAL and waiting.exists():
+        if not on and waiting.exists():
             page = reverse("tournament:applications_emails", kwargs={"slug": self.instance.slug})
             raise forms.ValidationError(
                 format_html(
@@ -67,22 +66,17 @@ class ApplicationRulesForm(ModelForm):
                     page,
                 )
             )
-        return mode
+        return on
 
-    def clean(self):
+    def clean_committees_accept(self):
         """An application that is with a league committee would be on no list without that step."""
-        cleaned = super().clean()
-        if not cleaned.get("approval_mode"):
-            return cleaned  # it has its own error
-        stays = cleaned["approval_mode"] == ApprovalMode.INTERNATIONAL or cleaned.get(
-            "committees_accept", self.instance.committees_accept
-        )
+        on = self.cleaned_data["committees_accept"]
         sent = self.instance.people.filter(
             Q(group_league__isnull=False) | ~Q(group_sport=""),
             status=Person.Status.APPLIED,
             chosen_at__isnull=True,
         )
-        if not stays and sent.exists():
+        if not on and sent.exists():
             page = reverse("tournament:applications_committee", kwargs={"slug": self.instance.slug})
             raise forms.ValidationError(
                 format_html(
@@ -91,7 +85,14 @@ class ApplicationRulesForm(ModelForm):
                     page,
                 )
             )
-        return cleaned
+        return on
+
+    def step_fields(self):
+        """The approval steps: a part of the page of their own."""
+        return [self[name] for name in APPROVAL_STEPS]
+
+    def other_fields(self):
+        return [field for field in self.visible_fields() if field.name not in APPROVAL_STEPS]
 
     def save(self, commit=True):
         tournament = super().save(commit=commit)
