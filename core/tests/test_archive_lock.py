@@ -62,6 +62,8 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        # Makes no token on an archived tournament (test_referee_app_mint).
+        "soccer:match_referee_app_open",
         "tournament:contact",  # redirects to the contact page
         "tournament:volunteer_ask",
         "tournament:registration_export",
@@ -116,6 +118,8 @@ READ_ONLY = frozenset(
         "tournament:notification_lookup",
         "tournament:mail_template_list",
         "soccer:schedule",
+        "soccer:live_scores",
+        "soccer:field_overlay",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:league_standings",
@@ -541,6 +545,7 @@ ROOT = {
     "core:backup_start": R_NONE,
     "core:home": R_NONE,
     "core:whats_new": R_NONE,
+    "core:app_start": R_NONE,
     "accounts:login": R_NONE,
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
@@ -616,6 +621,7 @@ ROOT = {
     "soccer_api:match_detail": R_NONE,
     "soccer_api:match_result": R_API,
     "soccer_api:match_conditions": R_API,
+    "soccer_api:match_events": R_API,
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
     "core:notify_manage": R_PRIVACY,

@@ -127,9 +127,9 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
     one team's contacts needs no confirm.
 
     Each SMTP operation is bounded by ``EMAIL_TIMEOUT``; the whole batch by
-    ``MAIL_BATCH_SECONDS`` (kept below the gunicorn worker timeout). Teams
-    not reached before the deadline get no OutboundEmail row and are
-    reported, so the host can resend to exactly those.
+    ``MAIL_BATCH_SECONDS``, as it holds a web thread. Teams not reached
+    before the deadline get no OutboundEmail row and are reported, so the
+    host can resend to exactly those.
     """
 
     template_name = "mail/compose.html"

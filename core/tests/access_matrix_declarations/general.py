@@ -379,10 +379,12 @@ PUBLIC = frozenset(
         "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",
+        "soccer:field_overlay",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:schedule",
         "soccer:league_standings",
+        "soccer:live_scores",
         "rescue:landing",
         "onstage:landing",
         "soccer:landing",
@@ -468,6 +470,9 @@ OBJECT_SPORT_404 = {
     "interviews:template_edit": (Cap.INTERVIEWS_CONFIGURE, SOCCER),
     "interviews:template_delete": (Cap.INTERVIEWS_CONFIGURE, SOCCER),
     **{name: (Cap.INTERVIEWS_CONFIGURE, SOCCER) for name in INTERVIEW_PK_ROUTES},
+    # A download from a folder the caller does not manage; the world's one cabinet file is a
+    # rescue team's.
+    "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
 }
 # The ones above that refuse the other sport's committee on a POST too (the mail detail takes none).
 OBJECT_SPORT_404_ON_POST = frozenset(
@@ -514,7 +519,7 @@ ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:mail_compose", "tournamen
 
 # Saved-screen rows read by their id. The world's display shows a soccer and a rescue league, so
 # past the gate it is a 404 for a caller who sets up screens in only one of those sports
-# (core.views.screens.ScreenScope).
+# (core.scopes.ScreenScope).
 SCREEN_ROWS = frozenset(
     {
         "tournament:screen_edit",
@@ -529,13 +534,11 @@ SCREEN_ROWS = frozenset(
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
 HOST_ONLY_403 = frozenset({"cabinet:everyone"})
-# The sport is the object's: None means the league (or team) the route is run against; the world's
-# one cabinet file is a rescue team's.
+# The sport is the object's: None means the league (or team) the route is run against.
 OBJECT_SPORT_403: dict[str, tuple[Cap, str | None]] = {
     "cabinet:sport": (Cap.TEAM_RESOURCES, None),
     "cabinet:league": (Cap.TEAM_RESOURCES, None),
     "cabinet:team": (Cap.TEAM_RESOURCES, None),
-    "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
 }
 # The same for writes only: reading a checklist of another sport (to copy or assign it) stays
 # open, changing one does not. Taking back a calendar item stays with the leagues the caller
@@ -641,6 +644,9 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
+    "soccer:match_referee_app_open": Rule(
+        lambda c, w: c.assigned_referee, "the match's own referees"
+    ),
     "soccer:match_inspection_confirm": _MATCH_EDIT,
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
@@ -735,6 +741,7 @@ GLOBAL = {
     "core:apply_confirm": G_PUBLIC,  # the mailed token is the credential
     "accounts:logout": G_LOGOUT,
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
+    "core:app_start": G_SIGNED_IN,  # the referee app's start: a redirect to your own schedule
     "core:whats_new": G_SIGNED_IN,  # the changelog; any signed-in reader
     "core:organizer_request_create": G_SIGNED_IN,  # region admins are sent on to the create form
     "core:organizer_request_list": G_SIGNED_IN,  # your own requests, plus those you may decide
@@ -799,4 +806,5 @@ GLOBAL = {
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
+    "soccer_api:match_events": G_API_TOKEN,
 }

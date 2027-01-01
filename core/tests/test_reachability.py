@@ -26,6 +26,7 @@ Three explicit lists, all keyed by route name, are the only ways a route escapes
 from __future__ import annotations
 
 import datetime
+import json
 import re
 from collections import deque
 from urllib.parse import urlsplit
@@ -62,6 +63,7 @@ SOCCER, RESCUE = Sport.SOCCER.value, Sport.RESCUE.value
 # Check course polls the saved ticks through data-tick-url (rescue_course_check.js).
 _LINK = re.compile(r"""(?:href|data-href|data-tick-url)=["']([^"'#]+)""")
 _MAP_PAGE = re.compile(r"(.*/rescue/maps/\d+/)(?:edit|check|tiles|element-types)/$")
+_CALENDAR = re.compile(r'<script id="cal-data"[^>]*>(.*?)</script>', re.DOTALL)
 # Never requested while crawling (they act or download), but still counted as "linked".
 _NO_FETCH = re.compile(r"logout|/export|\.csv|/download|/print|/ics")
 _DEPTH = 3
@@ -75,12 +77,20 @@ _MAX_REQUESTS = 2500
 
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
+    "soccer:live_scores": (
+        "data feed: the live scores as JSON, fetched by static/js/live_scores.js when a page "
+        "has no WebSocket"
+    ),
+    "soccer:field_overlay": (
+        "OBS browser source: the Displays page lists it per soccer field with Copy link and Open "
+        "(templates/screens/list.html)"
+    ),
     "tournament:applications_form_preview": "shown in the frame on the Form tab, not a page of its own",
     "tournament:contact": "redirect to the contact page, for links in e-mails already sent",
     "tournament:volunteer_ask": "redirect to the contact page, for bookmarks",
     "tournament:saved_screen": (
-        "a TV's own address: the Displays page lists it with Copy link and Open for organizers, "
-        "who open it on the TV"
+        "a TV's own address: the Displays page lists it with Copy link, for the TV, and Open, "
+        "for a look at it"
     ),
     "rescue:stage_map_export": ("export: downloads the map list"),
     "rescue:stage_ranking_print": (
@@ -690,6 +700,16 @@ def _key(path: str, sports_by_abbrev: dict[str, str]):
     return match.view_name, sport
 
 
+def _calendar_list(client, html) -> str:
+    """The rows behind the List button of a calendar on the page. The page holds none of them: its
+    script asks the data address in ``cal-data`` for them with ``?view=list`` (calendar_core.js)."""
+    if 'data-view-btn="list"' not in html:
+        return ""
+    address = json.loads(_CALENDAR.search(html)[1])["urls"]["data"]
+    response = send(client, "get", f"{address}{'&' if '?' in address else '?'}view=list")
+    return response.json()["list_html"]
+
+
 def _crawl(client, world, sports_by_abbrev):
     """Breadth-first from the dashboard: the set of ``(route name, sport)`` linked, and fetched."""
     prefix = f"/t/{world.tournament.slug}/"
@@ -713,7 +733,8 @@ def _crawl(client, world, sports_by_abbrev):
             continue
         if not response.get("Content-Type", "").startswith("text/html"):
             continue
-        for href in _LINK.findall(response.content.decode()):
+        html = response.content.decode()
+        for href in _LINK.findall(html + _calendar_list(client, html)):
             # Outgoing messages lists only today's sent mail until "Show messages from
             # before today" (a query-only ``?earlier=1`` link on the same page) is clicked.
             # Following it keeps the seeded mail reachable when the crawl runs past midnight.
