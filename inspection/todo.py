@@ -93,16 +93,18 @@ def _until(league: League, ctx: TodoContext) -> datetime:
 
 
 def _on_match_day(ctx: TodoContext, judged: list[Row]) -> dict[tuple[int, int], Row]:
-    """``{(team id, point id): Row}`` for the teams whose match or run is soon and on another
-    date than today, judged on that date, as the warning on its page is. Read again only when
-    there is such a team."""
+    """``{(team id, point id): Row}`` for the teams whose match or run is soon and on a later
+    date than today, judged on that date, as the warning on its page is. A run left open from
+    an earlier day is still its team's next one and is judged on today: on its old date, a
+    failure or a pass recorded since would not count. Read again only when there is such a
+    team."""
     today = ctx.now.astimezone(ctx.tz).date()
     teams, leagues = set(), {}
     for row in judged:
         start = row.next_occasion.starts_at if row.next_occasion else None
         if (
             start is not None
-            and start.astimezone(ctx.tz).date() != today
+            and start.astimezone(ctx.tz).date() > today
             and start <= _until(row.league, ctx)
         ):
             teams.add(row.team.pk)

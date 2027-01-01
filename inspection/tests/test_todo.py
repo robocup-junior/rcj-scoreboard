@@ -12,6 +12,7 @@ from core.dashboard.progress import rings
 from core.models import ReminderRule, TodoDismissal, UserPreference, tournament_tz
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
+from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.models import Inspection, InspectionPoint
 from inspection.sports import hooks_for
 from inspection.tests.factories import (
@@ -20,6 +21,7 @@ from inspection.tests.factories import (
     LeagueInspectionFactory,
     RobotFactory,
 )
+from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -212,7 +214,41 @@ def test_a_robot_that_plays_after_midnight_is_judged_on_the_day_of_the_match(sta
     assert warning.robots[0].status == "missing"  # not inspected yet, on that day
     assert blocked() == []
 
+    # A failed once check stands on the next day, so that robot is listed.
+    other = RobotFactory(team=match.away_team, number=1)
+    checkin = InspectionPoint.objects.get(league=league, moment="once")
+    failed = InspectionFactory(
+        robot=other, point=checkin, inspection_date=evening.date(), result=Inspection.Result.FAIL
+    )
+    (item,) = blocked()
+    assert item.hint.startswith(f"{match.away_team.name} failed its inspection. ")
+    failed.delete()
+
     match.scheduled_start = evening + datetime.timedelta(minutes=30)
     match.save()
     (item,) = blocked()
     assert item.hint.startswith(f"{match.home_team.name} failed its inspection. ")
+
+
+def test_a_run_left_open_from_an_earlier_day_is_judged_on_today():
+    yesterday = NOW - datetime.timedelta(days=1)
+    league = LeagueFactory(league_type="rescue")
+    first = RescueRunFactory(stage__league=league, start_time=yesterday)
+    second = RescueRunFactory(stage=first.stage, start_time=yesterday)
+    for run in (first, second):
+        run.team = TeamFactory(league=league)
+        run.save()
+    LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
+    daily = InspectionPointFactory(league=league, name="Each morning", moment="daily")
+    passed, failed = Inspection.Result.PASS, Inspection.Result.FAIL
+    # The first robot was repaired since yesterday, the second broke since then.
+    for run, results in ((first, (failed, passed)), (second, (passed, failed))):
+        robot = RobotFactory(team=run.team, number=1)
+        for moment, result in zip((yesterday, NOW), results, strict=True):
+            InspectionFactory(
+                robot=robot, point=daily, inspection_date=moment.date(), result=result
+            )
+
+    (item,) = inspection_items(league, "inspection_blocked")
+    assert item.hint.startswith(f"{second.team.name} failed its inspection. ")
+    assert len(item.covers) == 1
