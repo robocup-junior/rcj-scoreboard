@@ -11,7 +11,7 @@ not go out, :func:`resend_registered` sends it again). A case row (``Registratio
 the first time someone works it; until then the volunteer who asked is requested. Switching the
 answer off later leaves a case that was worked in place.
 
-The organizers work the cases (:func:`works_cases`); the LOC does not.
+The organizers and the junior execs work the cases (:func:`works_cases`); the LOC does not.
 """
 
 from collections.abc import Callable
@@ -41,8 +41,8 @@ def offered(tournament) -> bool:
 
 def works_cases(staff, tournament) -> bool:
     """Whether ``staff`` works ``tournament``'s cases (the page, the file and its buttons): the
-    organizers of an international tournament."""
-    return offered(tournament) and Cap.TOURNAMENT_SETTINGS in staff.caps()
+    organizers and junior execs of an international tournament."""
+    return offered(tournament) and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps()
 
 
 def case_of(person) -> RegistrationCase | None:

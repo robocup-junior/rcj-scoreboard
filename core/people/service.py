@@ -471,6 +471,10 @@ def _snapshot(user, tournament):
 
 
 def _committee_sports(snapshot) -> set[str]:
+    """The sports whose roles the holder of ``snapshot`` gives like that sport's committee: a
+    junior exec those of every sport."""
+    if snapshot.junior_exec:
+        return {sport.value for sport in Sport}
     return {ROLES[key].sport for key in snapshot.grants if key in ROLES and ROLES[key].committee}
 
 
@@ -484,7 +488,8 @@ def assignable_roles(user, tournament):
 
     Organizers (hosts, region admins, site admins): every role. A sport committee member: the
     roles of their committee's sports without a permission or with a non-committee one, and
-    the general roles (no sport) without a permission. Anybody else: none."""
+    the general roles (no sport) without a permission; a junior exec, the same of every sport.
+    Anybody else: none."""
     roles = Role.objects.filter(tournament=tournament)
     snapshot = _snapshot(user, tournament)
     if snapshot.everything:

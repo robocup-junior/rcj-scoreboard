@@ -28,6 +28,7 @@ from core.views.applications import application_tabs
 from core.web.nav import safe_next_url
 
 GROUP_NAME_MAX = 60
+Kind = ApprovalGroup.Kind
 #: What a LOC group without a host region does (``ApprovalGroup``).
 NO_REGION = "None: only notes, beds and messages"
 
@@ -45,7 +46,8 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
-            approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
+            loc_groups=self._groups(Kind.LOC),
+            junior_groups=self._groups(Kind.JUNIOR_EXECS),
             draft_count=unsent_drafts(self.tournament).count(),
             international=self.tournament.approval_mode == ApprovalMode.INTERNATIONAL,
             has_loc=has_loc(self.tournament),
@@ -53,6 +55,9 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
             regions=[("", NO_REGION), *region_choices()],
             **kwargs,
         )
+
+    def _groups(self, kind):
+        return self.tournament.approval_groups.filter(kind=kind).prefetch_related("members__user")
 
 
 class _SettingsWrite(CapabilityRequiredMixin, View):
@@ -159,7 +164,8 @@ class ApplicationNoticeMailView(_SettingsWrite):
 
 
 class ApplicationGroupsView(_SettingsWrite):
-    """The LOC of an international event, one group per host region: ``create``, ``region``,
+    """The LOC, one group per host region, and the junior execs of an international event:
+    ``create``, ``region``,
     ``add`` a member by e-mail, ``remove`` a member or ``delete`` a group. Only someone already in
     the tournament can join."""
 
@@ -186,8 +192,11 @@ class ApplicationGroupsView(_SettingsWrite):
 
     def _create(self, request, tournament):
         name = " ".join((request.POST.get("name") or "").split())
-        region = request.POST.get("region") or ""
-        if not has_loc(tournament):
+        junior = request.POST.get("kind") == Kind.JUNIOR_EXECS
+        region = "" if junior else request.POST.get("region") or ""
+        if junior and tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+            messages.error(request, "Only an international tournament has junior execs.")
+        elif not junior and not has_loc(tournament):
             messages.error(
                 request, "This tournament has no LOC: switch its approval step on first."
             )
@@ -198,11 +207,18 @@ class ApplicationGroupsView(_SettingsWrite):
         elif region and region not in dict(region_choices()):
             messages.error(request, "Pick the host region.")
         else:
-            ApprovalGroup.objects.create(tournament=tournament, name=name, region=region)
+            ApprovalGroup.objects.create(
+                tournament=tournament,
+                name=name,
+                region=region,
+                kind=Kind.JUNIOR_EXECS if junior else Kind.LOC,
+            )
             messages.success(request, f'Created the group "{name}".')
 
     def _region(self, request, tournament):
-        group = get_object_or_404(tournament.approval_groups, pk=request.POST.get("group"))
+        group = get_object_or_404(
+            tournament.approval_groups, pk=request.POST.get("group"), kind=Kind.LOC
+        )
         region = request.POST.get("region") or ""
         if region and region not in dict(region_choices()):
             messages.error(request, "Pick the host region.")

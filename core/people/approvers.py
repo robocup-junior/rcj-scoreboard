@@ -1,6 +1,7 @@
 """Who decides a volunteer application, and from which seat.
 
-- An exec (whoever organizes the event: organizers, and the admins above them) decides any.
+- An exec (whoever manages all volunteers: organizers, the admins above them, and the junior execs
+  of an international event) decides any.
 - A league committee decides the applications that are with one of its leagues
   (:func:`routed_sport`): those an organizer or the LOC sent there. One committee serves all
   leagues of a sport, so Rescue has one for all of Rescue.
@@ -28,7 +29,7 @@ from core.mail.volunteer_texts import DASHBOARD_PAGE, Purpose, queue, volunteer_
 from core.models import TournamentMembership
 from core.models.hours import tournament_tz
 from core.people.approval import EXEC, LEAGUE, LOC, Move, Refused, plan
-from core.people.approval_models import ApprovalGroupMember, ApprovalMode
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
 from core.people.group_sport import committee_sports_of, left_by_loc, routed_sport, shown_sport
 from core.people.models import Person, share_leagues
 from core.people.service import held_permissions
@@ -37,7 +38,7 @@ from core.scopes import staff_snapshots_for
 
 
 def is_exec(staff) -> bool:
-    return Cap.TOURNAMENT_SETTINGS in staff.caps()
+    return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps()
 
 
 def committee_decides(staff, applicant) -> bool:
@@ -65,6 +66,7 @@ def _loc_members(tournament):
         Q(group__tournament__approval_mode=ApprovalMode.INTERNATIONAL)
         | Q(group__tournament__loc_decides=True),
         group__tournament=tournament,
+        group__kind=ApprovalGroup.Kind.LOC,
     )
 
 
@@ -86,7 +88,7 @@ def on_loc(user, tournament) -> bool:
 
 
 def leave_loc(person) -> None:
-    """Take ``person`` off the LOC of their tournament when their application ends, or being
+    """Take ``person`` off the LOC and the junior execs of their tournament when their application ends, or being
     accepted again would bring the place back. An organizer is on it without an application."""
     here = {"tournament": person.tournament_id, "user": person.user_id}
     if person.user_id is None or TournamentMembership.objects.filter(**here).exists():
@@ -177,7 +179,7 @@ def viewer_rights(user, tournament, staff, applicant, *, regions=None) -> Viewer
 
 
 def may_join_group(user, tournament) -> bool:
-    """Only someone already in the tournament joins the LOC: an organizer of it or an accepted
+    """Only someone already in the tournament joins the LOC or the junior execs: an organizer of it or an accepted
     volunteer."""
     return user.is_active and (
         TournamentMembership.objects.filter(tournament=tournament, user=user).exists()
@@ -189,7 +191,7 @@ def may_join_group(user, tournament) -> bool:
 
 def candidate_users(tournament) -> list:
     """The accounts that may decide in ``tournament``: its organizers, its accepted volunteers
-    who hold a permission role, and the LOC."""
+    who hold a permission role, the LOC and the junior execs."""
     ids = set(
         TournamentMembership.objects.filter(tournament=tournament).values_list("user_id", flat=True)
     )

@@ -148,7 +148,7 @@ def decidable_count(user, slug, staff, where=AWAITING) -> int:
     if not user.is_authenticated:
         return 0
     awaiting = Person.objects.filter(where, tournament__slug=slug).exclude(user=user)
-    if Cap.TOURNAMENT_SETTINGS in staff.caps():
+    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps():
         return awaiting.count()
     tournament = Tournament.objects.filter(slug=slug).first()
     if tournament is None:

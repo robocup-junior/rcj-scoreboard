@@ -14,6 +14,7 @@ from core.models import MailTemplate, Tournament
 from core.people.accommodation_models import AccommodationRequest
 from core.people.approval_models import ApprovalGroup
 from core.people.models import Person
+from core.scopes import junior_execs
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 from core.views.applications import tab_people
 
@@ -136,16 +137,20 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     forward()
 
     place = Tournament.objects.get(pk=abroad.pk)
-    # Junior execs decided at the international event only, and only while they could: with an
-    # active account and accepted (or an organizer already), before the archive.
-    assert {row.user_id for row in place.memberships.all()} == {exec_, organizer}
-    assert not Tournament.objects.get(pk=past).memberships.exists()
+    # The junior execs stay a group with its members, and nobody becomes an organizer.
+    assert [row.user_id for row in place.memberships.all()] == [organizer]
+    assert not Tournament.objects.get(pk=home.pk).memberships.exists()
     entry = LogEntry.objects.get(
         object_id=abroad.pk, additional_data__migration="core.0032_volunteer_groups"
     )
-    assert entry.changes["junior execs of Juniors not made organizers"] == ["0", "2"]
-    assert not Tournament.objects.get(pk=home.pk).memberships.exists()
-    assert [group.pk for group in ApprovalGroup.objects.all()] == [loc.pk]
+    assert entry.changes["approval steps"] == ["none", "all three on"]
+    juniors = ApprovalGroup.objects.filter(kind=ApprovalGroup.Kind.JUNIOR_EXECS)
+    assert {group.tournament_id for group in juniors} == {*places, past}
+    assert juniors.get(tournament=place).members.count() == 4
+    assert ApprovalGroup.objects.get(kind=ApprovalGroup.Kind.LOC).pk == loc.pk
+    # Only an active, accepted volunteer of the international tournament has the rights.
+    active = junior_execs(user__is_active=True, group__tournament=place)
+    assert [row.user_id for row in active] == [exec_]
     kept = dict(Person.objects.filter(pk__in=open_ones).values_list("pk", "status"))
     assert kept == open_ones
     # Each waiting application is on the first list, with nothing sent and nothing forgotten.

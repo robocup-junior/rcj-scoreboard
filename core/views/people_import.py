@@ -26,7 +26,7 @@ from core.people.csv_import import (
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.role_tokens import assign_roles, grant_staff_defaults, role_names
-from core.people.service import builtin_role_names, grantable_keys
+from core.people.service import builtin_role_names, grantable_keys, may_edit_roles
 from core.roles import ROLES
 from core.views.people import _notify, _PeopleManagerMixin
 from core.web.csv_import import (
@@ -91,6 +91,7 @@ class PeopleImportUploadView(_PeopleManagerMixin, CsvImportUploadView):
             self.tournament,
             grantable=grantable_keys(self.request.user, self.tournament),
             default_keys=self._default_keys,
+            creates_roles=may_edit_roles(self.request.user, self.tournament),
         )
 
     def prepare_preview(self, parsed):
@@ -427,7 +428,10 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
         pks = {}
         sports = dict(self.tournament.leagues.values_list("pk", "league_type"))
         builtin_names = builtin_role_names(self.tournament)
-        for spec in new_role_specs(row["data"] for row in rows):
+        specs = new_role_specs(row["data"] for row in rows)
+        if specs and not may_edit_roles(self.request.user, self.tournament):
+            raise ValidationError("Only an organizer can create a role: upload the file again")
+        for spec in specs:
             if spec["name"].strip().lower() in builtin_names:
                 raise ValidationError(
                     f"{spec['name']!r} is a built-in role here now: upload the file again"

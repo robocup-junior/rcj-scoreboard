@@ -851,24 +851,25 @@ unarchiving restores cleared answers.
 
 ## Notes for the volunteer vetting release (migration core 0032_volunteer_groups)
 
-- **Before deploying:** look through the junior execs of each international tournament. `0032`
-  makes them organizers there (Volunteer Exec). It leaves out closed accounts, people who are
-  not accepted there any more, and archived tournaments.
+- **Before deploying:** look through the junior execs of each international tournament. They stay a
+  group and now manage all volunteers there: applications, groups, roles, beds, visa letters and
+  Cvent registration. They get no other organizer right.
+- **Approval steps:** an international tournament gets all three (league committees choose, the LOC
+  decides its own region, the acceptance email is a step of its own), a standard one none. An
+  organizer switches each on Volunteer applications → Settings.
 - **After deploying:** the local approver groups are now the LOC, without a host region. Set the
   region of each one on Volunteer applications → Settings. Until then that LOC decides no
   applications and gives no roles.
 - **League committees at standard tournaments:** they stop deciding applications on deploy, and the
-  organizers accept volunteers themselves. An organizer turns the committees' step on under
-  Volunteer applications → Settings, "League committees choose their volunteers". International
-  tournaments always have that step.
+  organizers accept volunteers themselves, until an organizer turns on the step "League committees
+  choose their volunteers".
 - **What else changes in the data:** held applications wait again, and a bed only one side
   confirmed waits to be confirmed. Each tournament where `0032` changed data gets one audit log
   entry, which counts the held applications and league placements without naming anyone.
 - **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
   adds a core migration, written by `makemigrations core` on the restored models, that adds the
   dropped columns again and drops the new ones. The holds, vetoed sides, second confirmations
-  of beds and deleted approver groups do not come back: organizers add the groups again, and
-  take the organizer role from the former junior execs. Emails already sent stay sent.
+  of beds and deleted approver groups do not come back: organizers add the groups again. Emails already sent stay sent.
 
 ## Notes for the game controllers release (#912, migration soccer 0005)
 

@@ -135,8 +135,8 @@ class GroupRights:
         self.organizer = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps()
         #: A LOC group without a region gives and places nobody.
         self.loc = bool(loc_regions(user, tournament))
-        #: Only the organizers pick the league committees.
-        self.seats_committees = self.organizer
+        #: Only the organizers pick the league committees, a junior exec does not.
+        self.seats_committees = staff.everything
         self.places = self.organizer or self.loc
         self.all_leagues = list(tournament.leagues.all())
         self.leagues = [
@@ -146,7 +146,7 @@ class GroupRights:
 
     def own_row(self, person) -> bool:
         """Whether ``person`` is ``user``, whose group and roles somebody else decides."""
-        return not self.organizer and person.user_id == self.user.pk
+        return not self.staff.everything and person.user_id == self.user.pk
 
     def manages(self, sport: str) -> bool:
         return Cap.VOLUNTEERS_MANAGE in self.staff.caps(None, sport)

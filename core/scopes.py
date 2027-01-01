@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import F, Q, QuerySet
+from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
 from core.models import (
     League,
@@ -17,10 +17,12 @@ from core.models import (
     TournamentMembership,
     User,
 )
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
 from core.people.models import Person
 from core.people.service import held_permissions
 from core.regions import RCJ_REGIONS
 from core.roles import (
+    JUNIOR_EXEC_CAPS,
     REVIEWER_CAPS,
     REVIEWER_ROLE_KEYS,
     REVIEWER_ROLES,
@@ -294,6 +296,7 @@ class StaffSnapshot:
     grants: frozenset[str] = frozenset()  # permission keys of their roles
     reviewed: frozenset[int] = frozenset()  # league ids with a Reviewer row
     reviewed_sports: frozenset[str] = frozenset()  # the sports of those leagues
+    junior_exec: bool = False  # manages every volunteer of an international tournament
 
     def caps(self, league: League | None = None, sport: str | None = None) -> frozenset[Cap]:
         """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all)."""
@@ -301,7 +304,7 @@ class StaffSnapshot:
             return frozenset(Cap)
         if league is not None:
             sport = league.league_type
-        caps: set[Cap] = set()
+        caps: set[Cap] = set(JUNIOR_EXEC_CAPS) if self.junior_exec else set()
         for role_key in self.grants:
             role = ROLES.get(role_key)
             if role is not None and (sport is None or role.sport == sport):
@@ -326,8 +329,9 @@ class StaffSnapshot:
 
     @property
     def has_role(self) -> bool:
-        """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
-        return self.everything or bool(self.grants) or bool(self.reviewed)
+        """Any staff seat here: admin, host, junior exec, a role grant or a reviewer row (not
+        referees)."""
+        return self.everything or self.junior_exec or bool(self.grants) or bool(self.reviewed)
 
     def role_labels(self, names: dict[str, str] | None = None) -> list[str]:
         """The caller's roles here, by ``names`` (``core.people.role_tokens.role_names``: what each is
@@ -335,7 +339,8 @@ class StaffSnapshot:
         keys = set(self.grants)
         keys |= {REVIEWER_ROLES[s] for s in self.reviewed_sports if s in REVIEWER_ROLES}
         names = names or {}
-        return [names.get(key, role.label) for key, role in ROLES.items() if key in keys]
+        labels = [names.get(key, role.label) for key, role in ROLES.items() if key in keys]
+        return ["Junior exec", *labels] if self.junior_exec else labels
 
 
 _NOBODY = StaffSnapshot()
@@ -343,8 +348,26 @@ _EVERYTHING = StaffSnapshot(everything=True)
 
 
 def is_below_committee(snapshot: StaffSnapshot) -> bool:
-    """Neither host nor admin here (``everything``) nor on a committee: the low-role view."""
-    return not snapshot.everything and not (snapshot.grants & _COMMITTEE_KEYS)
+    """Neither host nor admin here (``everything``), junior exec nor on a committee: the low-role
+    view."""
+    return not (snapshot.everything or snapshot.junior_exec or snapshot.grants & _COMMITTEE_KEYS)
+
+
+def junior_execs(**where) -> QuerySet:
+    """The memberships of the junior execs who hold :data:`core.roles.JUNIOR_EXEC_CAPS`: accepted
+    volunteers of an international tournament in a group of that kind. ``where`` narrows
+    (``user=...``, ``group__tournament=...``)."""
+    here = Person.objects.filter(
+        tournament=OuterRef("group__tournament"),
+        user=OuterRef("user"),
+        status=Person.Status.APPROVED,
+    )
+    return ApprovalGroupMember.objects.filter(
+        Exists(here),
+        group__kind=ApprovalGroup.Kind.JUNIOR_EXECS,
+        group__tournament__approval_mode=ApprovalMode.INTERNATIONAL,
+        **where,
+    )
 
 
 def staff_snapshot(
@@ -395,6 +418,9 @@ def staff_snapshot(
                     "role__permission", flat=True
                 )
             ),
+            junior_exec=junior_execs(
+                user=user, **{f"group__{key}": value for key, value in where.items()}
+            ).exists(),
             **(_reviewed_leagues(user, **where) if with_reviews else {}),
         )
     if cache_key is not None:
@@ -427,7 +453,13 @@ def staff_snapshots_for(
     grants_by_user: dict[int, set[str]] = {}
     reviewed_by_user: dict[int, set[int]] = {}
     sports_by_user: dict[int, set[str]] = {}
+    juniors: set[int] = set()
     if rest_ids:
+        juniors.update(
+            junior_execs(user__in=rest_ids, group__tournament=tournament).values_list(
+                "user_id", flat=True
+            )
+        )
         for uid, perm in held_permissions(
             person__user_id__in=rest_ids, person__tournament=tournament
         ).values_list("person__user_id", "role__permission"):
@@ -448,6 +480,7 @@ def staff_snapshots_for(
                 grants=frozenset(grants_by_user.get(uid, ())),
                 reviewed=frozenset(reviewed_by_user.get(uid, ())),
                 reviewed_sports=frozenset(sports_by_user.get(uid, ())),
+                junior_exec=uid in juniors,
             )
         )
         for uid in user_ids

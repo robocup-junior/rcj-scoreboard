@@ -77,9 +77,7 @@ def one_flow(apps, schema_editor):
 
     - an international event gets the three approval steps, a standard one none of them;
     - an application held for the other side waits again;
-    - junior execs of an international event become organizers (Volunteer Exec) if they could
-      decide until now: an active account of an accepted volunteer, or an organizer already, in a
-      tournament that is not archived. Elsewhere their group granted nothing. The groups of the
+    - the junior execs stay a group, which now holds the volunteer permissions. The groups of the
       international side go, the local ones are the LOC;
     - a changed bed that waited for the international side, which could not stop it, is final;
     - a bed only one side confirmed waits for the organizers and the LOC;
@@ -91,7 +89,7 @@ def one_flow(apps, schema_editor):
         schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     model = lambda name: apps.get_model("core", name)  # noqa: E731
     Person, Group = model("Person"), model("ApprovalGroup")
-    Membership, Bed = model("TournamentMembership"), model("AccommodationRequest")
+    Bed = model("AccommodationRequest")
     changes: dict[int, dict] = {}
 
     def note(tournament_id, label, before, after):
@@ -107,33 +105,7 @@ def one_flow(apps, schema_editor):
         note(tournament_id, "held applications", count, 0)
     held.update(status="applied")
     for group in Group.objects.select_related("tournament"):
-        international = group.tournament.approval_mode == "international"
-        if group.kind == "junior_execs" and international:
-            left_out = 0
-            for member in group.members.select_related("user"):
-                here = {"tournament_id": group.tournament_id, "user_id": member.user_id}
-                if (
-                    group.tournament.archived_at is not None
-                    or not member.user.is_active
-                    or not (
-                        Person.objects.filter(**here, status="approved").exists()
-                        or Membership.objects.filter(**here).exists()
-                    )
-                ):
-                    left_out += 1
-                    continue
-                _row, made = Membership.objects.get_or_create(
-                    tournament_id=group.tournament_id,
-                    user_id=member.user_id,
-                    role="host",
-                    defaults={"area": "volunteers"},
-                )
-                if made:
-                    note(group.tournament_id, f"organizer {member.user_id}", "junior exec", "exec")
-            if left_out:
-                label = f"junior execs of {group.name} not made organizers"
-                note(group.tournament_id, label, 0, left_out)
-        elif group.kind != "junior_execs" and group.side == "local":
+        if group.kind == "junior_execs" or group.side == "local":
             continue
         note(group.tournament_id, f"approval group {group.name}", "international side", "removed")
         group.delete()
@@ -243,7 +215,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='tournamentmembership',
             name='area',
-            field=models.CharField(blank=True, choices=[('leagues', 'League Exec'), ('volunteers', 'Volunteer Exec')], db_default='', default='', max_length=10),
+            field=models.CharField(blank=True, choices=[('leagues', 'League Exec')], db_default='', default='', max_length=10),
         ),
         migrations.AddConstraint(
             model_name='person',
@@ -278,9 +250,10 @@ class Migration(migrations.Migration):
             model_name='accommodationrequest',
             name='international_by',
         ),
-        migrations.RemoveField(
+        migrations.AlterField(
             model_name='approvalgroup',
             name='kind',
+            field=models.CharField(choices=[('approvers', 'LOC'), ('junior_execs', 'Junior execs')], default='approvers', max_length=12),
         ),
         migrations.RemoveField(
             model_name='approvalgroup',

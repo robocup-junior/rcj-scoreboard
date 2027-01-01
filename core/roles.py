@@ -89,8 +89,14 @@ class Cap(StrEnum):
     TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
 
 
+#: What the junior execs of an international tournament hold besides their roles: everything about
+#: its volunteers, and none of the organizers' other rights.
+JUNIOR_EXEC_CAPS = frozenset(
+    {Cap.TOURNAMENT_VOLUNTEERS_MANAGE, Cap.VOLUNTEERS_MANAGE, Cap.STAFF_GRANT}
+)
 SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
-# Host-only: whole-tournament setup. Committees never hold these; hosts and admins hold every Cap.
+# Whole-tournament setup. Committees never hold these; hosts and admins hold every Cap, and the
+# junior execs ``TOURNAMENT_VOLUNTEERS_MANAGE``.
 TOURNAMENT_CAPS = frozenset(c for c in Cap if c.value.startswith("tournament."))
 
 CAP_LABELS: dict[Cap, str] = {

@@ -194,6 +194,10 @@ def facet_the_former_scorekeeper_name_is_no_built_in_any_more(tournament, vocabu
     assert row.errors == {}
     assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == [""]
     assert parsed.summary["new_roles"] == 1, "an ordinary name: the import creates that role"
+    # Not for a junior exec, who creates no role anywhere else either.
+    upload = volunteer_csv({**PERSON, "assigned_roles": "Scorekeeper"})
+    [row] = parse_volunteers_csv(upload, tournament, creates_roles=False).rows
+    assert "only an organizer can create one" in row.errors["assigned_roles"]
 
 
 def facet_a_renamed_built_in_imports_under_its_name_as_the_built_in(tournament, vocabulary):

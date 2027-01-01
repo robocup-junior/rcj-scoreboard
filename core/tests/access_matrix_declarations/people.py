@@ -41,13 +41,19 @@ CAPABILITIES = {
             "people_import",
             "people_import_confirm",
             "people_import_template",
+            "applications_settings",
+        )
+    },
+    # Junior execs manage volunteers, but the roles and qualifications there are the organizers'.
+    **{
+        f"tournament:{name}": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None)
+        for name in (
             "role_create",
             "role_delete",
             "qualifications",
             "qualification_create",
             "qualification_edit",
             "qualification_delete",
-            "applications_settings",
         )
     },
     "tournament:applications_rules": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),

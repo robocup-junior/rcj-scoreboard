@@ -12,7 +12,7 @@ DROPPED = {
         "peer_approval_from",
         "volunteers_may_decide_requests",
     ),
-    "approvalgroup": ("kind", "side"),
+    "approvalgroup": ("side",),
     "accommodationrequest": (
         *("change_block", "change_nights", "change_note", "changed_at", "changed_by"),
         *("international_at", "international_by"),

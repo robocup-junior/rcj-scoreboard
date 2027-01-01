@@ -187,6 +187,19 @@ def loc_member(tournament, region="australia"):
     return user
 
 
+def junior_exec(tournament):
+    """An accepted volunteer among the junior execs of ``tournament``."""
+    from core.people.approval_models import ApprovalGroup
+
+    user = UserFactory()
+    PersonFactory(tournament=tournament, user=user, email=user.email, status="approved")
+    group, _ = ApprovalGroup.objects.get_or_create(
+        tournament=tournament, name="Junior execs", kind=ApprovalGroup.Kind.JUNIOR_EXECS
+    )
+    group.members.create(user=user)
+    return user
+
+
 def make_applicant(*, leagues=(), referee=True, **fields):
     """A waiting volunteer application: ``PersonFactory(status="applied")`` with an account (its
     e-mail), offering to referee ``leagues`` (``Referee`` wishes in that order; one without a

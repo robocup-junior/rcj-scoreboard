@@ -62,51 +62,8 @@
 {% if has_loc %}
 {% card title="Local organizing committee (LOC)" id="applications-groups" %}
   <p class="card-intro">{% if tournament.loc_decides %}The LOC decides the applications from its region, reads all others{% else %}The LOC decides no applications while its approval step is off. It reads them{% endif %} and may write notes on them, confirms beds, reads the proofs of travel, writes to volunteers, and places people in groups and gives roles. A group without a host region decides nobody, places nobody and gives no roles; it does the rest. Only someone already in the tournament can join.</p>
-  {% for group in approval_groups %}
-    <div class="mb-3" data-approval-group>
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
-        <strong>{{ group.name }}</strong>
-        <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex gap-2 me-auto ms-3">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="region">
-          <input type="hidden" name="group" value="{{ group.pk }}">
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          {% with pk=group.pk|stringformat:"s" %}{% picklist "region" regions selected=group.region single=True submit=False label="Host region of "|add:group.name empty=no_region id="group-region-"|add:pk %}{% endwith %}
-          <button class="btn btn-sm btn-outline-secondary" type="submit">Save</button>
-        </form>
-        <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="delete">
-          <input type="hidden" name="group" value="{{ group.pk }}">
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button class="btn btn-sm btn-outline-danger" type="submit">Delete group</button>
-        </form>
-      </div>
-      <ul class="list-unstyled small mb-2">
-        {% for member in group.members.all %}
-          <li class="d-flex justify-content-between align-items-center">
-            <span>{{ member.user.email }}</span>
-            <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="remove">
-              <input type="hidden" name="member" value="{{ member.pk }}">
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <button class="btn btn-sm btn-link text-danger p-0" type="submit">Remove</button>
-            </form>
-          </li>
-        {% empty %}
-          <li class="text-muted">No members yet.</li>
-        {% endfor %}
-      </ul>
-      <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex gap-2">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="add">
-        <input type="hidden" name="group" value="{{ group.pk }}">
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <input class="form-control form-control-sm" type="email" name="email" placeholder="Member's email" aria-label="Member's email" required>
-        <button class="btn btn-sm btn-outline-secondary" type="submit">Add member</button>
-      </form>
-    </div>
+  {% for group in loc_groups %}
+    {% include "people/_approval_group.html" %}
   {% empty %}
     {% card_empty "No groups yet." %}
   {% endfor %}
@@ -121,6 +78,27 @@
     <div>
       <span class="form-label small mb-1 d-block">Host region</span>
       {% picklist "region" regions single=True submit=False label="Host region" empty=no_region id="new-group-region" %}
+    </div>
+    <button class="btn btn-sm btn-primary" type="submit">Create group</button>
+  </form>
+{% endcard %}
+{% endif %}
+{% if international %}
+{% card title="Junior execs" id="junior-execs" %}
+  <p class="card-intro">Junior execs manage every volunteer of this tournament: they decide applications, send the acceptance emails, place people in groups, give roles, and look after beds, visa letters and Cvent registration. They change no other setting, give nobody a seat on a league committee and make nobody an organizer. Only an accepted volunteer of this tournament has these rights.</p>
+  {% for group in junior_groups %}
+    {% include "people/_approval_group.html" with regions=None %}
+  {% empty %}
+    {% card_empty "No junior execs yet." %}
+  {% endfor %}
+  <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex flex-wrap gap-2 align-items-end border-top pt-3">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="create">
+    <input type="hidden" name="kind" value="junior_execs">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div>
+      <label class="form-label small mb-1" for="new-junior-group-name">Group name</label>
+      <input class="form-control form-control-sm" id="new-junior-group-name" name="name" maxlength="60" required>
     </div>
     <button class="btn btn-sm btn-primary" type="submit">Create group</button>
   </form>

@@ -141,7 +141,7 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
 
     @cached_property
     def is_host(self) -> bool:
-        # Only organizers hold the tournament-wide capabilities.
+        # Who manages all volunteers: the organizers and the junior execs.
         return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
 
     @cached_property
@@ -156,7 +156,7 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
 
     @cached_property
     def options(self):
-        return editable_options(self.tournament, self.sport, organizer=self.is_host)
+        return editable_options(self.tournament, self.sport, organizer=self.staff.everything)
 
     @cached_property
     def guarded_tokens(self) -> set[str]:
@@ -805,13 +805,13 @@ class PersonCreateView(_PersonFormMixin, _PeopleAccessMixin, CreateView):
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
-        if self.is_host:
+        if self.staff.everything:
             form.fields["email"].widget.attrs["list"] = "known-accounts"
         return form
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["known_accounts"] = known_accounts(self.tournament) if self.is_host else []
+        ctx["known_accounts"] = known_accounts(self.tournament) if self.staff.everything else []
         return ctx
 
 

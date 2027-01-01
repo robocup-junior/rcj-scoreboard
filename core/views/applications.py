@@ -264,7 +264,7 @@ class ApplicationListView(ApplicationReaderMixin, SlotManagerNoticeMixin, Templa
     def _offer_sports(self):
         """The sports whose review numbers the caller sees on the rows: every one for
         organizers (None), else their committees' (Ruling AW)."""
-        if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
+        if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps():
             return None
         return {s.value for s in Sport if Cap.VOLUNTEERS_MANAGE in self.staff.caps(None, s)}
 

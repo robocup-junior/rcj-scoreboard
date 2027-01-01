@@ -1,6 +1,7 @@
 """Who may edit which roles.
 
-Organizers edit every role, and create or delete them. The committee of a sport (holders of
+Organizers edit every role, and create or delete them. Junior execs edit the description and
+requirements of every role. The committee of a sport (holders of
 ``Cap.VOLUNTEERS_MANAGE`` there) edits only the description and requirements of that sport's existing
 roles. Creating and deleting roles stays with organizers (:func:`core.people.service.may_edit_roles`).
 """
@@ -22,14 +23,14 @@ def committee_sports(snapshot) -> set[str]:
 def opens_roles_page(snapshot) -> bool:
     """Whether the holder of ``snapshot`` may open the Roles page by their seat: an organizer, or
     the committee of some sport."""
-    return snapshot.everything or bool(committee_sports(snapshot))
+    return bool(committee_sports(snapshot))
 
 
 def _role_editor(snapshot) -> Callable[[object], bool]:
     """The test of whether the holder of ``snapshot`` may change a role's requirements: every
-    role for an organizer (:func:`core.people.service.may_edit_roles`), else the roles of the
+    role for an organizer or a junior exec, else the roles of the
     sports whose committee they sit on. A role of no sport is the organizers' alone."""
-    if snapshot.everything:
+    if snapshot.everything or snapshot.junior_exec:
         return lambda role: True
     sports = committee_sports(snapshot)
     return lambda role: role.decided_by_sport in sports

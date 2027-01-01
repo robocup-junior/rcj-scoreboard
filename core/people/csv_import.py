@@ -108,7 +108,9 @@ def _role_key(league: str, name: str) -> str:
 class _Catalog:
     """Every name a row may reference, loaded once instead of per row."""
 
-    def __init__(self, tournament, emails=(), grantable=None):
+    def __init__(self, tournament, emails=(), grantable=None, creates_roles=True):
+        #: Whether the importing user may create the roles a file names that are not here.
+        self.creates_roles = creates_roles
         # Staff role keys the importing user may grant; None: no limit (parser tests).
         self.grantable = grantable
         # What each built-in role is called here (organizers may rename them), for the refusals,
@@ -312,6 +314,8 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
         builtin = catalog.builtin_keys.get(role_name.lower())
         name = catalog.role_names[builtin] if builtin else role_name
         return f"{name!r} is a built-in role: write it without a league."
+    if existing is None and not catalog.creates_roles:
+        return f"There is no role {entry!r} here, and only an organizer can create one."
     return {"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name}
 
 
@@ -515,9 +519,10 @@ def _flag_file_duplicates(rows: list[ParsedRow]) -> None:
 
 
 def parse_volunteers_csv(
-    file_like: IO[bytes], tournament, grantable=None, default_keys=()
+    file_like: IO[bytes], tournament, grantable=None, default_keys=(), creates_roles=True
 ) -> ParsedImport:
     """``grantable``: the staff role keys the importing user may grant (``None``: any);
+    ``creates_roles``: whether the roles a file invents may be created (else a row error);
     a row giving any other staff role is an error, as it would be on People.
     ``default_keys``: the tournament's default roles (#413), which every new volunteer with
     an email also gets on confirm, so the preview counts them as staff grants."""
@@ -526,7 +531,7 @@ def parse_volunteers_csv(
         return data_rows
 
     emails = {(raw.get("email") or "").strip().lower() for raw in data_rows} - {""}
-    catalog = _Catalog(tournament, emails, grantable)
+    catalog = _Catalog(tournament, emails, grantable, creates_roles)
     rows = [_parse_row(raw, idx, catalog) for idx, raw in enumerate(data_rows, start=2)]
     _flag_file_duplicates(rows)
     summary = summarize(rows)

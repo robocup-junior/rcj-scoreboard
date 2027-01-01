@@ -25,7 +25,7 @@ from core.people.approval import (
     decide,
     plan,
 )
-from core.people.approval_models import ApprovalGroup
+from core.people.approval_models import ApprovalGroup, ApprovalMode
 from core.people.approvers import (
     awaiting_approval,
     committee_decides,
@@ -38,11 +38,18 @@ from core.people.comments import add_comment, visible_comments
 from core.people.groups import GENERAL
 from core.people.models import Person
 from core.people.retract import delete_application
-from core.people.service import permission_role
+from core.people.service import assignable_roles, permission_role
 from core.people.withdraw import withdraw
+from core.roles import JUNIOR_EXEC_CAPS
 from core.scopes import staff_snapshot
 from core.team_events.models import TeamEvent, TeamEventReferee
-from core.tests.factories import LeagueFactory, UserFactory, loc_member, make_applicant
+from core.tests.factories import (
+    LeagueFactory,
+    UserFactory,
+    junior_exec,
+    loc_member,
+    make_applicant,
+)
 from core.tests.person_page_helpers import opened_page, person_url
 from core.tests.retract_helpers import make_volunteer
 from core.views import application_settings
@@ -572,6 +579,55 @@ def test_withdrawing_takes_the_roles_and_the_bed(event, host):
     withdraw(person, seat=EXEC, actor=host, note="No longer reachable.")
     assert not person.assignments.exists()
     assert not AccommodationRequest.objects.filter(pk=bed.pk, state="confirmed").exists()
+
+
+def test_a_junior_exec_manages_the_volunteers_and_nothing_else(event, host):
+    user, person = junior_exec(event), applicant(event, event.rescue)
+    client = Client()
+    client.force_login(user)
+
+    def status(name, method="get", **kwargs):
+        url = reverse(f"tournament:{name}", kwargs={"slug": event.slug, **kwargs})
+        return getattr(client, method)(url).status_code
+
+    assert seat(user, event, person) == EXEC
+    post(user, event, person, "league", group=event.rescue.pk, group_shown="1")
+    assert person.group_league == event.rescue
+    other = applicant(event, GENERAL)
+    post(user, event, other, "choose", group=GENERAL, group_shown="1")
+    post(user, event, other, "approve")
+    assert other.status == S.APPROVED and mails(other)
+    for page in ("applications", "applications_waitlist", "volunteer_groups", "people", "roles"):
+        assert status(page) == 200, page
+    assert status("registration") == 200
+
+    # None of the organizers' own rights: settings, roles, join links, organizers, the groups.
+    assert staff_snapshot(user, event).caps() == JUNIOR_EXEC_CAPS
+    for page in ("edit", "role_create", "join_links", "applications_form"):
+        assert status(page) == 403, page
+    for page in ("applications_rules", "applications_groups"):
+        assert status(page, "post") == 403, page
+
+    # A seat on a league committee stays the organizers' to give.
+    committee = permission_role(event, "rescue.committee")
+    assert not assignable_roles(user, event).filter(pk=committee.pk).exists()
+    client.post(
+        reverse("tournament:people_inline_assign", kwargs={"slug": event.slug}),
+        {
+            "row": other.pk,
+            f"row_type_{other.pk}": other.league_type,
+            f"row_roles_{other.pk}": "rescue.committee",
+        },
+    )
+    assert not other.assignments.exists()
+
+    # It ends with the application, and a standard tournament has none.
+    event.approval_mode = ApprovalMode.REGULAR
+    event.save()
+    assert staff_snapshot(user, event).caps() == frozenset()
+    make_international(event)
+    withdraw(event.people.get(user=user), seat=EXEC, actor=host, note="")
+    assert staff_snapshot(user, event).caps() == frozenset()
 
 
 def test_the_loc_notes_every_application_and_a_committee_its_own(event, host):

@@ -164,17 +164,23 @@ STEP_PRESETS = {
 
 
 class ApprovalGroup(models.Model):
-    """The LOC of an international event (local organizing committee), chosen by the execs. Its
-    members decide the applications from their ``region`` and may write notes on the others
+    """A group the execs choose, by ``kind``: the junior execs of an international event, who hold
+    the volunteer permissions there (``core.scopes.junior_execs``), or its LOC (local organizing
+    committee). The members of the LOC decide the applications from their ``region`` and may write notes on the others
     (``core.people.approvers``). Without a region they decide nobody and give no roles, but still
     read and note the applications, confirm the beds with their proofs of travel and write to the
     volunteers (``core.people.accommodation.confirms_beds``); so does every group while
     ``Tournament.loc_decides`` is off. In a standard event without that step it grants nothing."""
 
+    class Kind(models.TextChoices):
+        LOC = "approvers", "LOC"
+        JUNIOR_EXECS = "junior_execs", "Junior execs"
+
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="approval_groups"
     )
     name = models.CharField(max_length=60)
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.LOC)
     region = models.CharField(
         "Region",
         max_length=50,

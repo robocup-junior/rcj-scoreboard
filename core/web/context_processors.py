@@ -254,7 +254,7 @@ def people_links(
     on_site_item = on_site and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps
     if on_site_item:
         items.append(("On site", "people", ("onsite",), "?view=onsite"))
-    if international and Cap.TOURNAMENT_SETTINGS in caps:
+    if international and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("Cvent registration", "registration", ("registration_",), ""))
     if visa_letters is not None:
         items.append(("Visa letters", "visa_letters", ("visa_letters_",), ""))

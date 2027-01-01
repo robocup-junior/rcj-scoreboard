@@ -352,7 +352,6 @@ class TournamentMembership(models.Model):
 
     class Area(models.TextChoices):
         LEAGUES = "leagues", "League Exec"
-        VOLUNTEERS = "volunteers", "Volunteer Exec"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")

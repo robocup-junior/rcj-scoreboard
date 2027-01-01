@@ -396,14 +396,6 @@ EXPECTED_GATES = {
         "tournament:accommodation_decline",
     },
     "CventCasesGate": {"tournament:registration", "tournament:registration_export"},
-    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
-        "tournament:qualification_create",
-        "tournament:qualification_delete",
-        "tournament:qualification_edit",
-        "tournament:qualifications",
-        "tournament:role_create",
-        "tournament:role_delete",
-    },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleRulesGate)": {
         "tournament:role_edit",
     },
@@ -445,6 +437,12 @@ EXPECTED_GATES = {
         "tournament:screen_config_delete",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:qualification_create",
+        "tournament:qualification_delete",
+        "tournament:qualification_edit",
+        "tournament:qualifications",
+        "tournament:role_create",
+        "tournament:role_delete",
         "tournament:live_feed",
         "tournament:mail_enquiry_mailbox",
         "tournament:applications_rules",

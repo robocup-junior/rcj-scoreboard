@@ -40,10 +40,9 @@ ROLES_TABS = (
 
 
 class RoleEditGate:
-    """Creating and deleting roles: organizers only (``core.people.service.may_edit_roles``)."""
+    """Creating and deleting roles, and the qualifications: organizers only, like ``core.people.service.may_edit_roles``."""
 
-    def has_required_role(self, user, tournament) -> bool:
-        return super().has_required_role(user, tournament) and may_edit_roles(user, tournament)
+    required_caps = Cap.TOURNAMENT_SETTINGS
 
 
 class RolesPageGate(RoleRequiredMixin):
