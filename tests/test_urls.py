@@ -558,6 +558,7 @@ EXPECTED_GATES = {
         "regional:start",
         "regional:profile",
         "regional:profile_picture",
+        "regional:add",  # the view then answers 403 to anybody but a site admin
     },
     # A region's pages by the circle they ask for (regional/access.py). "public" opens to
     # everybody from the day the region is started; a declined region has no public page.
@@ -589,6 +590,7 @@ EXPECTED_GATES = {
         "regional:bylaws_draft_call",
         "regional:bylaws_draft_discard",
         "regional:rule_edit",
+        "regional:log",
     },
     "RegionMixin(manager)": {
         "regional:edit",
@@ -617,6 +619,9 @@ EXPECTED_GATES = {
         "regional:institution_admin_remove",
         "regional:institution_invite",
         "regional:invitation_take_back",
+        # The view asks regional.log who may read it: the institution's admins and the
+        # region's insiders.
+        "regional:institution_log",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:sidebar_pin",

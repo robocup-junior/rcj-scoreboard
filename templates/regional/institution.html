@@ -19,6 +19,9 @@
       {{ institution.get_kind_display }}{% if institution.country %} · {{ institution.country_name }}{% endif %}{% if see_people and unclaimed and institution.added_by %} · added by {{ institution.added_by.get_full_name|default:institution.added_by.email }}{% endif %}
     </div>
   </div>
+  {% if see_admins and not letter_replaced %}
+    <div class="main-head-actions"><a class="btn btn-outline-secondary" href="{% url 'regional:institution_log' region.slug institution.pk %}">Log</a></div>
+  {% endif %}
 </div>
 
 <div class="panel">
@@ -137,7 +140,7 @@
       {% if institution.acts %}
         <a class="btn btn-outline-secondary" href="{% url 'regional:institution_letter' region.slug institution.pk %}">{% if institution.letter_signed_at %}Change and sign again{% else %}Sign the letter{% endif %}</a>
       {% endif %}
-      {% if letter_replaced %}<p class="small mt-2 mb-0" data-letter-replaced>This letter replaced the one signed on {{ letter_replaced|date:"j F Y" }}.</p>{% endif %}
+      {% if letter_replaced %}<p class="small mt-2 mb-0" data-letter-replaced>This letter replaced the one signed on {{ letter_replaced|date:"j F Y" }}. <a href="{% url 'regional:institution_log' region.slug institution.pk %}">Every signed letter is kept in the log</a>.</p>{% endif %}
     </div>
   </div>
 {% endif %}

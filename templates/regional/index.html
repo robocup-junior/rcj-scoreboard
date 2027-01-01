@@ -19,6 +19,7 @@
   </div>
   {% if request.user.is_authenticated %}
     <div class="main-head-actions">
+      {% if request.user.is_superuser %}<a class="btn btn-outline-secondary" href="{% url 'regional:add' %}">Add a region</a>{% endif %}
       <a class="btn btn-primary" href="{% url 'regional:start' %}">Start a region</a>
     </div>
   {% endif %}

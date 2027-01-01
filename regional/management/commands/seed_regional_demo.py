@@ -1,7 +1,8 @@
 """Invented regions for trying the founding path and a secret vote by hand.
 
 ``regional.demo`` builds them: ``Lantern Coast``, checked and with three votes, and
-``Marble Valley`` and ``Amber Hills``, still being founded. The invented voters' keys can be worked out by anyone,
+``Marble Valley`` and ``Amber Hills``, still being founded, and ``Slovakia``, added with its
+committee. The invented voters' keys can be worked out by anyone,
 which is why this refuses to run with DEBUG off. ``--vote`` lets them vote in whatever is open,
 after you have cast your own ballot in a browser.
 """
@@ -15,6 +16,7 @@ from regional.demo import (
     ADMIN,
     COAST,
     HILLS,
+    SLOVAKIA,
     VALLEY,
     YOU,
     Demo,
@@ -30,7 +32,9 @@ class Command(BaseCommand):
     help = "Invented regions for trying the founding path and a vote (DEBUG only)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--reset", action="store_true", help="Delete the three regions first.")
+        parser.add_argument(
+            "--reset", action="store_true", help="Delete the invented regions first."
+        )
         parser.add_argument(
             "--vote",
             action="store_true",
@@ -44,7 +48,7 @@ class Command(BaseCommand):
             if reset:
                 # The rolls first: a roll entry protects the team it stands for.
                 Election.objects.filter(region__slug__in=(COAST, VALLEY, HILLS)).delete()
-                Region.objects.filter(slug__in=(COAST, VALLEY, HILLS)).delete()
+                Region.objects.filter(slug__in=(COAST, VALLEY, HILLS, SLOVAKIA)).delete()
             if vote:
                 elections.vote(self.stdout.write)
             elif Region.objects.filter(slug=COAST).exists():
@@ -59,7 +63,8 @@ class Command(BaseCommand):
         for area in (founding, institutions, elections, bylaws):
             area.build(demo)
         self.stdout.write(
-            "Built Lantern Coast (checked), Marble Valley and Amber Hills (being founded).\n"
+            "Built Lantern Coast (checked), Marble Valley and Amber Hills (being founded) and "
+            "Slovakia (added with its committee).\n"
             f"Sign in as {YOU} (founder, mentor of a Rescue team) or {ADMIN} (site admin):\n"
             "Amber Hills has an institution with three admins, one nobody has claimed, "
             "and open invitations.\n"

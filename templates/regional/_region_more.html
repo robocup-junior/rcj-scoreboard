@@ -4,6 +4,7 @@
   <div class="panel-body">
     <a href="{% url 'regional:bylaws' region.slug %}">Bylaws</a>
     {% if insider and not region.added_with_committee %} · <a href="{% url 'regional:application' region.slug %}">Accreditation application</a>{% endif %}
+    {% if insider %} · <a href="{% url 'regional:log' region.slug %}">Log</a>{% endif %}
     {% if region.added_with_committee %}
     {% elif standing.member.founder == "asked" %}
       · <span class="muted">You asked to join the founders.</span>

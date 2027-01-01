@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{# The log of a region (regional.views.log.RegionLogView). Expects ``region``, ``standing``, ``log`` (a regional.log.Log). #}
+
+{% block title %}Log · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Log" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Log</h1>
+    <div class="sub">Who changed what, newest first. Founders, the board and site admins can read it.</div>
+  </div>
+</div>
+
+<div class="page">
+  <div class="panel">
+    {% include "regional/_log_table.html" %}
+    <div class="panel-body small">
+      <div>Secret ballots are never in the log: no entry says who cast one, when, or for whom.</div>
+      {% if log.truncated %}<div>Only the newest 500 entries are shown.</div>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

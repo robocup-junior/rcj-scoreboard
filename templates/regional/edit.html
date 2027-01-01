@@ -11,7 +11,7 @@
   <div>
     <div class="eyebrow">{{ region.name }}</div>
     <h1>Edit the region</h1>
-    <div class="sub">What the region is and the five answers the reviewers and the Federation read.</div>
+    <div class="sub">What the region is{% if not region.added_with_committee %} and the five answers the reviewers and the Federation read{% endif %}.</div>
   </div>
 </div>
 

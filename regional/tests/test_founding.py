@@ -86,7 +86,7 @@ def _tie(region: Region, tie: str, founder=Member.Founder.YES) -> None:
         StandInTeamFactory(institution=school(), mentor=user, confirmed_at=None)
 
 
-@pytest.mark.parametrize("name", ["Start", "Alpine Region"])
+@pytest.mark.parametrize("name", ["Start", "Add", "Alpine Region"])
 def test_a_new_region_gets_an_address_that_is_neither_reserved_nor_taken(user, name):
     RegionFactory(slug="alpine-region")
 

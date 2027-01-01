@@ -6,10 +6,12 @@ from regional.views import (
     bylaws,
     committee,
     elections,
+    existing,
     founding,
     institutions,
     invitations,
     keys,
+    log,
     review,
     rules,
     teams,
@@ -32,7 +34,9 @@ urlpatterns = [
     path("ballot/<uuid:uid>/ballots/", ballots.ballots, name="ballot_list"),
     # The accept page of a mailed invitation: ``?token=`` is the credential.
     path("invitation/", invitations.InvitationView.as_view(), name="invitation"),
+    path("add/", existing.AddRegionView.as_view(), name="add"),
     path("<slug:slug>/", founding.RegionView.as_view(), name="region"),
+    path("<slug:slug>/log/", log.RegionLogView.as_view(), name="log"),
     path("<slug:slug>/edit/", founding.RegionEditView.as_view(), name="edit"),
     path("<slug:slug>/join/", founding.JoinView.as_view(), name="join"),
     path(
@@ -52,6 +56,7 @@ urlpatterns = [
         name="institution_add",
     ),
     path(_INSTITUTION, institutions.InstitutionView.as_view(), name="institution"),
+    path(_INSTITUTION + "log/", log.InstitutionLogView.as_view(), name="institution_log"),
     path(_INSTITUTION + "ask/", institutions.InstitutionAskView.as_view(), name="institution_ask"),
     path(
         _INSTITUTION + "requests/<int:row>/",

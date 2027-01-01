@@ -18,7 +18,7 @@ from regional.models import INSTITUTIONS_NEEDED, Member, Profile, Region, Seat
 from regional.notices import tell
 
 #: First path parts of ``regional/urls.py`` that a region's address must not take.
-RESERVED_SLUGS = frozenset({"start", "ballot", "profile", "invitation"})
+RESERVED_SLUGS = frozenset({"start", "ballot", "profile", "invitation", "add"})
 
 #: What a region is, in the order the long form asks it ...
 BASIC_FIELDS = ("name", "countries", "leagues", "website", "listed_as")

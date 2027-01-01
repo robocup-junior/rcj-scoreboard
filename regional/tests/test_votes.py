@@ -15,10 +15,10 @@ from django.utils import timezone
 from core.models import User
 from core.people.profile import VolunteerProfile
 from core.tests.factories import UserFactory
-from regional import access, electorate, endorsements, leagues
+from regional import access, electorate, endorsements, leagues, log
 from regional.ballot import open_vote, service
-from regional.demo import COAST, YOU
-from regional.models import Election, Endorsement, OpenVote, Option, Region
+from regional.demo import ADMIN, COAST, YOU
+from regional.models import Election, Endorsement, Institution, OpenVote, Option, Region
 from regional.tests import voting
 from regional.tests.factories import (
     ElectionFactory,
@@ -62,6 +62,11 @@ def test_the_demo_has_a_vote_for_each_thing_to_try(settings):
     assert (chair.ballots.count(), motion.open_votes.count()) == (2, 2)
     assert not chair.roll.filter(user__email=YOU).exists()
     assert votes.get(league="junior-soccer").outcome["valid"]
+    # Both kinds of log have lines to read.
+    admin = User.objects.get(email=ADMIN)
+    school = Institution.objects.get(name="Amber Hills Grammar School")
+    assert log.region_log(votes[0].region, admin).lines
+    assert log.institution_log(school, admin).lines
 
     call_command("seed_regional_demo", "--vote", stdout=io.StringIO())
 

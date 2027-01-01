@@ -7,6 +7,7 @@ import datetime
 
 from django.utils import timezone
 
+from regional import log
 from regional.bylaws import drafts, template
 from regional.demo import YOU, Demo, user
 from regional.models import BylawsVersion
@@ -20,7 +21,11 @@ TRAVEL = {
 
 
 def build(demo: Demo) -> None:
-    region = demo.coast
+    with log.acting(user(YOU)):
+        _coast(demo.coast)
+
+
+def _coast(region) -> None:
     today = timezone.localdate()
     BylawsVersion.objects.create(
         region=region,

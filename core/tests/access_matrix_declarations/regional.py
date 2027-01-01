@@ -12,6 +12,7 @@ from core.tests.access_matrix_declarations.vocabulary import (
     G_REGION_PEOPLE,
     G_REGION_PUBLIC,
     G_SIGNED_IN,
+    G_SITE_ADMIN,
 )
 
 GLOBAL = {
@@ -65,4 +66,7 @@ GLOBAL = {
     "regional:election_key": G_REGION_PEOPLE,
     "regional:election_key_register": G_REGION_PEOPLE,
     "regional:election_key_copy": G_REGION_PEOPLE,
+    "regional:add": G_SITE_ADMIN,  # a site admin adds a region that already has a committee
+    "regional:log": G_REGION_PEOPLE,
+    "regional:institution_log": G_REGION_PEOPLE,
 }

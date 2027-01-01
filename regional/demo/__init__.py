@@ -2,7 +2,9 @@
 
 ``Lantern Coast`` is checked: institutions, teams, a counted election, one whose result does not
 stand because a key was replaced while ballots came in, and one that is being voted on.
-``Marble Valley`` and ``Amber Hills`` are still being founded. Rows are written through the functions the pages use.
+``Marble Valley`` and ``Amber Hills`` are still being founded, and ``Slovakia`` was added with
+its committee. Rows are written through the functions the pages use, each by the person who
+would do it (``regional.log.acting``), so the logs name them.
 
 Each module builds its own area into the ``Demo`` it is handed: ``founding`` the regions and
 their people, ``institutions`` the institutions and teams, ``elections`` the board and the
@@ -17,6 +19,8 @@ from regional.models import Election, Institution, Member, Region
 COAST = "lantern-coast"
 VALLEY = "marble-valley"
 HILLS = "amber-hills"
+#: The region a site admin added with the committee it already had.
+SLOVAKIA = "slovakia"
 ADMIN = "admin@example.org"
 #: The account to sign in with: a founder of Lantern Coast and the mentor of a Rescue team.
 YOU = "ada@example.org"

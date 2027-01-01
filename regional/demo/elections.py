@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from core.models import User
 from core.people import profile as volunteer_profiles
-from regional import electorate, endorsements, leagues
+from regional import electorate, endorsements, leagues, log
 from regional.ballot import lsag, open_vote, ristretto, service
 from regional.demo import COAST, YOU, Demo, user
 from regional.models import Election, Seat
@@ -44,7 +44,8 @@ def _enter(election, slot, *, replace=False) -> int:
     user = User.objects.get(pk=slot.user_id)
     secret = demo_secret(election, slot, issued_keys(election, slot))
     key = lsag.public_key(secret).hex()
-    service.enter_key(election, user, slot.key, key, replace=replace)
+    with log.acting(user):
+        service.enter_key(election, user, slot.key, key, replace=replace)
     return secret
 
 
@@ -75,39 +76,62 @@ def build(demo: Demo) -> None:
 def _board(demo: Demo) -> None:
     """The board members entered by hand: two of the Major branch, three of the Junior one."""
     today = timezone.localdate()
-    for email, role, branch, league in (
-        ("hana@example.org", Seat.Role.LEAGUE_REP, leagues.MAJOR, "major-soccer-ssl"),
-        ("omar@example.org", Seat.Role.MEMBER, leagues.MAJOR, ""),
-        (YOU, Seat.Role.MEMBER, leagues.JUNIOR, ""),
-        ("cleo@example.org", Seat.Role.MEMBER, leagues.JUNIOR, ""),
-        ("dara@example.org", Seat.Role.MEMBER, leagues.JUNIOR, ""),
-    ):
-        Seat.objects.create(
+    with log.acting(user(YOU)):
+        for email, role, branch, league in (
+            ("hana@example.org", Seat.Role.LEAGUE_REP, leagues.MAJOR, "major-soccer-ssl"),
+            ("omar@example.org", Seat.Role.MEMBER, leagues.MAJOR, ""),
+            (YOU, Seat.Role.MEMBER, leagues.JUNIOR, ""),
+            ("cleo@example.org", Seat.Role.MEMBER, leagues.JUNIOR, ""),
+            ("dara@example.org", Seat.Role.MEMBER, leagues.JUNIOR, ""),
+        ):
+            Seat.objects.create(
+                region=demo.coast,
+                member=demo.members[email],
+                role=role,
+                branch=branch,
+                league=league,
+                starts_on=today - datetime.timedelta(days=20),
+                ends_on=today + datetime.timedelta(days=710),
+                by_hand=True,
+            )
+        # One term that was ended early.
+        seat = Seat.objects.create(
             region=demo.coast,
-            member=demo.members[email],
-            role=role,
-            branch=branch,
-            league=league,
+            member=demo.members["lena@example.org"],
+            role=Seat.Role.MEMBER,
+            branch=leagues.MAJOR,
             starts_on=today - datetime.timedelta(days=20),
             ends_on=today + datetime.timedelta(days=710),
             by_hand=True,
         )
+        seat.left_on = today - datetime.timedelta(days=1)
+        seat.save(update_fields=["left_on"])
 
 
 def _stand(demo: Demo, election: Election, candidates) -> list:
-    return [
-        service.stand(election, demo.members[email], statement) for email, statement in candidates
-    ]
+    options = []
+    for email, statement in candidates:
+        member = demo.members[email]
+        with log.acting(member.user):
+            options.append(service.stand(election, member, statement))
+    return options
 
 
 def _election(demo: Demo, league, candidates):
     region = demo.coast
-    election = service.call_election(
-        region, kind=Election.Kind.LEAGUE_REP, user=region.created_by, league=league
-    )
+    with log.acting(region.created_by):
+        election = service.call_election(
+            region, kind=Election.Kind.LEAGUE_REP, user=region.created_by, league=league
+        )
     options = _stand(demo, election, candidates)
-    service.open_voting(election)
+    with log.acting(region.created_by):
+        service.open_voting(election)
     return election, options
+
+
+def _close(election: Election) -> None:
+    with log.acting(election.region.created_by):
+        service.close(election)
 
 
 def _soccer(demo: Demo) -> None:
@@ -125,7 +149,7 @@ def _soccer(demo: Demo) -> None:
     secrets = [_enter(election, slots[0], replace=True), *first[1:4]]
     for secret, option in zip(secrets, (ben, ben, dara, ben), strict=True):
         _cast(election, secret, option)
-    service.close(election)
+    _close(election)
 
 
 def _onstage(demo: Demo) -> None:
@@ -143,25 +167,26 @@ def _onstage(demo: Demo) -> None:
     _cast(election, secrets[0], ilse)
     _cast(election, secrets[1], tomas)
     _cast(election, _enter(election, slots[2], replace=True), ilse)
-    service.close(election)
+    _close(election)
 
 
 def _announcement(demo: Demo) -> None:
     """Three votes called at once: they share the announcement and nothing else."""
     region = demo.coast
-    rescue, chair, motion = service.call_votes(
-        region,
-        user=region.created_by,
-        elections=[
-            {"kind": Election.Kind.LEAGUE_REP, "league": "junior-rescue"},
-            {"kind": Election.Kind.CHAIR, "branch": leagues.JUNIOR},
-        ],
-        motion={
-            "title": "Hold the regional open in Malmö in 2027",
-            "text": "The Regional Committee holds its first regional open in Malmö in spring "
-            "2027, in the sports hall that Lantern Coast Technical School offers.",
-        },
-    )
+    with log.acting(region.created_by):
+        rescue, chair, motion = service.call_votes(
+            region,
+            user=region.created_by,
+            elections=[
+                {"kind": Election.Kind.LEAGUE_REP, "league": "junior-rescue"},
+                {"kind": Election.Kind.CHAIR, "branch": leagues.JUNIOR},
+            ],
+            motion={
+                "title": "Hold the regional open in Malmö in 2027",
+                "text": "The Regional Committee holds its first regional open in Malmö in spring "
+                "2027, in the sports hall that Lantern Coast Technical School offers.",
+            },
+        )
     _rescue(demo, rescue)
     demo.open_election = _chair(demo, chair)
     _motion(demo, motion)
@@ -187,7 +212,9 @@ def _rescue(demo: Demo, election: Election) -> None:
         (tomas, "hana@example.org"),
         (tomas, "vera@example.org"),
     ):
-        endorsements.endorse(option, user(email))
+        endorser = user(email)
+        with log.acting(endorser):
+            endorsements.endorse(option, endorser)
     you = User.objects.get(email=YOU)
     others = [slot for slot in service.slots(election) if slot.user_id != you.pk]
     _enter(election, others[0])
@@ -208,7 +235,8 @@ def _chair(demo: Demo, election: Election) -> Election:
     you = User.objects.get(email=YOU)
     invented = [slot for slot in service.slots(election) if slot.user_id != you.pk]
     secrets = [_enter(election, slot) for slot in invented]
-    service.open_voting(election)
+    with log.acting(demo.coast.created_by):
+        service.open_voting(election)
     _cast(election, secrets[0], cleo)
     _cast(election, secrets[1], ben)
     return election
@@ -217,12 +245,15 @@ def _chair(demo: Demo, election: Election) -> Election:
 def _motion(demo: Demo, election: Election) -> None:
     """An open vote of the whole board, with two of the votes cast. It is open whatever the
     bylaws in force say about motions, so that there is always one to try."""
-    election.ballot = Election.Mode.OPEN
-    election.save(update_fields=["ballot"])
-    service.open_voting(election)
+    with log.acting(demo.coast.created_by):
+        election.ballot = Election.Mode.OPEN
+        election.save(update_fields=["ballot"])
+        service.open_voting(election)
     for email, label in (("hana@example.org", service.YES), ("omar@example.org", service.NO)):
         option = election.options.get(label=label)
-        open_vote.cast(election, user(email), electorate.OWN_SLOT, option)
+        voter = user(email)
+        with log.acting(voter):
+            open_vote.cast(election, voter, electorate.OWN_SLOT, option)
 
 
 def _vote_in_secret(election: Election, write) -> int:
@@ -260,7 +291,8 @@ def _vote_in_open(election: Election) -> int:
     for number, voter in enumerate(open_vote.votes(election)):
         if voter.vote or voter.user.email == YOU:
             continue
-        open_vote.cast(election, voter.user, voter.slot, _choice(election, options, number))
+        with log.acting(voter.user):
+            open_vote.cast(election, voter.user, voter.slot, _choice(election, options, number))
         cast += 1
     return cast
 

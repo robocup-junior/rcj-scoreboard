@@ -622,3 +622,80 @@ def test_the_log_of_an_institution_holds_its_own_entries_and_no_other_institutio
         text for text in texts if "Lake School" in text or "Confirmed the institution" in text
     ]
     assert "Confirmed the institution Lake School." in _texts(log.region_log(region, admin))
+
+
+# ---- pages --------------------------------------------------------------------------------
+
+
+def _get(user, name: str, *args):
+    client = Client()
+    if user:
+        client.force_login(user)
+    return client.get(reverse(f"regional:{name}", args=args))
+
+
+def test_the_log_page_of_a_region_is_for_its_insiders():
+    region = RegionFactory(state=Region.State.FOUNDING)
+    admin = _admin()
+    with log.acting(admin):
+        founding.decide(region, admin, founding.DECLINE, note="Too few teams.")
+    region.state = Region.State.FOUNDING
+    region.save()
+    school = InstitutionFactory(region=region)
+    founder = _reader("founder", region, school)
+    mentor = _reader("mentor", region, school)
+
+    page = _get(founder, "log", region.slug)
+
+    content = page.content.decode()
+    assert page.status_code == 200
+    assert "Declined the region:" in content
+    assert "Secret ballots are never in the log" in content
+    assert _get(mentor, "log", region.slug).status_code == 404
+    signed_out = _get(None, "log", region.slug)
+    assert signed_out.status_code == 302
+    assert "/accounts/login/" in signed_out.url
+
+
+def test_the_log_page_of_an_institution_shows_the_letter_to_its_admin_only():
+    school, admin = _signed_twice()
+    region = school.region
+    founder = _reader("founder", region, school)
+    mentor = _reader("mentor", region, school)
+    args = (region.slug, school.pk)
+
+    own = _get(admin, "institution_log", *args)
+    theirs = _get(founder, "institution_log", *args)
+
+    assert own.status_code == theirs.status_code == 200
+    assert "Show the letter as signed" in own.content.decode()
+    assert school.letter_resources in own.content.decode()
+    assert "Show the letter as signed" not in theirs.content.decode()
+    assert school.letter_resources not in theirs.content.decode()
+    assert _get(mentor, "institution_log", *args).status_code == 404
+    link = reverse("regional:institution_log", args=args)
+    assert link in _get(admin, "institution", *args).content.decode()
+
+
+def test_a_site_admin_adds_a_region_on_its_page_and_nobody_else_finds_it():
+    admin = _admin()
+    client = Client()
+    data = {
+        "listed_as": "slovakia",
+        "leagues": ["junior-soccer"],
+        "chair_email": "chair@example.org",
+        "chair_branch": "junior",
+    }
+    assert _get(UserFactory(), "add").status_code == 403
+    client.force_login(admin)
+
+    refused = client.post(reverse("regional:add"), {**data, "chair_branch": "major"})
+    assert refused.status_code == 200
+    assert "The region runs no Major league." in refused.content.decode()
+    assert not Region.objects.filter(listed_as="slovakia").exists()
+
+    added = client.post(reverse("regional:add"), data)
+
+    region = Region.objects.get(listed_as="slovakia")
+    assert added.status_code == 302
+    assert added.url == reverse("regional:region", args=[region.slug])

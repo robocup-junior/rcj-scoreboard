@@ -87,6 +87,7 @@
     {% endif %}
   </div>
 
+  {% if not region.added_with_committee %}
   <div class="panel">
     <div class="panel-head"><div class="panel-title">Decision</div></div>
     <div class="panel-body">
@@ -125,5 +126,6 @@
       </form>
     </div>
   </div>
+  {% endif %}
 </div>
 {% endblock %}

@@ -18,7 +18,7 @@
     </div>
   </div>
   <div class="main-head-actions">
-    {% if standing.admin %}<a class="btn btn-outline-secondary" href="{% url 'regional:review' region.slug %}">Check the region</a>{% endif %}
+    {% if standing.admin %}<a class="btn btn-outline-secondary" href="{% url 'regional:review' region.slug %}">{% if region.added_with_committee %}Confirm institutions{% else %}Check the region{% endif %}</a>{% endif %}
     {% if standing.manager %}<a class="btn btn-outline-secondary" href="{% url 'regional:edit' region.slug %}">Edit</a>{% endif %}
     {% if standing.member %}<a class="btn btn-outline-secondary" href="{% url 'regional:profile' %}">Your profile</a>{% endif %}
   </div>

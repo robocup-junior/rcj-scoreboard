@@ -2,9 +2,11 @@
 
 from django.utils import timezone
 
-from regional import profiles
-from regional.demo import COAST, HILLS, VALLEY, YOU, Demo, user
-from regional.models import Member, Region
+from core import regions as listed_regions
+from regional import leagues, log, profiles
+from regional.demo import COAST, HILLS, SLOVAKIA, VALLEY, YOU, Demo, user
+from regional.demo.institutions import invitation_row
+from regional.models import Invitation, Member, Region, Seat
 
 # (email, name, affiliation, bio, founder)
 PEOPLE = (
@@ -34,6 +36,7 @@ PEOPLE = (
     ("tomas@example.org", "Tomas Reyes", "Saltmarsh University", "", False),
     ("hana@example.org", "Hana Sato", "Saltmarsh University", "Leads the Small Size lab.", False),
     ("omar@example.org", "Omar Haddad", "Saltmarsh University", "", False),
+    ("lena@example.org", "Lena Vogt", "Saltmarsh University", "", False),
 )
 
 
@@ -69,12 +72,20 @@ def _member(region, email, name, affiliation, bio="", founder=Member.Founder.NO)
 
 
 def build(demo: Demo) -> None:
-    _coast(demo)
-    _valley(demo)
-    _hills(demo)
+    for founder, area in (
+        (YOU, _coast),
+        ("gus@example.org", _valley),
+        ("noor@example.org", _hills),
+    ):
+        with log.acting(user(founder)):
+            area(demo)
+    with log.acting(demo.admin):
+        _slovakia(demo)
 
 
 def _coast(demo: Demo) -> None:
+    # Founding until the institutions are there: a site admin then overrules the check
+    # (regional.demo.institutions).
     region = _region(
         user(YOU),
         name="Lantern Coast",
@@ -84,10 +95,6 @@ def _coast(demo: Demo) -> None:
         leagues=["junior-soccer", "junior-rescue", "junior-onstage", "major-soccer-ssl"],
         motivation="Every team here travels a day to reach a qualifying tournament. A region "
         "of our own would let schools without a travel budget take part.",
-        state=Region.State.CHECKED,
-        reviewed_by=demo.admin,
-        reviewed_at=timezone.now(),
-        review_note="Three institutions with letters; the people are known from tournaments.",
     )
     for email, name, affiliation, bio, is_founder in PEOPLE:
         demo.members[email] = _member(
@@ -99,6 +106,37 @@ def _coast(demo: Demo) -> None:
             Member.Founder.YES if is_founder else Member.Founder.NO,
         )
     demo.coast = region
+
+
+def _slovakia(demo: Demo) -> None:
+    """As ``regional.existing.add_region`` leaves a region, with its invitations written by
+    hand: the command has no site address to put into a mail."""
+    entry = listed_regions.REGIONS[SLOVAKIA]
+    region = Region.objects.create(
+        name=entry.name,
+        slug=SLOVAKIA,
+        countries=list(entry.country_codes),
+        leagues=["junior-soccer", "junior-rescue", "major-soccer-ssl"],
+        listed_as=entry.slug,
+        state=Region.State.ACCREDITED,
+        added_with_committee=True,
+        created_by=demo.admin,
+        reviewed_by=demo.admin,
+        reviewed_at=timezone.now(),
+    )
+    for email, role, branch in (
+        ("chair@example.org", Seat.Role.CHAIR, leagues.JUNIOR),
+        ("grace@example.org", Seat.Role.MEMBER, leagues.MAJOR),
+    ):
+        invitation_row(
+            region,
+            demo.admin,
+            email,
+            Invitation.Kind.BOARD_SEAT,
+            role=role,
+            branch=branch,
+            starts_on=timezone.localdate(),
+        )
 
 
 def _valley(demo: Demo) -> None:
