@@ -21,6 +21,7 @@
   </div>
 </div>
 
+<div class="page">
 {% include "regional/_region_unofficial.html" %}
 
 {% if changing %}
@@ -74,4 +75,5 @@
     <a href="{% url 'regional:bylaws' region.slug %}">Go to the draft</a> to propose it to the board.
   </p>
 {% endif %}
+</div>
 {% endblock %}

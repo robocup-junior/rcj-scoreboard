@@ -43,6 +43,7 @@
   var KEPT = "The final score node cannot be removed";
   var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them, or press C on a node (or the toolbar's Connect). " +
     "Click selects (Shift-click adds), double-click or Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects several.";
+  if (RG.readOnly) HINT = "Wheel zooms, drag on empty space pans. A box can be moved to read the graph; nothing is saved.";
   var types = (RG.palette && RG.palette.types) || {};
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
   var nodeEls = {};
