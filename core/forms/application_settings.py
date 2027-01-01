@@ -87,6 +87,23 @@ class ApplicationRulesForm(ModelForm):
             )
         return on
 
+    def clean(self):
+        """A tournament that becomes international gets the three approval steps, unless the same
+        save also changes one of them."""
+        cleaned = super().clean()
+        changed = set(self.changed_data)
+        becomes_international = (
+            "approval_mode" in changed
+            and cleaned.get("approval_mode") == ApprovalMode.INTERNATIONAL
+        )
+        if (
+            becomes_international
+            and not changed & set(APPROVAL_STEPS)
+            and "preset" not in self.data
+        ):
+            cleaned.update(STEP_PRESETS["international"])
+        return cleaned
+
     def step_fields(self):
         """The approval steps: a part of the page of their own."""
         return [self[name] for name in APPROVAL_STEPS]

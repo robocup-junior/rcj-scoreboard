@@ -43,7 +43,7 @@
 {% if bulk %}{% include "people/_applications_bulk.html" %}{% endif %}
 <p class="form-text">Applications are listed under Rescue, Soccer or OnStage by their first wish: its league, or its role when it names no league (Referee: Soccer). Applications whose first wish is a general role, or that have no wish, are under General Volunteers.</p>
 {% if tab == "waiting" %}
-  <p class="form-text">{% if tournament.committees_accept %}A league committee sees someone only once an organizer{% if tournament.loc_decides %} or the LOC{% endif %} sent them.{% else %}The organizers accept volunteers themselves.{% endif %}{% if tournament.loc_decides %} The LOC decides the volunteers of its own region.{% endif %} One approval accepts. Roles are given later, on the {% if opens_groups %}<a href="{% url 'tournament:volunteer_groups' slug=tournament.slug %}">Groups page</a>{% else %}Groups page{% endif %}.</p>
+  <p class="form-text">{% if tournament.committees_accept %}A league committee sees someone only once an organizer{% if tournament.loc_decides %} or the LOC{% endif %} sent them.{% else %}The organizers accept volunteers themselves.{% endif %}{% if tournament.loc_decides %} The LOC decides the volunteers of its own region.{% endif %} {% if tournament.acceptance_email_step %}One approval is enough, and the acceptance email is the last step.{% else %}One approval accepts.{% endif %} Roles are given later, on the {% if opens_groups %}<a href="{% url 'tournament:volunteer_groups' slug=tournament.slug %}">Groups page</a>{% else %}Groups page{% endif %}.</p>
 {% endif %}
 {% elif state.values %}
   <p class="text-muted">No application matches this filter.</p>

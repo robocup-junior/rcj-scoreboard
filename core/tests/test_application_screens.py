@@ -263,6 +263,13 @@ def _the_email_step_stays_while_an_acceptance_email_waits(tournament, host_clien
         tournament.refresh_from_db()
         assert [getattr(tournament, step) for step in steps] == [on] * 3
         assert tournament.approval_mode == ApprovalMode.INTERNATIONAL  # a setting of its own
+    # Becoming international brings the steps, unless the same save sets one of them.
+    for picked, on in (({}, [True] * 3), ({"loc_decides": "on"}, [False, True, False])):
+        _rules(host_client, tournament, preset="basic")
+        _rules(host_client, tournament, approval_mode=ApprovalMode.REGULAR)
+        _rules(host_client, tournament, approval_mode=ApprovalMode.INTERNATIONAL, **picked)
+        tournament.refresh_from_db()
+        assert [getattr(tournament, step) for step in steps] == on
 
 
 def _the_committees_step_stays_while_an_application_is_with_one(tournament, host_client):
