@@ -64,7 +64,7 @@
   });
   window.addEventListener("hashchange", openTarget);
 
-  // --- Changes: a line that differs from the page's saved state is marked, the bar at the bottom
+  // --- Changes: a line that differs from what is saved (data-saved) is marked, the bar at the bottom
   // counts them, and "Use the default" fills in the default without saving.
 
   var rows = Array.prototype.slice.call(form.querySelectorAll("[data-todo-kind]"));
@@ -134,7 +134,6 @@
   }
 
   rows.forEach(function (row) {
-    row.dataset.saved = JSON.stringify(read(row));
     row.addEventListener("input", function () { refresh(row); });
     row.addEventListener("change", function () { refresh(row); });
     row.querySelector("[name=reset]").addEventListener("click", function (event) {

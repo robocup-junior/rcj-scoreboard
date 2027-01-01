@@ -87,8 +87,10 @@ class TodoSettingsForm(forms.Form):
         self.common_number = common_number
         # How it is e-mailed is not on the page yet: nothing sends mail about to-dos.
         self.mail = {}
+        #: By step, the settings in force here.
+        self.current = {kind.step: rules.at(kind, **self.place) for kind in self.kinds}
         for kind in self.kinds:
-            now = rules.at(kind, **self.place)
+            now = self.current[kind.step]
             self.mail[kind.step] = now.mail
             if not kind.always:
                 self.fields[f"on_{kind.step}"] = forms.BooleanField(
@@ -97,9 +99,7 @@ class TodoSettingsForm(forms.Form):
             if kind.number_key:
                 self._number("n", "u", kind, now.number, _units(kind), "", kind.default is None)
             if kind.due:
-                self._number(
-                    "w", "x", kind, common_number if now.now is None else now.now, _MINUTES, ": Now"
-                )
+                self._number("w", "x", kind, self._now(now), _MINUTES, ": Now")
         self.fields["token"].initial = self._token()
 
     def _number(self, number_name, unit_name, kind, number, units, what, optional=False) -> None:
@@ -144,6 +144,7 @@ class TodoSettingsForm(forms.Form):
             self.tournament or ReminderRule(),
             {
                 "own": [[row.pk, row.reminders] for row in self.saved],
+                "common": self.common_number,
                 # A line left alone must not pin the default the page was opened with.
                 "inherited": [
                     [step, value.on, value.number, value.now, value.mail]
@@ -197,7 +198,8 @@ class TodoSettingsForm(forms.Form):
                 **fields,
                 "kind": kind,
                 "default": self.default_text(kind),
-                "reset": self._reset(kind),
+                "reset": self._shown(kind, self.inherited[kind.step][0]),
+                "saved": self._shown(kind, self.current[kind.step]),
                 "own": kind.category in own,
                 "source": self.inherited[kind.step][1],
                 "narrower": self.narrower.get(kind.category, []),
@@ -223,9 +225,12 @@ class TodoSettingsForm(forms.Form):
                 )
         return found
 
-    def _reset(self, kind) -> str:
-        """What the fields of a line show at the value it inherits, for "Use the default"."""
-        value, _source = self.inherited[kind.step]
+    def _now(self, value) -> int:
+        """Minutes before it is due from which a to-do stands under Now."""
+        return self.common_number if value.now is None else value.now
+
+    def _shown(self, kind, value) -> str:
+        """What the fields of a line show for ``value``, as JSON for the page's script."""
         fields = {} if kind.always else {"on": value.on}
         if kind.number_key:
             units = _units(kind)
@@ -234,7 +239,7 @@ class TodoSettingsForm(forms.Form):
                 count, unit = ("", ASAP) if count is None else _split(count, units)
             fields |= {"n": count, "u": unit}
         if kind.due:
-            count, unit = _split(self.common_number if value.now is None else value.now, _MINUTES)
+            count, unit = _split(self._now(value), _MINUTES)
             fields |= {"w": count, "x": unit}
         return json.dumps(fields)
 
@@ -243,8 +248,8 @@ class TodoSettingsForm(forms.Form):
         if not value.on:
             return "Off"
         text = words(kind, value.number) or "As soon as it applies"
-        if value.now is not None:
-            text += f", Now from {_span(value.now, _MINUTES)}"
+        if kind.due:
+            text += f", Now from {_span(self._now(value), _MINUTES)}"
         return text
 
     def clean(self):
@@ -270,8 +275,12 @@ class TodoSettingsForm(forms.Form):
                     self._scale(appears, f"u_{kind.step}", _units(kind), *kind.bounds, kind)
             if now in self.fields and now not in self.errors:
                 self._scale(now, f"x_{kind.step}", _MINUTES, 0, LONGEST, kind)
-                # Like all to-dos: it follows the common line when that changes.
-                if cleaned[now] == self.common_number:
+                # A line left alone keeps what it inherits; else the common time is none of its
+                # own, so that it follows when that changes.
+                base, _source = self.inherited[kind.step]
+                if cleaned[now] == self._now(base):
+                    cleaned[now] = base.now
+                elif cleaned[now] == self.common_number:
                     cleaned[now] = None
         return cleaned
 

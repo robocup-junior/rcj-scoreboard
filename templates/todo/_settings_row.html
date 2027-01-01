@@ -1,6 +1,6 @@
-{# One kind of to-do. Needs row (TodoSettingsForm.rows) and form. The id is the target of "When does this appear?" on a to-do. data-reset: what "Use the default" fills in (static/js/todo_settings.js); without the script its button saves the page with the default for this line. #}
+{# One kind of to-do. Needs row (TodoSettingsForm.rows) and form. The id is the target of "When does this appear?" on a to-do. data-saved: what the fields hold when nothing is unsaved. data-reset: what "Use the default" fills in (static/js/todo_settings.js); without the script its button saves the page with the default for this line. #}
 {% with kind=row.kind %}
-<div class="todo-set-row" id="kind-{{ kind.step }}" data-todo-kind="{{ kind.step }}" data-reset="{{ row.reset }}" data-search="{{ kind.label|lower }} {{ kind.group|lower }}"{% if row.own %} data-own{% endif %}>
+<div class="todo-set-row" id="kind-{{ kind.step }}" data-todo-kind="{{ kind.step }}" data-reset="{{ row.reset }}" data-saved="{{ row.saved }}" data-search="{{ kind.label|lower }} {{ kind.group|lower }}"{% if row.own %} data-own{% endif %}>
   <div class="todo-set-name">
     {% if row.on %}
       <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="{{ row.on.html_name }}" id="{{ row.on.id_for_label }}"{% if row.on.value %} checked{% endif %}><label class="form-check-label" for="{{ row.on.id_for_label }}">{{ kind.label }}</label></div>

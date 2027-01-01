@@ -247,6 +247,10 @@ def test_a_line_at_the_common_start_of_now_follows_it(kinds, tournament, host_cl
     assert host_client.post(url, data).status_code == 302
     assert TodoRules.load(tournament).now_window("t_contact") == timedelta(hours=6)
     assert ReminderRule.objects.filter(category__startswith="todo.").count() == 1
+    # The site's own number for a line may be the same as the common one: still left alone.
+    _set(None, "t_contact", {"now": 360})
+    assert host_client.post(url, _posted(host_client.get(url))).status_code == 302
+    assert ReminderRule.objects.filter(tournament=tournament).count() == 1
 
 
 def test_a_host_goes_from_a_to_do_to_its_settings(tournament, league, host_client, client_for):
@@ -282,7 +286,11 @@ def test_a_league_has_settings_of_its_own(kinds, tournament, host_client, host):
     assert hours == [1, 8, 4] and rules.before("t_referees") == timedelta(hours=4)
 
     line = lines(soccer.pk)["t_referees"]
-    assert (line["source"], line["default"], line["own"]) == ("Soccer", "8 hours", True)
+    assert (line["source"], line["default"], line["own"]) == (
+        "Soccer",
+        "8 hours, Now from 4 hours",
+        True,
+    )
     assert lines("")["t_referees"]["narrower"] == ["Soccer", "SV"]
     # Only what a league of that sport has.
     assert "swiss_round" in lines("soccer") and "swiss_round" not in lines(rescue.pk)

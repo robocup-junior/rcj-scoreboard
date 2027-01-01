@@ -31,7 +31,14 @@ def test_lines_are_edited_put_back_and_saved_together(host_page, smoke):
     expect(bar).not_to_contain_text("unsaved")
 
     pick(results, "minutes")
-    results.locator("[name=n_enter_results]").fill("45")
+    number = results.locator("[name=n_enter_results]")
+    number.fill("")
+    bar.get_by_role("button", name="Save").click()
+    expect(results).to_contain_text("Enter a number.")
+    expect(bar).to_contain_text("1 unsaved change")  # a refused save saved nothing
+    # The refused save is the one failed request that is allowed.
+    assert len(page.console_errors) == 1 and "400 (Bad Request)" in page.console_errors.pop()
+    number.fill("45")
     bar.get_by_role("button", name="Save").click()
     expect(page.get_by_text("To-do settings saved.")).to_be_visible()
     [row] = ReminderRule.objects.filter(category__startswith="todo.")
