@@ -83,9 +83,7 @@ def line_page(client, tournament, doc=None, *, stage, **map_fields):
 
 
 def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_file_reads_back():
-    design = RescueTileDesign.objects.create(
-        name="Drawn", kind=RescueTileDesign.Kind.DRAWING, shapes=DRAWN["strokes"]
-    )
+    design = RescueTileDesign.objects.create(name="Drawn", shapes=DRAWN["strokes"])
     shown = palette.entry(design)
     doc = map_format.read(
         {

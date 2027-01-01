@@ -135,7 +135,7 @@ def test_0009_labels_the_library_tiles_of_the_2026_line_rules_for_the_2027_ones_
     old = "Rescue Line 2026"
     before = {"Gap": [old, "Mine"], "Entry only": ["Rescue Line Entry 2026"], "Plain": []}
     for name, labels in before.items():
-        RescueTileDesign.objects.create(name=name, kind="drawing", labels=labels)
+        RescueTileDesign.objects.create(name=name, labels=labels)
 
     def labels():
         return dict(RescueTileDesign.objects.filter(name__in=before).values_list("name", "labels"))

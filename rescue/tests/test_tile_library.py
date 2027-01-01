@@ -139,7 +139,7 @@ def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule
     rule_library.load_bundled()
     assert {r.name for r in rule_library.library_rows()} >= {LINE, ENTRY}
     for design in rows:
-        assert design.builtin and design.labels == [OLD, LINE, ENTRY] and design.kind == "drawing"
+        assert design.builtin and design.labels == [OLD, LINE, ENTRY]
     assert (rows.filter(role="start").count(), rows.filter(role="end").count()) == (1, 1)
     assert rows.get(name="tile-11").bundled_version == 2
 
@@ -162,7 +162,7 @@ def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule
     assert "in_victims" not in offered and "in_time" not in offered  # lists and the clock
 
     page = reverse("rescue_tiles:library")  # the admin page lists them and says it is loaded
-    body = admin_client.get(page, {"kind": "drawing"}).content.decode()
+    body = admin_client.get(page).content.decode()
     assert "<td>tile-11_2" in body and "Gap" in body
     assert said(admin_client.post(page, {"action": "load"}, follow=True)) == [
         "The bundled tiles are already loaded."
@@ -237,7 +237,7 @@ def test_a_tile_you_edited_is_kept_and_reported_whatever_the_edit(monkeypatch, t
 
 
 def test_a_new_shipped_tile_never_takes_the_name_of_a_tile_you_made(monkeypatch, tmp_path):
-    RescueTileDesign.objects.create(name="One", kind="drawing", shapes=[ACROSS])
+    RescueTileDesign.objects.create(name="One", shapes=[ACROSS])
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
     assert library.load_bundled() == library.Loaded(added=1)
     assert RescueTileDesign.objects.get(bundled_id="t-1").name == "One (2)"
@@ -255,9 +255,8 @@ def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
     )
     assert drawn.builtin
     copy = library.copy_in_library(drawn)
-    assert (copy.name, copy.kind, copy.builtin, copy.links) == (
+    assert (copy.name, copy.builtin, copy.links) == (
         "Copy of tile-0",
-        "drawing",
         False,
         [],
     )
@@ -312,9 +311,7 @@ def test_links_must_name_an_input_with_a_whole_number_of_zero_to_ninety_nine(lin
 
 def test_an_unchanged_bundled_drawing_is_worked_out_once_and_an_edited_one_every_time(monkeypatch):
     shipped = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["tiles"][0]
-    row = RescueTileDesign.objects.create(
-        name=shipped["name"], kind="drawing", shapes=shipped["shapes"]
-    )
+    row = RescueTileDesign.objects.create(name=shipped["name"], shapes=shipped["shapes"])
     first = palette.entry(row)
     kept = json.dumps(first)
     worked_out = []
@@ -494,7 +491,7 @@ def test_a_new_drawing_is_saved_with_its_edge_points_and_can_be_edited(admin_cli
         assert response.status_code == 200 and not RescueTileDesign.objects.exists(), shapes
     assert post_drawing(admin_client, new, [ACROSS]).status_code == 302
     tile = RescueTileDesign.objects.get(name="my tile")
-    assert tile.kind == "drawing" and tile.paths == {}
+    assert tile.paths == {}
     assert tile.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
     edit = reverse("rescue_tiles:library_edit", kwargs={"pk": tile.pk})
     down = shape(points=((150, 0), (150, 300)))

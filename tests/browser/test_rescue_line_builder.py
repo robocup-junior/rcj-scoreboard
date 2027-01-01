@@ -22,7 +22,6 @@ def line(host_page, smoke):
     RescueTileDesign.objects.create(
         stage=stage,
         name="Seesaw",
-        kind="drawing",
         shapes=drawn({"west": "east"}),
         labels=["Extras"],
     )

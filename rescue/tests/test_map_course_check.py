@@ -1,9 +1,12 @@
 """The on-field check of a map (D95): ticks saved on the server, Mark ready, and any edit going back to Draft."""
 
 import json
+from importlib import import_module
 
 import pytest
+from django.apps import apps
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
@@ -115,6 +118,17 @@ def test_a_save_that_changes_nothing_keeps_the_check(client, course):
     assert post_document(client, course, course.definition).status_code in (302, 303)
     course.refresh_from_db()
     assert course.is_finished and course.course_check
+
+
+@pytest.mark.sweep
+@pytest.mark.audit_unlogged("a migration writes through historical models, which log nothing")
+def test_the_migration_drops_the_kind_that_would_reset_the_check(course):
+    stored = {"tile_set": {"designs": {"lib-1": {"kind": "drawing", "name": "A"}}}}
+    RescueMap.objects.filter(pk=course.pk).update(definition=stored, updated_at=timezone.now())
+    migration = import_module("rescue.migrations.0010_remove_rescuetiledesign_kind")
+    migration.drop_the_kind_from_maps(apps, None)
+    course.refresh_from_db()
+    assert course.definition == {"tile_set": {"designs": {"lib-1": {"name": "A"}}}}
 
 
 def test_a_duplicate_is_a_draft_with_no_ticks(client, course):
