@@ -105,6 +105,9 @@ class TodoKind:
     #: What its due time is, after "before": "the match", "the first day". "": it has none, or is
     #: due as soon as it appears, so there is nothing to set about Now.
     due: str = ""
+    #: The event it starts with, after "after": "the last result". Its items say when that was
+    #: (``TodoItem.since``), so it can appear some time after it. Not for a kind with ``due``.
+    since: str = ""
     before: int | None = None  # minutes before ``due``
     after_s: int | None = None  # seconds after something happened
     limit: int | None = None
@@ -143,6 +146,8 @@ class TodoKind:
         for key in (AFTER, LIMIT):
             if getattr(self, key) is not None:
                 return key
+        if self.since:
+            return AFTER
         return BEFORE if self.before is not None or self.due else ""
 
     @property
@@ -152,14 +157,22 @@ class TodoKind:
 
     @property
     def number_about(self) -> str:
-        return self.unit or self.due
+        return self.unit or self.since or self.due
 
     @property
     def category(self) -> str:
         return PREFIX + self.step
 
+    @property
+    def bounds(self) -> tuple[int, int]:
+        """The smallest and largest number, in the unit it is stored in."""
+        if self.default is not None:
+            return self.lowest, self.highest
+        return 0, LONGEST * 60 if self.number_key == AFTER else LONGEST
+
     def clamp(self, number: int) -> int:
-        return min(max(number, self.lowest), self.highest)
+        low, high = self.bounds
+        return min(max(number, low), high)
 
 
 KINDS = (
@@ -180,7 +193,7 @@ KINDS = (
         "enter_results",
         "Enter results",
         RESULTS,
-        help="As soon as a match or run is over.",
+        since="the first match or run without a result started",
     ),
     *(
         TodoKind(
@@ -253,11 +266,7 @@ def _value(kind: TodoKind, reminders) -> Value:
     mail = entry.get(MAIL)
     return Value(
         True,
-        kind.default
-        if number is None
-        else kind.clamp(number)
-        if kind.default is not None
-        else min(max(number, 0), LONGEST),
+        kind.default if number is None else kind.clamp(number),
         None if now is None else min(max(now, 0), LONGEST),
         mail if mail in MAILS else base.mail,
     )
@@ -312,13 +321,16 @@ class TodoRules:
         """Whether the to-do shows at all."""
         return self.value(step, league).on
 
-    def appears(self, step: str, league, due, now) -> bool:
-        """Whether an item due at ``due`` is on the list yet. Only for a kind without a default
+    def appears(self, step: str, league, due, now, since=None) -> bool:
+        """Whether an item due at ``due``, about something that happened at ``since``, is on the
+        list yet. Only for a kind without a default
         number: else the condition asks for the number itself."""
         kind, value = kind_of(step), self.value(step, league)
-        if kind is None or kind.number_key != BEFORE or kind.before is not None:
+        if kind is None or value.number is None or kind.default is not None:
             return True
-        return due is None or value.number is None or now >= due - timedelta(minutes=value.number)
+        if kind.number_key == AFTER:
+            return since is None or now >= since + timedelta(seconds=value.number)
+        return due is None or now >= due - timedelta(minutes=value.number)
 
     def urgent(self, step: str, league=None) -> bool:
         """Whether it is e-mailed at once on the tournament's days."""
@@ -408,10 +420,7 @@ def save_rule(
     ``row`` the place's own row (or None) if it has them too."""
     kind = kinds()[step]
     base = base or inherited(tournament, league, sport)[step][0]
-    number = value.number
-    if number is not None:
-        # "0 days before": a kind without a default number may appear only when it is due.
-        number = kind.clamp(number) if kind.default is not None else min(max(number, 0), LONGEST)
+    number = None if value.number is None else kind.clamp(value.number)
     value = replace(value, on=value.on or bool(kind.always), number=number)
     if row is _READ:
         row = (
