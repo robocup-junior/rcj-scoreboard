@@ -5,6 +5,7 @@ teams" and "Remind reviewers" (the reviewers ``pending_reviewers`` lists)."""
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import cached_property
 from typing import NamedTuple
 
 from django.db.models import OuterRef, Prefetch, Subquery
@@ -22,7 +23,7 @@ from core.web.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflict_reasons_many
 from documents.graphs import overall
 from documents.graphs.rubric import breakdowns
 from documents.hub import DocumentsTabMixin
@@ -144,11 +145,13 @@ _NO_REVIEW = ReviewFacts({}, None, {})
 
 
 class _ReviewerProgressIndex:
-    """Everything the per-reviewer progress of the documents ``configs`` needs, read in four
-    queries (assignments, rubric blocks with their questions, reviews, and the teams' conflicts
-    per reviewer and league), whatever the number of rows."""
+    """Everything the per-reviewer progress of the documents ``configs`` (of one tournament)
+    needs, read in a fixed number of queries (assignments, rubric blocks with their questions,
+    reviews, and the conflicts of all reviewers with all teams), whatever the number of rows
+    and reviewers."""
 
-    def __init__(self, configs, teams_by_league, reviews):
+    def __init__(self, configs, teams_by_league, reviews, tournament):
+        self.tournament = tournament
         self.teams_by_league = teams_by_league
         self.reviews = reviews  # {(submission pk, user pk): ReviewFacts}
         blocks = ReviewBlock.objects.filter(document__in=configs).prefetch_related("questions")
@@ -168,15 +171,23 @@ class _ReviewerProgressIndex:
             self.assigned[document_id][a.team_id][a.reviewer].add(a.review_block_id)
             if a.conflict_confirmed:
                 self.confirmed.add((document_id, a.team_id, a.reviewer.pk))
-        self._conflicts = {}
 
-    def _conflict_of(self, config, user, team) -> str:
-        key = (user.pk, config.league_id)
-        if key not in self._conflicts:
-            self._conflicts[key] = conflict_reasons(
-                user, config.league, self.teams_by_league.get(config.league_id, [])
-            )
-        return "; ".join(self._conflicts[key].get(team.pk, []))
+    @cached_property
+    def _conflicts(self) -> dict[int, dict[int, list[str]]]:
+        """``{user id: {team id: [reason]}}`` of every assigned reviewer with every team."""
+        users = {
+            reviewer.user.pk: reviewer.user
+            for by_team in self.assigned.values()
+            for reviewers in by_team.values()
+            for reviewer in reviewers
+        }
+        teams = [team for teams in self.teams_by_league.values() for team in teams]
+        if not users or not teams:
+            return {}
+        return conflict_reasons_many(users.values(), self.tournament, teams)
+
+    def _conflict_of(self, user, team) -> str:
+        return "; ".join(self._conflicts.get(user.pk, {}).get(team.pk, []))
 
     def _comments_of(self, config, comments) -> list[tuple[str, str]]:
         """``[(block title or "Overall", text)]`` in rubric order, empty comments left out."""
@@ -205,7 +216,7 @@ class _ReviewerProgressIndex:
             user = reviewer.user
             ordered = sorted(block_ids, key=self.block_order.__getitem__)
             question_ids = [str(q.pk) for b in ordered for q in self.blocks[b].questions.all()]
-            reasons = self._conflict_of(config, user, team)
+            reasons = self._conflict_of(user, team)
             confirmed = (config.pk, team.pk, reviewer.pk) in self.confirmed
             row = self.reviews.get((submission.pk, user.pk)) if submission else None
             facts = row or _NO_REVIEW
@@ -324,7 +335,7 @@ def submission_rows(
             if c.league_id not in evaluations:
                 evaluations[c.league_id] = overall.evaluate(c.league)
             graph_scores[c.pk] = breakdowns(c, evaluations[c.league_id])
-    index = _ReviewerProgressIndex(configs, teams, reviews) if with_reviewers else None
+    index = _ReviewerProgressIndex(configs, teams, reviews, tournament) if with_reviewers else None
     rows = []
     for config in configs:
         for team in teams[config.league_id]:

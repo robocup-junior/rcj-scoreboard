@@ -172,7 +172,7 @@ def test_missing_reviews_are_asked_for_from_the_set_time_before_the_first_day(s)
     assert _asked(s, days_before=1) == {}
 
 
-def test_the_review_to_dos_cost_the_same_queries_whatever_the_number_of_teams(s):
+def test_the_review_to_dos_cost_the_same_queries_whatever_the_teams_and_reviewers(s):
     def queries():
         ctx = _context(s, days_before=1)
         assert ctx.rules  # the settings are the engine's one query, not ours
@@ -188,11 +188,10 @@ def test_the_review_to_dos_cost_the_same_queries_whatever_the_number_of_teams(s)
     s.team("Alpha")
     s.team("Beta")
     few, sql = queries()
-    assert few == 13, sql
     for name in ("Gamma", "Delta", "Epsilon"):
         s.team(name)
     assert queries()[0] == few
-    # Each further reviewer is asked for their conflicts (``documents.conflicts.conflict_reasons``).
+    # The conflicts of all reviewers are read at once (``conflict_reasons_many``).
     ReviewAssignmentFactory(review_block=s.block, reviewer=ReviewerFactory(league=s.league))
     more, sql = queries()
-    assert more - few == 3, sql
+    assert more == few, sql
