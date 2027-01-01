@@ -99,6 +99,7 @@ def test_ck_vol_52_apply_ranked_then_accept_and_send_to_a_league(page, context, 
         open_picklist(dialog, 'input[name="group"]')
         dialog.locator("label.form-check-label", has_text=name).click()
         expect(dialog.get_by_label(name, exact=True)).to_be_checked()
+        expect(dialog.locator("[data-pl-pop-panel]")).to_be_hidden()  # it closes a tick later
     dialog.get_by_role("button", name="Accept & send", exact=True).click()
     expect(page.get_by_role("link", name="With a league committee (1)")).to_be_visible()
     person = Person.objects.get(user=applicant)
