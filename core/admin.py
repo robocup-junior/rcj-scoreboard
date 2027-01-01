@@ -137,9 +137,11 @@ class TournamentModelAdmin(admin.ModelAdmin):
         # Archiving from here drops the queued mail and deletes what the Archive page deletes
         # (#384, #692), under the same tournament lock; the admin changeform is one
         # transaction.
-        if change and "is_archived" in form.changed_data and obj.is_archived:
+        if change:
             locked = lock_tournament(obj.pk, refuse_archived=False)
-            if not locked.is_archived:
+            # The form may have been loaded before the flag changed: keep the stored one.
+            obj.archived_without_deletion = locked.archived_without_deletion
+            if "is_archived" in form.changed_data and obj.is_archived and not locked.is_archived:
                 lock_rejection_notices_for_archive(locked)
                 lock_replies_for_archive(locked)
                 drop_queued_mail(locked)

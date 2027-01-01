@@ -6,7 +6,8 @@ or acknowledge it (a :class:`core.models.TodoDismissal` without a tournament, sh
 site admin; its row shows who and when). Acknowledging an item of a kind with
 ``TodoKind.always`` only marks it: it stays on the list, because without messages, backups or
 disk space every tournament is affected. Any other item is hidden while every key in ``covers``
-is acknowledged, so a new case of it (a new key) shows it again.
+is acknowledged, so a new case of it (a new key) shows it again. An item with ``ack_lasts``
+(late backups) shows again once its acknowledgement is that old and the problem is still there.
 Once a problem is solved its acknowledgement lapses (``lapse_solved``, run by the scheduler's
 pass), so the same problem comes back when it happens again. Every key starts with the step of
 its kind (``disk_full:/backups``), so the pass asks only the providers of what is acknowledged.
@@ -20,7 +21,7 @@ server.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from importlib import import_module
 from typing import TYPE_CHECKING
 
@@ -54,6 +55,8 @@ class SiteTask:
     covers: tuple[str, ...] = ()
     #: Which one of its kind, when there can be several (a disk, a tournament).
     case: str = ""
+    #: How long an acknowledgement counts while the problem goes on; None: as long as it does.
+    ack_lasts: timedelta | None = None
     acked_by: str = field(default="", compare=False)
     acked_at: datetime | None = field(default=None, compare=False)
 
@@ -155,7 +158,7 @@ def site_items(now: datetime) -> list[TodoItem]:
 
 def lapse_solved(now: datetime) -> int:
     """Delete the acknowledgements of solved problems, so that a problem comes back when it
-    happens again. Only rows without a tournament whose key is of a site task's kind. With
+    happens again, and those older than their item's ``ack_lasts``. Returns how many. Only rows without a tournament whose key is of a site task's kind. With
     nothing acknowledged it is one query."""
     # PR #965 lapses the tournaments' dismissals itself; merging the two branches joins them.
     from core.models import TodoDismissal
@@ -168,12 +171,19 @@ def lapse_solved(now: datetime) -> int:
     if not rows:
         return 0
     steps = {row.key.split(":", 1)[0] for row in rows}
-    open_keys = {key for item in current_tasks(now, steps) for key in item.keys}
+    items = current_tasks(now, steps)
+    open_keys = {key for item in items for key in item.keys}
+    lasts = {key: item.ack_lasts for item in items if item.ack_lasts for key in item.keys}
     for module in _providers(steps):
         if hasattr(module, "unchecked"):
             open_keys |= module.unchecked(now)
     solved = [row for row in rows if row.key not in open_keys]
-    with audit_context(additional_data={"reason": "The problem is solved."}):
-        for row in solved:
-            row.delete()  # one by one, so each reaches the audit trail
-    return len(solved)
+    ran_out = [row for row in rows if row.key in lasts and row.dismissed_at < now - lasts[row.key]]
+    for reason, gone in (
+        ("The problem is solved.", solved),
+        ("The acknowledgement ran out.", ran_out),
+    ):
+        with audit_context(additional_data={"reason": reason}):
+            for row in gone:
+                row.delete()  # one by one, so each reaches the audit trail
+    return len(solved) + len(ran_out)

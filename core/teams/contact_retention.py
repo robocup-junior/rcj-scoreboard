@@ -225,6 +225,20 @@ def clear_kept_flag(tournament) -> None:
         tournament.save(update_fields=["archived_without_deletion", "updated_at"])
 
 
+def flag_kept_data(tournament) -> None:
+    """Set ``archived_without_deletion`` on an archived tournament that holds something
+    ``purge_kept_data`` would delete: call after a write an archive still takes that can make
+    such data (a volunteer withdrawing "Retain my data"). The caller holds the tournament row
+    lock."""
+    if (
+        tournament.is_archived
+        and not tournament.archived_without_deletion
+        and any(kept_data(tournament))
+    ):
+        tournament.archived_without_deletion = True
+        tournament.save(update_fields=["archived_without_deletion", "updated_at"])
+
+
 def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
     """Set ``is_archived`` under the tournament lock; archiving also drops the queued mail
     and runs ``purge_kept_data``.

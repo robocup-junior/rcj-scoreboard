@@ -98,3 +98,25 @@ def test_a_disk_this_process_cannot_see_keeps_its_acknowledgement(monkeypatch, t
     monkeypatch.setattr(backup_nightly, "DIRECTORY", missing)
     TodoDismissal.objects.create(key=f"disk_full:{missing}")
     assert lapse_solved(timezone.now()) == 0
+
+
+def test_an_acknowledged_late_backup_shows_again_after_a_day_or_when_it_recurs():
+    from core.models import TodoDismissal
+    from core.site_tasks import lapse_solved, site_tasks
+
+    def acknowledge():
+        TodoDismissal.objects.create(key="backups_late")
+
+    def acked(now):
+        return next(t.acked for t in site_tasks(now) if t.step == "backups_late")
+
+    _daily(hours=49)
+    acknowledge()
+    now = timezone.now()
+    assert lapse_solved(now + timedelta(hours=23)) == 0 and acked(now + timedelta(hours=23))
+    assert lapse_solved(now + timedelta(hours=25)) == 1 and not acked(now + timedelta(hours=25))
+
+    acknowledge()
+    _daily(hours=1)  # recovered
+    assert lapse_solved(timezone.now()) == 1
+    assert not acked(now + timedelta(days=3))  # and late again

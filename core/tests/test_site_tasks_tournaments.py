@@ -9,6 +9,7 @@ from django.utils import timezone
 from core.enquiries.models import Enquiry
 from core.models import TeamContact, Tournament
 from core.site_tasks import tournaments
+from core.teams import contact_retention
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from tests.helpers import site_rules
 
@@ -84,6 +85,22 @@ def test_the_schedulers_first_pass_of_the_day_unflags_the_emptied_archives():
     empty.save()
     call_command("send_due_notifications")  # the same day: not looked at again
     assert flags() == [True, True]
+
+
+def test_a_failing_archive_check_does_not_stop_the_others(monkeypatch, caplog):
+    failing, empty = _flagged(), _flagged()
+    real = contact_retention.clear_kept_flag
+
+    def clear(tournament):
+        if tournament.pk == failing.pk:
+            raise RuntimeError("boom")
+        real(tournament)
+
+    monkeypatch.setattr(contact_retention, "clear_kept_flag", clear)
+    tournaments.clear_emptied_archives()
+    empty.refresh_from_db()
+    assert not empty.archived_without_deletion
+    assert f"tournament {failing.pk} failed" in caplog.text
 
 
 def test_the_migration_flags_the_archives_from_before_archiving_deleted_everything():

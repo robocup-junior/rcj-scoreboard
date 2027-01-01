@@ -22,9 +22,13 @@ from core.site_tasks.messages import ALWAYS
 KINDS = (
     TodoKind(
         "backups_late",
-        "Scheduled backups fall behind",
+        "Scheduled backups fall behind (first shown at once)",
         SITE,
         help="As soon as a daily or weekly backup is late or failed.",
+        after_s=86400,
+        lowest=3600,
+        highest=14 * 86400,
+        unit="an acknowledgement, if still behind",
         site=True,
     ),
     TodoKind(
@@ -89,6 +93,7 @@ def _backups(now, rules):
                 url=url,
                 link_text="Backups",
                 level="danger",
+                ack_lasts=rules.after("backups_late"),
             )
         ]
     return []

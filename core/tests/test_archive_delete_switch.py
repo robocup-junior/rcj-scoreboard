@@ -8,10 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.admin.sites import site
 from django.urls import reverse
 from django.utils import timezone
 
 from core.activity.audit import log_change, site_entries
+from core.admin import TournamentModelAdmin
 from core.enquiries import service
 from core.enquiries.models import Enquiry
 from core.mail.models import MailTemplate
@@ -21,6 +23,7 @@ from core.models import (
     OutboundEmail,
     SiteSettings,
     TeamFollow,
+    Tournament,
 )
 from core.notifications.optin import forget_pending_for_address
 from core.people.accommodation_models import AccommodationRequest
@@ -292,3 +295,18 @@ def test_a_site_admin_switches_deleting_in_django_admin_and_each_change_is_logge
     latest = site_entries().filter(content_type__model="sitesettings").first()
     assert latest.action == LogEntry.Action.UPDATE
     assert latest.changes_dict["archive_deletes_data"] == ["True", "False"]
+
+
+def test_a_stale_django_admin_save_keeps_the_kept_data_flag(tournament):
+    stale = Tournament.objects.get(pk=tournament.pk)  # loaded while the tournament was live
+    tournament.is_archived = True
+    tournament.archived_without_deletion = True
+    tournament.save()
+    stale.is_archived = True
+
+    TournamentModelAdmin(Tournament, site).save_model(
+        None, stale, SimpleNamespace(changed_data=["is_archived"]), change=True
+    )
+
+    tournament.refresh_from_db()
+    assert tournament.archived_without_deletion

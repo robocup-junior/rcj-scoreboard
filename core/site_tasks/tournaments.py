@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+
 from django.db import transaction
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 
 from core.setup.todo_rules import SITE, TodoKind
 from core.site_tasks import SiteTask
+
+logger = logging.getLogger(__name__)
 
 ARCHIVED = "archived_personal_data"
 QUESTION = "orphan_question"
@@ -44,15 +48,22 @@ def _flagged():
 
 def clear_emptied_archives() -> None:
     """Take the flag off the archived tournaments that hold nothing to delete any more, so the
-    start page stops looking at them. Run once a day by the scheduler's pass."""
+    start page stops looking at them. Run once a day by the scheduler's pass. A tournament that
+    fails is logged and left for the next day; the others are still looked at."""
     from core.archive import lock_tournament
+    from core.models import Tournament
     from core.teams.contact_retention import clear_kept_flag
 
     for pk in _flagged().values_list("pk", flat=True):
-        with transaction.atomic():
-            tournament = lock_tournament(pk, refuse_archived=False)
-            if tournament.is_archived:  # not unarchived meanwhile
-                clear_kept_flag(tournament)
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(pk, refuse_archived=False)
+                if tournament.is_archived:  # not unarchived meanwhile
+                    clear_kept_flag(tournament)
+        except Tournament.DoesNotExist:
+            continue  # deleted meanwhile
+        except Exception:
+            logger.exception("Checking the kept data of tournament %s failed", pk)
 
 
 def _archived_items() -> list[SiteTask]:
