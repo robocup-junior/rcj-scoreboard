@@ -175,7 +175,15 @@ def _cell_url(tournament, team, number, occasion, asks) -> str:
 
 
 def rows(
-    tournament, leagues, *, day=None, now=None, q="", team_ids=None, occasion_key=""
+    tournament,
+    leagues,
+    *,
+    day=None,
+    now=None,
+    q="",
+    team_ids=None,
+    occasion_key="",
+    on_occasion_day=False,
 ) -> list[Row]:
     """One ``Row`` per team and point of ``leagues`` (those with active points; others are
     skipped), for ``day`` (today by default), ordered by league, team name, then point.
@@ -184,7 +192,8 @@ def rows(
     read, so the cost follows the rows shown: a number of queries that grows with the sports, not
     with the leagues or teams. ``occasion_key`` (a match or run) keeps its teams and judges them for it
     in place of their next one, on its own local date (today when unscheduled) as the gate does.
-    Filters on a row's status are ``select``'s."""
+    ``on_occasion_day`` judges every team on the local date of its own next occasion, in the
+    same way. Filters on a row's status are ``select``'s."""
     now = now or timezone.now()
     tz = tournament_tz(tournament)
     today = now.astimezone(tz).date()
@@ -224,16 +233,7 @@ def rows(
     if not every_team:
         return out
     robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=every_team)}
-    inspections = list(
-        Inspection.objects.filter(robot__team__in=every_team, inspection_date__lte=upto)
-        .select_related("point")
-        .order_by("robot_id", "-inspection_date", "-pk")
-    )
     sports = {league.league_type for league in leagues if teams_of[league.pk]}
-    attach_occasion_starts(inspections, sports)
-    history = defaultdict(list)
-    for inspection in inspections:
-        history[inspection.robot_id].append(inspection)
     occasions, open_keys = {}, set()
     for sport in sports:
         hooks = hooks_for(sport)
@@ -246,6 +246,24 @@ def rows(
         # A played match or run (an earlier day, a chosen one) is no longer inspected for.
         if hooks:
             open_keys |= hooks.open_keys(o.key for o in found_occasions.values())
+    # The day each team is judged on, where it is not ``judged_on``.
+    judged_of = {}
+    if on_occasion_day:
+        judged_of = {
+            team_id: occasion.starts_at.astimezone(tz).date()
+            for team_id, occasion in occasions.items()
+            if occasion.starts_at
+        }
+        upto = max([upto, *judged_of.values()])
+    inspections = list(
+        Inspection.objects.filter(robot__team__in=every_team, inspection_date__lte=upto)
+        .select_related("point")
+        .order_by("robot_id", "-inspection_date", "-pk")
+    )
+    attach_occasion_starts(inspections, sports)
+    history = defaultdict(list)
+    for inspection in inspections:
+        history[inspection.robot_id].append(inspection)
     for league in leagues:
         teams = teams_of[league.pk]
         if not teams:
@@ -257,12 +275,13 @@ def rows(
         for team in teams:
             occasion = occasions.get(team.pk)
             shown = occasion.dated(day, tz) if occasion else None
+            on = judged_of.get(team.pk, judged_on)
             statuses = {p.pk: [] for p in points}
             for number in range(1, count + 1):
                 robot = robots.get((team.pk, number))
                 inspections = history.get(robot.pk, []) if robot else []
                 for point in points:
-                    statuses[point.pk].append(point_status(point, inspections, judged_on, occasion))
+                    statuses[point.pk].append(point_status(point, inspections, on, occasion))
             for point in points:
                 inspects = _inspects_for(point, occasion, open_keys)
                 cells = [
@@ -271,7 +290,7 @@ def rows(
                         status,
                         MARKERS[status],
                         _cell_url(tournament, team, number, occasion, inspects and status != "ok"),
-                        _is_due(point, status, day, judged_on, occasion, tz, inspects),
+                        _is_due(point, status, day, on, occasion, tz, inspects),
                     )
                     for number, status in enumerate(statuses[point.pk], start=1)
                 ]

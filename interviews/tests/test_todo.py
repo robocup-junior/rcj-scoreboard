@@ -10,7 +10,7 @@ from django.urls import reverse
 
 from core.models import Person, Stage, TodoDismissal, tournament_tz
 from core.scopes import staff_snapshot
-from core.setup.todo import TodoContext, tournament_todo, visible_items
+from core.setup.todo import TodoContext, can_dismiss, tournament_todo, visible_items
 from core.setup.todo_rules import Value, save_rule
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from interviews import todo
@@ -127,6 +127,7 @@ def test_a_missing_score_is_asked_from_the_interviewer_first_and_the_organizers_
         "interviews:score", kwargs={"slug": tournament.slug, "pk": interview.pk, "team_pk": one.pk}
     )
     assert [item.key for item in _items(first, tournament, minutes(10))] == [mine.key]
+    assert not can_dismiss(staff_snapshot(first, tournament), mine)
     assert not _found(_titles(host, tournament, minutes(59)), "missing after")
     assert _found(_titles(host, tournament, minutes(60)), "missing after") == [
         "2 interview scores in IR are missing after the interview"
@@ -158,10 +159,16 @@ def test_a_missing_score_is_asked_from_the_interviewer_first_and_the_organizers_
         f"league:{league.pk}:interview_score_missing:{interview.pk}:{one.pk}:{second.pk}:"
         f"{end.astimezone(datetime.UTC):%Y%m%dT%H%M}",
     )
-    TodoDismissal.objects.create(tournament=tournament, key=late.covers[0])
-    assert missing(minutes(120)).dismissed
     save_rule(tournament, "interview_score_own", Value(True, 0), by=host)
     (again,) = own_items(second, tournament, minutes(0))
+    TodoDismissal.objects.create(tournament=tournament, key=late.covers[0])
+    assert missing(minutes(120)).dismissed
+    # Dismissed by the organizers (the interview did not take place, say): the interviewer is
+    # no longer asked either, on the to-do list, on Home and My interviews, or by message.
+    assert own_items(second, tournament, minutes(120)) == []
+    assert not _found(_titles(second, tournament, minutes(120)), "Score ")
+    ctx = TodoContext.load(tournament, staff=staff_snapshot(host, tournament), now=minutes(120))
+    assert personal_items(ctx) == {}
 
     w["item"].starts_at, w["item"].ends_at = _at(tournament, 11), _at(tournament, 11, 15)
     w["item"].save()

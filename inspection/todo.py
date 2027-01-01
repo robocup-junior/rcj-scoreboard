@@ -12,6 +12,7 @@ interviews.
 
 from __future__ import annotations
 
+from datetime import datetime
 from urllib.parse import urlencode
 
 from django.urls import reverse
@@ -82,7 +83,36 @@ def load(ctx: TodoContext) -> dict[int, list[Row]]:
     out: dict[int, list[Row]] = {}
     for row in judged:
         out.setdefault(row.league.pk, []).append(row)
+    ctx.data["inspection_match_day"] = _on_match_day(ctx, judged)
     return out
+
+
+def _until(league: League, ctx: TodoContext) -> datetime:
+    """The latest start of a match or run that counts as soon for ``inspection_blocked``."""
+    return ctx.now + ctx.rules.before("inspection_blocked", league)
+
+
+def _on_match_day(ctx: TodoContext, judged: list[Row]) -> dict[tuple[int, int], Row]:
+    """``{(team id, point id): Row}`` for the teams whose match or run is soon and on another
+    date than today, judged on that date, as the warning on its page is. Read again only when
+    there is such a team."""
+    today = ctx.now.astimezone(ctx.tz).date()
+    teams, leagues = set(), {}
+    for row in judged:
+        start = row.next_occasion.starts_at if row.next_occasion else None
+        if (
+            start is not None
+            and start.astimezone(ctx.tz).date() != today
+            and start <= _until(row.league, ctx)
+        ):
+            teams.add(row.team.pk)
+            leagues[row.league.pk] = row.league
+    if not teams:
+        return {}
+    again = rows(
+        ctx.tournament, list(leagues.values()), now=ctx.now, team_ids=teams, on_occasion_day=True
+    )
+    return {(row.team.pk, row.point.pk): row for row in again}
 
 
 def _hub_url(league: League, ctx: TodoContext) -> str:
@@ -164,13 +194,14 @@ def _due(league: League, found: list[Row], ctx: TodoContext) -> list[TodoItem]:
 
 def _blocked(league: League, found: list[Row], ctx: TodoContext) -> list[TodoItem]:
     """Robots that failed or have open conditions (at any point) and whose team's next match or
-    run starts within the setting."""
-    window = ctx.rules.before("inspection_blocked", league)
-    until = ctx.now + window
+    run starts within the setting, each judged on the date of that match or run."""
+    until = _until(league, ctx)
+    match_day = ctx.data.get("inspection_match_day", {})
     starts: dict[tuple, object] = {}
     statuses: dict[tuple, set] = {}
     names: dict[tuple, str] = {}
     for row in found:
+        row = match_day.get((row.team.pk, row.point.pk), row)
         occasion = row.next_occasion
         if occasion is None or occasion.starts_at is None or occasion.starts_at > until:
             continue
@@ -203,7 +234,7 @@ def _blocked(league: League, found: list[Row], ctx: TodoContext) -> list[TodoIte
                 "failed the inspection or has open conditions and plays",
                 "failed the inspection or have open conditions and play",
             )
-            + f" within {_within(int(window.total_seconds() // 60))}",
+            + f" within {_within(int((until - ctx.now).total_seconds() // 60))}",
             hint=f"{reasons}. Inspect them again or clear the conditions on the Inspections tab.",
             due=min(starts.values()),
         )

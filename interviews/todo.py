@@ -10,7 +10,8 @@ An interview has a time only through the calendar items the Schedule step made
 
 A missing score is one rule (:func:`overdue_scores`) with two readers: the interviewer, ten
 minutes after the scheduled end (their to-do, Home and My interviews through :func:`own_items`,
-the message through :func:`personal_items`), and the organizers after an hour.
+the message through :func:`personal_items`), and the organizers after an hour. When the
+organizers dismiss theirs, the interviewer's ends too.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from django.db.models import Exists, OuterRef
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, Team, tournament_tz
+from core.models import League, Team, TodoDismissal, tournament_tz
 from core.notifications.wording import fmt_when
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, Cap
@@ -218,20 +219,38 @@ def overdue_scores(facts: Facts, now: datetime) -> list[Overdue]:
     return sorted(found, key=lambda row: (row.ended_at, row.team.name, row.team.pk))
 
 
-def _personal(facts, rules, now, make, *, only=None) -> dict[int, list[TodoItem]]:
+def _missing_cover(row: Overdue) -> str:
+    """The dismissal key of one missing score in the organizers' to-do. With the scheduled end,
+    as the interviewer's own item: a moved interview counts again."""
+    return (
+        f"league:{row.interview.league.pk}:{SCORE_MISSING}:{row.interview.pk}:{row.team.pk}:"
+        f"{row.interviewer.pk}:{row.ended_at.astimezone(UTC):%Y%m%dT%H%M}"
+    )
+
+
+def _personal(facts, rules, now, make, *, dismissed, only=None) -> dict[int, list[TodoItem]]:
     """``{user id: [their "score this team" item]}`` for the scores that are overdue by the
-    setting of ``interview_score_own``; ``only``: this user's. ``make`` builds the item."""
+    setting of ``interview_score_own``; ``only``: this user's. ``make`` builds the item.
+
+    A score the organizers dismissed from their missing-score to-do is not asked for:
+    ``dismissed`` takes those keys and returns the dismissed ones."""
     tz = tournament_tz(facts.tournament)
     found: dict[int, list[TodoItem]] = defaultdict(list)
+    asked = []
     for row in overdue_scores(facts, now):
-        user_id, league = row.interviewer.pk, row.interview.league
-        if only is not None and user_id != only:
+        league = row.interview.league
+        if only is not None and row.interviewer.pk != only:
             continue
         if not rules.on(SCORE_OWN, league):
             continue
         due = row.ended_at + rules.after(SCORE_OWN, league)
-        if due > now:
+        if due <= now:
+            asked.append((row, due, _missing_cover(row)))
+    gone = dismissed([cover for *_, cover in asked]) if asked else ()
+    for row, due, cover in asked:
+        if cover in gone:
             continue
+        user_id, league = row.interviewer.pk, row.interview.league
         found[user_id].append(
             make(
                 # The scheduled end is in the key: a moved interview counts again.
@@ -261,7 +280,8 @@ def _personal(facts, rules, now, make, *, only=None) -> dict[int, list[TodoItem]
 def own_items(user, tournament, now=None, *, sports=None) -> list[TodoItem]:
     """``user``'s "score this team" to-dos in ``tournament``, for Home and My interviews: the
     items the to-do list shows them, without running the list. Three queries when nothing is
-    scheduled or over; the conflicts and the settings are read only for a score that is due."""
+    scheduled or over; the conflicts, the settings and the organizers' dismissals are read only
+    for a score that is due."""
     found = Interview.objects.filter(league__tournament=tournament, assignments__interviewer=user)
     if sports is not None:
         found = found.filter(league__league_type__in=sports)
@@ -276,6 +296,11 @@ def own_items(user, tournament, now=None, *, sports=None) -> list[TodoItem]:
         _LazyRules(tournament),
         now or timezone.now(),
         partial(TodoItem, tz=tournament_tz(tournament)),
+        dismissed=lambda keys: set(
+            TodoDismissal.objects.filter(tournament=tournament, key__in=keys).values_list(
+                "key", flat=True
+            )
+        ),
     ).get(user.pk, [])
 
 
@@ -302,7 +327,7 @@ def personal_items(ctx: TodoContext) -> dict[int, list[TodoItem]]:
     facts = _facts(ctx)
     if facts is None or not facts.scheduled:
         return {}
-    found = _personal(facts, ctx.rules, ctx.now, ctx.item)
+    found = _personal(facts, ctx.rules, ctx.now, ctx.item, dismissed=ctx.dismissed.intersection)
     return {
         user_id: open_items
         for user_id, items in found.items()
@@ -427,7 +452,14 @@ def load(ctx: TodoContext) -> dict[int, list[LeagueInterview]]:
         for row in overdue_scores(facts, ctx.now):
             overdue[row.interview.pk].append(row)
         if ctx.user is not None:
-            own = _personal(facts, ctx.rules, ctx.now, ctx.item, only=ctx.user.pk)
+            own = _personal(
+                facts,
+                ctx.rules,
+                ctx.now,
+                ctx.item,
+                dismissed=ctx.dismissed.intersection,
+                only=ctx.user.pk,
+            )
             by_league: dict[int, list[TodoItem]] = defaultdict(list)
             for item in own.get(ctx.user.pk, ()):
                 by_league[item.league.pk].append(item)
@@ -667,13 +699,7 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
                 step="interview_score_missing",
                 due=data.missing_due,
                 during_event=True,
-                # With the scheduled end, as the interviewer's own item: a moved interview
-                # counts again.
-                covers=tuple(
-                    f"league:{league.pk}:{SCORE_MISSING}:{row.interview.pk}:{row.team.pk}:"
-                    f"{row.interviewer.pk}:{row.ended_at.astimezone(UTC):%Y%m%dT%H%M}"
-                    for row in data.missing
-                ),
+                covers=tuple(_missing_cover(row) for row in data.missing),
             )
         )
     return out

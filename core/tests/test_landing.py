@@ -7,7 +7,9 @@ from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
+from core.models import TodoDismissal, TournamentMembership
+from core.scopes import StaffSnapshot
+from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import (
     OrganizerRequestFactory,
     PersonFactory,
@@ -143,7 +145,7 @@ def test_the_home_line_of_an_interviewer_says_how_many_interviews_are_over(tourn
     user = interviewer_user(tournament)
     interview = InterviewFactory(league=league, interviewers_per_team=1)
     now = timezone.now()
-    for minutes_ago in (40, 20, -30):
+    for minutes_ago in (90, 20, -30):
         team = TeamFactory(league=league)
         InterviewAssignment.objects.create(interview=interview, team=team, interviewer=user)
         interview_item(
@@ -158,3 +160,11 @@ def test_the_home_line_of_an_interviewer_says_how_many_interviews_are_over(tourn
     (line,) = interview_todo_lines(user)
 
     assert (line["count"], line["over"]) == (3, 1)
+
+    # The organizers dismiss their missing-score line: it is not over for the interviewer either.
+    ctx = TodoContext.load(tournament, staff=StaffSnapshot(everything=True), leagues=[league])
+    (missing,) = [i for i in league_todo(league, ctx=ctx) if i.step == "interview_score_missing"]
+    for key in missing.covers:
+        TodoDismissal.objects.create(tournament=tournament, key=key)
+    (line,) = interview_todo_lines(user)
+    assert (line["count"], line["over"]) == (3, 0)

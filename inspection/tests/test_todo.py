@@ -9,10 +9,11 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from core.dashboard.progress import rings
-from core.models import ReminderRule, TodoDismissal, UserPreference
+from core.models import ReminderRule, TodoDismissal, UserPreference, tournament_tz
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
 from inspection.models import Inspection, InspectionPoint
+from inspection.sports import hooks_for
 from inspection.tests.factories import (
     InspectionFactory,
     InspectionPointFactory,
@@ -26,9 +27,9 @@ pytestmark = pytest.mark.django_db
 NOW = datetime.datetime(2026, 6, 10, 8, 0, tzinfo=datetime.UTC)
 
 
-def _context(league):
+def _context(league, now=NOW):
     return TodoContext.load(
-        league.tournament, staff=StaffSnapshot(everything=True), now=NOW, leagues=[league]
+        league.tournament, staff=StaffSnapshot(everything=True), now=now, leagues=[league]
     )
 
 
@@ -185,3 +186,33 @@ def test_the_todos_for_robots_that_play_soon_or_today(stage):
     setup.on_missing = "ignore"
     setup.save()
     assert titles() == {}
+
+
+def test_a_robot_that_plays_after_midnight_is_judged_on_the_day_of_the_match(stage):
+    """The warning on the match's page judges on the match's day, and so does the to-do: a
+    daily check failed today says nothing about a match tomorrow."""
+    league = stage.league
+    evening = datetime.datetime.combine(
+        NOW.date(), datetime.time(23, 0), tzinfo=tournament_tz(league.tournament)
+    )
+    LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
+    daily = InspectionPointFactory(league=league, name="Each morning", moment="daily")
+    match = MatchFactory(stage=stage, scheduled_start=evening + datetime.timedelta(hours=2))
+    robot = RobotFactory(team=match.home_team, number=1)
+    InspectionFactory(
+        robot=robot, point=daily, inspection_date=evening.date(), result=Inspection.Result.FAIL
+    )
+
+    def blocked():
+        found = league_todo(league, ctx=_context(league, now=evening))
+        return [item for item in found if item.step == "inspection_blocked"]
+
+    warnings = hooks_for("soccer").clearances([match]).values()
+    (warning,) = [team for team in warnings if team.team == match.home_team]
+    assert warning.robots[0].status == "missing"  # not inspected yet, on that day
+    assert blocked() == []
+
+    match.scheduled_start = evening + datetime.timedelta(minutes=30)
+    match.save()
+    (item,) = blocked()
+    assert item.hint.startswith(f"{match.home_team.name} failed its inspection. ")
