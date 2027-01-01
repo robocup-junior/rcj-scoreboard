@@ -83,7 +83,7 @@ CATEGORY_CHOICES = (
     (SETUP, "Setup"),
     (ACCESS, "Permissions"),
     (IMPORTS, "Imports"),
-    (GAME_STATE, "Game state (hidden unless ticked)"),
+    (GAME_STATE, "Match state (hidden unless ticked)"),
 )
 CATEGORY_LABELS = dict(CATEGORY_CHOICES)
 #: ``event=`` also takes the action columns.
@@ -99,6 +99,7 @@ SOURCE_LABELS = {
     "cli": "Command line",
     "portal": "Portal link",
     "ical": "Calendar feed",
+    "live_feed": "Live feed",
     "system": "System",
 }
 UNINDEXED_CACHE_SECONDS = 60

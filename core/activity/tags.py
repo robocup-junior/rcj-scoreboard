@@ -44,7 +44,7 @@ CONTEXTS = (GAMEPLAY, SETUP)
 #: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
 #: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
 #: sets it yet.
-SOURCES = ("web", "referee_app", "import", "cli", "portal", "system", "ical")
+SOURCES = ("web", "referee_app", "import", "cli", "portal", "system", "ical", "live_feed")
 
 #: Named events. A marker may name one (``match_reopen`` does); otherwise ``classify``
 #: derives it from the entry's changes.
@@ -178,6 +178,8 @@ TAGS: dict[str, Tags] = {
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
     # Rotating or revoking a team link concerns that team; the whole-event link has neither.
     "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
+    "soccer.LiveFeedToken": Tags(ACCESS, leagues=("league_id",), fields=("field_id",)),
+    "soccer.ControllerTeam": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
         leagues=("leagues__id",),
@@ -584,6 +586,7 @@ _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.Match": _match_event,
     "soccer.MatchReferee": _on_create_delete("referee_assigned", "referee_removed"),
     "soccer.MatchCapabilityToken": _token_event,
+    "soccer.LiveFeedToken": _token_event,
     "soccer.LiveEvent": _live_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),

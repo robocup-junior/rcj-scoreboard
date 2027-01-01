@@ -127,6 +127,22 @@ def approval_mail(request):
     return message
 
 
+def test_a_missing_application_is_refused_like_one_the_caller_does_not_decide(
+    tournament, league, host_client, client_for
+):
+    """Only the organizers, who decide every application, are told a number is unused. A
+    committee of another sport sees the application lists too, and gets the same 403 for an
+    unused number as for the soccer applicant it does not decide."""
+    pending = make_applicant(tournament=tournament, leagues=[league])  # a soccer league
+    committee = client_for("rescue.committee")
+    missing = Person.objects.order_by("-pk").first().pk + 1
+    for name in ("application_decide", "application_comment", "application_rejection"):
+        here = committee.post(_url(name, tournament, pk=pending.pk))
+        nowhere = committee.post(_url(name, tournament, pk=missing))
+        assert (here.status_code, nowhere.status_code) == (403, 403), name
+        assert host_client.post(_url(name, tournament, pk=missing)).status_code == 404, name
+
+
 # -- ranked role picker, language list, Settings tab ------------------------------------
 
 
