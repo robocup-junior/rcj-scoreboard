@@ -76,7 +76,8 @@ G_REQUEST_DECIDER = "request decider"
 G_JOIN_CODE = "join code"
 # Regions (regional/). The world holds none, so these say what a caller outside every region
 # meets; the circles inside a region are tested in regional/tests/test_access.py.
-G_REGION_PUBLIC = "region public"  # open once the region is accredited; here a 404 for everybody
+# open to everybody unless the region was declined; here (no region) a 404 for everybody
+G_REGION_PUBLIC = "region public"
 G_REGION_PEOPLE = "region people"  # a visitor goes to the login page; signed in, a 404
 # Looks at nobody's account: a 404 for an unknown election, in the one method the route takes.
 G_BALLOT_BOX = "ballot box"

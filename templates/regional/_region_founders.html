@@ -5,12 +5,12 @@
     <a href="{% url 'regional:committee' region.slug %}">The regional committee</a>
   </div>
   <table class="table table-sm table-borderless" aria-label="Founders">
-    <thead><tr><th scope="col">Person</th><th scope="col">Account</th><th scope="col">Founder</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">Person</th><th scope="col">Acts for, or mentors</th><th scope="col">Founder</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
     <tbody>
       {% for member in founders %}
         <tr>
-          <td><div class="fw-semibold">{{ member.name }}</div><div class="muted">{{ member.affiliation }}</div></td>
-          <td>{{ member.user.email }}</td>
+          <td><div class="fw-semibold">{{ member.name }}</div><div class="muted">{{ member.affiliation }}</div><div class="muted">{{ member.user.email }}</div></td>
+          <td>{% for text, pill in member.backing %}<div>{{ text }}{% if pill %} <span class="pill ok">{{ pill }}</span>{% endif %}</div>{% empty %}<span class="small muted">nothing in this region</span>{% endfor %}</td>
           <td><span class="pill ok">Founder</span></td>
           <td></td>
         </tr>
@@ -20,9 +20,10 @@
           <td>
             <div class="fw-semibold">{{ member.name }}</div>
             <div class="muted">{{ member.affiliation }}</div>
+            <div class="muted">{{ member.user.email }}</div>
             {% if member.bio %}<div class="small">{{ member.bio|linebreaksbr }}</div>{% endif %}
           </td>
-          <td>{{ member.user.email }}</td>
+          <td>{% for text, pill in member.backing %}<div>{{ text }}{% if pill %} <span class="pill ok">{{ pill }}</span>{% endif %}</div>{% empty %}<span class="small muted">nothing in this region</span>{% endfor %}</td>
           <td><span class="pill warn">Asked to join</span></td>
           <td class="text-end">
             {% if standing.manager %}

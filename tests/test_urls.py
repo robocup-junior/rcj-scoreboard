@@ -560,7 +560,7 @@ EXPECTED_GATES = {
         "regional:profile_picture",
     },
     # A region's pages by the circle they ask for (regional/access.py). "public" opens to
-    # everybody only once the region is accredited; until then it means participant.
+    # everybody from the day the region is started; a declined region has no public page.
     "RegionMixin(public)": {
         "regional:region",
         "regional:committee",

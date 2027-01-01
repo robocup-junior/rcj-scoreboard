@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n tz %}
+{% load i18n tz regional_nav %}
 
 {% block title %}{% translate "Home" %} · RCJ Scoreboard{% endblock %}
 
@@ -29,6 +29,21 @@
 </div>
 
 <div class="page home-page">
+  {% getting_started request.user as ways %}
+  {% if ways %}
+    <section class="panel" aria-labelledby="home-getting-started" data-getting-started>
+      <div class="panel-head"><h2 class="panel-title" id="home-getting-started">Getting started</h2></div>
+      <div class="panel-body home-ways">
+        {% for way in ways %}
+          <div>
+            <h3 class="h6">{{ way.title }}</h3>
+            <p>{{ way.text }}</p>
+            <a {% if way.external %}rel="noopener" {% else %}class="btn {% if way.primary %}btn-primary{% else %}btn-outline-secondary{% endif %}" {% endif %}href="{{ way.url }}">{{ way.label }}</a>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
   {% if request.user.is_authenticated %}
     {% if review_todo or interview_todo or next_match or pending_requests or requests_to_review or backup_problems %}
       <section class="home-tasks" aria-labelledby="home-tasks">

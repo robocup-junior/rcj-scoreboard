@@ -52,12 +52,13 @@
       </div>
       {% if forming %}
         <table class="table table-sm table-borderless" aria-label="Regions being founded">
-          <thead><tr><th>Region</th><th>Countries</th><th>Take part</th></tr></thead>
+          <thead><tr><th>Region</th><th>Countries</th><th>State</th><th>Take part</th></tr></thead>
           <tbody>
             {% for region in forming %}
               <tr>
-                <td>{{ region.name }}</td>
+                <td><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a></td>
                 <td>{{ region.country_names|join:", " }}</td>
+                <td>{% include "regional/_founding_state.html" %} <small class="muted">not yet an official RoboCup region</small></td>
                 <td>
                   <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:institution_add' region.slug %}">Register an institution</a>
                   <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:team_add' region.slug %}">Register a team</a>
@@ -92,6 +93,17 @@
     {% else %}
       <div class="panel-empty">The Federation has not accredited a region here yet.</div>
     {% endif %}
+  </div>
+
+  <div class="panel" data-no-region>
+    <div class="panel-head"><div class="panel-title">My region is not listed</div></div>
+    <div class="panel-body">
+      <details>
+        <summary>Show what to do</summary>
+        <h3 class="h6 mt-2">No committee for your region yet</h3>
+        <p class="mb-0">You can found one together with the schools, clubs and teams around you. <a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:start' %}">Start a region</a></p>
+      </details>
+    </div>
   </div>
 </div>
 {% endblock %}

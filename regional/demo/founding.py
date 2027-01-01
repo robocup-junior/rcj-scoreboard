@@ -1,9 +1,9 @@
-"""The two invented regions and the people in them."""
+"""The invented regions and the people in them."""
 
 from django.utils import timezone
 
 from regional import profiles
-from regional.demo import COAST, VALLEY, YOU, Demo, user
+from regional.demo import COAST, HILLS, VALLEY, YOU, Demo, user
 from regional.models import Member, Region
 
 # (email, name, affiliation, bio, founder)
@@ -71,6 +71,7 @@ def _member(region, email, name, affiliation, bio="", founder=Member.Founder.NO)
 def build(demo: Demo) -> None:
     _coast(demo)
     _valley(demo)
+    _hills(demo)
 
 
 def _coast(demo: Demo) -> None:
@@ -78,6 +79,7 @@ def _coast(demo: Demo) -> None:
         user(YOU),
         name="Lantern Coast",
         slug=COAST,
+        listed_as=COAST,
         countries=["DK", "SE"],
         leagues=["junior-soccer", "junior-rescue", "junior-onstage", "major-soccer-ssl"],
         motivation="Every team here travels a day to reach a qualifying tournament. A region "
@@ -125,3 +127,31 @@ def _valley(demo: Demo) -> None:
         Member.Founder.ASKED,
     )
     demo.valley = region
+
+
+def _hills(demo: Demo) -> None:
+    founder = user("noor@example.org")
+    region = _region(
+        founder,
+        name="Amber Hills",
+        slug=HILLS,
+        countries=["AT"],
+        leagues=["junior-soccer", "junior-rescue"],
+        motivation="Teams here travel six hours to the nearest tournament.",
+        listed_as=HILLS,
+    )
+    _member(
+        region,
+        founder.email,
+        "Noor Amari",
+        "Amber Hills Grammar School",
+        founder=Member.Founder.YES,
+    )
+    _member(
+        region,
+        "lior@example.org",
+        "Lior Ben-David",
+        "Amber Hills Grammar School",
+        founder=Member.Founder.YES,
+    )
+    demo.hills = region

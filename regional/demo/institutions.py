@@ -30,6 +30,7 @@ TEAMS = (
 def build(demo: Demo) -> None:
     _coast(demo)
     _valley(demo)
+    _hills(demo)
 
 
 def _coast(demo: Demo) -> None:
@@ -94,3 +95,27 @@ def _valley(demo: Demo) -> None:
         league="junior-soccer",
         mentor=region.created_by,
     )
+
+
+def _hills(demo: Demo) -> None:
+    region = demo.hills
+    school = Institution.objects.create(
+        region=region,
+        name="Amber Hills Grammar School",
+        country="AT",
+        account=user("noor@example.org"),
+        letter_leagues=["junior-soccer", "junior-rescue"],
+        letter_resources="The school's hall for a tournament each spring.",
+        letter_roadmap="A first regional tournament in spring 2027.",
+        letter_signed_name="Head of school",
+    )
+    institutions.sign_letter(school, school.account)
+    institutions.confirm_institution(school, demo.admin)
+    team = StandInTeam.objects.create(
+        region=region,
+        institution=school,
+        name="Amber Sparks",
+        league="junior-soccer",
+        mentor=user("mina@example.org"),
+    )
+    institutions.confirm_team(team, school.account)

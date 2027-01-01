@@ -1,23 +1,22 @@
 {% extends "base.html" %}
 
-{% block title %}Review · {{ region.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}Check · {{ region.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "regional/_founding_crumbs.html" with page="Review" %}
+  {% include "regional/_founding_crumbs.html" with page="Check" %}
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
     <div class="eyebrow">{{ region.name }}</div>
-    <h1>Review the region</h1>
+    <h1>Check the region</h1>
     <div class="meta-row">
       {% include "regional/_founding_state.html" %}
       {% if region.reviewed_at %}<span>Last decided {{ region.reviewed_at|date:"j M Y H:i" }} UTC</span>{% endif %}
     </div>
     <div class="sub">
-      Read the proposal and judge whether it is credible: real people, real institutions,
-      real teams. Elections do not wait for the check; the application does.
+      Read the proposal and judge whether it is credible: real people, real institutions, real teams.
     </div>
   </div>
 </div>
@@ -27,26 +26,29 @@
     <div class="panel-head"><div class="panel-title">The proposal</div></div>
     <div class="panel-body">
       {% include "regional/_founding_answers.html" %}
-      <p class="mb-0" data-listing>{{ listing }}</p>
+      <dl class="kv">
+        <dt>Entry in the list of regions</dt><dd data-listing>{{ listing }}</dd>
+      </dl>
     </div>
   </div>
 
   <div class="panel">
     <div class="panel-head"><div class="panel-title">Founders</div></div>
     <table class="table table-sm table-borderless" aria-label="Founders">
-      <thead><tr><th scope="col">Person</th><th scope="col">Bio</th><th scope="col">Contact</th><th scope="col">Account</th><th scope="col">Founder</th></tr></thead>
+      <thead><tr><th scope="col">Person</th><th scope="col">Acts for, or mentors</th><th scope="col">Bio</th><th scope="col">Contact</th><th scope="col">Founder</th></tr></thead>
       <tbody>
         {% for member in people %}
           <tr>
-            <td><div class="fw-semibold">{{ member.name }}</div><div class="muted">{{ member.affiliation }}</div></td>
+            <td><div class="fw-semibold">{{ member.name }}</div><div class="muted">{{ member.affiliation }}</div><div class="small">{{ member.user.email }}</div></td>
+            <td>{% for text, pill in member.backing %}<div>{{ text }}{% if pill %} <span class="pill ok">{{ pill }}</span>{% endif %}</div>{% empty %}<span class="small muted">nothing in this region</span>{% endfor %}</td>
             <td>{{ member.bio|linebreaksbr }}</td>
             <td>{{ member.contact }}</td>
-            <td>{{ member.user.email }}</td>
             <td><span class="pill {% if member.is_founder %}ok{% else %}warn{% endif %}">{{ member.get_founder_display }}</span></td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
+    <div class="panel-body small muted">One founder from a confirmed institution or a confirmed team is enough. The others need neither.</div>
   </div>
 
   {% for institution in institutions %}
@@ -98,7 +100,7 @@
       <form method="post" novalidate style="max-width:720px">
         {% csrf_token %}{{ form.token }}
         {% include "_error_summary.html" %}
-        {% for field in form %}{% if field.name != "token" %}
+        {% for field in form %}{% if field.name != "token" and field.name != "reason" %}
           {% include "tournament/_form_field.html" with field=field %}
         {% endif %}{% endfor %}
         <div class="d-flex gap-2">
@@ -106,13 +108,20 @@
             <button type="submit" name="action" value="accredit" class="btn btn-primary">Record the accreditation</button>
           {% elif region.state != "accredited" %}
             <button type="submit" name="action" value="check" class="btn btn-primary"{% if missing %} disabled{% endif %}>Mark as checked</button>
-            {% if missing %}<button type="submit" name="action" value="overrule" class="btn btn-outline-secondary">Mark as checked anyway</button>{% endif %}
           {% endif %}
           {% if region.state == "founding" or region.state == "checked" %}
             <button type="submit" name="action" value="decline" class="btn btn-outline-danger">Decline</button>
           {% endif %}
           <a href="{% url 'regional:region' region.slug %}" class="btn btn-outline-secondary">Back to the region</a>
         </div>
+        {% if missing and form.reason %}
+          <details class="alert alert-warning mt-3"{% if form.reason.errors %} open{% endif %} data-overrule>
+            <summary>Overrule…</summary>
+            <p class="fw-semibold mt-2">Mark {{ region.name }} as checked although something is missing?</p>
+            {% include "tournament/_form_field.html" with field=form.reason %}
+            <button type="submit" name="action" value="overrule" class="btn btn-primary">Mark as checked anyway</button>
+          </details>
+        {% endif %}
       </form>
     </div>
   </div>

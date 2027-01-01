@@ -15,6 +15,39 @@
   </div>
 </div>
 
-{% url 'regional:region' region.slug as cancel_url %}
-{% include "regional/_founding_form.html" with submit_label="Save" %}
+<div class="page">
+  <div class="screen-form screen-form--preview">
+    <form method="post" id="region-form" novalidate>
+      {% csrf_token %}{{ form.token }}
+      {% include "_error_summary.html" %}
+      <div class="settings-cards">
+        {% for section in form.sections %}
+          <div class="panel" id="{{ section.id }}">
+            <div class="panel-head"><h2 class="panel-title">{{ section.title }}</h2></div>
+            <div class="panel-body">
+              {% if section.text %}<p class="muted">{{ section.text }}</p>{% endif %}
+              {% for field in section.fields %}
+                {% include "tournament/_form_field.html" with field=field %}
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </form>
+    <aside class="screen-form-aside">
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">On this page</h2></div>
+        <div class="panel-body">
+          <nav aria-label="Parts of the form">
+            {% for section in form.sections %}
+              <div><a href="#{{ section.id }}">{{ section.title }}</a></div>
+            {% endfor %}
+          </nav>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
 {% endblock %}
+
+{% block page_actions %}{% url 'regional:region' region.slug as cancel_url %}{% include "_page_actions.html" with back_url=cancel_url primary_label="Save" form_id="region-form" %}{% endblock %}

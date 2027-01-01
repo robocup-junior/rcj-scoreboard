@@ -1,7 +1,7 @@
 """Invented regions for trying the founding path and a secret vote by hand.
 
 ``regional.demo`` builds them: ``Lantern Coast``, checked and with three votes, and
-``Marble Valley``, still being founded. The invented voters' keys can be worked out by anyone,
+``Marble Valley`` and ``Amber Hills``, still being founded. The invented voters' keys can be worked out by anyone,
 which is why this refuses to run with DEBUG off. ``--vote`` lets them vote in whatever is open,
 after you have cast your own ballot in a browser.
 """
@@ -11,7 +11,18 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from core.models import User
-from regional.demo import ADMIN, COAST, VALLEY, YOU, Demo, bylaws, elections, founding, institutions
+from regional.demo import (
+    ADMIN,
+    COAST,
+    HILLS,
+    VALLEY,
+    YOU,
+    Demo,
+    bylaws,
+    elections,
+    founding,
+    institutions,
+)
 from regional.models import Election, Region
 
 
@@ -19,7 +30,7 @@ class Command(BaseCommand):
     help = "Invented regions for trying the founding path and a vote (DEBUG only)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--reset", action="store_true", help="Delete the two regions first.")
+        parser.add_argument("--reset", action="store_true", help="Delete the three regions first.")
         parser.add_argument(
             "--vote",
             action="store_true",
@@ -32,8 +43,8 @@ class Command(BaseCommand):
         with transaction.atomic():
             if reset:
                 # The rolls first: a roll entry protects the team it stands for.
-                Election.objects.filter(region__slug__in=(COAST, VALLEY)).delete()
-                Region.objects.filter(slug__in=(COAST, VALLEY)).delete()
+                Election.objects.filter(region__slug__in=(COAST, VALLEY, HILLS)).delete()
+                Region.objects.filter(slug__in=(COAST, VALLEY, HILLS)).delete()
             if vote:
                 elections.vote(self.stdout.write)
             elif Region.objects.filter(slug=COAST).exists():
@@ -48,7 +59,7 @@ class Command(BaseCommand):
         for area in (founding, institutions, elections, bylaws):
             area.build(demo)
         self.stdout.write(
-            "Built Lantern Coast (checked) and Marble Valley (being founded).\n"
+            "Built Lantern Coast (checked), Marble Valley and Amber Hills (being founded).\n"
             f"Sign in as {YOU} (founder, mentor of a Rescue team) or {ADMIN} (site admin):\n"
             "request a link on /accounts/login/ and read it from the server's output.\n"
             f"Vote at /regions/{COAST}/elections/{demo.open_election.pk}/, then run this command "

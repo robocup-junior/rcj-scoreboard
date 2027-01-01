@@ -23,6 +23,16 @@
             <td>
               {% if step.now %}<strong>{{ step.label }}</strong>{% else %}{{ step.label }}{% endif %}
               {% if step.note %}<div class="small muted">{{ step.note }}</div>{% endif %}
+              {% if step.number == 3 and standing.manager %}
+                <div class="mt-1 d-flex gap-2">
+                  <a class="btn btn-sm btn-primary" href="{% url 'regional:institution_add' region.slug %}">Register an institution</a>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ request.build_absolute_uri }}">Copy the link</button>
+                </div>
+              {% elif step.number == 4 and standing.mentor %}
+                <div class="mt-1 d-flex gap-2"><a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:team_add' region.slug %}">Register another team</a></div>
+              {% elif step.number == 5 and standing.manager and region.may_hold_elections %}
+                <div class="mt-1 d-flex gap-2"><a class="btn btn-sm btn-outline-secondary" href="{% url 'regional:election_new' region.slug %}">Call a vote</a></div>
+              {% endif %}
             </td>
             <td>{{ step.who }}</td>
             <td><span class="pill {% if step.tone == 'off' %}mute{% else %}{{ step.tone }}{% endif %}">{{ step.state }}</span></td>
