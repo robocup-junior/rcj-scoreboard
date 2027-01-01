@@ -99,8 +99,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   `application_changed_parts` (when a sent application was last changed, and the names of the
   changed sections, never the old or new answers). All of it is optional except the names and
   (without a join link) the first wish. The
-  Volunteer applications page is for organizers, league committees and, at an international
-  tournament, the LOC: it
+  Volunteer applications page is for organizers, league committees and, where there is one,
+  the LOC: it
   shows the applicant's e-mail, region, age, days and times, languages and note (never gender),
   and the messages between them and the organizers: only those of enquiries the reader also sees on the
   Enquiries page.
@@ -443,7 +443,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   accepted, on their volunteer page, where they also give a proof of travel (files, a link, or
   both, with an optional note). Only those who ask give a proof; a missing one only warns.
   - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
-    and, while an international tournament offers beds, the LOC
+    and, while the tournament offers beds, its LOC, if it has one
     (`core.people.accommodation.confirms_beds`). Nobody else. The nights asked for also show on the application, to those who can see it. The files are served only by an access-checked view, never from a public media
     URL.
   - *Mail:* the LOC can write to the tournament's volunteers from Mail,

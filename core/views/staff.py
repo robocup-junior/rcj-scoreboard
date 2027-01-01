@@ -48,6 +48,7 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
         summary = join_summary(tournament, raw_links)
         model = {
             "sentences": SENTENCES,
+            "who_decides": summary["lines"][0],  # no switch on this page changes it
             "is_public": tournament.is_public,
             "is_archived": tournament.is_archived,
             "links": [

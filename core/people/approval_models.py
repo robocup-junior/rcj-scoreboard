@@ -154,7 +154,7 @@ class UnconfirmedApplication(models.Model):
 
 
 #: The approval steps a tournament switches on one by one, as fields of ``Tournament``. An organizer
-#: checks every application first, whatever is on.
+#: may decide any application, whatever is on.
 APPROVAL_STEPS = ("committees_accept", "loc_decides", "acceptance_email_step")
 #: What each preset of the settings page sets them to.
 STEP_PRESETS = {

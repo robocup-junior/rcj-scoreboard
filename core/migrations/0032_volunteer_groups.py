@@ -165,7 +165,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='person',
             name='chosen_at',
-            field=models.DateTimeField(blank=True, help_text='International tournaments: when someone accepted the application. The volunteer is told once the acceptance email is sent.', null=True),
+            field=models.DateTimeField(blank=True, help_text='With the acceptance email step: when someone accepted the application. The volunteer is told once the acceptance email is sent.', null=True),
         ),
         migrations.AddField(
             model_name='person',
@@ -195,7 +195,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='tournament',
             name='committees_accept',
-            field=models.BooleanField(db_default=False, default=False, help_text='On: the organizers check every application first and send it to a league committee, which accepts it or hands it back. Off: the organizers accept volunteers themselves.', verbose_name='League committees choose their volunteers'),
+            field=models.BooleanField(db_default=False, default=False, help_text='On: the organizers, or the LOC for its own region, can send an application to a league committee, which accepts it or hands it back. Off: the organizers accept volunteers themselves.', verbose_name='League committees choose their volunteers'),
         ),
         migrations.AddField(
             model_name='tournament',

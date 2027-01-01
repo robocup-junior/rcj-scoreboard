@@ -599,7 +599,7 @@ class Person(models.Model):
     chosen_at = models.DateTimeField(
         null=True,
         blank=True,
-        help_text="International tournaments: when someone accepted the application. The "
+        help_text="With the acceptance email step: when someone accepted the application. The "
         "volunteer is told once the acceptance email is sent.",
     )
     created_at = models.DateTimeField(auto_now_add=True)

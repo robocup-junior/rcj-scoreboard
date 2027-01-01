@@ -721,6 +721,26 @@ def facet_a_committee_member_dismisses_and_restores_their_own_requirements_item(
     assert client.post(_url("todo_dismiss", tournament), {"key": key}).status_code == 400
 
 
+@pytest.mark.parametrize(
+    ("international", "switch", "on"),
+    [(True, "committees_accept", False), (False, "loc_decides", True)],
+    ids=["committee step off", "LOC step on at a standard tournament"],
+)
+def test_the_hint_offers_passing_on_only_with_committees(
+    tournament, host, international, switch, on
+):
+    if international:
+        make_international(tournament)
+    setattr(tournament, switch, on)
+    tournament.save()
+    viewer = loc_member(tournament) if tournament.loc_decides and not international else host
+    person = make_applicant(tournament=tournament, region="australia")
+
+    hint = _volunteer_items(tournament, viewer)[_key("applications", person)].hint
+
+    assert "pass it on" not in hint
+
+
 def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
     tournament, host, host_client, monkeypatch, client
 ):

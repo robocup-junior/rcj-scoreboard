@@ -1,5 +1,5 @@
 """The changes the Settings tab of Volunteer applications posts: the decision rules, the
-response times of the volunteer to-dos, the LOC of an international event, the privacy
+response times of the volunteer to-dos, the LOC, the privacy
 notice and the mail about its change (organizers), and the draft reminder (anyone who manages
 volunteers). Each change runs under the tournament lock and an archived tournament refuses it."""
 

@@ -1,8 +1,8 @@
 """The Volunteer applications page (People): the tabs over the applications the caller may read
 (``core.people.applications``), each its own URL (:func:`application_tabs`). Organizers and the LOC
-see every tab: their Waiting is two tabs, To vet and With a league committee. An international
-tournament also has Acceptance emails. A league committee sees Waiting and Accepted. The
-decisions are ``core.views.application_decide``.
+see every tab of the tournament's steps: with ``committees_accept`` their Waiting is two tabs, To vet
+and With a league committee, and with ``acceptance_email_step`` there is also Acceptance emails. A
+league committee sees Waiting and Accepted. The decisions are ``core.views.application_decide``.
 
 An approval accepts the volunteer into a group: a league or General Volunteers. Their roles come
 later, on the Groups page. An accepted person whose application was updated (Ruling G) is marked on

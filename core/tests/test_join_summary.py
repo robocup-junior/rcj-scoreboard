@@ -5,7 +5,7 @@ import pytest
 from core.models import JoinLink
 from core.people.join_summary import SENTENCES, join_summary
 from core.tests.factories import TournamentFactory
-from tests.helpers import roles
+from tests.helpers import make_international, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -43,6 +43,22 @@ def test_the_join_summary(tournament):
     assert any("Bare waits for a decision. It has no roles" in line for line in lines(bare))
     link.deactivate()
     assert {SENTENCES["links_none"], SENTENCES["shown_on_no_link"]} <= set(lines(link))
+
+
+@pytest.mark.parametrize(
+    ("international", "switch", "on"),
+    [(True, "committees_accept", False), (False, "loc_decides", True)],
+    ids=["committee step off", "LOC step on at a standard tournament"],
+)
+def test_who_decides_follows_the_switches(tournament, international, switch, on):
+    if international:
+        make_international(tournament)
+    setattr(tournament, switch, on)
+
+    decides = join_summary(tournament, [])["lines"][0]
+
+    assert ("league committee" in decides) == tournament.committees_accept
+    assert ("LOC" in decides) == tournament.loc_decides
 
 
 def test_the_summary_says_when_nobody_can_apply_or_join(tournament):

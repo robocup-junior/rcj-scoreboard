@@ -4,7 +4,7 @@
 An application is a ``Person`` who applied (``applied_at``): waiting with status ``applied``, on
 the waiting list, then ``approved``, ``declined`` or ``withdrawn``. Who decides one is
 ``core.people.approvers``: an organizer any, a league committee those that are with one of its
-leagues, the LOC those from its own region (it reads the others too).
+leagues, and with ``loc_decides`` the LOC those from its own region. The LOC reads every one.
 
 An approved person who sends the form again or follows another join link stays approved with
 their roles (Ruling G). Their personal details, days and review numbers are saved at once and

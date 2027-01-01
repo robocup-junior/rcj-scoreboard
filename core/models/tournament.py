@@ -134,8 +134,9 @@ class Tournament(models.Model):
         default=False,
         db_default=False,
         help_text=(
-            "On: the organizers check every application first and send it to a league committee, "
-            "which accepts it or hands it back. Off: the organizers accept volunteers themselves."
+            "On: the organizers, or the LOC for its own region, can send an application to a league "
+            "committee, which accepts it or hands it back. Off: the organizers accept volunteers "
+            "themselves."
         ),
     )
     loc_decides = models.BooleanField(

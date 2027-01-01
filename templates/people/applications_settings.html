@@ -16,7 +16,7 @@
     {{ rules_form.token }}
     {% for field in rules_form.other_fields %}{% include "people/_rules_field.html" %}{% endfor %}
     <h3 class="h6 mt-3" id="approval-steps">Approval steps</h3>
-    <p class="form-text mt-0">An organizer{% if international %} (exec){% endif %} checks every application first. These steps come on top, each on its own. Nothing is decided by a timer.</p>
+    <p class="form-text mt-0">An organizer{% if international %} (exec){% endif %} can decide any application. These steps come on top, each on its own. Nothing is decided by a timer.</p>
     {% for field in rules_form.step_fields %}{% include "people/_rules_field.html" %}{% endfor %}
     <div class="d-flex flex-wrap gap-2 mb-1">
       <button class="btn btn-sm btn-outline-secondary" type="submit" name="preset" value="international" aria-describedby="approval-presets">International: all three on</button>

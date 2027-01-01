@@ -1,6 +1,6 @@
 """Where a volunteer application moves when someone decides it.
 
-Nothing happens because time ran out. An organizer vets every application first. The steps besides
+Nothing happens because time ran out. An organizer may decide any application. The steps besides
 are switched on for each tournament (``core.people.approval_models.APPROVAL_STEPS``): the LOC vets
 its own region in place of the organizers (``loc_decides``), a league committee accepts the
 applications it is sent (``committees_accept``), and the acceptance email is a last step of its own

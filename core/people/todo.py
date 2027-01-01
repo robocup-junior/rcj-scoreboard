@@ -59,6 +59,7 @@ from core.people.applications import decidable_applications, waiting_tab
 from core.people.approvers import (
     approves_any,
     awaiting_approval,
+    committee_decides,
     is_exec,
     loc_regions,
     seat_for,
@@ -233,6 +234,15 @@ def _name(user) -> str:
     return user.get_full_name() or user.email
 
 
+def _steps_hint(ctx: TodoContext, person) -> str:
+    """The steps the hint of an application names, by who reads it."""
+    if not is_exec(ctx.staff) and committee_decides(ctx.staff, person):
+        return "Accept it, ask a question or hand it back."
+    if ctx.tournament.committees_accept:
+        return "Accept it, ask a question or pass it on."
+    return "Accept it or ask a question."
+
+
 def _applications(ctx: TodoContext, viewer: _Viewer):
     if not viewer.approver:
         return
@@ -251,7 +261,7 @@ def _applications(ctx: TodoContext, viewer: _Viewer):
                 "applications",
                 person.pk,
                 title=f"Application from {person.full_name} waits for your decision",
-                hint=f"{applied}{back}Accept it, ask a question or pass it on.",
+                hint=f"{applied}{back}{_steps_hint(ctx, person)}",
                 url=(
                     _row_url(viewer, waiting_tab(ctx.staff, person), person)
                     if viewer.lists

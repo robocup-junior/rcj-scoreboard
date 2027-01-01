@@ -7,10 +7,9 @@ from core.people.default_roles import in_role_order
 #: One sentence per rule and state. ``{link}`` and ``{roles}`` are filled per join link. The panel
 #: embeds this dict as JSON so ``static/js/join_panel.js`` says exactly the same words live.
 SENTENCES = {
-    "who_decides": (
-        "Organizers decide any application. A league committee decides those for its leagues, and "
-        "at an international tournament the LOC those from its region."
-    ),
+    "who_decides": "Organizers decide any application.",
+    "committees_decide": "A league committee decides those that were sent to it.",
+    "loc_decides": "The LOC decides those from its region.",
     "form_on": "Anyone can apply on the tournament page; they wait for a decision.",
     "form_private": (
         "The application form is hidden because the tournament is private: nobody can apply "
@@ -60,6 +59,8 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
         "is_public": tournament.is_public,
         "is_archived": tournament.is_archived,
         "show_join_link_to_members": tournament.show_join_link_to_members,
+        "committees_accept": tournament.committees_accept,
+        "loc_decides": tournament.loc_decides,
         **(overrides or {}),
     }
     live = [lk for lk in links if lk.active and not lk.is_revoked]
@@ -67,7 +68,12 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
         state["accept_volunteer_requests"] and state["is_public"] and not state["is_archived"]
     )
     S = SENTENCES
-    lines = [S["who_decides"]]
+    who = [S["who_decides"]]
+    if state["committees_accept"]:
+        who.append(S["committees_decide"])
+    if state["loc_decides"]:
+        who.append(S["loc_decides"])
+    lines = [" ".join(who)]
     if form_open:
         lines.append(S["form_on"])
     elif state["accept_volunteer_requests"]:

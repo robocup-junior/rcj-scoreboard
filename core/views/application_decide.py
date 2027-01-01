@@ -1,5 +1,5 @@
 """Deciding volunteer applications: one from its row or page, several ticked at once, and the
-acceptance emails, the last step at an international tournament. The rules are
+acceptance emails, the last step with ``acceptance_email_step``. The rules are
 ``core.people.approval``; the lists are ``core.views.applications``."""
 
 from dataclasses import dataclass, field

@@ -20,7 +20,7 @@ confirm beds get a to-do when the roles then name other blocks (:func:`beds_astr
 *taken* once it is confirmed, on the confirmed nights; a request nobody confirmed yet, sent
 back, declined or on the waiting list holds no bed. The Overview shows the nights asked for beside the taken beds.
 
-The organizers and, in an international tournament, the LOC confirm the beds
+The organizers and, where there is one, the LOC confirm the beds
 (:func:`confirms_beds`), with the same rights. One confirmation is final and sends the saved text
 "Accommodation confirmed". One that puts a block (at any level) or the total over its beds asks
 first (:class:`NeedsConfirm`). A confirmed bed is changed the same way: new nights send
@@ -91,8 +91,8 @@ class NeedsConfirm(Exception):
 
 def confirms_beds(user, staff, tournament) -> bool:
     """Whether ``user`` confirms the beds and reads the proof of travel: those who manage all
-    volunteers and, while the tournament offers beds, the LOC of an international event with the
-    same rights."""
+    volunteers and, while the tournament offers beds, its LOC (if it has one) with the same
+    rights."""
     return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps() or (
         tournament.accommodation_enabled and on_loc(user, tournament)
     )

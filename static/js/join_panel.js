@@ -28,7 +28,7 @@
     var formOpen = accept && model.is_public && !model.is_archived;
     var live = model.links.filter(function (l) { return l.live; });
     var lines = [
-      S.who_decides,
+      model.who_decides,
       formOpen ? S.form_on : accept ? S.form_private : S.form_off,
     ];
     live.forEach(function (l) {
