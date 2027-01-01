@@ -1,14 +1,15 @@
 """The tile designs a Line map builder offers, as the page's data (D67, D68).
 
 A **palette design** is what the browser places and embeds in a map's file: ``{id, name, role,
-image, shapes, edges, links, svg, paths, labels, lost_links, library}``. ``id`` is the key the
+image, shapes, edges, links, svg, paths, routes, labels, lost_links, library}``. ``id`` is the key the
 document's ``tile_set.designs`` keeps it under (``lib-<pk>``; a stage's copy of a library tile takes
 its source's pk, so a map saved before the stage had copies finds the copy under the id it embeds);
 ``shapes``, ``edges`` and ``links`` are the design as :mod:`rescue.maps.tile_library.connections`
-reads it; ``paths`` use the document's sides (north, east, south, west); ``labels`` are what the
-builder's label filter reads. A builder in a tournament offers the stage's own tiles, the public one
-the site library's. A design a map file carries that the tiles do not have (an imported map) is listed
-too, with ``library`` false, so its tiles can still be drawn.
+reads it; ``paths`` use the document's sides (north, east, south, west); ``routes`` are the ways
+through the tile the browser walks; ``labels`` are what the builder's label filter reads. A builder
+in a tournament offers the stage's own tiles, the public one the site library's. A design a map file
+carries that the tiles do not have (an imported map) is listed too, with ``library`` false, so its
+tiles can still be drawn.
 
 An embedded design's links are checked against the stage's rule set layout with
 :func:`rescue.maps.tile_library.sets.link_attrs`; the public builder has no rule set, so every link
@@ -36,6 +37,49 @@ def document_paths(paths: dict) -> dict:
     return {SIDE[a]: SIDE[b] for a, b in paths.items() if a in SIDE and b in SIDE}
 
 
+def _work_out(shapes: list[dict]) -> dict:
+    design = {"shapes": shapes}
+    return {
+        "edges": connections.design_edges(design),
+        "svg": drawing.to_svg(shapes),
+        "paths": document_paths(connections.design_paths(design)),
+        "routes": connections.design_routes(design),
+    }
+
+
+def _bundled_file() -> dict:
+    return json.loads(library.BUNDLED.read_text(encoding="utf-8"))
+
+
+@functools.cache
+def _bundled_drawings() -> frozenset[str]:
+    return frozenset(
+        json.dumps(drawing.canonical_shapes(tile["shapes"])) for tile in _bundled_file()["tiles"]
+    )
+
+
+@functools.cache
+def _bundled_geometry(drawn: str) -> dict:
+    return _work_out(json.loads(drawn))
+
+
+def _prepared(shapes: list[dict]) -> dict | None:
+    """A copy of the kept geometry of a bundled tile's drawing, None for any other. It is found by
+    the canonical drawing itself, so a row or a map's design that holds it unchanged shares it, and
+    an edited or a custom drawing never does."""
+    drawn = json.dumps(shapes)
+    return copy.deepcopy(_bundled_geometry(drawn)) if drawn in _bundled_drawings() else None
+
+
+def routes_of(design: dict) -> list[dict]:
+    """:func:`connections.design_routes` of a map document's design; a bundled tile's are worked out
+    once per process."""
+    shapes = drawing.canonical_shapes(design.get("shapes") or [])
+    if found := _prepared(shapes):
+        return found["routes"]
+    return connections.design_routes({"shapes": shapes})
+
+
 def _entry(key: str, name: str, design: dict, *, library: bool, labels=(), lost_links=()) -> dict:
     shapes = drawing.canonical_shapes(design.get("shapes", []))
     return {
@@ -43,10 +87,8 @@ def _entry(key: str, name: str, design: dict, *, library: bool, labels=(), lost_
         "name": name,
         "role": design.get("role", "normal"),
         "shapes": shapes,
-        "edges": connections.design_edges({**design, "shapes": shapes}),
         "links": sets.canonical_links(design.get("links", [])),
-        "svg": drawing.to_svg(shapes),
-        "paths": document_paths(connections.design_paths({**design, "shapes": shapes})),
+        **(_prepared(shapes) or _work_out(shapes)),
         "labels": list(labels),
         "lost_links": list(lost_links),
         "library": library,
@@ -93,7 +135,7 @@ def _read_bundled() -> list[dict]:
     """The committee's bundled designs as palette entries, read from the bundled file without the
     database: what the public builder offers when the site library was never loaded, so its Line
     palette is never empty. Their ids are ``bundled-<id>`` (the shipped file's stable id, D91)."""
-    data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
+    data = _bundled_file()
     found = []
     for tile in data["tiles"]:
         design = {

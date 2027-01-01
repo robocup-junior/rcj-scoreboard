@@ -20,6 +20,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage
 from soccer.fixtures import resolve_downstream_placeholders
 from soccer.models import Match
+from soccer.services import live_push
 
 logger = logging.getLogger(__name__)
 MATCH_WRITES = Counter("rcj_match_writes_total", "Committed soccer result writes and reopens.")
@@ -166,6 +167,7 @@ def commit_match_result_cas(
             return False
         match.refresh_from_db()
         log_result_change(match, before, actor, additional_data=audit_extra)
+        live_push.push(match.pk)
     return True
 
 
@@ -304,7 +306,7 @@ def parse_json_body(request):
         return request.POST
     try:
         raw = json.loads(request.body.decode("utf-8") or "{}")
-    except json.JSONDecodeError:
+    except ValueError, RecursionError:  # ValueError covers bad UTF-8 as well as bad JSON
         return None
     return raw if isinstance(raw, dict) else None
 
@@ -340,9 +342,11 @@ def parse_device_time(raw):
         parsed = datetime.datetime.fromisoformat(raw.strip())
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             return None
-        return parsed.astimezone(datetime.UTC)
+        parsed = parsed.astimezone(datetime.UTC)
     except ValueError, OverflowError:
         return None
+    # Year 1 or 9999 would break every page that shows the time in the tournament's zone.
+    return parsed if 2000 <= parsed.year < 2100 else None
 
 
 def parse_optional_points(body, errors):

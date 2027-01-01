@@ -96,8 +96,8 @@ The same rule as in `core`.
 | `fixtures/` | Generating fixtures: round robin, Swiss, single elimination. |
 | `refplan/` | The referee planner and its solver. |
 | `catigoal/` | Importing a tournament from Catigoal. |
-| `services/` | Writes several pages share: match writes, advancing, auto-seeding, Swiss pairing. |
-| `api/` | The token-authenticated referee app API. |
+| `services/` | Writes several pages share: match writes, advancing, auto-seeding, Swiss pairing. Live scores too: `live_events` (what the phones send), `live_timeline` (its goals and periods on the match page), `live_push` (what the public may see of it), `live_socket` (the pages' WebSocket). |
+| `api/` | The token-authenticated referee app API, over HTTP and WebSocket. |
 | `models/`, `views/`, `templatetags/` | Django models, views and template tags. |
 
 At the top level: `importance.py` (how important a match is, read by the

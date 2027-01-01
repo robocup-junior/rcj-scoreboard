@@ -155,7 +155,9 @@ def test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is(
     monkeypatch, page, public_tournament, league
 ):
     """The fill is a CSS animation, which a view test cannot see: a TV that loads 5 s into a
-    20 s page shows the bar a quarter full, growing for the 15 s left."""
+    20 s page shows the bar a quarter full, growing for the 15 s left. Nor can a view test
+    follow the page's own reload, which is what counts the browser as the TV. Slow: it waits a
+    second for that reload."""
     t = public_tournament
     screen = Screen.objects.create(tournament=t, name="Hall")
     for name, seconds in (("First", 10), ("Second", 20)):
@@ -168,7 +170,8 @@ def test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is(
     )
     monkeypatch.setattr(timezone, "now", lambda: moment)
     page.set_viewport_size({"width": 1920, "height": 1080})
-    page.goto(reverse("tournament:saved_screen", args=[t.slug, screen.code]))
+    link = reverse("tournament:saved_screen", args=[t.slug, screen.code])
+    page.goto(link)
     shown, length, filled, edge = page.locator(".venue-bar").evaluate(
         """(bar) => {
             const [fill] = bar.getAnimations();
@@ -189,3 +192,13 @@ def test_the_page_bar_fills_along_the_bottom_edge_from_where_the_page_is(
     assert abs(filled - shown / length) < 0.01
     left, bottom, height = edge
     assert left == 0 and bottom == height
+
+    # The first load does not count as the TV. The page then reloads itself onto ?tv=1, here
+    # one second before the page ends, and that address writes the TV down as seen.
+    screen.refresh_from_db()
+    assert screen.last_seen_at is None
+    moment += datetime.timedelta(seconds=14)
+    page.goto(link)
+    page.wait_for_url(f"**{link}?tv=1")
+    screen.refresh_from_db()
+    assert screen.last_seen_at == moment

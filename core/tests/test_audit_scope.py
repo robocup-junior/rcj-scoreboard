@@ -69,6 +69,8 @@ UNAUDITED = {
         "scoped but not registered: revokes are logged by hand and the secret hash must "
         "never reach the log"
     ),
+    "soccer.LiveEvent": "logged by hand, each event once; heartbeats are none (user, 2026-12-29)",
+    "soccer.LiveState": "the live clock and score, rewritten every few seconds; never a result",
     "soccer.RefereePlanDraft": "a proposal of the referee planner, not tournament data",
     "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
     "rescue.RescueLeagueConfig": "waits for the Rescue people (NB-28): per-league Rescue settings",
@@ -111,6 +113,8 @@ UNAUDITED_KEYS = (
     "core.NotifiedItemState",
     "core.NotifierStatus",
     "soccer.MatchCapabilityToken",
+    "soccer.LiveEvent",
+    "soccer.LiveState",
     "soccer.RefereePlanDraft",
     "soccer.ResultSubmission",
     "rescue.RescueLeagueConfig",

@@ -9,6 +9,9 @@ from core.models import (
     League,
     OrganizerRequest,
     RegionAdmin,
+    Screen,
+    ScreenConfig,
+    ScreenGroup,
     TeamContact,
     Tournament,
     TournamentMembership,
@@ -492,6 +495,28 @@ def leagues_for(
     if snapshot.everything:
         return leagues
     return leagues.filter(pk__in=[lg.pk for lg in leagues if cap in snapshot.caps(lg)])
+
+
+class ScreenScope:
+    """The rows a caller may manage: the displays whose leagues are all leagues the caller sets
+    up screens for (hosts: every league), then the TV groups and TVs that show only those. A
+    form saved by the caller can then never drop a row hidden from them."""
+
+    def __init__(self, tournament, leagues):
+        self.leagues = leagues
+        foreign = tournament.screen_configs.filter(
+            leagues__in=League.objects.filter(tournament=tournament).exclude(
+                pk__in=[lg.pk for lg in leagues]
+            )
+        )
+        self.configs = tournament.screen_configs.exclude(pk__in=foreign)
+        self.groups = tournament.screen_groups.exclude(configs__in=foreign)
+        self.screens = tournament.screens.exclude(configs__in=foreign).exclude(
+            group__in=tournament.screen_groups.exclude(pk__in=self.groups)
+        )
+
+    def rows(self, model):
+        return {ScreenConfig: self.configs, ScreenGroup: self.groups, Screen: self.screens}[model]
 
 
 def is_linked_referee(user, slug: str) -> bool:

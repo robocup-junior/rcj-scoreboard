@@ -45,7 +45,7 @@ def test_a_room_set_up_from_a_calendar_item(host_client, client_for, tournament)
     # It must be one location with a new name.
     taken = _item_add(host_client, tournament, prefix=" room   b ")
     assert taken.status_code == 400
-    assert "'Room B' is already in use; pick another name." in taken.context["error"]
+    assert "“Room B” is already in use; pick another name." in taken.context["error"]
     several = _item_add(host_client, tournament, prefix="Hall", count="2")
     assert several.status_code == 400
     assert "Only one location" in several.context["error"]
@@ -53,7 +53,7 @@ def test_a_room_set_up_from_a_calendar_item(host_client, client_for, tournament)
     FieldFactory(tournament=tournament, group="room", name="Hall  C", short_name="HC")
     taken = _item_add(host_client, tournament, prefix="hall C")
     assert taken.status_code == 400
-    assert "'Hall  C' is already in use; pick another name." in taken.context["error"]
+    assert "“Hall  C” is already in use; pick another name." in taken.context["error"]
     empty = _item_add(host_client, tournament, prefix=" ")
     assert empty.status_code == 400
     assert empty.context["error"] == "Enter a name."

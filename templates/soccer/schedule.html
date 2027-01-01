@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load i18n tz ui role_marks %}
+{% load i18n live_scores tz ui role_marks %}
 
 {% block title %}{% translate "Schedule" %} · {{ tournament.name }}{% endblock %}
 
@@ -13,6 +13,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
+  {% live_feed tournament %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}?next={{ request.get_full_path|urlencode }}" translate="no">Schedule settings</a>
   {% endif %}
@@ -69,7 +70,7 @@
                   <span class="progress-status-result">
                     <span class="status-pill status-{{ m.status }}">{{ m.status_label }}</span>
                     {% if m.is_internal %}{% publish_pill "internal" %}{% endif %}
-                    {% if m.result_label %}{% include "soccer/_score.html" with label=m.result_label rule=m.result_rule css="progress-result mono" %}{% endif %}
+                    {% if m.result_label %}{% include "soccer/_score.html" with label=m.result_label rule=m.result_rule css="progress-result mono" %}{% else %}{% live_match m.pk %}{% endif %}
                   </span>
                 </td>
               </tr>

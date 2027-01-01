@@ -20,13 +20,21 @@ from core.ratelimit import client_ip
 from inspection.checklists import notices_for_league
 from inspection.rules import block_message
 from inspection.service import robots_per_team
-from soccer.api.auth import ADDRESS_RATE, authenticate_capability_token, capability_token_key
+from soccer.api.auth import (
+    ADDRESS_RATE,
+    LIVE_ADDRESS_RATE,
+    LIVE_RATE,
+    LIVE_RETRY_AFTER,
+    authenticate_capability_token,
+    capability_token_key,
+)
 from soccer.api.reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.results.scoring import result_warnings
 from soccer.results.team_notes import referee_notes
 from soccer.schedule.timing import effective_match_timing
+from soccer.services import live_events, live_push
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     comment_marks,
@@ -60,7 +68,7 @@ def _json(status_code, **body):
     return JsonResponse(body, status=status_code)
 
 
-def _authenticate(request):
+def _authenticate(request, *, allow_expired=False):
     """``(token, None)``, or ``(None, response)`` for a rate-limited or unauthenticated call.
 
     The rate-limit check comes first: the ``@ratelimit`` decorators on each handler have
@@ -68,7 +76,7 @@ def _authenticate(request):
     """
     if getattr(request, "limited", False):
         return None, _json(429, ok=False, reason="rate_limited")
-    token = authenticate_capability_token(request)
+    token = authenticate_capability_token(request, allow_expired=allow_expired)
     if token is None:
         return None, _json(401, ok=False, reason="unauthorized")
     return token, None
@@ -266,7 +274,11 @@ def _match_payload(match):
     tournament = match.stage.league.tournament
     timing = effective_match_timing(match)
     clearances = KIND.clearances([match])
-    payload = {"match_code": match.code, "match_number": match.number}
+    payload = {
+        "match_code": match.code,
+        "match_number": match.number,
+        "tournament_name": tournament.name,
+    }
     notes = list(referee_notes(match).values_list("team_id", "note"))
     mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
@@ -321,6 +333,11 @@ def _match_payload(match):
         timezone=tournament.timezone,
         version=match.version,
         status=match.status,
+        # The live event format ``match/events/`` takes; the app sends none without this.
+        live_events=live_events.VERSION,
+        # The match as another phone left it, to go on from; the app sends ``takeover`` only to
+        # a server that has this key.
+        live=live_events.resume_state(match, timezone.now()),
     )
     return payload
 
@@ -374,6 +391,74 @@ class MatchConditionsAPIView(View):
         except TournamentArchived:
             return _json(423, ok=False, reason="archived")
         return _json(200, ok=True, confirmed=confirmed, **_block_payload(match))
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class MatchEventsAPIView(View):
+    """Signed in-game events and the heartbeat (a batch without events) from the referee app.
+
+    Never changes the match or uses up the token. A link past its few hours is taken until the
+    end of its day, for a phone that was offline.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        # Before the limits and the sign-in, which take time that the phone's clock did not.
+        self.received_at = timezone.now()
+        return super().dispatch(request, *args, **kwargs)
+
+    @method_decorator(ratelimit(key=client_ip, rate=LIVE_ADDRESS_RATE, method="POST", block=False))
+    @method_decorator(
+        ratelimit(key=capability_token_key, rate=LIVE_RATE, method="POST", block=False)
+    )
+    def post(self, request):
+        response = self._answer(request)
+        if response.status_code == 429:
+            response["Retry-After"] = str(LIVE_RETRY_AFTER)
+        return response
+
+    def _answer(self, request):
+        token, refusal = _authenticate(request, allow_expired=True)
+        if refusal is not None:
+            return refusal
+        match = token.match
+        tournament = match.stage.league.tournament
+        if not MatchCapabilityToken.objects.filter(
+            MatchCapabilityToken.takes_events(tournament), pk=token.pk
+        ).exists():
+            return _json(410, ok=False, reason="closed")
+        if int(request.META.get("CONTENT_LENGTH") or 0) > live_events.MAX_BODY_BYTES:
+            return _json(413, ok=False, reason="too_large")
+        body = parse_json_body(request)
+        if body is None:
+            return invalid_response({"__all__": ["malformed body"]})
+        batch, errors = live_events.parse_batch(body)
+        if errors:
+            return invalid_response(errors)
+        if len(batch.events) > live_events.MAX_EVENTS:
+            return _json(413, ok=False, reason="too_large")
+        if tournament.is_archived:
+            return _json(423, ok=False, reason="archived")
+        now = self.received_at
+        results = []
+        if batch.events:
+            checked = live_events.check_events(batch, match)
+            marker = {"via_token": {"id": token.pk, "match": match.code}}
+            try:
+                with (
+                    audit_context(actor=token.created_by, additional_data=marker),
+                    transaction.atomic(),
+                ):
+                    lock_tournament(tournament.pk)
+                    if _lock_token(token).revoked_at is not None:
+                        return _json(401, ok=False, reason="unauthorized")
+                    results = live_events.store_events(match, batch, checked, now)
+            except TournamentArchived:
+                return _json(423, ok=False, reason="archived")
+        # Outside the lock: a heartbeat every few seconds per phone must not queue behind it.
+        # A phone that another one replaced changes nothing: pages must not take it for news.
+        if live_events.apply_clock(match, batch, now) or results:
+            live_push.push(match.pk)
+        return _json(200, type="ack", ok=True, server_time=now.isoformat(), results=results)
 
 
 @method_decorator(csrf_exempt, name="dispatch")

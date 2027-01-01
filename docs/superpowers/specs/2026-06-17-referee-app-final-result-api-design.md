@@ -111,7 +111,7 @@ scoping that matters lives in the *token*, not the minting gate.
 
 - A `User`↔`Referee` assignment gate (would narrow minting to the assigned referee;
   deferred — needs a referee-account model that doesn't exist yet).
-- Any live/streaming score path (stays on MQTT).
+- The app's MQTT mirror of the live score. Live events to the scoreboard: §4.2a.
 - Changes to the existing session+CSRF form endpoints.
 - Flutter app implementation (specified at the interface level only, §8).
 - A general public read API and any per-device/long-lived token model.
@@ -296,6 +296,22 @@ too thin for the app):
 - `401` on missing/invalid/expired/revoked token or revoked Editor membership.
 - `409` `{ok: false, reason: "idempotency_key_reused"}` (see step 2).
 
+### 4.2a Live events: `POST /api/v1/soccer/match/events/`, WebSocket `/api/v1/soccer/match/live/`
+
+Both take the same signed batches (`docs/ai/08_LIVE_EVENTS.md` in the referee app). The
+WebSocket reads the token from the `Authorization` header of its handshake and answers each
+text message with one JSON message, in order: `"type": "ack"`, or `"type": "error"` with the
+`reason` the HTTPS answer has, after which the server closes the socket. `rate_limited` has
+the seconds to wait in `retry_after`. A message above 1 MB closes the socket with code 1009, a
+server error with 1011, a restart with 1012, each without a JSON message. 30 s without a
+message also close it.
+
+A match keeps at most 1,000 events, whatever link they come with. A new event beyond that is
+answered `rejected` with the reason `match_full` in the ack, and that is final like the other
+reasons. A repeat of a kept event is still a `duplicate`, and the heartbeat still moves the
+clock. Each web process takes at most 200 phones on the WebSocket, and at most 50 from one
+address. A phone that gets no place has its handshake refused and sends over HTTPS.
+
 ### 4.3 Link generation (session-authed web action)
 
 On their match page, a referee (an authenticated Editor with `can_enter_results`)
@@ -405,7 +421,13 @@ pending claim. A row therefore always records a real, applied result.
   already on the same domain, so on iPhone the link only ever opened the landing
   page, never the app. The button therefore uses the custom scheme
   `rcjrefmate://r/<token>` (`settings.REFEREE_APP_DEEPLINK_SCHEME`), which is
-  exempt from the same-domain rule. The residual risk — a custom scheme is not
+  exempt from the same-domain rule. Any server other than
+  `settings.REFEREE_APP_DEFAULT_SERVER` adds its own address as
+  `?base_url=<percent-encoded origin>`; the app asks before it switches server.
+  The hand-off page's QR code holds `https://<server>/r/<token>/` on every server,
+  because phone cameras do not open custom schemes. When the system does not open
+  the app itself, that page shows the same custom-scheme button.
+  The residual risk — a custom scheme is not
   domain-verified, so a malicious app already installed on the referee's device
   could register `rcjrefmate://` and receive the tapped link — is **accepted**:
   it is the same class as the "first bearer wins" property below and is bounded

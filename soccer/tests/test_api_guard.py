@@ -7,7 +7,7 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
+from soccer.api.views import MatchDetailAPIView, MatchEventsAPIView, MatchResultAPIView
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.world import module_world
@@ -20,6 +20,7 @@ UNAUTHORIZED = b'{"ok": false, "reason": "unauthorized"}'
 ENDPOINTS = [
     pytest.param("get", "soccer_api:match_detail", MatchDetailAPIView, id="detail"),
     pytest.param("post", "soccer_api:match_result", MatchResultAPIView, id="result"),
+    pytest.param("post", "soccer_api:match_events", MatchEventsAPIView, id="events"),
 ]
 
 
