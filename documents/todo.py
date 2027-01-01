@@ -180,17 +180,18 @@ def _load_scoring(ctx: TodoContext, out) -> None:
                 for problem in found
                 if problem.code != "needs-input" or not results.issuperset(problem.nodes)
             ]
+        problems = overall.part_problems(graph, parts) if parts else []
+        found = [*found, *(problem for problem in problems if problem.level == "error")]
         data.scoring_errors = [problem.message for problem in found]
         if not parts or not wired:
             # No score at all (an error of the check): the notes would say so once per part.
             continue
         # ``part_problems`` has one such note for each part ``counted_keys`` lacks, in this order.
         counted = overall.counted_keys(graph, parts)
-        notes = overall.part_problems(graph, parts)
         data.not_counted = list(
             zip(
                 (part.key for part in parts if part.key not in counted),
-                (note.message for note in notes if note.code == "part-not-counted"),
+                (p.message for p in problems if p.code == "part-not-counted"),
                 strict=True,
             )
         )

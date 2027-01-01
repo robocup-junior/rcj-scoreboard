@@ -12,6 +12,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from core.models import Stage, TodoDismissal
+from core.rule_graph.check import Problem
 from core.setup.todo import TodoContext
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, make_rescue_league
 from documents import todo
@@ -181,6 +182,17 @@ def test_the_todo_names_each_part_that_does_not_count_and_makes_no_graph(graph_w
     graphs = ScoringGraph.objects.count()
     assert _scoring_todo(rescue) == []
     assert ScoringGraph.objects.count() == graphs
+
+
+def test_an_error_among_the_problems_of_the_parts_is_a_scoring_error(graph_world, monkeypatch):
+    rescue, _graph = graph_world
+    notes = overall.part_problems
+    error = Problem("error", "question-count", "A question is counted twice.")
+    monkeypatch.setattr(overall, "part_problems", lambda *args: [*notes(*args), error])
+
+    assert [(step, hint) for step, _, _, _, hint in _scoring_todo(rescue)] == [
+        ("scoring_error", error.message)
+    ]
 
 
 def test_a_rubric_question_added_or_taken_out_is_flagged_and_sync_follows(graph_world):
