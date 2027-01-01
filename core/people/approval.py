@@ -288,7 +288,10 @@ def record(person, move: Move, *, actor, warnings=(), note="") -> ApplicationDec
                 setattr(person, name, now)
             elif move.action not in KEEPS.get(name, ()):
                 setattr(person, name, None)
-        if move.action == A.HAND_BACK:
+        # Reopened after the committees' step was switched off: with the organizers, as no list of
+        # theirs shows who is with a committee then.
+        reopened = move.action == A.LIFT_VETO and not person.tournament.committees_accept
+        if move.action == A.HAND_BACK or reopened:
             leave_group(person)
             person.save(update_fields=GROUP_FIELDS)
         person.save(update_fields=MARKS)

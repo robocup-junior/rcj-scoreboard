@@ -61,7 +61,7 @@
 
 {% if has_loc %}
 {% card title="Local organizing committee (LOC)" id="applications-groups" %}
-  <p class="card-intro">{% if tournament.loc_decides %}The LOC decides the applications from its region, reads all others{% else %}The LOC decides no applications while its approval step is off. It reads them{% endif %} and may write notes on them, confirms beds, reads the proofs of travel, writes to volunteers, and places people in groups and gives roles. A group without a host region decides nobody, places nobody and gives no roles; it does the rest. Only someone already in the tournament can join.</p>
+  <p class="card-intro">{% if tournament.loc_decides %}The LOC decides the applications from its region, reads all others{% else %}The LOC decides no applications while its approval step is off. It reads them{% endif %} and may write notes on them, confirms beds, reads the proofs of travel, and writes to volunteers.{% if tournament.loc_decides %} It also places people in groups and gives roles.{% endif %} A group without a host region decides nobody, places nobody and gives no roles; it does the rest. Only someone already in the tournament can join.</p>
   {% for group in loc_groups %}
     {% include "people/_approval_group.html" %}
   {% empty %}

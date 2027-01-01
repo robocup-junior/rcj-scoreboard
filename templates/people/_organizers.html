@@ -1,7 +1,7 @@
 {% comment %}
   Everyone's first panel: who may change everything here. At an international event the
   organizers are its execs. Region admins and site admins appoint them (core.people.appointing).
-  Context: memberships, inherited_admins, may_manage_organizers, international, areas.
+  Context: memberships, inherited_admins, may_manage_organizers, international, areas, sets_areas (the viewer says what an exec looks after).
 {% endcomment %}{% load picklist_tags role_marks %}
 <div class="panel mb-3" aria-labelledby="organizers-title" data-organizers>
   <div class="panel-head">
@@ -16,7 +16,7 @@
         {% for m in memberships %}
           <tr>
             <td class="stack-title">{{ m.user.get_full_name|default:m.user.email }}{% role_mark m.user %}{% if m.user.get_full_name %} <span class="text-muted">{{ m.user.email }}</span>{% endif %}</td>
-            <td data-label="Permissions">{% if international and is_host %}
+            <td data-label="Permissions">{% if international and sets_areas %}
               <form method="post" action="{% url 'tournament:people' slug=tournament.slug %}" class="d-flex gap-2 align-items-center">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="set_area">

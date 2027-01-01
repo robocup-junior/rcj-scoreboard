@@ -516,6 +516,19 @@ def may_edit_roles(user, tournament) -> bool:
     return _snapshot(user, tournament).everything
 
 
+def own_roles_locked(user, person) -> bool:
+    """Whether ``person`` is ``user``, who may not change their own roles: a junior exec gives the
+    roles of every sport, so their own would bring them rights they do not have."""
+    return (
+        user is not None
+        and person.user_id == user.pk
+        and _snapshot(user, person.tournament).junior_exec
+    )
+
+
+OWN_ROLES = "You cannot change your own roles: ask an organizer."
+
+
 def refused_message(labels) -> str:
     return (
         f"You cannot give or take away {', '.join(sorted(labels))}: People shows "
@@ -591,6 +604,8 @@ def give_referee_role(referee, *, by) -> list[Role]:
 
 
 def _gate(person, role: Role, by) -> None:
+    if own_roles_locked(by, person):
+        raise PermissionDenied(OWN_ROLES)
     if not assignable_roles(by, person.tournament).filter(pk=role.pk).exists():
         raise PermissionDenied(f"You cannot give or take away {role.label}.")
 

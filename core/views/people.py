@@ -341,6 +341,7 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
         ctx["page"], ctx["people"] = page, people
         ctx["next_from"] = pks[end] if page.has_next() else None
         ctx["is_host"] = self.is_host
+        ctx["sets_areas"] = self.staff.everything
         ctx["may_manage_organizers"] = may_appoint(self.request.user, self.tournament)
         ctx["areas"] = [("", "Exec, all areas"), *TournamentMembership.Area.choices]
         ctx["international"] = self.tournament.approval_mode == ApprovalMode.INTERNATIONAL

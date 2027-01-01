@@ -4,7 +4,7 @@
 import datetime
 
 import pytest
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -38,6 +38,7 @@ from core.people.comments import add_comment, visible_comments
 from core.people.groups import GENERAL
 from core.people.models import Person
 from core.people.retract import delete_application
+from core.people.role_tokens import assign_roles
 from core.people.service import assignable_roles, permission_role
 from core.people.withdraw import withdraw
 from core.roles import JUNIOR_EXEC_CAPS
@@ -283,6 +284,15 @@ def test_a_whole_sport_goes_to_its_committee_which_picks_the_league(event, host)
     other = applicant(event, event.soccer)
     post(host, event, other, "league", group="sport-soccer", group_shown="1")
     assert (other.group_league, other.group_sport) == (None, "")
+
+
+def test_reopened_without_the_committees_step_it_is_with_the_organizers(event, host):
+    person = send(event, applicant(event, event.rescue), event.rescue)
+    post(host, event, person, "decline")
+    event.committees_accept = False
+    event.save()
+    post(host, event, person, "lift")
+    assert (person.status, person.group_league) == (S.APPLIED, None)
 
 
 def test_a_committee_reads_nothing_of_the_waiting_list(event, host):
@@ -620,6 +630,12 @@ def test_a_junior_exec_manages_the_volunteers_and_nothing_else(event, host):
         },
     )
     assert not other.assignments.exists()
+
+    # Nor do they give themselves a role: it would bring rights they do not have.
+    me, reviewer = event.people.get(user=user), permission_role(event, "soccer.reviewer")
+    with pytest.raises(ValidationError, match="your own roles"):
+        assign_roles(me, [reviewer.permission], by=user)
+    assert assign_roles(other, [reviewer.permission], by=user) == ["soccer.reviewer"]
 
     # It ends with the application, and a standard tournament has none.
     event.approval_mode = ApprovalMode.REGULAR
