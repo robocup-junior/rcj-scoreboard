@@ -311,9 +311,7 @@ def test_links_must_name_an_input_with_a_whole_number_of_zero_to_ninety_nine(lin
 
 def test_an_unchanged_bundled_drawing_is_worked_out_once_and_an_edited_one_every_time(monkeypatch):
     shipped = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["tiles"][0]
-    row = RescueTileDesign.objects.create(
-        name=shipped["name"], kind="drawing", shapes=shipped["shapes"]
-    )
+    row = RescueTileDesign.objects.create(name=shipped["name"], shapes=shipped["shapes"])
     first = palette.entry(row)
     kept = json.dumps(first)
     worked_out = []
