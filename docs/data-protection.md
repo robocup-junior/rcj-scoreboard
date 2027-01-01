@@ -477,7 +477,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     the operator sets on the remote.
 
 - **RefMate app: devices and push notifications** ([#746](https://github.com/robocup-junior/rcj-scoreboard/issues/746)).
-  Decided by the owner on 2026-12-31:
+  Decided by dbscoach on 2026-12-31:
   - *What is kept:* for each phone signed in to the app, the account, Android or iPhone, the app
     version, when it was signed in and last used (to the hour), and hashes of its secret and of
     the browser session it was signed in with. If the person switches notifications on, also the
