@@ -90,8 +90,15 @@ def _lift(fn, check, settings, ins):
         return fn(settings, ins)
     if len({c.list_id for c in columns}) > 1:
         raise RuleError("combines rows of two different lists.")
+    # Columns of per-question values share one list id whatever their rubric's length.
+    lengths = list(dict.fromkeys(len(c.values) for c in columns))
+    if len(lengths) > 1:
+        raise RuleError(
+            f"combines columns with {lengths[0]} and {lengths[1]} questions; "
+            "they must have the same questions."
+        )
     out = []
-    for i in range(len(columns[0].values)):
+    for i in range(lengths[0]):
         row = {
             port: [v.values[i] if isinstance(v, Column) else v for v in values]
             for port, values in ins.items()

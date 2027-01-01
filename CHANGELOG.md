@@ -9,6 +9,9 @@
 - **Privacy** The site serves its two typefaces itself. A visitor's browser no longer asks Google for them, so Google does not get the visitor's IP address, and the pages look the same at a venue without internet.
 - **Rescue runs** Schedule runs says at the Preview button that the order of the teams is drawn at random, that each Preview draws it again and that Save keeps the one you see.
 
+### Fixed
+- **Ranking** A scoring graph that combines the questions of two documents one by one, such as the better of a draft and a final, now shows an error and cannot be saved once the two have a different number of questions. Before, teams could lose their overall score or questions were left out without a message.
+
 ## 2026-12-30
 
 ### Added
