@@ -1,10 +1,13 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from importlib import import_module
 
 import pytest
+from django.apps import apps
+from django.core.management import call_command
 from django.utils import timezone
 
 from core.enquiries.models import Enquiry
-from core.models import TeamContact
+from core.models import TeamContact, Tournament
 from core.site_tasks import tournaments
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from tests.helpers import site_rules
@@ -27,6 +30,11 @@ def _contact(tournament, **fields):
     return TeamContact.objects.create(team=team, email="c@example.org", **fields)
 
 
+def _flagged(**fields):
+    """An archived tournament that may still hold personal data."""
+    return TournamentFactory(**{"is_archived": True, "archived_without_deletion": True, **fields})
+
+
 @pytest.mark.parametrize(
     ("archived", "phone", "keep", "shown"),
     [
@@ -37,21 +45,62 @@ def _contact(tournament, **fields):
     ],
 )
 def test_archived_personal_data(archive_deletes_data, archived, phone, keep, shown):
-    tournament = TournamentFactory(is_archived=archived)
+    tournament = _flagged(is_archived=archived)
     _contact(tournament, phone=phone, keep_after_archive=keep)
     expected = [f"archived_personal_data:{tournament.pk}"] if shown else []
     assert _keys(timezone.now()) == expected
 
 
 def test_archived_personal_data_needs_deleting_on():
-    tournament = TournamentFactory(is_archived=True)
+    tournament = _flagged()
     _contact(tournament, phone="+491")
     assert _keys(timezone.now()) == []
 
 
 def test_archived_personal_data_switched_off(archive_deletes_data):
-    _contact(TournamentFactory(is_archived=True), phone="+491")
+    _contact(_flagged(), phone="+491")
     assert _keys(timezone.now(), _kinds("archived_personal_data")) == []
+
+
+def test_an_unflagged_archive_is_not_examined(archive_deletes_data, monkeypatch):
+    _contact(_flagged(archived_without_deletion=False), phone="+491")
+    monkeypatch.setattr("core.teams.contact_retention.kept_data", pytest.fail)
+    assert _keys(timezone.now()) == []
+
+
+def test_the_schedulers_first_pass_of_the_day_unflags_the_emptied_archives():
+    empty, holding = _flagged(), _flagged()
+    _contact(holding, phone="+491")
+
+    def flags():
+        return [Tournament.objects.get(pk=t.pk).archived_without_deletion for t in (empty, holding)]
+
+    call_command("send_due_notifications", "--manual")
+    assert flags() == [True, True]
+    call_command("send_due_notifications")
+    assert flags() == [False, True]
+    empty.refresh_from_db()
+    empty.archived_without_deletion = True
+    empty.save()
+    call_command("send_due_notifications")  # the same day: not looked at again
+    assert flags() == [True, True]
+
+
+def test_the_migration_flags_the_archives_from_before_archiving_deleted_everything():
+    migration = import_module("core.migrations.0033_site_tasks")
+    cutoff = datetime(2026, 12, 21, tzinfo=UTC)
+    rows = [
+        (True, cutoff - timedelta(seconds=1), True),
+        (True, cutoff, False),
+        (False, None, False),
+    ]
+    made = [TournamentFactory(is_archived=archived, archived_at=at) for archived, at, _ in rows]
+
+    migration.flag_old_archives(apps, None)
+
+    for tournament, (_, _, flagged) in zip(made, rows, strict=True):
+        tournament.refresh_from_db()
+        assert tournament.archived_without_deletion is flagged
 
 
 def _question(**fields):

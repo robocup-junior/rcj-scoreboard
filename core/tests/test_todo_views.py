@@ -102,6 +102,11 @@ def test_a_host_dismisses_and_undoes_a_to_do(client_for, host_client, soccer):
     assert not TodoDismissal.objects.exists()
 
 
+def test_a_site_admins_acknowledgement_is_no_hosts_dismissal(host_client, soccer):
+    TodoDismissal.objects.create(key=_key(soccer))  # a row without a tournament
+    assert "Dismissed (1)" not in host_client.get(_league_url(soccer)).content.decode()
+
+
 @pytest.fixture
 def rescue(public_tournament):
     # An order far above the factory sequence, which can reach a small fixed one (flaky).

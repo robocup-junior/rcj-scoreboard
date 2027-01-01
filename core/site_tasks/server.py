@@ -77,7 +77,6 @@ def _backups(now, rules):
                 action="Add the backups to the server's crontab (docs/runbook-restore.md) and run a first backup.",
                 url=url,
                 link_text="Backups",
-                persistent=True,
                 level="danger",
             )
         ]
@@ -89,7 +88,6 @@ def _backups(now, rules):
                 action=ACTION_BACKUPS,
                 url=url,
                 link_text="Backups",
-                persistent=True,
                 level="danger",
             )
         ]
@@ -136,7 +134,6 @@ def _disks(limit):
                 ),
                 url=reverse("core:backup_status"),
                 link_text="Backups",
-                persistent=True,
                 level="danger",
             )
         )

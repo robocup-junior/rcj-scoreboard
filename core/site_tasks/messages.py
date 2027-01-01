@@ -65,7 +65,6 @@ def tasks(now, rules) -> list[SiteTask]:
                 action=f"{problem} Start the scheduler again or fix the error on the server.",
                 url=url,
                 link_text=LINK_TEXT,
-                persistent=True,
                 level="danger",
             )
         )
@@ -78,7 +77,6 @@ def tasks(now, rules) -> list[SiteTask]:
                 action="Check the e-mail server and its settings (EMAIL_HOST, the password).",
                 url=url,
                 link_text=LINK_TEXT,
-                persistent=True,
                 level="danger",
             )
         )

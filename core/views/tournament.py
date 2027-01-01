@@ -79,6 +79,7 @@ from core.sports import SPORTS_BY_KEY
 from core.teams.contact_retention import (
     NOTHING_DELETED,
     archive_tournament,
+    clear_kept_flag,
     kept_data,
     purge_kept_data,
 )
@@ -795,5 +796,6 @@ class TournamentArchiveDeleteKeptView(CapabilityRequiredMixin, View):
             elif (purged := purge_kept_data(tournament, request.user)) is None:
                 messages.error(request, NOTHING_DELETED)
             else:
+                clear_kept_flag(tournament)
                 messages.success(request, purged.summary() or "Nothing was left to delete.")
         return redirect(self.url("tournament:archive"))

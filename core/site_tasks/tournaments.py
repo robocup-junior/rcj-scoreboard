@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.db import transaction
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 
@@ -32,16 +33,39 @@ KINDS = (
 )
 
 
+def _flagged():
+    """The archived tournaments that may still hold personal data."""
+    from core.models import Tournament
+
+    return Tournament.objects.filter(is_archived=True, archived_without_deletion=True).order_by(
+        "pk"
+    )
+
+
+def clear_emptied_archives() -> None:
+    """Take the flag off the archived tournaments that hold nothing to delete any more, so the
+    start page stops looking at them. Run once a day by the scheduler's pass."""
+    from core.archive import lock_tournament
+    from core.teams.contact_retention import clear_kept_flag
+
+    for pk in _flagged().values_list("pk", flat=True):
+        with transaction.atomic():
+            tournament = lock_tournament(pk, refuse_archived=False)
+            if tournament.is_archived:  # not unarchived meanwhile
+                clear_kept_flag(tournament)
+
+
 def _archived_items() -> list[SiteTask]:
     """One item per archived tournament from which ``purge_kept_data`` would still delete
-    something. About nine queries per archived tournament, and none while deleting is off."""
-    from core.models import SiteSettings, Tournament
+    something. Only those flagged ``archived_without_deletion`` are looked at (about nine
+    queries each), and none while deleting is off."""
+    from core.models import SiteSettings
     from core.teams.contact_retention import kept_data
 
     if not SiteSettings.deletes_data():
         return []
     items = []
-    for tournament in Tournament.objects.filter(is_archived=True).order_by("pk"):
+    for tournament in _flagged():
         kept = kept_data(tournament)
         if not any(kept):
             continue

@@ -1,5 +1,4 @@
-"""Per-user and per-tournament UI state: pending toasts, preferences, dismissed to-dos, and the
-site admins' acknowledged tasks."""
+"""Per-user and per-tournament UI state: pending toasts, preferences and dismissed to-dos."""
 
 from django.db import models
 
@@ -75,10 +74,18 @@ class TodoDismissal(models.Model):
     """A to-do item a host chose not to do (#386). ``key`` is the engine's stable item key.
 
     Stored per tournament, so every host sees the same list. Deleting the row undoes it.
+
+    A row without a tournament is a site admin's acknowledgement of one of the start page's site
+    tasks (``core.site_tasks``), shared by every site admin; the timed work deletes it once the
+    problem is solved, so the problem comes back when it happens again.
     """
 
     tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="todo_dismissals"
+        Tournament,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="todo_dismissals",
     )
     key = models.CharField(max_length=160)
     dismissed_by = models.ForeignKey(
@@ -90,24 +97,13 @@ class TodoDismissal(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["tournament", "key"], name="core_tododismissal_tournament_key"
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["key"],
+                condition=models.Q(tournament__isnull=True),
+                name="core_tododismissal_key_site",
+            ),
         ]
 
     def __str__(self):
         return f"TodoDismissal({self.tournament_id}, {self.key})"
-
-
-class SiteTaskAck(models.Model):
-    """A site admin acknowledged one problem of the start page's site tasks
-    (``core.site_tasks``). ``key`` is the problem's stable key. Shared by every site admin;
-    deleting the row undoes it, and the timed work deletes it once the problem is solved, so
-    the problem comes back when it happens again."""
-
-    key = models.CharField(max_length=160, unique=True)
-    acked_by = models.ForeignKey(
-        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
-    )
-    acked_at = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"SiteTaskAck({self.key})"

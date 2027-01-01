@@ -31,7 +31,11 @@ from core.models import (
 from core.notifications.archive import drop_queued_mail
 from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
 from core.people.rejection_notice import lock_rejection_notices_for_archive
-from core.teams.contact_retention import NOTHING_DELETED, purge_kept_data
+from core.teams.contact_retention import (
+    NOTHING_DELETED,
+    may_still_hold,
+    purge_kept_data,
+)
 from core.web.widgets import PickList
 from soccer.match_codes import MatchCodeTaken, renaming_matches
 
@@ -140,7 +144,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
                 lock_replies_for_archive(locked)
                 drop_queued_mail(locked)
                 purged = purge_kept_data(locked, request.user)
-                obj.archived_without_deletion = purged is None
+                obj.archived_without_deletion = may_still_hold(locked, purged)
                 if purged is None:
                     messages.info(request, NOTHING_DELETED)
                 elif summary := purged.summary():

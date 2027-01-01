@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.views import View
 
 from core.mixins import SiteAdminRequiredMixin
-from core.models import SiteTaskAck
+from core.models import TodoDismissal
 from core.site_tasks import current_tasks
 
 
@@ -29,7 +29,7 @@ class _SiteTaskWriteView(SiteAdminRequiredMixin, View):
         return [key for key in item.keys if key in shown]
 
 
-class SiteTaskAckView(_SiteTaskWriteView):
+class AcknowledgeSiteTaskView(_SiteTaskWriteView):
     def post(self, request, *args, **kwargs):
         item = self.item()
         if item is None:
@@ -39,7 +39,9 @@ class SiteTaskAckView(_SiteTaskWriteView):
         cases = self.shown_cases(item)
         with transaction.atomic():
             for key in cases:
-                SiteTaskAck.objects.get_or_create(key=key, defaults={"acked_by": request.user})
+                TodoDismissal.objects.get_or_create(
+                    tournament=None, key=key, defaults={"dismissed_by": request.user}
+                )
         if len(cases) < len(item.keys):
             messages.warning(
                 request,
@@ -47,7 +49,7 @@ class SiteTaskAckView(_SiteTaskWriteView):
                 "acknowledge again.",
             )
             return redirect("core:home")
-        if item.persistent:
+        if item.stays:
             messages.success(
                 request, f"Acknowledged “{item.title}”. It stays on the list until it is fixed."
             )
@@ -64,7 +66,7 @@ class SiteTaskUndoView(_SiteTaskWriteView):
         if item is None:
             return HttpResponseBadRequest("Unknown site task.")
         with transaction.atomic():
-            for row in SiteTaskAck.objects.filter(key__in=item.keys):
+            for row in TodoDismissal.objects.filter(tournament=None, key__in=item.keys):
                 row.delete()  # one by one, so each removal reaches the audit trail
         messages.success(request, "Put back on the list.")
         return redirect("core:home")

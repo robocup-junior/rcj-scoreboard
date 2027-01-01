@@ -46,7 +46,7 @@ from core.models.tournament import (
     Tournament,
     TournamentMembership,
 )
-from core.models.ui_state import PendingToast, SiteTaskAck, TodoDismissal, UserPreference
+from core.models.ui_state import PendingToast, TodoDismissal, UserPreference
 from core.models.users import RegionAdmin, User, UserManager
 
 __all__ = [
@@ -110,7 +110,6 @@ __all__ = [
     "ScreenGroup",
     "ShortLink",
     "SiteSettings",
-    "SiteTaskAck",
     "Stage",
     "StageEntry",
     "StageRound",
@@ -150,10 +149,11 @@ for _model, _path in (
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
     (TournamentMembership, "tournament"),
-    (TodoDismissal, "tournament"),
 ):
     audit_register(_model, tournament=_path)
 audit_register(Team, tournament="league__tournament")
+# A row without a tournament is a site admin's acknowledgement of a site task: a site entry.
+audit_register(TodoDismissal, tournament="tournament", site_rows=True)
 audit_register(ContactKind, tournament="tournament")
 # A contact's Discord handle and phone are masked: the trail says they were set, changed or
 # cleared, never what they were (#384). The email stays readable, for tracing.
@@ -187,7 +187,6 @@ audit_register_site(RegionAdmin)
 audit_register_site(OrganizerRequest)
 # Site admins change the site settings in Django admin; each change is a site entry.
 audit_register_site(SiteSettings)
-audit_register_site(SiteTaskAck)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.backups.models import BackupRun  # noqa: E402

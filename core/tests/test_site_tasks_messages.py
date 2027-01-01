@@ -66,7 +66,7 @@ def test_run_now_does_not_hide_a_stopped_scheduler():
     now = timezone.now()
     _status(now, timedelta(hours=1), last_pass_at=now, last_pass_manual=True)
     (item,) = messages.tasks(now, _rules())
-    assert item.key == "messages_stopped" and item.persistent and item.level == "danger"
+    assert item.key == "messages_stopped" and item.stays and item.level == "danger"
 
 
 def test_a_failed_planning_pass_stops_messages():

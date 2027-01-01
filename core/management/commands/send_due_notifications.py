@@ -18,6 +18,7 @@ from core.models import NotifierStatus
 from core.notifications.models import TIMED_WORK_STALE
 from core.notifications.passes import run_pass
 from core.site_tasks import lapse_solved
+from core.site_tasks.tournaments import clear_emptied_archives
 
 
 class Command(BaseCommand):
@@ -50,10 +51,17 @@ class Command(BaseCommand):
                 sys.exit(1)
             self.stdout.write("OK")
             return
+        # Read before the pass stamps it: when the scheduler last ran.
+        status = NotifierStatus.current()
+        last_pass = status and status.scheduler_pass_at
         result = run_pass(dry_run=options["dry_run"], manual=options["manual"])
         if not options["dry_run"]:
+            now = timezone.now()
+            # Once a day, by the scheduler's first pass of the day (UTC).
+            if not options["manual"] and (last_pass is None or last_pass.date() < now.date()):
+                clear_emptied_archives()
             # The site admins' acknowledged problems that are solved come back if they recur.
-            lapse_solved(timezone.now())
+            lapse_solved(now)
         drained = result.drain
         if options["dry_run"]:
             self.stdout.write(

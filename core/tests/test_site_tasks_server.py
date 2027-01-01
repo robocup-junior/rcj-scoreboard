@@ -91,10 +91,10 @@ def test_a_missing_backup_directory_is_skipped(settings, monkeypatch, tmp_path):
 
 def test_a_disk_this_process_cannot_see_keeps_its_acknowledgement(monkeypatch, tmp_path):
     """The scheduler's container may not mount the backup directory the web pages see."""
-    from core.models import SiteTaskAck
+    from core.models import TodoDismissal
     from core.site_tasks import lapse_solved
 
     missing = tmp_path / "backups"
     monkeypatch.setattr(backup_nightly, "DIRECTORY", missing)
-    SiteTaskAck.objects.create(key=f"disk_full:{missing}")
+    TodoDismissal.objects.create(key=f"disk_full:{missing}")
     assert lapse_solved(timezone.now()) == 0

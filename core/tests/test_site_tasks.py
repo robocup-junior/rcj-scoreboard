@@ -5,21 +5,25 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import SiteTaskAck
+from core.models import TodoDismissal
 from core.setup import todo_rules
 from core.setup.todo_rules import TodoKind
-from core.site_tasks import SiteTask, lapse_solved, site_tasks
+from core.site_tasks import SiteTask, lapse_solved, site_items, site_tasks
+from core.tests.factories import TournamentFactory
 from tests.helpers import get_home, site_rules
 
 pytestmark = pytest.mark.django_db
 
-KINDS = (TodoKind("fake", "A fake problem", site=True),)
+KINDS = (
+    TodoKind("fake", "A fake problem", site=True),
+    TodoKind("fake_always", "A fake alarm", site=True, always="Must be seen."),
+)
 #: What this module's provider reports now; the tests set it.
 OPEN: list[SiteTask] = []
 
 
 def tasks(now, rules):
-    return list(OPEN) if rules.on("fake") else []
+    return [item for item in OPEN if rules.on(item.step)]
 
 
 @pytest.fixture(autouse=True)
@@ -32,7 +36,7 @@ def _only_this_provider(monkeypatch):
     todo_rules.kinds.cache_clear()
 
 
-def _task(key="fake:disk", persistent=False, covers=()):
+def _task(key="fake:disk", covers=()):
     step, _, case = key.partition(":")
     return SiteTask(
         step=step,
@@ -41,8 +45,6 @@ def _task(key="fake:disk", persistent=False, covers=()):
         action="Fix it.",
         url="/backups/",
         link_text="Backups",
-        persistent=persistent,
-        level="danger" if persistent else "warn",
         covers=covers,
     )
 
@@ -64,19 +66,25 @@ def test_only_site_admins_see_the_site_tasks(client, admin_client, user):
     assert 'data-site-task="fake:disk"' not in _home(client).content.decode()
 
 
-@pytest.mark.parametrize("persistent", [True, False])
-def test_acknowledging_marks_a_persistent_task_and_hides_any_other(admin_client, persistent):
-    OPEN.append(_task(persistent=persistent))
+@pytest.mark.parametrize(("step", "stays"), [("fake_always", True), ("fake", False)])
+def test_acknowledging_marks_an_always_task_and_hides_any_other(admin_client, step, stays):
+    OPEN.append(_task(f"{step}:disk"))
     _ack(admin_client, OPEN[0])
 
     (item,) = site_tasks(timezone.now())
     assert item.acked_by == "admin@example.test" and item.acked
-    assert item.hidden is not persistent
-    page = _home(admin_client).content.decode()
-    assert ("data-site-tasks-hidden" in page) is not persistent
+    assert item.hidden is not stays
+    assert ("data-site-tasks-hidden" in _home(admin_client).content.decode()) is not stays
+    (todo,) = site_items(timezone.now())
+    assert (todo.key, todo.title, todo.hint, todo.dismissed) == (
+        item.key,
+        item.title,
+        item.action,
+        True,
+    )
 
     _ack(admin_client, OPEN[0], "core:site_task_undo")
-    assert not SiteTaskAck.objects.exists()
+    assert not TodoDismissal.objects.exists()
 
 
 def test_a_new_case_brings_a_hidden_task_back_and_is_not_acknowledged_unseen(admin_client):
@@ -88,7 +96,7 @@ def test_a_new_case_brings_a_hidden_task_back_and_is_not_acknowledged_unseen(adm
     OPEN[0] = _task("fake", covers=("fake:1", "fake:2"))
     assert not site_tasks(timezone.now())[0].hidden
     _ack(admin_client, shown)  # a page loaded before the second case
-    assert not SiteTaskAck.objects.filter(key="fake:2").exists()
+    assert not TodoDismissal.objects.filter(key="fake:2").exists()
 
 
 def test_the_acknowledgement_of_a_solved_problem_lapses(admin_client):
@@ -96,9 +104,17 @@ def test_the_acknowledgement_of_a_solved_problem_lapses(admin_client):
     for item in OPEN:
         _ack(admin_client, item)
 
+    # Neither a tournament's row nor a key of no site task is touched.
+    TodoDismissal.objects.create(tournament=TournamentFactory(), key="fake:gone")
+    TodoDismissal.objects.create(key="other:gone")
+
     OPEN.pop()  # the mail problem is solved
     assert lapse_solved(timezone.now()) == 1
-    assert list(SiteTaskAck.objects.values_list("key", flat=True)) == ["fake:disk"]
+    assert sorted(TodoDismissal.objects.values_list("key", flat=True)) == [
+        "fake:disk",
+        "fake:gone",
+        "other:gone",
+    ]
 
     OPEN.append(_task("fake:mail"))  # and happens again
     assert not next(item for item in site_tasks(timezone.now()) if item.key == "fake:mail").acked

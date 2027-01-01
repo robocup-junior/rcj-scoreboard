@@ -169,6 +169,7 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     _assert_deleted(kept)
     tournament.refresh_from_db()
     assert tournament.is_archived
+    assert not tournament.archived_without_deletion, "nothing left: the flag goes"
 
     # The planner's item and recipient state hold addresses too: left alone, they still make
     # "Delete kept data" show, and each address counts once.
@@ -185,6 +186,24 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     assert not NotifiedItemState.objects.filter(tournament=tournament).exists()
     assert not NotificationRecipientState.objects.filter(tournament=tournament).exists()
     assert "Delete kept data" not in _text(response), "nothing left to delete: no button"
+
+
+@pytest.mark.usefixtures("archive_deletes_data")
+def test_a_partial_deletion_keeps_the_flag(host_client, tournament, monkeypatch):
+    tournament.is_archived = True
+    tournament.archived_without_deletion = True
+    tournament.save()
+    NotifiedItemState.objects.create(tournament=tournament, email=VISITOR, item_key="m1")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("core.teams.contact_retention.forget_planner_state", lambda tournament: 0)
+        host_client.post(_delete_kept_url(tournament))
+    tournament.refresh_from_db()
+    assert tournament.archived_without_deletion
+
+    host_client.post(_delete_kept_url(tournament))
+    tournament.refresh_from_db()
+    assert not tournament.archived_without_deletion
 
 
 def _admin_archive(admin_client, tournament):
