@@ -7,7 +7,7 @@
       <div class="d-flex gap-2">
         <a class="btn btn-outline-secondary" href="{% url 'regional:institution_add' region.slug %}">Register an institution</a>
         <a class="btn btn-outline-secondary" href="{% url 'regional:team_add' region.slug %}">Register a team</a>
-        <a class="btn btn-outline-secondary" href="{% url 'regional:join' region.slug %}">Ask to join the founders</a>
+        {% if not region.added_with_committee %}<a class="btn btn-outline-secondary" href="{% url 'regional:join' region.slug %}">Ask to join the founders</a>{% endif %}
       </div>
     {% endif %}
   </div>

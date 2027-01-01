@@ -2,14 +2,17 @@
 waits for the check, the entry in the list of regions, and the ways in from the home page."""
 
 import contextlib
+import datetime
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
+from django.core import mail
 from django.urls import reverse
 
 from core.tests.factories import UserFactory
-from regional import access, founding
+from regional import access, existing, founding, invitations
 from regional.ballot import service
+from regional.forms.existing import ExistingRegionForm
 from regional.forms.founding import RegionForm, ReviewForm, StartForm
 from regional.models import Election, Member, Profile, Region
 from regional.tests.factories import (
@@ -486,3 +489,154 @@ def test_the_steps_say_what_is_done_and_which_one_is_next():
         ("after 6 and 7", "off"),
     ]
     assert ([step.number for step in guide.steps if step.now], guide.done) == ([4], 3)
+
+
+# ---- a region added with its committee ---------------------------------------------------------
+
+
+def _add_germany(admin, **changes) -> Region:
+    values = {
+        "listed_as": "germany",
+        "league_keys": ["junior-soccer", "major-soccer-msl"],
+        "accredited_on": datetime.date(2019, 5, 4),
+        "chair_email": "Chair@Example.org",
+        "chair_branch": "junior",
+        **changes,
+    }
+    return existing.add_region(admin, **values)
+
+
+@pytest.fixture
+def _mails_go_out(settings):
+    settings.PUBLIC_BASE_URL = "https://scoreboard.example"
+
+
+@pytest.mark.usefixtures("_mails_go_out")
+def test_a_site_admin_adds_a_region_with_its_committee_and_its_chair_is_invited(admin_user):
+    region = _add_germany(admin_user)
+
+    invitation = region.invitations.get()
+    chair = UserFactory(email="chair@example.org")
+    invitations.accept(invitation, chair)
+    seat = region.seats.get()
+
+    assert (region.name, region.countries, region.listed_as) == ("Germany", ["DE"], "germany")
+    assert (region.state, region.accredited_on) == ("accredited", datetime.date(2019, 5, 4))
+    assert (region.added_with_committee, region.is_official) == (True, True)
+    assert (invitation.email, invitation.role, invitation.branch) == (
+        "chair@example.org",
+        "chair",
+        "junior",
+    )
+    assert mail.outbox[-1].to == ["chair@example.org"]
+    assert (seat.role, seat.by_hand, access.standing(region, chair).manager) == (
+        "chair",
+        True,
+        True,
+    )
+    assert not region.members.filter(founder=Member.Founder.YES).exists()
+
+
+@pytest.mark.usefixtures("_mails_go_out")
+@pytest.mark.parametrize(
+    ("by_admin", "changes", "said"),
+    [
+        (False, {}, "Only a site admin"),
+        (True, {"listed_as": "amber-hills"}, "Pick a region from the list"),
+        (True, {"listed_as": "global"}, "Pick a region from the list"),
+        (True, {"listed_as": "austria"}, "Austria is on this site already"),
+        (True, {"league_keys": []}, "Pick the leagues"),
+        (True, {"league_keys": ["junior-soccer"], "chair_branch": "major"}, "runs no Major"),
+    ],
+)
+def test_a_region_is_not_added(admin_user, user, by_admin, changes, said):
+    RegionFactory(listed_as="austria", state=Region.State.FOUNDING)
+
+    with pytest.raises(existing.Refused, match=said):
+        _add_germany(admin_user if by_admin else user, **changes)
+
+    assert Region.objects.count() == 1
+
+
+@pytest.mark.usefixtures("_mails_go_out")
+def test_an_invitation_that_does_not_go_out_leaves_no_region(admin_user, monkeypatch):
+    monkeypatch.setattr(invitations, "A_DAY", 0)
+    form = ExistingRegionForm(
+        {
+            "listed_as": "germany",
+            "leagues": ["junior-soccer"],
+            "chair_email": "chair@example.org",
+            "chair_branch": "junior",
+        }
+    )
+
+    assert form.is_valid(), form.errors
+    assert form.save(admin_user) is None
+    assert form.non_field_errors() == [invitations.LIMIT_REACHED]
+    assert not Region.objects.exists()
+
+
+def test_the_form_offers_the_listed_regions_nobody_has_and_asks_for_a_branch_with_a_league():
+    RegionFactory(listed_as="austria")
+    RegionFactory(listed_as="slovakia", state=Region.State.DECLINED)
+    form = ExistingRegionForm(
+        {
+            "listed_as": "germany",
+            "leagues": ["major-soccer-msl"],
+            "chair_email": "chair@example.org",
+            "chair_branch": "junior",
+        }
+    )
+    offered = [slug for slug, _name in form.fields["listed_as"].choices]
+
+    assert ("austria" in offered, "slovakia" in offered, "global" in offered) == (
+        False,
+        True,
+        False,
+    )
+    assert not form.is_valid()
+    assert set(form.errors) == {"chair_branch"}
+    assert form.fields["accredited_on"].required is False
+
+
+@pytest.mark.usefixtures("_mails_go_out")
+def test_the_pages_of_a_region_without_founders_skip_the_founding_steps(client, admin_user):
+    region = _add_germany(admin_user)
+    chair = UserFactory(email="chair@example.org")
+    invitations.accept(region.invitations.get(), chair)
+    standing = access.standing(region, chair)
+    client.force_login(chair)
+
+    page = client.get(reverse("regional:region", args=[region.slug]))
+    edit = reverse("regional:edit", args=[region.slug])
+    form = client.get(edit).context["form"]
+    saved = client.post(
+        edit,
+        {
+            "name": "Germany",
+            "countries": ["DE"],
+            "leagues": ["junior-soccer"],
+            "website": "https://robocup.example",
+            "listed_as": "germany",
+            "token": form["token"].value(),
+        },
+    )
+
+    assert page.status_code == 200
+    assert founding.guide(region, standing) is None
+    assert page.context["guide"] is None
+    assert not [name for name in ("founders", "asked", "answers") if name in page.context]
+    assert b"Steps to the application" not in page.content
+    assert b"Ask to join the founders" not in page.content
+    assert founding.missing_for_check(region) == []
+    assert [section["id"] for section in form.sections] == ["region"]
+    assert (saved.status_code, Region.objects.get(pk=region.pk).website) == (
+        302,
+        "https://robocup.example",
+    )
+    for name in ("application", "join"):
+        assert client.get(reverse(f"regional:{name}", args=[region.slug])).status_code == 404
+    assert client.post(reverse("regional:join", args=[region.slug]), {}).status_code == 404
+    assert client.get(reverse("regional:committee", args=[region.slug])).status_code == 200
+    client.force_login(admin_user)
+    assert client.get(reverse("regional:review", args=[region.slug])).context["missing"] == []

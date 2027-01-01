@@ -1,5 +1,6 @@
 """Models of the regional app; import from here."""
 
+from regional.models import audit
 from regional.models.bylaws import BylawsVersion
 from regional.models.election import (
     Ballot,
@@ -15,6 +16,8 @@ from regional.models.institution import Institution, InstitutionAdmin, StandInTe
 from regional.models.invitation import Invitation
 from regional.models.people import Member, Profile, Seat
 from regional.models.region import INSTITUTIONS_NEEDED, Region
+
+audit.register()
 
 __all__ = [
     "INSTITUTIONS_NEEDED",

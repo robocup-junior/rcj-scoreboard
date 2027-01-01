@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{# The page of one institution (regional.views.institutions.InstitutionView says who sees which part). Expects ``region``, ``standing``, ``institution`` (with ``admins`` and ``acts``), ``unclaimed``, ``see_people``, ``see_admins``, ``see_letter``, ``admin_rows``, ``may_remove``, ``last_admin_bar``, ``invitations`` (each with ``may_take_back``), ``may_invite``, ``invite_form``, ``may_ask``, ``asked``, ``ask_form``, ``requests``; for people of the region also ``teams`` and ``to_confirm``. #}
+{# The page of one institution (regional.views.institutions.InstitutionView says who sees which part). Expects ``region``, ``standing``, ``institution`` (with ``admins`` and ``acts``), ``unclaimed``, ``see_people``, ``see_admins``, ``see_letter``, ``letter_replaced``, ``admin_rows``, ``may_remove``, ``last_admin_bar``, ``invitations`` (each with ``may_take_back``), ``may_invite``, ``invite_form``, ``may_ask``, ``asked``, ``ask_form``, ``requests``; for people of the region also ``teams`` and ``to_confirm``. #}
 
 {% block title %}{{ institution.name }} · {{ region.name }} · RCJ Scoreboard{% endblock %}
 
@@ -137,6 +137,7 @@
       {% if institution.acts %}
         <a class="btn btn-outline-secondary" href="{% url 'regional:institution_letter' region.slug institution.pk %}">{% if institution.letter_signed_at %}Change and sign again{% else %}Sign the letter{% endif %}</a>
       {% endif %}
+      {% if letter_replaced %}<p class="small mt-2 mb-0" data-letter-replaced>This letter replaced the one signed on {{ letter_replaced|date:"j F Y" }}.</p>{% endif %}
     </div>
   </div>
 {% endif %}

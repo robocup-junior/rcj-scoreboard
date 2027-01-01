@@ -193,7 +193,8 @@ def test_a_candidacy_the_rules_bar_is_refused_with_their_reason(monkeypatch):
 def test_anybody_but_the_candidate_endorses_once_until_voting_opens(who, state, endorsed):
     election = ElectionFactory()
     option = service.stand(election, MemberFactory(region=election.region), "")
-    Election.objects.filter(pk=election.pk).update(state=state)
+    election.state = state
+    election.save()
     option = Option.objects.get(pk=option.pk)
     user = option.member.user if who == "the candidate" else UserFactory()
 

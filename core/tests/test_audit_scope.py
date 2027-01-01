@@ -49,6 +49,23 @@ def test_site_scope_is_only_the_allowlist():
             "core.BackupRun",  # #769, needs the user's OK before merge
             "core.SiteSettings",  # the owner's request 2026-12-20 (#753): log admin setting changes
             "core.UnconfirmedApplication",  # #849: hidden from organizers until it is confirmed
+            # The regions: everything is in the log except secret ballots (dbscoach,
+            # 29 December 2026). Each entry names its region (regional/models/audit.py).
+            "regional.Profile",
+            "regional.Region",
+            "regional.Member",
+            "regional.Seat",
+            "regional.Institution",
+            "regional.InstitutionAdmin",
+            "regional.StandInTeam",
+            "regional.Invitation",
+            "regional.BylawsVersion",
+            "regional.Election",
+            "regional.Option",
+            "regional.Endorsement",
+            "regional.Voter",
+            "regional.RollEntry",
+            "regional.OpenVote",
         }
     )
 
@@ -82,6 +99,14 @@ UNAUDITED = {
     "rescue.RescueTechnicalChallengeScore": "waits for the Rescue people (NB-28): hand-entered scores",
     "documents.SubmissionImage": "inline image upload; the answer change itself is logged",
     "documents.SubmissionVersion": "a copy of each hand-in save; the hand-in change itself is logged",
+    "regional.Ballot": (
+        "a secret ballot: nothing stored may tie it to a person, and an entry would carry "
+        "the time and the account of the request (dbscoach, 29 December 2026)"
+    ),
+    "regional.KeyCopy": (
+        "a voter's locked key, written and deleted by the browser around voting: the time "
+        "of an entry could point from a ballot to its voter"
+    ),
 }
 #: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.
 UNLOGGED_LINKS = {
@@ -94,7 +119,7 @@ UNLOGGED_LINKS = {
     "interviews.Interview.calendar_items": "which drafts Schedule made, to replace them; the "
     "calendar items themselves are audited",
 }
-_APPS = {"core", "soccer", "rescue", "documents", "inspection", "interviews"}
+_APPS = {"core", "soccer", "rescue", "documents", "inspection", "interviews", "regional"}
 
 
 def _project_models():
@@ -127,6 +152,8 @@ UNAUDITED_KEYS = (
     "rescue.RescueTechnicalChallengeScore",
     "documents.SubmissionImage",
     "documents.SubmissionVersion",
+    "regional.Ballot",
+    "regional.KeyCopy",
 )
 
 

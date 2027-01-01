@@ -46,6 +46,12 @@ def _invited(email="grace@example.org", *, region=None, by=None, seat=None):
     return invitation, _token()
 
 
+def _age(invitation, **age) -> None:
+    """Make the invitation as old as ``age``, through a save: the row is audited."""
+    invitation.created_at = timezone.now() - datetime.timedelta(**age)
+    invitation.save(update_fields=["created_at"])
+
+
 def _token() -> str:
     return re.search(r"\?token=(\S+)", mail.outbox[-1].body).group(1)
 
@@ -114,9 +120,7 @@ def test_a_person_sends_five_invitations_a_day_over_all_regions():
     invitations.take_back(oldest)
     with pytest.raises(invitations.Refused):
         invitations.invite(RegionFactory(), sender, "p7@example.org", SEAT, seat=_seat())
-    Invitation.objects.filter(pk=oldest.pk).update(
-        created_at=timezone.now() - datetime.timedelta(hours=25)
-    )
+    _age(Invitation.objects.get(pk=oldest.pk), hours=25)
     invitations.invite(RegionFactory(), sender, "p7@example.org", SEAT, seat=_seat())
 
 
@@ -158,9 +162,7 @@ def test_no_second_open_invitation_for_an_address_a_region_and_a_kind(then, sent
     elif then == "taken back":
         invitations.take_back(first)
     elif then == "expired":
-        Invitation.objects.filter(pk=first.pk).update(
-            created_at=timezone.now() - datetime.timedelta(days=15)
-        )
+        _age(first, days=15)
 
     try:
         invitations.invite(region, by, "grace@example.org", kind, **target)
@@ -239,9 +241,7 @@ def test_a_link_that_opens_nothing_gets_one_page_and_accepts_nothing(client, lin
     if link == "unknown":
         token = "x" * 43
     elif link == "expired":
-        Invitation.objects.filter(pk=invitation.pk).update(
-            created_at=timezone.now() - datetime.timedelta(days=invitations.KEPT_DAYS, minutes=1)
-        )
+        _age(invitation, days=invitations.KEPT_DAYS, minutes=1)
     elif link == "taken back":
         invitations.take_back(invitation)
     else:

@@ -4,6 +4,7 @@ The one page that waits for a site admin's check: until the region is checked it
 list of what is asked for and nothing of the application itself.
 """
 
+from django.http import Http404
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView
@@ -67,6 +68,9 @@ class ApplicationView(RegionMixin, TemplateView):
     template_name = "regional/application.html"
 
     def get_context_data(self, **kwargs):
+        # A region added with its committee is accredited already and applies for nothing.
+        if not founding.founded_here(self.region):
+            raise Http404
         ctx = super().get_context_data(**kwargs)
         region = self.region
         seats = board.current_seats(region)

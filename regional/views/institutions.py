@@ -15,7 +15,7 @@ from django.views.generic.edit import FormView
 
 from core.concurrency import Stale, check_token, token_for
 from core.storage import delete_storage_file_on_commit
-from regional import access, founding, institutions, invitations, notices
+from regional import access, founding, institutions, invitations, log, notices
 from regional.forms.founding import profile_values
 from regional.forms.institutions import (
     SCAN_TYPES,
@@ -232,6 +232,8 @@ class InstitutionView(_OpenInstitutionMixin, TemplateView):
             see_people=standing.participant,
             see_admins=see_admins,
             see_letter=see_admins,
+            # When the letter before this one was signed, from the log; None for a first letter.
+            letter_replaced=log.letter_replaced(institution) if see_admins else None,
             admin_rows=[row for row in rows if row.state == institutions.YES] if see_admins else [],
             may_remove=institutions.may_remove(institution, user),
             # Set while the one admin left has to stay: the page offers no "Remove" then.

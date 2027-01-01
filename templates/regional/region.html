@@ -31,11 +31,11 @@
   {% include "regional/_region_elections.html" %}
   {% include "regional/_region_taking_part.html" %}
 {% else %}
-  {% include "regional/_region_guide.html" %}
-  {% if insider %}{% include "regional/_region_founders.html" %}{% endif %}
+  {% if guide %}{% include "regional/_region_guide.html" %}{% endif %}
+  {% if founded_here %}{% include "regional/_region_founders.html" %}{% endif %}
   {% include "regional/_region_institutions.html" %}
   {% include "regional/_region_teams.html" %}
-  {% if insider %}{% include "regional/_region_proposal.html" %}{% endif %}
+  {% if founded_here %}{% include "regional/_region_proposal.html" %}{% endif %}
   {% include "regional/_region_elections.html" %}
   {% if you %}{% include "regional/_region_you.html" %}{% endif %}
   {% include "regional/_region_more.html" %}

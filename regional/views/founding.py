@@ -97,8 +97,10 @@ class RegionView(RegionMixin, TemplateView):
         shown = institutions.with_admins(region.institutions.select_related("letter_signed_by"))
         teams = region.teams.select_related("institution", "mentor")
         if standing.insider:
-            members = region.members.select_related("user__regional_profile")
             ctx["insider"] = True
+        if standing.insider and founding.founded_here(region):
+            members = region.members.select_related("user__regional_profile")
+            ctx["founded_here"] = True
             ctx["founders"] = founding.with_backing(
                 region, members.filter(founder=Member.Founder.YES)
             )
@@ -106,7 +108,7 @@ class RegionView(RegionMixin, TemplateView):
                 founding.with_backing(region, members.filter(founder=Member.Founder.ASKED))
             )
             ctx["answers"] = answers(region)
-        else:
+        if not standing.insider:
             shown = shown.filter(pk__in=own)
             ctx["to_confirm"] = with_confirm(
                 teams.filter(institution__in=own, confirmed_at__isnull=True), user
@@ -139,6 +141,10 @@ class JoinView(AtomicPostMixin, OpenRegionMixin, FormView):
     form_class = JoinForm
 
     def get_form_kwargs(self):
+        # Before the form is built, so neither the page nor a post gets further: a region
+        # added with its committee has no founders to join; its board invites.
+        if not founding.founded_here(self.region):
+            raise Http404
         member = self.standing.member or Member(region=self.region, user=self.request.user)
         return {**super().get_form_kwargs(), "instance": member}
 

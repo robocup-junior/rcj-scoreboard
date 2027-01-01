@@ -9,6 +9,7 @@ from django.db import transaction
 from django.db.models import Prefetch
 from django.utils import timezone
 
+from core.activity.audit import audit_context
 from core.models import PendingToast, User
 from regional.models import Institution, InstitutionAdmin, StandInTeam
 from regional.notices import tell
@@ -192,10 +193,19 @@ def person_name(user) -> str:
 
 
 def sign_letter(institution: Institution, user) -> None:
-    """Record who signed the letter of intent held on ``institution``, and when."""
+    """Record who signed the letter of intent held on ``institution``, and when. The entry
+    of the signing in the audit log holds the whole letter as it was signed, also the parts
+    that did not change since the letter before."""
     institution.letter_signed_by = user
     institution.letter_signed_at = timezone.now()
-    institution.save()
+    letter = {
+        "leagues": institution.letter_league_names,
+        "resources": institution.letter_resources,
+        "roadmap": institution.letter_roadmap,
+        "signed_name": institution.letter_signed_name,
+    }
+    with audit_context(additional_data={"letter": letter}):
+        institution.save()
 
 
 def confirm_institution(institution: Institution, user) -> None:

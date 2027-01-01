@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.utils.text import get_text_list, slugify
 
 from core import regions as listed_regions
+from core.activity.audit import audit_context
 from core.models import PendingToast
 from regional import board, institutions, leagues, profiles
 from regional.models import INSTITUTIONS_NEEDED, Member, Profile, Region, Seat
@@ -227,6 +228,13 @@ def getting_started(user) -> list[Way]:
     ]
 
 
+def founded_here(region: Region) -> bool:
+    """Whether the region goes, or went, through the founding steps. A region that a site
+    admin added with the committee it already had (``regional.existing``) did not: it has no
+    founders, no five answers, no check and no application, and takes no founders later."""
+    return not region.added_with_committee
+
+
 def founder_users(region: Region) -> list:
     members = region.members.filter(founder=Member.Founder.YES).select_related("user")
     return [member.user for member in members]
@@ -398,8 +406,9 @@ def check_of(region: Region) -> Check:
 
 def missing_for_check(region: Region) -> list[str]:
     """What still keeps the region from passing a site admin's check; empty when nothing
-    does. A site admin can overrule what is left with a written reason."""
-    return check_of(region).missing
+    does, and for a region that was added with its committee, which is not checked. A site
+    admin can overrule what is left with a written reason."""
+    return check_of(region).missing if founded_here(region) else []
 
 
 def leagues_without_rep(region: Region, seats, branch: str | None = None) -> list[str]:
@@ -557,8 +566,11 @@ def _all_steps(region: Region) -> list[Step]:
     ]
 
 
-def guide(region: Region, standing) -> Guide:
-    """The steps to the application as the person of ``standing`` sees them."""
+def guide(region: Region, standing) -> Guide | None:
+    """The steps to the application as the person of ``standing`` sees them; None for a
+    region that was added with its committee, which has no such steps."""
+    if not founded_here(region):
+        return None
     steps = _all_steps(region)
     shown = set()
     if standing.insider:
@@ -588,7 +600,9 @@ def decide(
     accredited_on: datetime.date | None = None,
 ) -> str:
     """Write a review decision and tell the founders; returns the sentence they are told.
-    ``reason`` is why the check was overruled, and is kept until the next check or decline."""
+    ``reason`` is why the check was overruled, and is kept until the next check or decline.
+    The entry of an overruling in the audit log names what was missing."""
+    missing = missing_for_check(region) if action == OVERRULE else []
     if action in (CHECK, OVERRULE):
         region.state = Region.State.CHECKED
         region.check_overruled = reason if action == OVERRULE else ""
@@ -613,6 +627,7 @@ def decide(
     region.reviewed_by = user
     region.reviewed_at = timezone.now()
     region.review_note = note
-    region.save()
+    with audit_context(additional_data={"missing": missing} if missing else None):
+        region.save()
     tell(founder_users(region), text, level, by=user)
     return text

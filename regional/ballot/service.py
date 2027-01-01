@@ -28,9 +28,11 @@ import json
 import uuid
 from collections import Counter
 
+from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.activity.audit import audit_context, created_changes, log_bulk
 from regional import board, electorate, leagues
 from regional.ballot import lsag, tally
 from regional.bylaws import template as bylaws_template
@@ -150,10 +152,11 @@ def call_motion(
         announcement=announcement or uuid.uuid4(),
         created_by=user,
     )
-    Option.objects.bulk_create(
+    options = Option.objects.bulk_create(
         Option(election=election, label=label, position=position)
         for position, label in enumerate((YES, NO, ABSTAIN))
     )
+    log_bulk(options, action=LogEntry.Action.CREATE, changes_for=created_changes)
     return election
 
 
@@ -228,6 +231,7 @@ def open_voting(election: Election) -> None:
         )
         for slot in found
     )
+    log_bulk(voters, action=LogEntry.Action.CREATE, changes_for=created_changes)
     places = {(voter.user_id, voter.team_id): voter for voter in voters}
     for entry in election.roll.all():
         entry.voter = places.get((entry.user_id, entry.team_id))
@@ -237,7 +241,9 @@ def open_voting(election: Election) -> None:
         entry.save(update_fields=["voter", "revoked_seq"])
     election.state = Election.State.VOTING
     election.opened_at = timezone.now()
-    election.save(update_fields=["state", "opened_at", "updated_at"])
+    # The entry of the opening names the voters it fixed (``regional.log``).
+    with audit_context(additional_data={"voters": [voter.name for voter in voters]}):
+        election.save(update_fields=["state", "opened_at", "updated_at"])
 
 
 # ---- the voters ---------------------------------------------------------------------------
@@ -584,7 +590,18 @@ def close(election: Election) -> Election:
     election.outcome = outcome
     election.state = Election.State.CLOSED
     election.closed_at = timezone.now()
-    election.save(update_fields=["outcome", "state", "closed_at", "updated_at"])
+    # The entry of the closing holds the count by the options' names, which the outcome
+    # keeps by their numbers only.
+    counted = [
+        {
+            "label": option.label,
+            "votes": outcome["counts"][str(option.pk)],
+            "won": option.pk == outcome["winner"],
+        }
+        for option in election.options.all()
+    ]
+    with audit_context(additional_data={"count": counted}):
+        election.save(update_fields=["outcome", "state", "closed_at", "updated_at"])
     KeyCopy.objects.filter(entry__election=election).delete()
     stands = outcome["decided"] and outcome["valid"]
     if election.kind == Election.Kind.MOTION:

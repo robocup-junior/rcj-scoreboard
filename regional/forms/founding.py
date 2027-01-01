@@ -183,6 +183,10 @@ class RegionForm(ModelForm):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
+        if self.instance.pk and not founding.founded_here(self.instance):
+            # A region added with its committee was never proposed: nobody answers for it.
+            for name in founding.ANSWER_FIELDS:
+                del self.fields[name]
 
     @property
     def sections(self) -> list[dict]:
@@ -191,6 +195,7 @@ class RegionForm(ModelForm):
         return [
             {"id": key, "title": title, "text": text, "fields": [self[name] for name in names]}
             for key, title, text, names in self.SECTIONS
+            if all(name in self.fields for name in names)
         ]
 
     @property
