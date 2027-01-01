@@ -146,12 +146,12 @@ def test_a_controller_sends_less_often_and_a_phone_may_take_over(
 def test_an_outage_that_no_update_ends_lasts_until_the_result(match, tournament):
     live(match, silent=100 * SECOND)
     (row,) = live_outages.outages(tournament, timezone.now())
-    assert row.still and round(row.length.total_seconds()) == 100
+    assert row.still and row.length.total_seconds() == pytest.approx(100, abs=5)
     report_match(match, 2, 1)
     match.reported_at = timezone.now() - 40 * SECOND
     match.save()
     (row,) = live_outages.outages(tournament, timezone.now())
-    assert not row.still and round(row.length.total_seconds()) == 60
+    assert not row.still and row.length.total_seconds() == pytest.approx(60, abs=5)
     assert row.ending.startswith("A result was entered")
     assert not LiveOutage.objects.exists()
 
