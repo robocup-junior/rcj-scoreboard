@@ -268,6 +268,9 @@ class TodoContext:
             from inspection import todo as inspection_todo
 
             ctx.data["inspection"] = inspection_todo.load(ctx)
+            from core.setup import team_and_publish_todo
+
+            ctx.data["teams"] = team_and_publish_todo.load(ctx)
         return ctx
 
     @cached_property
@@ -330,6 +333,10 @@ def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
         from inspection import todo as inspection_todo
 
         items += inspection_todo.items(league, ctx)
+    if "teams" in ctx.data:
+        from core.setup import team_and_publish_todo
+
+        items += team_and_publish_todo.league_items(league, ctx)
     return sorted(items, key=lambda item: item.phase)
 
 
@@ -365,6 +372,10 @@ def tournament_todo(
         from core.calendar import screen_todo
 
         for item in screen_todo.items(ctx):
+            shared.setdefault(item.key, item)
+        from core.setup import team_and_publish_todo
+
+        for item in team_and_publish_todo.tournament_items(ctx):
             shared.setdefault(item.key, item)
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
