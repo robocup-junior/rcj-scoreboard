@@ -124,3 +124,18 @@ def test_the_to_do_settings_say_when_it_appears(host, tournament, match, value, 
     live(match, silent=silent * SECOND)
     save_rule(tournament, KIND.step, value, by=host)
     assert bool(_dropped(match)) is expected
+
+
+def test_an_open_page_hears_of_other_teams_and_of_another_time(
+    host_client, tournament, match, host
+):
+    live(match, silent=300 * SECOND)
+    page = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    asked = reverse("soccer:live_dropouts", kwargs={"slug": tournament.slug})
+    answers = [page.context["known_dropouts"], host_client.get(asked).json()["dropouts"]]
+    assert answers[0] == answers[1]
+    LiveState.objects.update(home_team=TeamFactory(league=match.stage.league))
+    answers.append(host_client.get(asked).json()["dropouts"])
+    save_rule(tournament, KIND.step, Value(True, 120), by=host)
+    answers.append(host_client.get(asked).json()["dropouts"])
+    assert answers[1] != answers[2] != answers[3]

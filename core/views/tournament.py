@@ -112,6 +112,7 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from core.web.widgets import league_label
+from soccer.services import live_dropouts
 
 #: The League filter's row for the to-dos of the whole tournament.
 NO_LEAGUE = "none"
@@ -228,6 +229,13 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         # league cards); committee and above keep the workspace.
         public_view = not user.is_authenticated or is_below_committee(self.staff)
         ctx["public_view"] = public_view
+        if (
+            not public_view
+            and not self.tournament.is_archived
+            and Cap.RESULTS_CORRECT in self.staff.caps(sport="soccer")
+        ):
+            # Before the to-dos are read: what drops out in between then counts as not shown yet.
+            ctx["known_dropouts"] = live_dropouts.shown(self.tournament)
         with translation.override("en"):  # as the page will be, if there is any of it to show
             ctx["todo_panel"], ctx["todo_filter"] = (
                 self._todo_panel() if self.has_staff_role or not public_view else (None, None)

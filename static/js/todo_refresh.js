@@ -12,6 +12,7 @@
   let known = sorted(JSON.parse(at.dataset.known)); // what the page shows
   let stopped = false;
   const waiting = new Map(); // the id of a card in use -> its new content
+  let listCameOrWent = false; // the list of all to-dos: only a new page has it with its filter
 
   function inUse(card) {
     return (
@@ -19,6 +20,13 @@
       Boolean(
         card.querySelector('details[open], [aria-expanded="true"], dialog[open], :popover-open'),
       )
+    );
+  }
+
+  function somebodyIsBusy() {
+    return (
+      document.activeElement !== document.body ||
+      Boolean(document.querySelector("dialog[open], :popover-open"))
     );
   }
 
@@ -30,6 +38,7 @@
       waiting.delete(id);
       card?.replaceChildren(...fresh.childNodes); // the card itself stays folded or open
     }
+    if (listCameOrWent && !somebodyIsBusy()) location.reload();
   }
 
   async function ask() {
@@ -44,6 +53,7 @@
     if (!page.ok || page.redirected) return;
     known = now;
     const fresh = new DOMParser().parseFromString(await page.text(), "text/html");
+    listCameOrWent = !fresh.getElementById("todo-all") !== !document.getElementById("todo-all");
     for (const id of ["needs", "todo-all"]) {
       const card = fresh.getElementById(id);
       if (card) waiting.set(id, document.adoptNode(card));
