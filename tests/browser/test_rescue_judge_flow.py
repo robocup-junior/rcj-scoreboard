@@ -242,9 +242,10 @@ def _a_wire_the_rules_refuse_is_not_made_and_says_why(designer):
     page = designer
     panel = flow_tab(page)
     add_node(panel, "Time left")
-    with page.expect_response(PREVIEW) as preview:
-        add_node(panel, "is")
-    preview.value.finished()  # the answer redraws the tab: measure after it
+    add_node(panel, "is")
+    # the editor's check and the designer's preview each redraw: measure once the page shows both
+    expect(node(panel, "is Yes").last).to_contain_text("1 note")
+    expect(panel.locator(".fw-checks")).to_contain_text("has no input")
     before = links(page)
     panel.locator(".fw-canvas").evaluate("e => { e.style.height = '900px'; }")
     source = node(panel, "Time left").locator(".rg-port-out .rg-dot")
