@@ -14,9 +14,13 @@ regulations (Handbook C.07, articles 8.1, 15 and 16):
 
 from collections.abc import Collection, Iterable
 
-#: ``(home, away, round)``: team ids, ``away`` is ``None`` for a bye, ``round`` is the Swiss
-#: round index or ``None`` where the stage has no rounds.
-Game = tuple[int, int | None, int | None]
+#: ``(home, away, round, forfeit)``: team ids, ``away`` is ``None`` for a bye, ``round`` is the
+#: Swiss round index or ``None`` where the stage has no rounds.
+Game = tuple[int, int | None, int | None, bool]
+
+#: ``False``: a forfeit counts the scheduled opponent, like a played match. ``True``: it counts
+#: for each of the two teams as a bye does, with the team's own points (FIDE 16.4).
+FORFEIT_AS_BYE = False
 
 
 def buchholz(
@@ -29,16 +33,19 @@ def buchholz(
     """``{team: Buchholz}`` for every team in ``points`` from the reported ``games``."""
     games = list(games)
     counted = dict(points)
-    rounds = {rnd for _, _, rnd in games if rnd is not None}
+    rounds = {rnd for _, _, rnd, _ in games if rnd is not None}
     for team in withdrawn:
         if team in counted and rounds:
-            last = max((rnd for *pair, rnd in games if rnd is not None and team in pair), default=0)
+            last = max(
+                (rnd for *pair, rnd, _ in games if rnd is not None and team in pair), default=0
+            )
             counted[team] += points_draw * sum(rnd > last for rnd in rounds)
     totals = dict.fromkeys(points, 0)
-    for home, away, _ in games:
-        if away is None:
-            if home in totals:
-                totals[home] += points[home]
+    for home, away, _, forfeit in games:
+        if away is None or (forfeit and FORFEIT_AS_BYE):
+            for team in (home, away):
+                if team in totals:
+                    totals[team] += points[team]
             continue
         if home in totals:
             totals[home] += counted.get(away, 0)

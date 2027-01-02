@@ -158,7 +158,12 @@ def _set_buchholz(rows, matches, entries, stage, scheme):
     """Fill ``Row.buchholz`` from the matches the table counts (one query for the rounds)."""
     rounds = dict(stage.stage_rounds.values_list("pk", "index"))
     games = [
-        (m.home_team_id, None if m.is_bye else m.away_team_id, rounds.get(m.stage_round_id))
+        (
+            m.home_team_id,
+            None if m.is_bye else m.away_team_id,
+            rounds.get(m.stage_round_id),
+            not m.is_bye and m.status != Match.Status.COMPLETED,
+        )
         for m in matches
         if not m._eff_skip
         and m.home_team_id is not None

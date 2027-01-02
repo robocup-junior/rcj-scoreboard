@@ -60,7 +60,20 @@ _SWISS_POINTS = {1: 7, 2: 0, 3: 7, 4: 3}
     ],
 )
 def test_buchholz(points, games, withdrawn, expected):
-    assert buchholz(points, games, withdrawn=withdrawn, points_draw=1) == expected
+    played = [(*game, False) for game in games]
+    assert buchholz(points, played, withdrawn=withdrawn, points_draw=1) == expected
+
+
+# Team 1 won the match against team 2 by forfeit and has 7 points, team 2 has 1.
+@pytest.mark.parametrize(
+    ("team", "expected"),
+    [
+        pytest.param(1, 1, id="a forfeit win adds the scheduled opponent's points"),
+        pytest.param(2, 7, id="a forfeit loss adds the scheduled opponent's points"),
+    ],
+)
+def test_buchholz_of_a_forfeit(team, expected):
+    assert buchholz({1: 7, 2: 1}, [(1, 2, None, True)])[team] == expected
 
 
 @pytest.mark.django_db
