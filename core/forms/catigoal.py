@@ -1,7 +1,7 @@
 from django import forms
 from django_countries import countries
 
-from core.forms import TIMEZONE_CHOICES, RegionPickerMixin, TimezoneField
+from core.forms import REGION_PROMPT, TIMEZONE_CHOICES, RegionPickerMixin, TimezoneField
 from core.web.widgets import PickList
 
 
@@ -11,7 +11,7 @@ class CatigoalImportForm(RegionPickerMixin, forms.Form):
     slug = forms.CharField(
         label="CatiGoal tournament code", help_text="The code in the CatiGoal URL, e.g. RCJI25."
     )
-    region = forms.ChoiceField(widget=PickList(single=True, label="Region"))
+    region = forms.ChoiceField(widget=PickList(single=True, label="Region", empty=REGION_PROMPT))
     default_country = forms.ChoiceField(
         required=False,
         choices=[("", "— none (leave blank, flag for manual fix) —"), *countries],

@@ -21,6 +21,13 @@ def test_a_visitor_opens_an_item_s_pop_up_nothing_moves_and_the_team_finder_open
     t = smoke.tournament
     t.is_public = True
     t.save()
+    # Stage: an empty calendar names the schedule (#951): standings may be public all the same.
+    for match in smoke.matches:
+        match.visibility = "internal"
+        match.save(update_fields=["visibility"])
+    page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
+    note = page.locator("[data-ro-note]")
+    expect(note).to_have_text("No schedule is published yet.")
     start = datetime.datetime.combine(
         t.start_date, datetime.time(10), tzinfo=zoneinfo.ZoneInfo(t.timezone)
     )
@@ -36,6 +43,7 @@ def test_a_visitor_opens_an_item_s_pop_up_nothing_moves_and_the_team_finder_open
     team = TeamFactory(league=smoke.league, name="Finder Foxes")
 
     page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
+    expect(note).to_be_hidden()
     url = page.url
     pick(page.locator("[data-day-select]"), value="tour")
     # The list is loaded when it is switched to; when that fails, the keyboard can try again.

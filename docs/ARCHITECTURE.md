@@ -80,6 +80,8 @@ At the top level:
   event's audience) build on it.
 - `sports.py`, `league_catalog.py`, `regions.py`: the fixed tables of sports,
   standard leagues and RCJ regions.
+- `visitor_limits.py`: whose request for a page comes next, and how many one visitor may send
+  (used in `rcj_scoreboard/asgi.py`, before Django).
 - `urls.py`, `tournament_urls.py`, `auth_urls.py`: URL routes.
 
 ## Inside `soccer`

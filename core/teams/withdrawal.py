@@ -9,7 +9,7 @@ and no calendar item is touched; the confirm page lists them for the organizer t
 from dataclasses import dataclass
 
 from django.db import connection
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from core.models import Stage, StageEntry
@@ -66,6 +66,18 @@ def _reminders(team, now) -> tuple[bool, int]:
         for plan in plan_tournament(tournament, now, only_email=email, dry_run=True, conf=conf):
             due |= {u.item_key for u in plan.upcoming if u.item_key in keys}
     return True, len(due)
+
+
+def rescue_runs_by_stage(team) -> list[dict]:
+    """A Rescue team's runs per stage: ``stage_id``, ``stage__name``, ``total`` and ``open``
+    (not started, or running). Rescue stages keep no entries, so the runs are all that ties a
+    team to a stage, and the withdrawal page lists them instead."""
+    return list(
+        RescueRun.objects.filter(team=team)
+        .values("stage_id", "stage__name")
+        .annotate(total=Count("pk"), open=Count("pk", filter=Q(status__in=RescueRun.OPEN_STATUSES)))
+        .order_by("stage__order", "stage_id")
+    )
 
 
 def consequences(team) -> Consequences:

@@ -7,7 +7,7 @@ alert (earliest review first), the forfeit side's reveal, the withdraw pop-up,
 the zone on a fixture card.
 
 Also: the match panel's importance list and the referee planner's stage list draw their rows as
-narrow boxes."""
+narrow boxes, and the Progress page's buttons fit the Action column in a 1280 px window."""
 
 from datetime import timedelta
 from zoneinfo import ZoneInfo
@@ -226,6 +226,20 @@ def test_a_failed_join_link_copy_selects_the_url_and_short_link_copy_restores_it
     page.evaluate("window.denyCopy = true")
     button.click()
     expect(button).to_have_text("Couldn't copy", timeout=1000)
+
+
+def test_the_progress_page_s_buttons_fit_the_action_column_at_1280_px(host_page, smoke):
+    """The table's columns have fixed widths, so a button wider than its column is cut off."""
+    kwargs = {"slug": smoke.tournament.slug, "abbrev": smoke.league.abbrev, "pk": smoke.stage.pk}
+    host_page.goto(reverse("soccer:stage_progress", kwargs=kwargs))
+    assert host_page.viewport_size["width"] == 1280
+    cell = host_page.locator(".progress-table td.progress-action").first
+    buttons = cell.locator("a.btn")
+    expect(buttons).to_have_text(["Schedule", "Open"])
+    edge = cell.bounding_box()
+    for index in range(2):
+        box = buttons.nth(index).bounding_box()
+        assert edge["x"] <= box["x"] and box["x"] + box["width"] <= edge["x"] + edge["width"]
 
 
 URL = "/tournaments/new/"

@@ -104,7 +104,7 @@ def test_a_failing_archive_check_does_not_stop_the_others(monkeypatch, caplog):
 
 
 def test_the_migration_flags_the_archives_from_before_archiving_deleted_everything():
-    migration = import_module("core.migrations.0033_site_tasks")
+    migration = import_module("core.migrations.0034_site_tasks")
     cutoff = datetime(2026, 12, 21, tzinfo=UTC)
     rows = [
         (True, cutoff - timedelta(seconds=1), True),

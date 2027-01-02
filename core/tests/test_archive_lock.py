@@ -120,6 +120,7 @@ READ_ONLY = frozenset(
         "soccer:schedule",
         "soccer:live_scores",
         "soccer:field_overlay",
+        "soccer:overlays",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:league_standings",
@@ -546,6 +547,10 @@ ROOT = {
     "core:apply_sent": R_NONE,
     "core:apply_confirm": R_JOIN,  # posts to the volunteer form or the join page
     "accounts:logout": R_NONE,
+    # The sign-in pages, under the names django-allauth looks for.
+    "account_login": R_NONE,
+    "account_request_login_code": R_NONE,
+    "account_confirm_login_code": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
     "core:todo_settings": R_NONE,

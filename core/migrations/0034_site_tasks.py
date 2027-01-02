@@ -30,7 +30,7 @@ def flag_old_archives(apps, schema_editor):
             tournament_id=pk,
             changes={"archived_without_deletion": ["False", "True"]},
             note="Archived before archiving deleted all personal data: it may still hold some.",
-            migration="core.0033_site_tasks",
+            migration="core.0034_site_tasks",
         )
 
 
