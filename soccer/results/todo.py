@@ -49,7 +49,7 @@ KINDS = (
         "changed_qualifiers",
         "A corrected result changes who goes on",
         RESULTS,
-        help="As soon as the result is corrected.",
+        since="the result was corrected",
     ),
 )
 
@@ -244,6 +244,7 @@ def changed_qualifier_items(league, ctx, changes) -> list:
             stage=change.stage,
             phase=PHASE_STAGES,
             step="changed_qualifiers",
+            since=change.reported_at,
             title=f"Check the teams of {change.stage.name}: a result of {change.source.name} changed",
             hint=(
                 f"{_names(change.missing)} now {'qualify' if len(change.missing) > 1 else 'qualifies'}"
