@@ -1,5 +1,10 @@
 # What changed
 
+## 2027-01-02
+
+### Added
+- **To-dos** New to-dos: a team has no contact with an e-mail address, a soccer team has no match although matches are planned, the tournament starts soon and is still private or has no go-live date, and calendar items start soon that are not published. OnStage leagues are asked for their teams, too. Choose which ones show, and how early, on To-do settings, linked from Notification settings.
+
 ## 2027-01-01
 
 ### Added
@@ -9,7 +14,6 @@
 ## 2026-12-31
 
 ### Added
-- **To-dos** New to-dos: a team has no contact with an e-mail address, a soccer team has no match although matches are planned, the tournament starts soon and is still private or has no go-live date, and calendar items start soon that are not published. OnStage leagues are asked for their teams, too. Choose which ones show, and how early, on To-do settings, linked from Notification settings.
 - **To-do list** Hosts can set when most kinds of to-do appear and move to Now, and switch most of them off (To-do settings, linked from Notification settings and from each open to-do). Some can appear a set time after an event, for example after a goal arrived late. Under "Where" they can choose one sport or one league. Site admins set the defaults for every tournament.
 - **To-do list** New to-dos for Rescue: a run that starts soon has no judge, its map is not marked ready or its stage is still a draft; a judge lost the judge role; runs clash or lie outside the hours; runs have no time or a team has no run in a round; runs were scored with older rules; a scored round is not public.
 - **To-do list** When every Rescue run of a league has a score, the to-do asks to publish the Overall ranking, and it is done once the ranking is public.
