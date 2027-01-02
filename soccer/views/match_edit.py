@@ -67,6 +67,7 @@ from soccer.services.match_teams import (
     team_choices,
 )
 from soccer.services.match_writes import (
+    WITH_TEAMS,
     cleared_payload,
     comment_marks,
     commit_match_result_cas,
@@ -297,6 +298,9 @@ class MatchEditView(MatchEditAccessMixin, View):
                     # An answer comes from the edit form, not the conflict page: back to it,
                     # where the missing goal can be typed.
                     return self._render_question(request, match, form, device_time_raw, status=400)
+                if form.lacks_teams and form.has_error("status"):
+                    # The conflict page shows no errors, and keeping mine cannot succeed.
+                    return self._render_form(request, match, form)
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             if form.typed_score_unanswered:
                 return self._render_question(
@@ -396,6 +400,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             payload=payload,
             submitted_version=form.cleaned_data["version"],
             actor=request.user,
+            extra_filters=WITH_TEAMS if payload["status"] in Match.REPORTED_STATUSES else None,
             audit_extra=confirmation_audit([w["code"] for w in warnings]),
         ):
             return self._render_conflict(request, match, form.cleaned_data)

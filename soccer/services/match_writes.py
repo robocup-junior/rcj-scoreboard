@@ -47,12 +47,10 @@ MATCH_RESULT_AUDIT_FIELDS = (
 # PostgreSQL int4 upper bound: larger binds fail at the driver, so clamp before any query.
 MAX_INT4 = 2_147_483_647
 
-# CAS guard for the grid and the referee API, which may only complete a playable match.
-SCHEDULED_WITH_TEAMS = {
-    "status": Match.Status.SCHEDULED,
-    "home_team__isnull": False,
-    "away_team__isnull": False,
-}
+# CAS guard of every write that stores a result: a match without both teams has none.
+WITH_TEAMS = {"home_team__isnull": False, "away_team__isnull": False}
+# The same for the grid and the referee API, which may only complete a match still to play.
+SCHEDULED_WITH_TEAMS = {"status": Match.Status.SCHEDULED, **WITH_TEAMS}
 
 
 def resolve_downstream_placeholders_best_effort(
