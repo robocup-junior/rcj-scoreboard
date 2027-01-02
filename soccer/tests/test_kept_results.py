@@ -201,3 +201,14 @@ def test_the_same_digits_for_swapped_sides_still_ask(refused, decide, semi, clie
     assert kept_results.waiting(semi.stage.league.tournament) == [kept]
     page = client.get(url).content.decode()
     assert "Keep the saved result" in page and "Same score as the saved result" not in page
+
+
+def test_a_deleted_team_does_not_hand_its_goals_to_the_replacement(refused, decide, semi, league):
+    kept = refused(semi)
+    replaced = semi.home_team
+    semi.home_team = TeamFactory(league=league)
+    semi.save()
+    replaced.delete()
+    page = decide(kept, "use").content.decode()
+    assert "cannot tell which team has which goals" in page and "Use the sent result" not in page
+    assert (kept.state, kept.match.status) == ("waiting", "scheduled")

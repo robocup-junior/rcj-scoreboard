@@ -200,7 +200,12 @@ def refusal(kept: KeptResult, match) -> str:
         (kept.home_team_id, match.home_team_id),
         (kept.away_team_id, match.away_team_id),
     ]
-    if kept.teams_changed or any(was is not None and was != now for was, now in played):
+    if (
+        kept.teams_changed
+        or any(was is not None and was != now for was, now in played)
+        # A deleted team leaves ``kept`` without it, so only the log still tells.
+        or _teams_changed_since(match, kept.received_at)
+    ):
         return (
             f"The teams of {match.code} were changed after the referee opened it, so the site "
             "cannot tell which team has which goals. Ask the referee and enter the result by hand."

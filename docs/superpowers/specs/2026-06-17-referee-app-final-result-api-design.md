@@ -420,7 +420,10 @@ its own after the refused write, so it survives that one's rollback. Unique per 
 `actual_modules` is not kept.
 
 - `waiting`: the newest of its link. It is a to-do for the Soccer committee while the match has no
-  result or another score. On the match page they use it as the result or keep the saved one.
+  result or another one. On the match page they use it as the result or keep the saved one. It
+  cannot be used if the teams of the match were changed since the referee opened it (a team
+  deleted since counts), or if it would send another team on to a later match that is over or
+  cancelled.
 - `earlier`: the same link sent another result later.
 - `same`: equal to the official result, when it came or once somebody entered it. Nobody is asked.
   Equal means the same goals for the same home and away team, and no team changed after the link
