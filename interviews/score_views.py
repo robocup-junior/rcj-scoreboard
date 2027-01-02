@@ -38,6 +38,7 @@ from documents.scoring_views import (
 )
 from interviews.interviewer import interview_cards, interview_sports, rows_for, score_url
 from interviews.models import Interview, InterviewAssignment, InterviewBlock, InterviewScore
+from interviews.todo import own_items
 
 NOT_ASSIGNED_MESSAGE = "You are not assigned to interview this team."
 CONFLICT_DECLARED_MESSAGE = "You declared a conflict with this team."
@@ -73,6 +74,11 @@ class MyInterviewsView(TournamentScopedMixin, TemplateView):
         ctx["cards"] = interview_cards(
             self.request.user, self.tournament, interview_sports(self.staff)
         )
+        # The interviewer's to-do "the interview is over, your score is missing", on its row.
+        over = {item.url: item for item in own_items(self.request.user, self.tournament)}
+        for card in ctx["cards"]:
+            for row in card.rows:
+                row.over = over.get(row.url)
         return ctx
 
 

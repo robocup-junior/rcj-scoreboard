@@ -222,10 +222,14 @@ def review_todo_lines(user) -> list[dict]:
 
 def interview_todo_lines(user) -> list[dict]:
     """The home page's "You have N teams to interview" lines: one per tournament where the user
-    is assigned teams they have not submitted a score for. ``[{"tournament", "count", "url"}]``."""
+    is assigned teams they have not submitted a score for. ``[{"tournament", "count", "over",
+    "url"}]``; ``over``: how many of those interviews have ended (the interviewer's own to-do
+    items, ``interviews.todo.own_items``)."""
     from core.models import Tournament
-    from interviews.interviewer import todo_count
+    from core.scopes import staff_snapshot
+    from interviews.interviewer import interview_sports, todo_count
     from interviews.models import InterviewAssignment
+    from interviews.todo import own_items
 
     if not user.is_authenticated:
         return []
@@ -237,9 +241,11 @@ def interview_todo_lines(user) -> list[dict]:
     ).order_by("-start_date")
     lines = []
     for tournament in tournaments:
-        if count := todo_count(user, tournament):
+        sports = interview_sports(staff_snapshot(user, tournament))
+        if count := todo_count(user, tournament, sports):
             url = reverse("interviews:my_interviews", kwargs={"slug": tournament.slug})
-            lines.append({"tournament": tournament, "count": count, "url": url})
+            over = len(own_items(user, tournament, sports=sports))
+            lines.append({"tournament": tournament, "count": count, "over": over, "url": url})
     return lines
 
 

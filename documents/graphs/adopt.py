@@ -228,7 +228,7 @@ def unbound_roles(graph) -> set[str]:
     return {r for r in _roles(graph) if r != GAMEPLAY_KEY}
 
 
-def bind(definition, league, parts=None) -> dict:
+def bind(definition, league, parts=None, made=None) -> dict:
     """``definition`` (a library graph, or a league's stored graph) with each node that names a role
     or a template bound to the league's part: a template to the one document or interview made from
     it that counts, ``kind#n`` to the n-th part of that kind no template took. The bundled Rescue
@@ -236,7 +236,8 @@ def bind(definition, league, parts=None) -> dict:
     no node is added, removed or renamed, no link or layout touched. A role with no part stays as
     it is. Typed-in score links of an older graph are upgraded (``core.rule_graph.upgrade``).
     The same call runs when a league copies a library graph and whenever its graph is read, so a
-    document made later is found with no step."""
+    document made later is found with no step. ``made``: the league's ``templates.made_from``,
+    when the caller has read it."""
     definition, _notes = upgrade.typed_in_links(definition)
     if not unbound_roles(definition):
         return definition
@@ -244,7 +245,9 @@ def bind(definition, league, parts=None) -> dict:
     parts = parts_of(league) if parts is None else parts
     moves = {
         role: part.key
-        for role, part in _bindings(graph, parts, made_from(league)).items()
+        for role, part in _bindings(
+            graph, parts, made_from(league) if made is None else made
+        ).items()
         if part is not None and part.key != role
     }
     if not moves:

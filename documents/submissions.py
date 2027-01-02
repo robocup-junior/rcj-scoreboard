@@ -5,6 +5,7 @@ teams" and "Remind reviewers" (the reviewers ``pending_reviewers`` lists)."""
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import cached_property
 from typing import NamedTuple
 
 from django.db.models import OuterRef, Prefetch, Subquery
@@ -22,7 +23,7 @@ from core.web.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from documents.conflicts import conflict_reasons
+from documents.conflicts import conflict_reasons_many
 from documents.graphs import overall
 from documents.graphs.rubric import breakdowns
 from documents.hub import DocumentsTabMixin
@@ -83,6 +84,8 @@ class ReviewerProgress:
     conflict_confirmed: bool = False
     conflict_reason: str = ""
     reopen_requested: bool = False
+    #: When they asked to reopen it; None without ``reopen_requested``.
+    reopen_requested_at: object = None
     #: Organizer-only: ``[(block title or "Overall", text)]`` in rubric order, empty ones omitted.
     comments: list[tuple[str, str]] = field(default_factory=list)
 
@@ -144,11 +147,13 @@ _NO_REVIEW = ReviewFacts({}, None, {})
 
 
 class _ReviewerProgressIndex:
-    """Everything the per-reviewer progress of the documents ``configs`` needs, read in four
-    queries (assignments, rubric blocks with their questions, reviews, and the teams' conflicts
-    per reviewer and league), whatever the number of rows."""
+    """Everything the per-reviewer progress of the documents ``configs`` (of one tournament)
+    needs, read in a fixed number of queries (assignments, rubric blocks with their questions,
+    reviews, and the conflicts of all reviewers with all teams), whatever the number of rows
+    and reviewers."""
 
-    def __init__(self, configs, teams_by_league, reviews):
+    def __init__(self, configs, teams_by_league, reviews, tournament):
+        self.tournament = tournament
         self.teams_by_league = teams_by_league
         self.reviews = reviews  # {(submission pk, user pk): ReviewFacts}
         blocks = ReviewBlock.objects.filter(document__in=configs).prefetch_related("questions")
@@ -168,15 +173,23 @@ class _ReviewerProgressIndex:
             self.assigned[document_id][a.team_id][a.reviewer].add(a.review_block_id)
             if a.conflict_confirmed:
                 self.confirmed.add((document_id, a.team_id, a.reviewer.pk))
-        self._conflicts = {}
 
-    def _conflict_of(self, config, user, team) -> str:
-        key = (user.pk, config.league_id)
-        if key not in self._conflicts:
-            self._conflicts[key] = conflict_reasons(
-                user, config.league, self.teams_by_league.get(config.league_id, [])
-            )
-        return "; ".join(self._conflicts[key].get(team.pk, []))
+    @cached_property
+    def _conflicts(self) -> dict[int, dict[int, list[str]]]:
+        """``{user id: {team id: [reason]}}`` of every assigned reviewer with every team."""
+        users = {
+            reviewer.user.pk: reviewer.user
+            for by_team in self.assigned.values()
+            for reviewers in by_team.values()
+            for reviewer in reviewers
+        }
+        teams = [team for teams in self.teams_by_league.values() for team in teams]
+        if not users or not teams:
+            return {}
+        return conflict_reasons_many(users.values(), self.tournament, teams)
+
+    def _conflict_of(self, user, team) -> str:
+        return "; ".join(self._conflicts.get(user.pk, {}).get(team.pk, []))
 
     def _comments_of(self, config, comments) -> list[tuple[str, str]]:
         """``[(block title or "Overall", text)]`` in rubric order, empty comments left out."""
@@ -205,7 +218,7 @@ class _ReviewerProgressIndex:
             user = reviewer.user
             ordered = sorted(block_ids, key=self.block_order.__getitem__)
             question_ids = [str(q.pk) for b in ordered for q in self.blocks[b].questions.all()]
-            reasons = self._conflict_of(config, user, team)
+            reasons = self._conflict_of(user, team)
             confirmed = (config.pk, team.pk, reviewer.pk) in self.confirmed
             row = self.reviews.get((submission.pk, user.pk)) if submission else None
             facts = row or _NO_REVIEW
@@ -218,6 +231,7 @@ class _ReviewerProgressIndex:
             else:
                 newest = submission.submitted_version() if submission else None
                 state = review_state(row, newest.pk if newest else None, answered)
+            asked_at = facts.reopen_requested_at if state == "submitted" else None
             out.append(
                 ReviewerProgress(
                     reviewer=user,
@@ -228,17 +242,21 @@ class _ReviewerProgressIndex:
                     conflict=reasons,
                     conflict_confirmed=bool(reasons) and confirmed,
                     conflict_reason=facts.conflict_reason,
-                    reopen_requested=bool(facts.reopen_requested_at and state == "submitted"),
+                    reopen_requested=bool(asked_at),
+                    reopen_requested_at=asked_at,
                     comments=self._comments_of(config, comments),
                 )
             )
         return out
 
 
-def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[SubmissionRow]:
+def submission_rows(
+    tournament, leagues, *, with_reviewers=False, with_points=True
+) -> list[SubmissionRow]:
     """Every (team, document) pair of ``leagues`` for documents that are on: handed in, late,
     or missing. ``with_reviewers`` adds each row's per-reviewer progress
-    (``SubmissionRow.reviewers``)."""
+    (``SubmissionRow.reviewers``). Without ``with_points`` nothing is scored: the rows are the
+    same, but ``points``, ``raw_points`` and ``max_points`` stay empty (the to-do list)."""
     configs = list(
         Document.objects.on()
         .filter(tournament=tournament, league__in=leagues)
@@ -302,10 +320,11 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
     reviewed = {key[0] for key, facts in reviews.items() if counts(key, facts)}
     # The most each document's rubric can give.
     max_points = defaultdict(Decimal)
-    for question in ReviewQuestion.objects.filter(
-        review_block__document__in=configs
-    ).select_related("review_block"):
-        max_points[question.review_block.document_id] += question_top(question)
+    if with_points:
+        for question in ReviewQuestion.objects.filter(
+            review_block__document__in=configs
+        ).select_related("review_block"):
+            max_points[question.review_block.document_id] += question_top(question)
     counted_reviews = defaultdict(int)  # submission pk -> how many counted reviews
     for key, facts in reviews.items():
         if counts(key, facts):
@@ -316,17 +335,17 @@ def submission_rows(tournament, leagues, *, with_reviewers=False) -> list[Submis
     evaluations = {}  # one evaluation per league, for all its documents
     graph_scores = {}
     for c in configs:
-        if c.pk in scored_configs:
+        if with_points and c.pk in scored_configs:
             if c.league_id not in evaluations:
                 evaluations[c.league_id] = overall.evaluate(c.league)
             graph_scores[c.pk] = breakdowns(c, evaluations[c.league_id])
-    index = _ReviewerProgressIndex(configs, teams, reviews) if with_reviewers else None
+    index = _ReviewerProgressIndex(configs, teams, reviews, tournament) if with_reviewers else None
     rows = []
     for config in configs:
         for team in teams[config.league_id]:
             document = documents.get((config.pk, team.pk))
             counted = counted_reviews[document.pk] if document else 0
-            result = graph_scores[config.pk][team.pk] if counted else None
+            result = graph_scores[config.pk][team.pk] if counted and with_points else None
             points = result["score"] if result else None
             raw_points = result["before_penalty"] if result else None
             progress, changed = None, False

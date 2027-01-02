@@ -11,12 +11,20 @@ from rescue.ranking import compute_ranking
 HUNDRED = Decimal(100)
 
 
-def stages_of(league) -> list[Stage]:
+def stages_of(league, stages=None) -> list[Stage]:
     """The league's Rescue stages that count in the Overall: run stages and Technical
-    Challenges, in stage order."""
+    Challenges, in stage order. ``stages``: every stage of the league, in any order, when the
+    caller already has them (saves the query)."""
+    if stages is None:
+        stages = league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "pk")
+    else:
+        stages = sorted(
+            (stage for stage in stages if stage.league_app == RESCUE_APP_LABEL),
+            key=lambda stage: (stage.order, stage.pk),
+        )
     return [
         stage
-        for stage in league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "pk")
+        for stage in stages
         if stage.stage_type in RUN_STAGE_TYPES
         or stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
     ]

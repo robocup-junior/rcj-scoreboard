@@ -300,6 +300,17 @@ def overlap_warnings(
 def conflict_count(tournament, events: list[TeamEvent], *, without=frozenset()) -> dict[int, int]:
     """``{event pk: number of overlap warnings}`` for the host list's conflicts column, not
     counting the events whose pk is in ``without``."""
+    return {
+        key: len(found)
+        for key, found in event_warnings(tournament, events, without=without).items()
+    }
+
+
+def event_warnings(
+    tournament, events: list[TeamEvent], *, without=frozenset()
+) -> dict[int, list[EventWarning]]:
+    """``{event pk: its overlap warnings}`` for saved calendar items (cancelled, info and venue
+    items have none and no entry), not counting the events whose pk is in ``without``."""
     members = audiences(events)
     directory = audience_module.Directory(tournament)
     probes = [
@@ -316,10 +327,7 @@ def conflict_count(tournament, events: list[TeamEvent], *, without=frozenset()) 
         for event in events
         if not event.is_cancelled and not event.is_info and not event.is_venue
     ]
-    return {
-        key: len(found)
-        for key, found in overlap_warnings(tournament, probes, directory, without=without).items()
-    }
+    return overlap_warnings(tournament, probes, directory, without=without)
 
 
 def summarise(warnings: list[EventWarning], limit: int = WARNING_LIMIT) -> list[str]:

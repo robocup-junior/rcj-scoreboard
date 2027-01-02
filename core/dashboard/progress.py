@@ -195,12 +195,14 @@ def _inspection(scope) -> Ring | None:
     leagues = scope.held(*HUB_CAPS, sports=HUB_SPORTS)
     if not leagues:
         return None
-    # The to-do list has already judged the leagues with a "before each" point.
+    # The to-do list has already judged every league but those that ignore a missing
+    # inspection (``inspection.todo.load``): only they are judged here.
     judged, found = scope.data.get("inspection_rows", (frozenset(), []))
     wanted = {league.pk for league in leagues}
     rows = [row for row in found if row.league.pk in wanted]
     rest = [league for league in leagues if league.pk not in judged]
-    rows += inspection_rows(scope.tournament, rest, now=scope.now)
+    if rest:
+        rows += inspection_rows(scope.tournament, rest, now=scope.now)
     cleared: dict[int, bool] = {}
     for row in rows:
         cleared[row.team.pk] = cleared.get(row.team.pk, True) and row.status == "ok"

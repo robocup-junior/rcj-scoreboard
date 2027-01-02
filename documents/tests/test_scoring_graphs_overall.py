@@ -2,16 +2,23 @@
 and one evaluation gives a team's total and what it lacks."""
 
 import copy
+import uuid
 from decimal import Decimal
 from fractions import Fraction
+from zlib import crc32
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
-from core.models import Stage
+from core.models import Stage, TodoDismissal
+from core.rule_graph.check import Problem
+from core.setup.todo import TodoContext
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, make_rescue_league
-from documents.graphs import bundled, overall
+from documents import todo
+from documents.graphs import bundled, library, overall
 from documents.graphs.parts import parts_of
-from documents.models import RankingSettings, ReviewQuestion
+from documents.models import RankingSettings, ReviewQuestion, ScoringGraph
 from documents.tests.factories import ReviewQuestionFactory
 from documents.tests.scoring_helpers import _scored_document
 from tests.world import module_world
@@ -60,6 +67,131 @@ def test_the_graph_flags_a_new_or_removed_stage_and_names_the_node_of_each_part(
     assert [row[:2] for row in overall.part_status(rescue, graph)] == [
         ("Poster", "counts"),
         ("Run stage 1", "removed from the league"),  # the library graph's own name for the node
+    ]
+
+
+def _scoring_items(league):
+    ctx = TodoContext.load(league.tournament, staff=None)
+    return [
+        item
+        for item in todo.items(league, ctx)
+        if item.step in ("scoring_error", "part_not_counted")
+    ]
+
+
+def _scoring_todo(league):
+    """``[(step, required, key, title, hint)]`` of the league's scoring to-dos."""
+    return [
+        (item.step, item.required, item.key, item.title, item.hint)
+        for item in _scoring_items(league)
+    ]
+
+
+def _two_scores():
+    graph = bundled.empty_graph("Two")
+    graph["nodes"].append(bundled.node_of("result2", "result", 1, 0))
+    return graph
+
+
+@pytest.mark.parametrize(
+    "definition, hint, bare_hint",
+    [
+        (lambda: bundled.empty_graph("Empty"), "“Score” needs a link into “score”.", None),
+        (lambda: {"format": "something else"}, *["The scoring graph cannot be read: "] * 2),
+        (_two_scores, *["There are 2 "] * 2),
+    ],
+    ids=["nothing wired", "unreadable", "check error"],
+)
+def test_the_todo_tells_an_error_of_the_stored_graph_without_scoring(
+    graph_world, monkeypatch, definition, hint, bare_hint
+):
+    """``bare_hint``: what a league with nothing to score yet is told about the same graph. An
+    empty graph is no error there; a broken one is."""
+    rescue, _graph = graph_world
+
+    def scored(*args, **kwargs):
+        raise AssertionError("the to-do list must not score")
+
+    monkeypatch.setattr(overall, "evaluate", scored)
+    monkeypatch.setattr(overall, "run", scored)
+    assert _scoring_todo(rescue) == []  # the league's own graph checks out
+    stored = RankingSettings.objects.get(league=rescue).scoring_graph
+    stored.definition = definition()
+    stored.save()
+    [(step, required, key, title, said)] = _scoring_todo(rescue)  # no line per part beside it
+    assert (step, required, key) == ("scoring_error", True, f"league:{rescue.pk}:scoring_error")
+    assert title.startswith(f"The scoring of {rescue.abbrev} has an error")
+    assert said.startswith(hint)
+
+    # One key per error: a dismissed error does not hide another one that comes later.
+    (item,) = _scoring_items(rescue)
+    assert item.covers and all(cover.startswith(f"{key}:") for cover in item.covers)
+    for cover in item.covers:
+        TodoDismissal.objects.create(tournament=rescue.tournament, key=cover)
+    assert _scoring_items(rescue)[0].dismissed
+    # A second error beside the dismissed one: the to-do is back, and its hint names the new one.
+    broken = _two_scores()
+    if hint.startswith("There"):
+        broken["nodes"].append(bundled.node_of("result3", "result", 2, 0))
+    stored.definition = broken
+    stored.save()
+    (back,) = _scoring_items(rescue)
+    assert not back.dismissed
+    assert f"{key}:{crc32(back.hint.encode()):08x}" not in item.covers
+
+    bare = make_rescue_league(rescue.tournament, abbrev="BARE")
+    own = library.ensure_graph(bare)
+    assert not parts_of(bare) and _scoring_todo(bare) == []
+    own.definition = definition()
+    own.save()
+    found = _scoring_todo(bare)
+    assert [said.startswith(bare_hint) for *_, said in found] == ([True] if bare_hint else [])
+
+
+def test_the_todo_names_each_part_that_does_not_count_and_makes_no_graph(graph_world):
+    rescue, _graph = graph_world
+    # A league with nothing to score yet is checked too, in the same queries: also one whose
+    # graph names a template, which the notes of the Scoring graph tab would look up.
+    own = library.ensure_graph(make_rescue_league(rescue.tournament, abbrev="BARE"))
+    named = next(n for n in own.definition["nodes"] if n["settings"].get("part") == "document#1")
+    named["settings"]["part"] = f"document#{uuid.uuid4()}"
+    own.save()
+    ctx = TodoContext.load(rescue.tournament, staff=None)
+    assert len(ctx.leagues) == 2
+    with CaptureQueriesContext(connection) as queries:
+        todo._load_scoring(ctx, ctx.data["documents"])
+    # The stored graphs, then the documents and the interviews with their rubrics, each for
+    # all leagues at once (``core/tests/test_dashboard_timeline.py`` proves it does not grow).
+    assert len(queries) == 5, [q["sql"].split(" FROM ")[1][:40] for q in queries]
+
+    StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Final", order=2)
+    key = next(part.key for part in parts_of(rescue) if part.label == "Final")
+    assert _scoring_todo(rescue) == [
+        (
+            "part_not_counted",
+            False,
+            f"league:{rescue.pk}:part_not_counted:{key}",
+            f"{rescue.abbrev}: Final is missing from the graph, so it adds nothing.",
+            "Connect it on the Scoring graph tab, or dismiss this when it is left out on purpose.",
+        )
+    ]
+    # A league from before graphs came with the league: reading must not make its graph.
+    settings = RankingSettings.objects.get(league=rescue)
+    settings.scoring_graph = None
+    settings.save()
+    graphs = ScoringGraph.objects.count()
+    assert _scoring_todo(rescue) == []
+    assert ScoringGraph.objects.count() == graphs
+
+
+def test_an_error_among_the_problems_of_the_parts_is_a_scoring_error(graph_world, monkeypatch):
+    rescue, _graph = graph_world
+    notes = overall.part_problems
+    error = Problem("error", "question-count", "A question is counted twice.")
+    monkeypatch.setattr(overall, "part_problems", lambda *args: [*notes(*args), error])
+
+    assert [(step, hint) for step, _, _, _, hint in _scoring_todo(rescue)] == [
+        ("scoring_error", error.message)
     ]
 
 

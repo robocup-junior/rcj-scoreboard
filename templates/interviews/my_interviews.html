@@ -23,6 +23,7 @@
                   {% if row.state == "submitted" %}<span class="pill ok">Submitted</span>
                   {% elif row.state == "in_progress" %}<span class="pill warn">In progress ({{ row.scored }} of {{ row.total }} scored)</span>
                   {% else %}<span class="pill mute">Not started</span>{% endif %}
+                  {% if row.over %}<span class="pill danger" data-score-over>{{ row.over.title }}</span>{% endif %}
                 </td>
                 <td data-label="Total" class="text-end">{% if row.scored %}{{ row.points|floatformat:"-2" }} of {{ card.max_points|floatformat:"-2" }}{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
                 <td data-label="" class="text-end">

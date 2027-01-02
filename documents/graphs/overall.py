@@ -14,7 +14,7 @@ from fractions import Fraction
 
 from core.rule_graph import model
 from core.rule_graph.catalogue import form_questions, weighted_entries
-from core.rule_graph.check import Problem
+from core.rule_graph.check import Problem, check, errors
 from core.rule_graph.evaluate import NodeError, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from documents.graphs import adopt as adopting
@@ -425,6 +425,28 @@ def part_problems(graph, parts) -> list[Problem]:
             )
         )
     return problems
+
+
+def graph_errors(graph) -> list[Problem]:
+    """What stops the ranking in a league's bound graph, from its check alone: what ``check``
+    finds, or one "graph-unreadable" problem for a graph that cannot be read. Nothing is scored,
+    written or queried (the to-do list reads this for every league)."""
+    try:
+        return errors(check(model.read(graph)))
+    except model.GraphFormatError as error:
+        return [Problem("error", "graph-unreadable", f"The scoring graph cannot be read: {error}")]
+
+
+def graph_problems(graph, league, parts) -> tuple[list[Problem], list[Problem]]:
+    """``(errors, notes)`` of a league's bound graph, as the Scoring graph tab counts them:
+    the ``graph_errors``, and the notes, which do not stop the ranking: the ``part_problems``
+    and the nodes not linked to a part of the league. A graph that cannot be read has no notes."""
+    from documents.graphs import templates
+
+    found = graph_errors(graph)
+    if any(problem.code == "graph-unreadable" for problem in found):
+        return found, []
+    return found, part_problems(graph, parts) + templates.unlinked_problems(graph, league, parts)
 
 
 def _question_problems(graph, part) -> list[Problem]:

@@ -49,21 +49,34 @@ class Part:
         return self.kind in (DOCUMENT, INTERVIEW)
 
 
-def counting_interviews(league) -> list[Interview]:
+def counting_interviews(league, interviews=None) -> list[Interview]:
     """The league's interviews that feed the ranking: they count toward it and their rubric can
-    give points."""
+    give points. ``interviews``: every interview of the league, with ``review_blocks__questions``
+    prefetched, when the caller already has them (saves the queries)."""
+    if interviews is None:
+        interviews = (
+            Interview.objects.filter(league=league, counts_toward_ranking=True)
+            .prefetch_related("review_blocks__questions")
+            .order_by("pk")
+        )
+    else:
+        interviews = sorted((i for i in interviews if i.counts_toward_ranking), key=lambda i: i.pk)
     return [
         interview
-        for interview in Interview.objects.filter(league=league, counts_toward_ranking=True)
-        .prefetch_related("review_blocks__questions")
-        .order_by("pk")
+        for interview in interviews
         if sum((question_top(q) for q in rubric_questions(interview)), Decimal(0)) > 0
     ]
 
 
-def parts_of(league) -> list[Part]:
+def parts_of(league, *, stages=None, documents=None, interviews=None) -> list[Part]:
     """The league's parts in display order: run stages and Technical Challenges (Rescue) or the
-    gameplay place (anything else), the counting documents, the counting interviews."""
+    gameplay place (anything else), the counting documents, the counting interviews.
+
+    A caller that has read the rows of many leagues at once passes this league's: ``stages``
+    (every stage, as ``rescue.ranking_stages.stages_of`` takes them), ``documents`` (every
+    document, as ``counting_documents`` takes them: with ``review_blocks__questions``
+    prefetched) and ``interviews`` (as ``counting_interviews`` takes them). Each one given saves
+    its queries; the parts are the same."""
     if league.league_type == "rescue":
         from rescue.constants import RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
         from rescue.ranking_stages import stage_key, stages_of
@@ -75,16 +88,17 @@ def parts_of(league) -> list[Part]:
                 CHALLENGE if stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE else RUN,
                 stage=stage,
             )
-            for stage in stages_of(league)
+            for stage in stages_of(league, stages)
         ]
     else:
         parts = [Part(GAMEPLAY_KEY, "Gameplay", GAMEPLAY)]
     parts += [
         Part(f"document:{d.pk}", d.name or f"Document {d.pk}", DOCUMENT, item=d)
-        for d in counting_documents(league)
+        for d in counting_documents(league, documents)
     ]
     parts += [
-        Part(f"interview:{i.pk}", i.name, INTERVIEW, item=i) for i in counting_interviews(league)
+        Part(f"interview:{i.pk}", i.name, INTERVIEW, item=i)
+        for i in counting_interviews(league, interviews)
     ]
     return parts
 

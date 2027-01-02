@@ -19,7 +19,7 @@ from django.utils.functional import cached_property
 from core.archive import locks_tournament
 from core.rule_graph import model as graph_model
 from core.rule_graph import upgrade
-from core.rule_graph.check import Problem, check, errors
+from core.rule_graph.check import Problem, errors
 from core.rule_graph.editor_views import EditorMixin
 from documents.graphs import adopt, choices, library, overall, templates
 from documents.models import ScoringGraph
@@ -82,8 +82,9 @@ class ScoringEditorMixin(EditorMixin):
                 for sentence in upgrade.typed_in_links(raw)[1]
             ]
         if league := self.league_of_item(item):
-            found = [*found, *overall.part_problems(graph, overall.parts_of(league))]
-            found += templates.unlinked_problems(graph, league)
+            parts = overall.parts_of(league)
+            found = [*found, *overall.part_problems(graph, parts)]
+            found += templates.unlinked_problems(graph, league, parts)
         else:
             found = [*found, *templates.library_problems(graph)]
         return found
@@ -245,13 +246,9 @@ def _graph_text(league, own, *, bound=None, parts=None) -> str:
 def _problem_count(league, own, *, bound=None, parts=None) -> int:
     """The errors of the league's graph plus the notes about its parts."""
     graph = bound if bound is not None else adopt.bind(own.definition, league, parts)
-    try:
-        found = errors(check(graph_model.read(graph)))
-    except graph_model.GraphFormatError:
-        return 1
     parts = parts if parts is not None else overall.parts_of(league)
-    notes = overall.part_problems(graph, parts)
-    return len(found) + len(notes) + len(templates.unlinked_problems(graph, league))
+    found, notes = overall.graph_problems(graph, league, parts)
+    return len(found) + len(notes)
 
 
 class ScoringGraphListMixin(RankingPageMixin):
