@@ -15,7 +15,7 @@ from prometheus_client import Histogram
 
 from core.activity.audit import created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
-from core.models import PersonAvailability, Stage, User
+from core.models import PersonAvailability, Stage, User, tournament_tz
 from soccer.fixtures.common import actor_context
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
@@ -54,7 +54,14 @@ from soccer.schedule.occupancy import (
     soft_overlaps,
     team_busy,
 )
-from soccer.schedule.report import AutoplaceReport, PlannedPlacement, Unplaced, UnplacedReason
+from soccer.schedule.report import (
+    AutoplaceReport,
+    PlannedPlacement,
+    Unplaced,
+    UnplacedReason,
+    Window,
+    no_slot_in_window,
+)
 from soccer.schedule.timing import effective_match_duration, referees_per_match_for, rest_gap
 
 logger = logging.getLogger(__name__)
@@ -98,6 +105,7 @@ def _earliest_slot(
     events=True,
     allow_soft=False,
     referees=(),
+    in_window=True,
 ):
     """Earliest ``(start, field)`` across eligible fields, or None.
 
@@ -106,6 +114,7 @@ def _earliest_slot(
     league's rest gap, so the match keeps clear of them by that much. ``referees`` are
     retained assignments that must be available; optional new picks do not constrain slots.
     A saved dependent also limits the match's end, with the same gap when ``rest`` is on.
+    With ``in_window`` the whole slot lies inside ``state.window``.
     """
     duration = effective_match_duration(match)
     if any(
@@ -115,6 +124,7 @@ def _earliest_slot(
         return None
     gap = rest_gap(match.stage.league) if rest else datetime.timedelta(0)
     ceiling = _dependency_ceiling(match, state, rest=rest)
+    first, last = state.window if in_window else (None, None)
     team_combined = [
         (ts - gap, te + gap)
         for ts, te in state.team_occupancy.get(match.home_team_id, [])
@@ -165,9 +175,16 @@ def _earliest_slot(
                 # Lunch is a warning event too (W-4): matches stay out of it until the second
                 # pass, which may use it with the amber note.
                 avoided += _day_lunch_windows(match.stage.league, ws.date(), state)
+            opens = max(ws, not_before) if not_before is not None else ws
+            if first is not None:
+                # ``ws`` still anchors the grid, so a window between two grid points snaps on.
+                opens = max(opens, first.astimezone(ws.tzinfo))
+            closes = min(we, ceiling - gap) if ceiling is not None else we
+            if last is not None:
+                closes = min(closes, last.astimezone(ws.tzinfo))
             start = _earliest_valid_start(
-                window_start=max(ws, not_before) if not_before is not None else ws,
-                window_end=min(we, ceiling - gap) if ceiling is not None else we,
+                window_start=opens,
+                window_end=closes,
                 duration=duration,
                 field_occupancy_in_window=state.field_occupancy.get(pitch.id, [])
                 + (
@@ -284,6 +301,25 @@ def _unplaced_without_slot(match, state, not_before, *, referees=(), allow_soft=
         match, state, not_before=not_before, events=False, referees=referees, allow_soft=allow_soft
     )
     if ignoring_events is None:
+        if (
+            state.window != (None, None)
+            and _earliest_slot(
+                match,
+                state,
+                not_before=not_before,
+                events=False,
+                referees=referees,
+                allow_soft=allow_soft,
+                in_window=False,
+            )
+            is not None
+        ):
+            tz = tournament_tz(match.stage.league.tournament)
+            return Unplaced(
+                match=match,
+                reason=UnplacedReason.OUTSIDE_WINDOW,
+                detail={"message": no_slot_in_window(state.window, tz)},
+            )
         return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
     start, pitch = ignoring_events
     names = _event_names_at(match, state, start, pitch)
@@ -417,6 +453,7 @@ _SOFT_RETRY_REASONS = frozenset(
         UnplacedReason.WAITS_FOR_SCHEDULE,
         UnplacedReason.TEAM_REST,
         UnplacedReason.TEAM_EVENT,
+        UnplacedReason.OUTSIDE_WINDOW,
     }
 )
 
@@ -426,7 +463,9 @@ def in_scope_match(round_index) -> Q:
     return Q(match__stage_round__index=round_index) if round_index is not None else Q()
 
 
-def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> AutoplaceReport:
+def _fill(
+    stage, n_referees_per_match, mode, persist, round_index=None, window=None
+) -> AutoplaceReport:
     """``round_index``: only the matches of that round of the stage (W-4); None means the stage."""
     from soccer.schedule.changes import short_notice
 
@@ -448,6 +487,7 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
             changes_for=lambda match: updated_changes(match, scheduled_start=None, field=None),
         )
     state = _build_preload(stage)
+    state.window = window or (None, None)
     pending = list(
         Match.objects.filter(
             in_scope, stage=stage, status=Match.Status.SCHEDULED, scheduled_start__isnull=True
@@ -639,7 +679,7 @@ def _lock_tournament_rows(stage) -> None:
         list(rows.select_for_update(of=("self",)).order_by("pk"))
 
 
-def _run(stage, n_referees_per_match, mode, persist, actor=None, round_index=None):
+def _run(stage, n_referees_per_match, mode, persist, actor=None, round_index=None, window=None):
     log = logger.info if persist else logger.debug
     log(
         "autoplace.start stage=%s tournament=%s mode=%s n_refs=%d actor=%s persist=%s",
@@ -654,12 +694,12 @@ def _run(stage, n_referees_per_match, mode, persist, actor=None, round_index=Non
         try:
             with transaction.atomic(), actor_context(actor):
                 _lock_tournament_rows(stage)
-                report = _fill(stage, n_referees_per_match, mode, persist, round_index)
+                report = _fill(stage, n_referees_per_match, mode, persist, round_index, window)
         except TournamentArchived as exc:
             # ValueError is what autoplace's callers already show as a refusal.
             raise ValueError(str(exc)) from exc
     else:
-        report = _fill(stage, n_referees_per_match, mode, persist, round_index)
+        report = _fill(stage, n_referees_per_match, mode, persist, round_index, window)
     log(
         "autoplace.end stage=%s placed=%d unplaced=%d persist=%s",
         stage.pk,
@@ -704,11 +744,12 @@ def autoplace_stage(
     mode: Literal["fill", "reset"] = "fill",
     actor: User | None = None,
     round_index: int | None = None,
+    window: Window | None = None,
 ) -> AutoplaceReport:
     """Place the stage's unscheduled matches; ``reset`` first clears scheduled ones.
 
     ``round_index`` limits both to one round of the stage (a Swiss stage plans every round
-    ahead; the host may want round 1 only).
+    ahead; the host may want round 1 only). ``window`` keeps every placed slot inside it.
     """
     if n_referees_per_match is None:
         n_referees_per_match = referees_per_match_for(stage)[0]
@@ -717,15 +758,32 @@ def autoplace_stage(
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
     with AUTOPLACE_DURATION.time():
         return _run(
-            stage, n_referees_per_match, mode, persist=True, actor=actor, round_index=round_index
+            stage,
+            n_referees_per_match,
+            mode,
+            persist=True,
+            actor=actor,
+            round_index=round_index,
+            window=window,
         )
 
 
 def predict_autoplace(
-    stage: Stage, *, n_referees_per_match: int | None = None, round_index: int | None = None
+    stage: Stage,
+    *,
+    n_referees_per_match: int | None = None,
+    round_index: int | None = None,
+    window: Window | None = None,
 ) -> AutoplaceReport:
     """Dry run of ``autoplace_stage(mode="fill")``: no writes, locks or audit entries."""
     if n_referees_per_match is None:
         n_referees_per_match = referees_per_match_for(stage)[0]
     _validate_inputs(stage, n_referees_per_match)
-    return _run(stage, n_referees_per_match, "fill", persist=False, round_index=round_index)
+    return _run(
+        stage,
+        n_referees_per_match,
+        "fill",
+        persist=False,
+        round_index=round_index,
+        window=window,
+    )

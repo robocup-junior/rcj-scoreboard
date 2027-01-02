@@ -1,6 +1,7 @@
 {% comment %}
   In-page confirmation for a button that replaces or removes data (decision D-V1-15).
-  Put it INSIDE the <form method="post"> it submits. It replaces the plain submit button:
+  Put it INSIDE the <form method="post"> it submits, or name that form in form_id. It replaces the
+  plain submit button:
   the first click opens a panel that says exactly what is replaced and with what, and only
   its second button submits. No native popup, and it works without JavaScript.
 
@@ -15,6 +16,7 @@
     small    true: small buttons (btn-sm)
     id       optional id of the first button
     name, value  optional name/value of the final submit button, for views that read it
+    form_id  optional id of the form the final button submits, when it sits outside it
     inline   true: show only the panel (no button), for a page whose own Confirm button
              must stay as it is; the panel then sits right above that button
 {% endcomment %}
@@ -32,7 +34,7 @@
     <p class="mb-1"><strong>{% translate "Replaces:" %}</strong> <span data-replace-what>{{ replaces }}</span></p>
     <p class="mb-2"><strong>{% translate "With:" %}</strong> <span data-replace-with>{{ by }}</span></p>
     {% if detail %}<p class="mb-2">{{ detail }}</p>{% endif %}
-    <button type="submit"{% if novalidate %} formnovalidate{% endif %}{% if name %} name="{{ name }}" value="{{ value }}"{% endif %} class="btn btn-{{ kind|default:'danger' }} btn-sm">{{ confirm|default:label }}</button>
+    <button type="submit"{% if novalidate %} formnovalidate{% endif %}{% if form_id %} form="{{ form_id }}"{% endif %}{% if name %} name="{{ name }}" value="{{ value }}"{% endif %} class="btn btn-{{ kind|default:'danger' }} btn-sm">{{ confirm|default:label }}</button>
     <span class="text-muted small ms-2">{% blocktranslate trimmed %}Click "{{ label }}" again to cancel.{% endblocktranslate %}</span>
   </div>
 </details>

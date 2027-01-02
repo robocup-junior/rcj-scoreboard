@@ -36,7 +36,7 @@
           </li>
           <li class="progress-row">
             <a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them by hand</a>
-            <span class="muted">The stage schedule: choose a time and a field for each match. {% include "soccer/_warning_confirm.html" with part="legend" %}</span>
+            <span class="muted">The calendar on the stage's Fixtures page: drag each match to a time and a field. {% include "soccer/_warning_confirm.html" with part="legend" %}</span>
           </li>
           {% if calendar_url %}
             <li class="progress-row">

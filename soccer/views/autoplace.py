@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from auditlog.models import LogEntry
+from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -18,10 +19,13 @@ from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.utils import dateformat
+from django.utils.functional import cached_property
+from django.utils.http import urlencode
 from django.views.generic import View
 
 from core.activity.audit import log_change
 from core.calendar.hours import TournamentHours, tournament_days
+from core.forms.datetime import localize_datetime_fields
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
 from core.roles import Cap
@@ -49,6 +53,7 @@ _UNPLACED_REASON_LABELS = {
     UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches to get a time",
     UnplacedReason.TEAM_REST.value: registry.get(registry.TEAM_REST).unplaced,
     UnplacedReason.TEAM_EVENT.value: registry.get(registry.TEAM_EVENT_OVERLAP).unplaced,
+    UnplacedReason.OUTSIDE_WINDOW.value: "No free slot in the times you picked",
 }
 
 
@@ -59,6 +64,38 @@ TIME_FORMAT = "D j M H:i T"  # as on Progress: "Fri 1 May 10:30 CEST"
 ACTION_RESET = "reset"
 ACTION_WITHOUT_REFEREES = "without_referees"
 ACTION_USE_DEFAULT_REFEREES = "default_referees"
+
+# The query parameters of the time window: "Not before" and "Not after".
+WINDOW_PARAMS = ("from", "until")
+# "Show": preview what was picked, without scheduling.
+ACTION_SHOW = "show"
+# The page's main form; controls elsewhere on the page join it by this id.
+FORM_ID = "action-confirm-form"
+
+
+class _WindowForm(forms.Form):
+    """The optional time window of a run, typed on the tournament's clock."""
+
+    def __init__(self, data, tournament):
+        super().__init__(data)
+        # Built here: ``from`` cannot be a class attribute.
+        for name, label in zip(WINDOW_PARAMS, ("Not before", "Not after"), strict=True):
+            self.fields[name] = forms.DateTimeField(required=False, label=label)
+        localize_datetime_fields(self, tournament, *WINDOW_PARAMS)
+        for name in WINDOW_PARAMS:
+            self.fields[name].widget.attrs["form"] = FORM_ID
+
+    def clean(self):
+        cleaned = super().clean()
+        start, end = (cleaned.get(name) for name in WINDOW_PARAMS)
+        if start and end and end <= start:
+            self.add_error("until", "“Not after” must be later than “Not before”.")
+        return cleaned
+
+    @property
+    def window(self):
+        """``(start, end)`` of a valid form, None where that side is open."""
+        return tuple(self.cleaned_data[name] for name in WINDOW_PARAMS)
 
 
 class _ProposedRow(NamedTuple):
@@ -121,6 +158,7 @@ def _unplaced_detail_text(reason: str, detail: dict) -> str:
         UnplacedReason.WAITS_FOR_SCHEDULE.value,
         UnplacedReason.TEAM_REST.value,
         UnplacedReason.TEAM_EVENT.value,
+        UnplacedReason.OUTSIDE_WINDOW.value,
     ):
         return str(detail.get("message", ""))
     if reason != UnplacedReason.INSUFFICIENT_REFEREES.value:
@@ -170,6 +208,7 @@ class AutoplacePlan(ActionPlan):
     # and the round the host picked (None: the whole stage).
     rounds: list[tuple[int, int]] = field(default_factory=list)
     selected_round: int | None = None
+    window_form: _WindowForm | None = None
     proposed_placed: list[_ProposedRow] = field(default_factory=list)
     proposed_unplaced: list[_UnplacedRow] = field(default_factory=list)
 
@@ -185,8 +224,12 @@ class AutoplacePlan(ActionPlan):
         ]
 
     @property
+    def window_refused(self) -> bool:
+        return self.window_form is not None and not self.window_form.is_valid()
+
+    @property
     def can_run(self) -> bool:
-        return self.pending_match_count > 0 and super().can_run
+        return self.pending_match_count > 0 and not self.window_refused and super().can_run
 
     @property
     def nothing_to_place(self) -> bool:
@@ -207,12 +250,19 @@ class AutoplacePlan(ActionPlan):
 
     @property
     def can_reset(self) -> bool:
-        return self.nothing_to_place and self.clearable_match_count > 0 and super().can_run
+        return (
+            self.nothing_to_place
+            and self.clearable_match_count > 0
+            and not self.window_refused
+            and super().can_run
+        )
 
     @property
     def blocked_reason(self) -> str:
         if not self.preconditions.passes:
             return super().blocked_reason
+        if self.window_refused:
+            return "Correct the times under “What to schedule”."
         if self.nothing_to_place:
             total = self.total_match_count
             cancelled = self.cancelled_match_count
@@ -400,10 +450,13 @@ def _pending_rounds(stage) -> list[tuple[int, int]]:
     return rounds if len(rounds) > 1 else []
 
 
-def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
+def build_plan(
+    stage, round_index: int | None = None, window_form: _WindowForm | None = None
+) -> AutoplacePlan:
     """Pure read; the dry-run preview only runs once every precondition passes.
 
-    ``round_index`` limits what is placed (and previewed) to one round of the stage.
+    ``round_index`` limits what is placed (and previewed) to one round of the stage, a valid
+    ``window_form`` to its time window. An invalid one refuses the run.
     """
     tournament = stage.league.tournament
     matches = Match.objects.filter(stage=stage)
@@ -430,6 +483,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         timed_match_count=matches.filter(scheduled_start__isnull=False).count(),
         rounds=rounds,
         selected_round=round_index,
+        window_form=window_form,
         cancelled_match_count=matches.filter(
             status=Match.Status.CANCELLED, scheduled_start__isnull=True
         ).count(),
@@ -539,12 +593,13 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
             "available, and listed as understaffed."
         )
         checks.warn("Referee availability present", plan.understaffed_warning)
-    if not checks.passes:
+    if not checks.passes or plan.window_refused:
         return plan
 
     # No ValueError guard: every input predict_autoplace rejects is gated above, and a
     # drift should 500 loudly rather than show a green button that fails on POST.
-    preview = predict_autoplace(stage, round_index=round_index)
+    window = None if window_form is None else window_form.window
+    preview = predict_autoplace(stage, round_index=round_index, window=window)
     ctx = ImportanceContext()
     plan.proposed_placed = [
         _proposed_row(p, tournament.timezone, ctx, quiet_staffing=quiet_staffing)
@@ -562,14 +617,38 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
     post_url_name = "tournament:stage_autoplace_confirm"
     session_key_prefix = SESSION_KEY_PREFIX
 
+    def _typed(self, name: str) -> str:
+        """``name`` from the posted body, else from the address. A posted blank stays blank."""
+        source = self.request.POST if name in self.request.POST else self.request.GET
+        return source.get(name, "")
+
     @property
     def round_index(self) -> int | None:
-        """The round the host picked (``?round=N``), None for the whole stage."""
-        raw = self.request.POST.get("round") or self.request.GET.get("round") or ""
+        """The round the host picked (``round=N``), None for the whole stage."""
+        raw = self._typed("round")
         return int(raw) if raw.isdecimal() else None
 
+    def _picked(self, round_index: int | None) -> dict[str, str]:
+        """The round and time window as query parameters, blanks left out."""
+        picked = {"round": str(round_index)} if round_index is not None else {}
+        picked.update((name, value) for name, value in self.window_values.items() if value)
+        return picked
+
+    def _page_with(self, picked: dict[str, str]) -> str:
+        url = self.url(self.post_url_name)
+        return f"{url}?{urlencode(picked)}" if picked else url
+
+    @cached_property
+    def window_values(self) -> dict[str, str]:
+        """The time window as typed (``from=…&until=…``)."""
+        return {name: self._typed(name) for name in WINDOW_PARAMS}
+
+    @cached_property
+    def window_form(self) -> _WindowForm:
+        return _WindowForm(self.window_values, self.tournament)
+
     def build_plan(self):
-        return build_plan(self.stage, self.round_index)
+        return build_plan(self.stage, self.round_index, self.window_form)
 
     def get_context_data(self, plan=None, **kwargs):
         context = super().get_context_data(
@@ -578,17 +657,29 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
             can_change_settings=Cap.TOURNAMENT_SETTINGS in self.staff.caps(),
             **kwargs,
         )
-        selected = context["plan"].selected_round
-        if selected is not None:
-            # Every form on the page (place, clear, referee setting) keeps the picked round.
-            context["post_url"] = f"{context['post_url']}?round={selected}"
+        # Every form on the page (place, clear, referee setting) keeps what was picked.
+        picked = self._picked(context["plan"].selected_round)
+        context.update(
+            picked=picked,
+            post_url=self._page_with(picked),
+            round_attrs={"form": FORM_ID},
+            form_id=FORM_ID,
+        )
         return context
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action", "")
+        if action == ACTION_SHOW:
+            picked = self._picked(self.round_index)
+            if back := safe_next_url(request):
+                picked["next"] = back
+            return redirect(self._page_with(picked))
         if action in (ACTION_WITHOUT_REFEREES, ACTION_USE_DEFAULT_REFEREES):
             return self._set_stage_referees(0 if action == ACTION_WITHOUT_REFEREES else None)
         reset = action == ACTION_RESET
+        if not self.window_form.is_valid():
+            # The page shows what is wrong next to the inputs; nothing runs.
+            return self.render_to_response(self.get_context_data())
         try:
             with transaction.atomic():
                 # A stale confirm page must not run what the checks now refuse, plain or reset.
@@ -600,6 +691,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                     mode=ACTION_RESET if reset else "fill",
                     actor=request.user,
                     round_index=plan.selected_round,
+                    window=self.window_form.window,
                 )
                 lines = [
                     f"{p.match.code}: "
@@ -743,7 +835,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 "referees per match later on the stage schedule."
             )
         messages.success(self.request, text)
-        return redirect(self.url(self.post_url_name))
+        return redirect(self._page_with(self._picked(self.round_index)))
 
 
 class StageAutoplaceReportView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):

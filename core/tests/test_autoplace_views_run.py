@@ -1,8 +1,10 @@
 """Auto-place runs: posting, clear and re-run, and the progress report."""
 
 import datetime
+import re
 import zoneinfo
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
 import pytest
 from auditlog.models import LogEntry
@@ -222,3 +224,82 @@ class TestOldReportUrl:
         ):
             assert text in body
         assert "No valid field + time slot" not in host_client.get(url).content.decode()
+
+
+def _window(stage, start, end):
+    """The posted time window on the tournament's first day (``HH:MM`` or any other text)."""
+    day = stage.league.tournament.start_date.isoformat()
+    values = {"from": start, "until": end}
+    return {k: f"{day}T{v}" if ":" in v else v for k, v in values.items()}
+
+
+def test_the_typed_time_window_is_scheduled(host_client, ready_stage):
+    tz = zoneinfo.ZoneInfo(ready_stage.league.tournament.timezone)
+
+    assert (
+        host_client.post(_url(ready_stage), _window(ready_stage, "10:30", "11:30")).status_code
+        == 302
+    )
+
+    match = Match.objects.get(stage=ready_stage)
+    start = match.scheduled_start.astimezone(tz)
+    assert start.time() >= datetime.time(10, 30)
+    assert (start + match.duration).time() <= datetime.time(11, 30)
+
+
+def test_show_previews_what_was_typed_without_scheduling(host_client, ready_stage):
+    window = _window(ready_stage, "10:30", "11:30")
+    data = {"action": "show", "round": "", "csrfmiddlewaretoken": "x", **window}
+
+    resp = host_client.post(_url(ready_stage), data)
+
+    assert resp.url == f"{_url(ready_stage)}?{urlencode(window)}"
+    [row] = host_client.get(resp.url).context["plan"].proposed_placed
+    assert datetime.datetime.fromisoformat(row.start_iso).time() >= datetime.time(10, 30)
+    assert Match.objects.get(stage=ready_stage).scheduled_start is None
+
+
+def test_the_short_notice_confirmation_keeps_the_time_window(host_client, ready_stage, monkeypatch):
+    from soccer.schedule import changes as schedule_changes
+
+    tournament = ready_stage.league.tournament
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    opens = datetime.datetime.combine(tournament.start_date, datetime.time(10, 30), tzinfo=tz)
+    window = _window(ready_stage, "10:30", "11:30")
+    [row] = host_client.get(_url(ready_stage), window).context["plan"].proposed_placed
+    soon = datetime.datetime.fromisoformat(row.start_iso) - datetime.timedelta(minutes=10)
+    monkeypatch.setattr(schedule_changes, "timezone", SimpleNamespace(now=lambda: soon))
+    refused = host_client.post(_url(ready_stage), window)
+    form = re.search(
+        r'<form [^>]*class="inline-actions".*?</form>', refused.content.decode(), re.DOTALL
+    )
+    carried = dict(re.findall(r'type="hidden" name="(from|until)" value="([^"]*)"', form[0]))
+
+    accepted = host_client.post(
+        _url(ready_stage),
+        {
+            **carried,
+            "confirm_blocked": "1",
+            "confirm_kinds": refused.context["autoplace_confirm"]["kinds"],
+        },
+    )
+
+    assert accepted.status_code == 302
+    start = Match.objects.get(stage=ready_stage).scheduled_start.astimezone(tz)
+    assert start >= opens
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "wrong"),
+    [
+        pytest.param("11:00", "10:00", "until", id="ends-before-it-starts"),
+        pytest.param("soon", "", "from", id="not-a-time"),
+    ],
+)
+def test_a_wrong_time_window_schedules_nothing(host_client, ready_stage, start, end, wrong):
+    resp = host_client.post(_url(ready_stage), _window(ready_stage, start, end))
+
+    assert resp.status_code == 200
+    assert list(resp.context["plan"].window_form.errors) == [wrong]
+    assert not resp.context["plan"].can_run
+    assert Match.objects.get(stage=ready_stage).scheduled_start is None
