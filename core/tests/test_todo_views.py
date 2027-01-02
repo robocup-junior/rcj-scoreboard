@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import TodoDismissal
+from core.people.seats import user_names
 from core.people.todo import ALL
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext
@@ -72,6 +73,10 @@ def test_a_host_dismisses_and_undoes_a_to_do(client_for, host_client, soccer):
     assert "Dismissed (1)" in body and "Done (" not in body and "todo-dismissed" in body
     section = body[body.index("Dismissed (1)") :]
     assert "Add the teams" in section and "Undo" in section
+    assert (
+        f"Dismissed by {user_names(soccer.tournament, [row.dismissed_by_id]).popitem()[1]}, "
+        in section
+    )
     _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer))
     assert TodoDismissal.objects.count() == 1, "dismissing twice is a no-op"
     _post(host_client, "todo_restore", soccer.tournament, key=_key(soccer))

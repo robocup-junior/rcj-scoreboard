@@ -14,8 +14,9 @@ from core.people import seats as people
 from core.roles import Cap
 from soccer.fixtures.labels import humanize_placeholder
 from soccer.importance import choice_of as importance_choice
-from soccer.models import Match, ScheduleTemplate, SoccerStageConfig
+from soccer.models import Match
 from soccer.publish.snapshot import only_what_the_caller_may_see
+from soccer.referees.assignments import required_referees
 from soccer.schedule.problems import outside_hours
 from soccer.schedule.timing import effective_match_duration, league_grid_anchor, league_slot
 
@@ -40,21 +41,6 @@ def _side(match, side: str) -> str:
         return team.name
     placeholder = getattr(match, f"{side}_placeholder")
     return humanize_placeholder(placeholder) if placeholder else "To be decided"
-
-
-def _referees_needed(ctx: FeedContext):
-    """``stage -> referees each match needs``, as ``soccer.referees.assignments.required_referees``
-    counts them, read once: the stage's own setting, else the tournament's (1 without one)."""
-    own = dict(
-        SoccerStageConfig.objects.filter(
-            stage__league__in=ctx.visible_leagues, referees_per_match__isnull=False
-        ).values_list("stage_id", "referees_per_match")
-    )
-    try:
-        default = ctx.tournament.schedule_template.referees_per_match
-    except ScheduleTemplate.DoesNotExist:
-        default = 1
-    return lambda stage: own.get(stage.pk, default)
 
 
 class SoccerFeed:
@@ -101,6 +87,7 @@ class SoccerFeed:
             Match.objects.filter(stage__league__in=ctx.visible_leagues, is_bye=False)
             .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
             .select_related(
+                "stage__soccer_config",
                 "stage__league__tournament__schedule_template",
                 "stage__league__schedule_overrides",
                 "stage_round",
@@ -118,7 +105,6 @@ class SoccerFeed:
         # Schedule automatically also picks the referees (``resolve_match``).
         auto = {lg.pk: Cap.REFEREES_MANAGE in ctx.staff.caps(lg) for lg in ctx.visible_leagues}
         locked = ctx.tournament.is_archived
-        referees_needed = _referees_needed(ctx)
         # A match in closed hours is outlined red for those who can move it (SSC-038).
         closed = (
             {}
@@ -164,7 +150,7 @@ class SoccerFeed:
                 # day (decision P-2), so the box shows that too and can clear it.
                 "ownLength": match.duration is not None,
                 "people": ctx.people(
-                    people.match_needs(referees_needed(match.stage)),
+                    people.match_needs(required_referees(match.stage)),
                     [
                         (
                             people.REFEREE,

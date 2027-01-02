@@ -19,6 +19,7 @@ from core.setup.todo import TodoContext, Urgency, next_step, tournament_todo, vi
 from core.setup.todo_rules import GROUPS, NOW, TodoKind, TodoRules, Value, kind_of, save_rule
 from core.tests.factories import LeagueFactory
 from soccer.schedule import clash_notices
+from soccer.schedule import warnings as registry
 
 pytestmark = pytest.mark.django_db
 
@@ -53,6 +54,8 @@ def _text(node):
             getattr(part, "value", 1) if isinstance(part, ast.Constant) else "1"
             for part in node.values
         )
+    if isinstance(node, ast.Attribute) and getattr(node.value, "id", "") == "registry":
+        return getattr(registry, node.attr)  # step=registry.REFEREE_OVERLAP
     return node.value if isinstance(node, ast.Constant) else None
 
 

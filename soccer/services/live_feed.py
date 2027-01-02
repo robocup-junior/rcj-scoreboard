@@ -711,3 +711,25 @@ def staged_finals(**where):
     return ControllerUpdate.objects.filter(
         is_final=True, final_state=ControllerUpdate.Final.STAGED, **where
     ).order_by("-received_at", "-pk")
+
+
+def finals_to_decide(tournament, now, wait) -> list[ControllerUpdate]:
+    """The staged finals that need a person, the newest first. One counts only after ``wait``: the
+    referee's own result often comes seconds later. Every final is staged, also when
+    the referee sent the same score: one that its match already has as its result is left out,
+    unless other teams played than planned."""
+    waiting = staged_finals(
+        tournament=tournament, match__isnull=False, received_at__lte=now - wait
+    ).select_related(
+        "match__stage", "match__home_team", "match__away_team", "home_team", "away_team"
+    )
+    return [event for event in waiting if not _is_saved(event)]
+
+
+def _is_saved(event: ControllerUpdate) -> bool:
+    match = event.match
+    return (
+        match.status == Match.Status.COMPLETED
+        and _is_planned(match, event.teams)
+        and (match.home_goals, match.away_goals) == (event.home_score, event.away_score)
+    )

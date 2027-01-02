@@ -20,9 +20,12 @@ from enum import IntEnum
 from functools import cached_property
 from zoneinfo import ZoneInfo
 
+from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 
+from core.activity.audit import audit_context
+from core.archive import lock_tournament
 from core.models import League, Stage, Team, TodoDismissal, Tournament
 from core.roles import Cap
 from core.setup.todo_rules import TodoRules, kind_of
@@ -79,6 +82,9 @@ class TodoItem:
     #: What a not-ready item waits for, as the end of "held back until ...": "Swiss is over".
     waits_for: str = ""
     dismissed: bool = False
+    #: Who dismissed it last (empty when the account is gone), and when.
+    dismissed_by: str = field(default="", compare=False, repr=False)
+    dismissed_at: datetime | None = field(default=None, compare=False, repr=False)
     #: When set, the item's dismissal is stored under these keys instead of ``key``, and the item
     #: is dismissed while every one of them is. A clash notice has one per clash, so it stays
     #: dismissed when one of its clashes goes away, and comes back with a new one.
@@ -177,6 +183,11 @@ class TodoSport:
 
     load: Callable[[TodoContext], object]
     items: Callable[[League, TodoContext], list[TodoItem]]
+    #: The steps whose dismissals lapse once their problem is solved (``lapse_solved``). Their keys
+    #: read ``league:<id>:<step>:...``.
+    lapsing: frozenset[str] = frozenset()
+    #: The items of these steps alone, for a context without ``data``.
+    lapsing_items: Callable[[TodoContext], list[TodoItem]] | None = None
 
 
 _SPORT_MODULES = {"soccer": "soccer.todo", "rescue": "rescue.todo"}
@@ -198,7 +209,7 @@ class TodoContext:
     leagues: list[League]
     stages_by_league: dict[int, list[Stage]]
     team_counts: dict[int, int]
-    dismissed: frozenset[str]
+    dismissed: dict[str, TodoDismissal]
     tz: tzinfo
     #: False: stage steps only (Progress's Next), so the setup rows are not even read.
     setup: bool = True
@@ -217,7 +228,9 @@ class TodoContext:
         leagues: Iterable[League] | None = None,
         setup: bool = True,
         user=None,
+        data: bool = True,
     ):
+        """``data=False`` leaves out what the providers read (``lapsing_items`` read their own)."""
         now = now or timezone.now()
         leagues = list(
             leagues if leagues is not None else tournament.leagues.order_by("order", "name")
@@ -247,13 +260,13 @@ class TodoContext:
             leagues=leagues,
             stages_by_league=stages_by_league,
             team_counts=team_counts,
-            dismissed=frozenset(
-                TodoDismissal.objects.filter(tournament=tournament).values_list("key", flat=True)
-            ),
+            dismissed={row.key: row for row in TodoDismissal.objects.filter(tournament=tournament)},
             tz=_zone(tournament),
             setup=setup,
             user=user,
         )
+        if not data:
+            return ctx
         for league_type in {league.league_type for league in leagues}:
             sport = sport_for(league_type)
             if sport is not None:
@@ -284,7 +297,13 @@ class TodoContext:
         """A :class:`TodoItem` in this tournament's zone, dismissed if its key is, or, for an item
         with ``covers``, if every one of those keys is."""
         done = kwargs.get("done", False)
-        covers = kwargs.get("covers", ())
+        rows = [self.dismissed.get(key) for key in kwargs.get("covers") or (kwargs["key"],)]
+        # A setup step is never dismissed: the banner and the badge count it (V5-12).
+        dismissed = all(rows) and not done and not kwargs["key"].startswith("wizard:")
+        if dismissed:
+            last = max(rows, key=lambda row: row.dismissed_at)
+            kwargs["dismissed_by"] = self._account_names.get(last.dismissed_by_id, "")
+            kwargs["dismissed_at"] = last.dismissed_at
         # Its kind has the settings (``core.setup.todo_rules``), so no item goes without.
         step, league = kwargs["step"], kwargs["league"]
         return TodoItem(
@@ -297,13 +316,16 @@ class TodoContext:
                     step, league, kwargs.get("due"), self.now, kwargs.get("since")
                 )
             ),
-            # A setup step is never dismissed: the banner and the badge count it (V5-12).
-            dismissed=(
-                self.dismissed.issuperset(covers) if covers else kwargs["key"] in self.dismissed
-            )
-            and not done
-            and not kwargs["key"].startswith("wizard:"),
+            dismissed=dismissed,
             **kwargs,
+        )
+
+    @cached_property
+    def _account_names(self) -> dict[int, str]:
+        from core.people.seats import user_names
+
+        return user_names(
+            self.tournament, {row.dismissed_by_id for row in self.dismissed.values()} - {None}
         )
 
 
@@ -369,6 +391,50 @@ def tournament_todo(
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
     return grouped
+
+
+def lapse_solved(tournament, now) -> int:
+    """Delete the dismissals of problems that are solved, so that the same problem comes back when
+    it happens again: the reason why somebody lived with it may not hold any more. Part of the
+    timed work (``generate_regular_notifications``), as opening a page writes nothing and not
+    everybody's page has every item. With nothing dismissed it is one query.
+
+    Live scores take the tournament's lock for every event, so the problems are read without it,
+    and only a delete takes it. A problem that comes back in between was gone, so its dismissal
+    lapses all the same."""
+    sports = {kind: sport for kind in _SPORT_MODULES if (sport := sport_for(kind)).lapsing}
+    steps = frozenset().union(*(sport.lapsing for sport in sports.values()))
+    dismissed = [
+        row
+        for row in TodoDismissal.objects.filter(tournament=tournament)
+        if row.key.startswith("league:") and row.key.split(":")[2] in steps
+    ]
+    if not dismissed:
+        return 0
+    unsolved = set()
+    for league_type, sport in sports.items():
+        ctx = TodoContext.load(
+            tournament,
+            staff=None,
+            now=now,
+            leagues=tournament.leagues.filter(league_type=league_type),
+            setup=False,
+            data=False,
+        )
+        for item in sport.lapsing_items(ctx):
+            unsolved.update(item.covers or (item.key,))
+    solved = [row.pk for row in dismissed if row.key not in unsolved]
+    if not solved:
+        return 0
+    with (
+        transaction.atomic(),
+        audit_context(additional_data={"reason": "The to-do no longer applies."}),
+    ):
+        lock_tournament(tournament.pk)
+        rows = list(TodoDismissal.objects.filter(pk__in=solved))  # not those undone meanwhile
+        for row in rows:
+            row.delete()  # one by one, so each reaches the audit trail
+    return len(rows)
 
 
 def visible_items(items: Iterable[TodoItem], staff) -> list[TodoItem]:

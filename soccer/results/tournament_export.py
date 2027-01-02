@@ -27,6 +27,7 @@ LEFT_OUT = {
     "soccer.MatchNoteReview": PRIVATE_NOTE,
     "soccer.SoccerStageConfig.auto_pair_next_round": PLANNING,
     "soccer.SoccerStageConfig.auto_seeded_at": BOOKKEEPING,
+    "soccer.SoccerStageConfig.qualified_team_ids": BOOKKEEPING,
     "soccer.SoccerStageConfig.referees_per_match": PLANNING,
     "soccer.SoccerStageConfig.referees_per_match_max": PLANNING,
     "soccer.Match.tournament": "same as the stage's tournament",

@@ -47,6 +47,10 @@ class Problem:
     detail: str
     # The event block behind a BLOCKED_PERIOD / SOFT_BLOCK problem.
     block_id: int | None = None
+    # When the calendar item behind a clash with one starts.
+    event_start: datetime.datetime | None = None
+    # The referees on both matches of a REFEREE_OVERLAP problem.
+    referee_ids: tuple[int, ...] = ()
 
     @property
     def severity(self) -> str:
@@ -59,9 +63,31 @@ def _span(match):
     return match.scheduled_start, match.scheduled_start + effective_match_duration(match)
 
 
+def end_of(match) -> datetime.datetime:
+    return _span(match)[1]
+
+
 def _overlap(a, b) -> bool:
     (a_start, a_end), (b_start, b_end) = _span(a), _span(b)
     return a_start < b_end and b_start < a_end
+
+
+def _referee_overlap(first, second) -> Problem | None:
+    """``second`` with a referee who is on ``first`` at the same time."""
+    if not _overlap(first, second):
+        return None
+    shared = {r.referee_id for r in first.match_referees.all()} & {
+        r.referee_id for r in second.match_referees.all()
+    }
+    if not shared:
+        return None
+    return Problem(
+        REFEREE_OVERLAP,
+        first,
+        second,
+        registry.detail(REFEREE_OVERLAP),
+        referee_ids=tuple(sorted(shared)),
+    )
 
 
 def _candidate_pairs(matches) -> list[tuple[int, int]]:
@@ -134,13 +160,8 @@ def detect(tournament, stage=None) -> list[Problem]:
                             registry.detail(TEAM_REST),
                         )
                     )
-        refs = {r.referee_id for r in first.match_referees.all()} & {
-            r.referee_id for r in second.match_referees.all()
-        }
-        if refs and _overlap(first, second):
-            problems.append(
-                Problem(REFEREE_OVERLAP, first, second, registry.detail(REFEREE_OVERLAP))
-            )
+        if problem := _referee_overlap(first, second):
+            problems.append(problem)
     problems += _outside_window(tournament, matches)
     problems += _event_overlaps(tournament, matches)
     problems += _blocked(tournament, matches)
@@ -162,21 +183,7 @@ def outside_hours(tournament, matches=None) -> list[tuple[Match, str]]:
     or close early. ``matches`` (with ``field`` and ``stage__league`` loaded) default to the
     tournament's."""
     if matches is None:
-        matches = (
-            Match.objects.filter(
-                stage__league__tournament=tournament,
-                status=Match.Status.SCHEDULED,
-                scheduled_start__isnull=False,
-                field__isnull=False,
-                is_bye=False,
-            )
-            .select_related(
-                "field",
-                "stage__league__tournament__schedule_template",
-                "stage__league__schedule_overrides",
-            )
-            .order_by("scheduled_start", "pk")
-        )
+        matches = matches_to_play(tournament)
     todo = [
         m
         for m in matches
@@ -223,10 +230,10 @@ def _outside_hours(tournament, matches) -> list[tuple[Match, str]]:
     return found
 
 
-def _event_overlaps(tournament, matches) -> list[Problem]:
+def _event_overlaps(tournament, matches, *, include_try=True) -> list[Problem]:
     """A match at the same time as a team event of one of its teams, or on a table an event holds."""
-    team_spans = team_event_spans(tournament)
-    field_spans = field_event_spans(tournament)
+    team_spans = team_event_spans(tournament, include_try=include_try)
+    field_spans = field_event_spans(tournament, include_try=include_try)
     found = []
     for match in matches:
         start, end = _span(match)
@@ -243,6 +250,7 @@ def _event_overlaps(tournament, matches) -> list[Problem]:
                             match,
                             None,
                             registry.detail(TEAM_EVENT_OVERLAP, label=name),
+                            event_start=e_start,
                         )
                     )
         for e_start, e_end, name in field_spans.get(match.field_id, []):
@@ -253,16 +261,16 @@ def _event_overlaps(tournament, matches) -> list[Problem]:
                         match,
                         None,
                         registry.detail(FIELD_EVENT_OVERLAP, label=name),
+                        event_start=e_start,
                     )
                 )
     return found
 
 
-def _blocked(tournament, matches) -> list[Problem]:
-    rows = [
-        *((e, lg, False) for e, lg in labelled_events(tournament, AVOID)),
-        *((e, lg, True) for e, lg in labelled_events(tournament, TRY_TO_AVOID)),
-    ]
+def _blocked(tournament, matches, *, include_try=True) -> list[Problem]:
+    rows = [(e, lg, False) for e, lg in labelled_events(tournament, AVOID)]
+    if include_try:
+        rows += [(e, lg, True) for e, lg in labelled_events(tournament, TRY_TO_AVOID)]
     found = []
     for match in matches:
         start, end = _span(match)
@@ -278,6 +286,7 @@ def _blocked(tournament, matches) -> list[Problem]:
                         None,
                         registry.detail(kind, label=block.name),
                         block_id=block.pk,
+                        event_start=block.starts_at,
                     )
                 )
     return found
@@ -303,26 +312,67 @@ def _before_feeders(matches) -> list[Problem]:
     return found
 
 
-def team_clashes(tournament) -> list[Problem]:
+def matches_to_play(tournament) -> list[Match]:
+    """The tournament's matches still to be played, with or without a time, in start order, with
+    everything the checks below read of a match but its referees."""
+    return list(
+        Match.objects.filter(
+            stage__league__tournament=tournament, status=Match.Status.SCHEDULED, is_bye=False
+        )
+        .select_related(
+            "field",
+            "stage__soccer_config",
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+        )
+        .order_by("scheduled_start", "pk")
+    )
+
+
+def referee_clashes(matches) -> list[Problem]:
+    """A referee on two of ``matches`` at once: one problem per pair, on the later match, with the
+    earlier as ``other``. ``matches`` have a time, are in start order and have their
+    ``match_referees``."""
+    by_referee: dict[int, list[Match]] = {}
+    for match in matches:
+        for row in match.match_referees.all():
+            by_referee.setdefault(row.referee_id, []).append(match)
+    found: dict[tuple[int, int], Problem] = {}
+    for rows in by_referee.values():
+        for index, earlier in enumerate(rows):
+            end = end_of(earlier)
+            for later in rows[index + 1 :]:
+                if later.scheduled_start >= end:
+                    break
+                if problem := _referee_overlap(later, earlier):
+                    found[(earlier.pk, later.pk)] = problem
+    return sorted(found.values(), key=lambda p: (p.match.scheduled_start, p.match.pk))
+
+
+def calendar_item_clashes(tournament, matches) -> list[Problem]:
+    """A calendar item in the way of one of ``matches`` (with a time): one of a team, one on the
+    match's field, or a time to avoid. Items marked "Try to avoid" are left out."""
+    if not matches:
+        return []
+    return [
+        *_event_overlaps(tournament, matches, include_try=False),
+        *_blocked(tournament, matches, include_try=False),
+    ]
+
+
+def team_clashes(tournament, matches=None) -> list[Problem]:
     """A team in two matches at once (``TEAM_OVERLAP``) or with less than its rest between them
     (``TEAM_REST``): one problem per pair, on the later match, with the earlier as ``other``.
 
     Only matches still to be played count: a finished one cannot be moved.
 
     Cheaper than ``detect`` (it groups matches by team instead of comparing every pair), for
-    the clash notices and the to-do list (``soccer.schedule.clash_notices``).
+    the clash notices and the to-do list (``soccer.schedule.clash_notices``). ``matches`` default
+    to the tournament's ``matches_to_play``.
     """
-    matches = list(
-        Match.objects.filter(
-            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
-        )
-        .filter(status=Match.Status.SCHEDULED)
-        .select_related(
-            "stage__league__tournament__schedule_template",
-            "stage__league__schedule_overrides",
-        )
-        .order_by("scheduled_start", "pk")
-    )
+    if matches is None:
+        matches = matches_to_play(tournament)
+    matches = [m for m in matches if m.scheduled_start is not None]
     # No schedule settings yet: no rest rule, only overlaps. (Read through the joined rows: no
     # extra query.)
     template = (

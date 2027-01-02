@@ -6,14 +6,18 @@ or the previous stage when no source was linked). Read-only: nothing here writes
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
-from core.models import League, Stage, StageEntry, StageRound
+from django.db.models import Max
+
+from core.models import League, Stage, StageEntry, StageRound, Team
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.auto_seed import (
     AutoSeedError,
     candidate_rows,
     capacity_for,
     preview_auto_seed,
+    selection_plan,
     source_played_matches,
     source_ranking,
 )
@@ -202,3 +206,77 @@ def expected_team_ids(stage: Stage):
         return None
     expected_rows, _capacity = _expected_qualifiers(stage, source)
     return {row.team.pk for row in expected_rows}, source
+
+
+@dataclass(frozen=True)
+class ChangedQualifiers:
+    """Other teams qualify for ``stage`` than when it was seeded, after a later result of
+    ``source``."""
+
+    stage: Stage
+    source: Stage
+    #: They qualify only now, and are not in the stage.
+    missing: list[Team]
+    #: The stage's active teams that qualified then and do not any more.
+    extra: list[Team]
+    #: When the newest result of ``source`` was saved.
+    reported_at: datetime
+
+
+def changed_qualifiers(stages) -> list[ChangedQualifiers]:
+    """The changes for each of ``stages`` (with their ``soccer_config``) whose source got a result
+    after Advance or Reset to source filled the stage.
+
+    The teams that qualify now are compared with those that qualified then
+    (``SoccerStageConfig.qualified_team_ids``), so teams that somebody picked by hand raise
+    nothing. A ranking is computed only where a result is newer than the seeding. Teams that are
+    level at the cut are left out: a person decides about those.
+    """
+    seeded = [
+        (stage, config)
+        for stage in stages
+        if (config := getattr(stage, "soccer_config", None))
+        and config.seed_source_stage_id
+        and config.auto_seeded_at
+        and config.qualified_team_ids is not None
+    ]
+    if not seeded:
+        return []
+    reported = dict(
+        Match.objects.filter(
+            stage__in={config.seed_source_stage_id for _, config in seeded},
+            status__in=Match.REPORTED_STATUSES,
+        )
+        .order_by()
+        .values_list("stage_id")
+        .annotate(Max("reported_at"))
+    )
+    found = []
+    for stage, config in seeded:
+        last_reported = reported.get(config.seed_source_stage_id)
+        if last_reported is None or last_reported <= config.auto_seeded_at:
+            continue
+        source = config.seed_source_stage
+        if not source_is_complete(source):
+            continue
+        try:
+            plan = selection_plan(stage, source)
+        except AutoSeedError:
+            continue
+        before = set(config.qualified_team_ids)
+        now = {row.team.pk for row in plan.suggested}
+        level = {team.pk for team in plan.tied_run}
+        entries = {entry.team_id: entry for entry in stage.entries.select_related("team")}
+        missing = [
+            row.team
+            for row in plan.suggested
+            if row.team.pk not in before | level and row.team.pk not in entries
+        ]
+        if missing:
+            extra = [
+                entry.team
+                for team_id, entry in entries.items()
+                if entry.status == StageEntry.Status.ACTIVE and team_id in before - now - level
+            ]
+            found.append(ChangedQualifiers(stage, source, missing, extra, last_reported))
+    return found

@@ -95,11 +95,12 @@ class ClashNotice:
         )
 
 
-def clash_notices(tournament) -> list[ClashNotice]:
-    """Every stage's notices, red ones first, then by league and stage order."""
+def clash_notices(tournament, matches=None) -> list[ClashNotice]:
+    """Every stage's notices, red ones first, then by league and stage order. ``matches`` default to
+    ``problems.matches_to_play``."""
     grouped: dict[tuple[str, int], dict[int, Match]] = {}
     pairs: dict[tuple[str, int], set[tuple[int, int]]] = {}
-    for problem in problems.team_clashes(tournament):
+    for problem in problems.team_clashes(tournament, matches):
         match = problem.match
         group = (problem.kind, match.stage_id)
         grouped.setdefault(group, {})[match.pk] = match

@@ -256,7 +256,9 @@ def _copy_stages(leagues, report) -> dict:
         )
         report.add("stages")
     for config in SoccerStageConfig.objects.filter(stage__in=list(stages)):
-        values = _values(config, skip={"stage", "seed_source_stage", "auto_seeded_at"})
+        values = _values(
+            config, skip={"stage", "seed_source_stage", "auto_seeded_at", "qualified_team_ids"}
+        )
         values.pop("stage_id", None)
         values.pop("seed_source_stage_id", None)
         SoccerStageConfig.objects.create(

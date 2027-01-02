@@ -30,6 +30,7 @@ from core.setup import wizard
 MODULES = (
     "core.setup.todo_rules",
     "soccer.todo_kinds",
+    "soccer.schedule.todo",
     "soccer.results.todo",
     "rescue.todo",
     "documents.todo",

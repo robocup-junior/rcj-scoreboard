@@ -1,17 +1,20 @@
-"""The to-dos about live events: a result they disagree with, a goal that came late from a replaced
-phone, two goals within seconds.
+"""The to-dos about results: one that the live events disagree with, a goal that came late from a
+replaced phone, two goals within seconds, a final score that waits for an organizer, and a
+corrected one that changes who goes on.
 
 ``soccer.todo`` calls this where a league's stage items are built.
 """
 
 from __future__ import annotations
 
+import hashlib
+
 from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
 from core.setup.todo_rules import RESULTS, TodoKind
-from soccer.models import Match
+from soccer.models import ControllerUpdate, Match
 from soccer.services.live_timeline import clock, goal_text
 
 KINDS = (
@@ -32,6 +35,21 @@ KINDS = (
         "Two goals of one team within seconds",
         RESULTS,
         since="the second goal",
+    ),
+    TodoKind(
+        "controller_final",
+        "A final score of a controller waits for a decision",
+        RESULTS,
+        after_s=300,
+        lowest=30,
+        highest=3600,
+        unit="it arrived",
+    ),
+    TodoKind(
+        "changed_qualifiers",
+        "A corrected result changes who goes on",
+        RESULTS,
+        since="the result was corrected",
     ),
 )
 
@@ -152,3 +170,117 @@ def _goal(event):
 
 def _seconds(gap):
     return f"{gap.total_seconds():.1f} seconds"
+
+
+def controller_final_items(league, ctx, finals) -> list:
+    """ "The controller's final score of match 12 waits for you", one line for the league.
+    ``finals`` are ``soccer.services.live_feed.finals_to_decide``."""
+    mine = [event for event in finals if event.match.stage.league_id == league.pk]
+    if not mine:
+        return []
+    codes = list(dict.fromkeys(event.match.code for event in mine))
+    if len(codes) == 1:
+        title = f"A final score of match {codes[0]} from the controller waits for you"
+        hint = _final_hint(mine[0])
+    else:
+        title = f"{len(codes)} final scores of {league.abbrev} from controllers wait for you"
+        hint = f"{', '.join(codes[:3])}{f' and {len(codes) - 3} more' if len(codes) > 3 else ''}."
+        if any(event.status == ControllerUpdate.Status.OTHER_TEAMS for event in mine):
+            hint += " Other teams played than planned in at least one of them."
+    return [
+        ctx.item(
+            key=f"league:{league.pk}:controller_finals",
+            # With the saved result: a dismissed one comes back when that changes.
+            covers=tuple(
+                f"league:{league.pk}:controller_final:{event.pk}:"
+                f"{event.match.home_goals}-{event.match.away_goals}"
+                for event in mine
+            ),
+            league=league,
+            stage=mine[0].match.stage if len(codes) == 1 else None,
+            phase=PHASE_STAGES,
+            step="controller_final",
+            title=title,
+            hint=f"{hint} Save or dismiss it on the Live feed page.",
+            url=reverse("tournament:live_feed", kwargs={"slug": ctx.tournament.slug}) + "#finals",
+            cap=Cap.TOURNAMENT_SETTINGS,
+            required=True,
+            during_event=True,
+            due=ctx.now,
+            done=False,
+        )
+    ]
+
+
+def _final_hint(event) -> str:
+    match = event.match
+    if event.status == ControllerUpdate.Status.OTHER_TEAMS:
+        home, away = (team.name if team else "?" for team in (event.home_team, event.away_team))
+        return (
+            f"The controller says that {home} and {away} played, not {match.home_label} and "
+            f"{match.away_label}."
+        )
+    if event.home_score is None or event.away_score is None:
+        return "The controller sent no score with it."
+    sent = f"The controller sent {event.home_score}:{event.away_score}"
+    if match.status == Match.Status.SCHEDULED:
+        return f"{sent}. The match has no result yet."
+    if match.status == Match.Status.COMPLETED:
+        return f"{sent}, the saved result is {match.home_goals}:{match.away_goals}."
+    return f"{sent}, but the match is {match.get_status_display().lower()}."
+
+
+def changed_qualifier_items(league, ctx, changes) -> list:
+    """ "Check the teams of Finals": a corrected result changed who goes on. ``changes`` are
+    ``soccer.services.stage_source.changed_qualifiers``."""
+    return [
+        ctx.item(
+            # With the teams: a dismissed item comes back when the ranking changes again.
+            key=(
+                f"league:{league.pk}:changed_qualifiers:{change.stage.pk}:"
+                f"{_teams_digest(change.missing, change.extra)}"
+            ),
+            league=league,
+            stage=change.stage,
+            phase=PHASE_STAGES,
+            step="changed_qualifiers",
+            since=change.reported_at,
+            title=f"Check the teams of {change.stage.name}: a result of {change.source.name} changed",
+            hint=(
+                f"{_names(change.missing)} now {'qualify' if len(change.missing) > 1 else 'qualifies'}"
+                f" but {'are' if len(change.missing) > 1 else 'is'} not in it"
+                + (
+                    f"; {_names(change.extra)} {'are' if len(change.extra) > 1 else 'is'} in it but "
+                    f"no longer {'qualify' if len(change.extra) > 1 else 'qualifies'}"
+                    if change.extra
+                    else ""
+                )
+                + ". Change the teams, or dismiss this if they stay as they are."
+            ),
+            url=reverse(
+                "tournament:entry_list",
+                kwargs={
+                    "slug": ctx.tournament.slug,
+                    "abbrev": league.abbrev,
+                    "pk": change.stage.pk,
+                },
+            ),
+            cap=Cap.SCHEDULE_EDIT,
+            required=True,
+            during_event=True,
+            due=ctx.now,
+            done=False,
+        )
+        for change in changes
+        if change.stage.league_id == league.pk
+    ]
+
+
+def _names(teams) -> str:
+    names = [team.name for team in teams]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 2 else names)
+
+
+def _teams_digest(missing, extra) -> str:
+    ids = [sorted(team.pk for team in teams) for teams in (missing, extra)]
+    return hashlib.sha1(repr(ids).encode()).hexdigest()[:12]

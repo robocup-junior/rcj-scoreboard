@@ -92,6 +92,30 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
         return written
 
 
+def unfilled_sides(tournament, matches) -> list[tuple[Match, str, Match]]:
+    """``(match, "home" | "away", feeder)`` for each side of ``matches`` (still to play) that has no
+    team although its feeder is over or cancelled: a cancelled feeder has no winner, and a result
+    is kept when the later match could not be given its team."""
+    waiting = []
+    for match in matches:
+        for side in ("home", "away"):
+            placeholder = getattr(match, f"{side}_placeholder")
+            for prefix in (WINNER_PREFIX, RUNNERUP_PREFIX):
+                if getattr(match, f"{side}_team_id") is None and placeholder.startswith(prefix):
+                    waiting.append((match, side, placeholder.removeprefix(prefix)))
+    if not waiting:
+        return []
+    feeders = {
+        feeder.code: feeder
+        for feeder in Match.objects.filter(
+            tournament=tournament,
+            code__in={code for _, _, code in waiting},
+            status__in=Match.TERMINAL_STATUSES,
+        )
+    }
+    return [(match, side, feeders[code]) for match, side, code in waiting if code in feeders]
+
+
 def _set_if_changed(dep, attr, want):
     want_id = want.pk if want is not None else None
     if getattr(dep, f"{attr}_id") == want_id:

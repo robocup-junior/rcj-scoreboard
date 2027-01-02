@@ -218,6 +218,15 @@ class SoccerStageConfig(models.Model):
         ),
     )
     auto_seeded_at = models.DateTimeField(null=True, blank=True)
+    qualified_team_ids = models.JSONField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=(
+            "The teams that qualified by the ranking when the stage was seeded, whoever was "
+            "picked. A later result that changes them is a to-do."
+        ),
+    )
     referees_per_match = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
