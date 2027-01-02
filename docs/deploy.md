@@ -1070,6 +1070,36 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
+- **Push notifications of the RefMate app** (#746) use the same notifier. Outgoing
+  messages lists them with the channel "push", one row for each person and message, however many
+  phones they have. They need a Firebase project, which a site admin enters in Django admin
+  (`/admin/`) → Site settings → Push notifications of the RefMate app. Without one the app still
+  signs in and shows the calendar, and `/api/v1/app/session/` answers `"push": null`.
+  - *Firebase project:* create one in the Firebase console and add an Android app and an iOS app
+    with the package name and bundle ID of the RefMate build that people install
+    (`com.robocup.rcj_soccer` and `com.robocup.rcjScoreboard` for the one in the stores).
+  - *Values for the app* (public): from the Firebase console → Project settings. A kind of phone
+    has all of its values or none; one without values does not offer push.
+  - *Service account key* (secret): Project settings → Service accounts → Generate new private key.
+    Upload the file in Site settings and then delete it. The scoreboard checks that it belongs to
+    the same project, stores it encrypted and shows only its account and the start of its key ID.
+    Uploading another file replaces it. The encryption uses `DJANGO_SECRET_KEY`: after a change of
+    that key, upload the file again. The page shows the last problem while sending.
+  - *iPhones* also need an APNs key (`.p8`) in the Firebase console → Project settings → Cloud
+    Messaging. It has to come from the Apple developer team that signs the app, so another
+    team's Firebase project can reach Android phones but not iPhones with the app from the App Store.
+  - *Limit:* `PUSH_SEND_PER_MINUTE` (300) messages, each to all phones of one person. The switch for sending mail and the test mode above
+    also hold for push. The server must reach `fcm.googleapis.com` and `oauth2.googleapis.com`.
+  - *Check it:* "Send a test message to my phones" in Site settings sends one message to each phone
+    of your own account on which notifications are on, and says whether the push service accepted
+    it. `python manage.py send_test_push referee@example.org` does the same for another account.
+    Both send in test mode too.
+  - *Going back:* roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds
+    a migration with these steps, in this order: set the status of the rows of
+    `core_outboundemail` with the channel `push` that are `queued` or `sending` to `dropped`,
+    because the old code would send them as e-mail; delete the table `core_appdevice`, whose rows
+    would block deleting an account; remove the nine `push_*` columns from `core_sitesettings`.
+    Messages that were sent cannot be taken back.
 - **Archive reminders** use the same notifier. On day 30 after the tournament
   ends in its local time zone, a pass queues a reminder for each active host
   with email. It links to the archive confirmation page. Hosts decide whether
@@ -1105,6 +1135,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   Subscribing a tournament to outside calendars (import) is not built; it is on the backlog.
 
 - **Licences of the iCal libraries.** `icalendar` is BSD.
+- **Licence of the push library.** `google-auth` is Apache 2.0.
 
 ## Camera
 Camera features (robot photos, the module QR scanner) use the browser's HTML5 camera access, which browsers allow only on HTTPS pages (or localhost). Without HTTPS the pages fall back to the file field and say why.

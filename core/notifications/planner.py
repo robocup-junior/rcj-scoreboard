@@ -21,6 +21,10 @@ Nothing is planned for archived tournaments, switched-off tournaments, draft sta
 providers skip them) or outside the tournament dates. The planner writes only unaudited
 tables. ``plan_recipient`` is pure (no writes) so the "Why wasn't I notified?" lookup can
 run the very same code.
+
+The rules run once per channel: e-mail to the opted-in addresses, push to the people whose app
+takes it (``core.notifications.push``). Each channel keeps its own state rows, so one never
+decides what the other was told.
 """
 
 import copy
@@ -42,6 +46,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.i18n import content
 from core.mail.language import languages_by_address
 from core.models import (
+    AppDevice,
     NotificationRecipientState,
     NotificationSettings,
     NotifiedItemState,
@@ -53,8 +58,9 @@ from core.models import (
 from core.notifications import optin as optins
 from core.notifications import reminders, wording
 from core.notifications.archive_prompt import plan_archive_prompts, preview_archive_prompts
-from core.notifications.audience import Audience, FollowerPrefs, audience
+from core.notifications.audience import Audience, FollowerPrefs, audience, push_audience
 from core.notifications.items import Item, all_items
+from core.notifications.models import CHANNEL_EMAIL, CHANNEL_PUSH
 from core.notifications.passes import register_planner
 from core.notifications.wording import staff_when
 
@@ -152,6 +158,7 @@ class TournamentContext:
     rules: list  # the tournament's ReminderRules, loaded once
     main_language: str
     languages: dict[str, str]  # address -> another language
+    channel: str
 
 
 def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
@@ -180,7 +187,9 @@ def _link_path(ctx: TournamentContext, aud: Audience, teams_by_id: dict[int, Tea
                 "tournament:team_schedule",
                 kwargs={"slug": slug, "abbrev": team.league.abbrev, "team_pk": team.pk},
             )
-    return reverse("tournament:my_matches", kwargs={"slug": slug})
+    if aud.referee_ids:
+        return reverse("tournament:my_matches", kwargs={"slug": slug})
+    return reverse("core:home")  # other helpers have no page of their own tasks
 
 
 TITLE_MAX = 200  # NotifiedItemState.title
@@ -233,7 +242,10 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
         st = states.get(item.key)
         if st is None:
             st = NotifiedItemState(
-                tournament=ctx.tournament, email=aud.email, channel="email", item_key=item.key
+                tournament=ctx.tournament,
+                email=aud.email,
+                channel=ctx.channel,
+                item_key=item.key,
             )
             states[item.key] = st
         touched[item.key] = st
@@ -296,7 +308,7 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
         scopes=(),
         changes=None,
     ):
-        key = fit_key(key)
+        key = fit_key(f"push:{key}" if ctx.channel == CHANNEL_PUSH else key)
         represented = [item.scope] if item is not None else scopes
         payload = {
             "language": translation.get_language(),
@@ -349,6 +361,7 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
         sport, team_name = OutboundEmail.sport_and_name(about, for_referee=bool(aud.referee_ids))
         delivery = OutboundEmail(
             tournament=ctx.tournament,
+            channel=ctx.channel,
             to_email=aud.email,
             kind=kind,
             types=list(types or [kind]),
@@ -385,6 +398,11 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
         )
         due = [(k, at) for k, at in points if at <= now and k not in sent]
         later = [at for k, at in points if at > now and k not in sent]
+        if due and is_new and ctx.channel == CHANNEL_PUSH:
+            # The person just switched push on in the app and is looking at their schedule: a
+            # reminder already past is not sent late, or one sign-in could ring once per item.
+            st.reminded_points = {"start": stamp, "sent": sorted(sent | {k for k, _ in due})}
+            due = []
         if ctx.with_upcoming:
             plan.upcoming += [
                 Upcoming(
@@ -508,13 +526,12 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
 # --- one tournament ------------------------------------------------------------------------
 
 
-def _context(tournament, conf, now, addresses, with_upcoming) -> TournamentContext:
-    items: dict[tuple[str, int], list[Item]] = {}
-    for item in all_items(tournament):
-        items.setdefault(item.scope, []).append(item)
-    recent = (
+def _changes_last_hour(tournament, now, channel) -> list[str]:
+    """The address of each change notice of the last hour, sent or waiting."""
+    return list(
         OutboundEmail.objects.filter(
             tournament=tournament,
+            channel=channel,
             kind=Kind.CHANGE,
         )
         .filter(
@@ -523,6 +540,13 @@ def _context(tournament, conf, now, addresses, with_upcoming) -> TournamentConte
         )
         .values_list("to_email", flat=True)
     )
+
+
+def _context(tournament, conf, now, addresses, with_upcoming, channel) -> TournamentContext:
+    items: dict[tuple[str, int], list[Item]] = {}
+    for item in all_items(tournament):
+        items.setdefault(item.scope, []).append(item)
+    recent = _changes_last_hour(tournament, now, channel)
     counts: dict[str, int] = {}
     for email in recent:
         counts[email] = counts.get(email, 0) + 1
@@ -536,11 +560,12 @@ def _context(tournament, conf, now, addresses, with_upcoming) -> TournamentConte
         reminders.load_rules(tournament, include_seed=conf._state.adding),
         content.main_language(tournament),
         languages_by_address(tournament, addresses),
+        channel,
     )
 
 
 def plan_tournament(
-    tournament, now=None, *, only_email=None, dry_run=False, conf=None
+    tournament, now=None, *, only_email=None, dry_run=False, conf=None, channel=CHANNEL_EMAIL
 ) -> list[RecipientPlan]:
     """Plan (and, unless ``dry_run``, write) one tournament. Safe to race: it locks the
     settings row (``skip_locked``) and the tournament row, and deliveries are unique by
@@ -549,7 +574,7 @@ def plan_tournament(
     if dry_run:
         if tournament.is_archived:
             return []
-        return _run(tournament, now, only_email, write=False, conf=conf)
+        return _run(tournament, now, only_email, write=False, conf=conf, channel=channel)
     try:
         with transaction.atomic():
             conf = (
@@ -560,27 +585,31 @@ def plan_tournament(
             if conf is None:
                 return []
             lock_tournament(tournament.pk)
-            return _run(tournament, now, only_email, write=True, conf=conf)
+            return _run(tournament, now, only_email, write=True, conf=conf, channel=channel)
     except TournamentArchived:
         return []
 
 
-def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan]:
+def _run(
+    tournament, now, only_email, *, write, conf=None, channel=CHANNEL_EMAIL
+) -> list[RecipientPlan]:
     conf = conf or NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None:
         return []
-    reach = audience(tournament, conf=conf)
+    reach = (
+        push_audience(tournament) if channel == CHANNEL_PUSH else audience(tournament, conf=conf)
+    )
     if only_email is not None:
         reach = {e: a for e, a in reach.items() if e == only_email.strip().lower()}
     if not reach:
         return []
-    ctx = _context(tournament, conf, now, reach, with_upcoming=not write)
+    ctx = _context(tournament, conf, now, reach, with_upcoming=not write, channel=channel)
     all_states: dict[str, dict[str, NotifiedItemState]] = {}
-    for st in NotifiedItemState.objects.filter(tournament=tournament, channel="email"):
+    for st in NotifiedItemState.objects.filter(tournament=tournament, channel=channel):
         all_states.setdefault(st.email, {})[st.item_key] = st
     known = set(
         NotificationRecipientState.objects.filter(
-            tournament=tournament, channel="email"
+            tournament=tournament, channel=channel
         ).values_list("email", flat=True)
     )
     team_ids = {tid for a in reach.values() for tid in a.all_team_ids}
@@ -592,7 +621,7 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
         for email, aud in sorted(reach.items())
     ]
     if write:
-        _write(tournament, plans, known, now)
+        _write(tournament, plans, known, now, channel)
     return plans
 
 
@@ -605,11 +634,11 @@ def _fresh_deliveries(wanted):
     return [d for d in wanted if d.dedupe_key not in taken]
 
 
-def _write(tournament, plans, known, now) -> None:
+def _write(tournament, plans, known, now, channel) -> None:
     NotificationRecipientState.objects.bulk_create(
         [
             NotificationRecipientState(
-                tournament=tournament, email=p.email, channel="email", baselined_at=now
+                tournament=tournament, email=p.email, channel=channel, baselined_at=now
             )
             for p in plans
             if p.email not in known
@@ -718,5 +747,31 @@ def plan_all(now=None) -> int:
     return queued
 
 
+def plan_push(now=None) -> int:
+    """``plan_all`` for the push channel. Returns the number of notices planned."""
+    now = now or timezone.now()
+    planned = 0
+    failed: list[str] = []
+    if not AppDevice.objects.taking_push().exists():
+        return 0
+    for tournament in _pass_tournaments(now):
+        try:
+            planned += sum(
+                len(p.deliveries) for p in plan_tournament(tournament, now, channel=CHANNEL_PUSH)
+            )
+        except Exception:
+            logger.exception("Planning push notifications for %s failed", tournament.slug)
+            failed.append(tournament.slug)
+    if failed:
+        raise PlanningFailed("planning push failed for: " + ", ".join(failed))
+    return planned
+
+
+def preview_push(now) -> tuple[list, str]:
+    """The dry run forecasts mail; push is no mail."""
+    return [], ""
+
+
 register_planner(plan_all, preview=preview_all)
+register_planner(plan_push, preview=preview_push)
 register_planner(plan_archive_prompts, preview=preview_archive_prompts)

@@ -9,7 +9,7 @@
   state of the published items becomes the new state, so no notice is ever sent for it.
 
 Both work on the planner's own per-person rows (``NotifiedItemState``) after a dry run of the
-planner, so the planner is not changed. Rows are matched by the item keys of the published
+planner, once per channel (e-mail and push). Rows are matched by the item keys of the published
 matches (``soccer.match:<pk>:<team>`` and ``soccer.assign:<pk>:<referee>``) and of the published
 events (``event:<pk>``), so one pop-up answers for both.
 """
@@ -50,14 +50,15 @@ def apply(tournament, notice: str, match_pks, *, event_pks=(), now=None) -> int:
     if notice == BATCH:
         return 0
     from core.notifications import planner
-    from core.notifications.models import NotifiedItemState
+    from core.notifications.models import CHANNEL_EMAIL, CHANNEL_PUSH, NotifiedItemState
 
     now = now or timezone.now()
     wanted, wanted_events = set(match_pks), set(event_pks)
-    plans = planner.plan_tournament(tournament, now, dry_run=True)
+    channels = (CHANNEL_EMAIL, CHANNEL_PUSH)
     rows = [
         st
-        for plan in plans
+        for channel in channels
+        for plan in planner.plan_tournament(tournament, now, dry_run=True, channel=channel)
         for st in plan.pending_changes
         if st.pending_since is not None
         and (match_item_keys(st.item_key) in wanted or event_item_key(st.item_key) in wanted_events)
@@ -87,5 +88,6 @@ def apply(tournament, notice: str, match_pks, *, event_pks=(), now=None) -> int:
                 defaults=fields,
             )
     if notice == NOW:
-        planner.plan_tournament(tournament, now)
+        for channel in channels:
+            planner.plan_tournament(tournament, now, channel=channel)
     return len(rows)

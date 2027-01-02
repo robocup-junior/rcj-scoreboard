@@ -21,6 +21,8 @@ from core.models import (
     OutboundEmail,
     TeamFollow,
 )
+from core.notifications.models import CHANNEL_PUSH
+from core.notifications.push.result import end
 
 
 def redact_action_addresses(mails, email: str) -> None:
@@ -40,11 +42,12 @@ def redact_action_addresses(mails, email: str) -> None:
 
 
 def drop_queued_mail(tournament) -> int:
-    """Drop the tournament's unsent mail; returns how many were dropped."""
-    return OutboundEmail.objects.filter(
-        tournament=tournament,
-        status__in=["queued", "sending"],
-    ).update(status="dropped", reason="Tournament archived.")
+    """Drop the tournament's unsent messages, by mail and push; returns how many."""
+    reason = "Tournament archived."
+    waiting = OutboundEmail.objects.filter(tournament=tournament, status__in=["queued", "sending"])
+    for row in waiting.filter(channel=CHANNEL_PUSH, payload__has_key="phones"):
+        waiting.filter(pk=row.pk).update(**end(row, OutboundEmail.Status.DROPPED, reason))
+    return waiting.update(status="dropped", reason=reason)
 
 
 def _followers(tournament) -> tuple[set[str], set[str]]:

@@ -24,7 +24,7 @@ from core.views import (
     tournament,
     volunteer_list,
 )
-from core.views.profile import ProfileView
+from core.views.profile import DeviceSignOutView, ProfileView
 from core.views.todo_settings import SiteTodoSettingsView
 
 app_name = "core"
@@ -115,6 +115,11 @@ urlpatterns = [
     # The site's default check-in points, copied by each tournament that turns check-in on.
     path("checkin-points/", onsite.SiteCheckinPointsView.as_view(), name="checkin_points"),
     path("profile/", ProfileView.as_view(), name="profile"),
+    path(
+        "profile/app-devices/<int:pk>/sign-out/",
+        DeviceSignOutView.as_view(),
+        name="profile_device_sign_out",
+    ),
     path("contact/", ContactView.as_view(), name="contact"),
     # Questions sent there without a tournament (site admins).
     path("questions/", enquiry_site_views.QuestionListView.as_view(), name="question_list"),

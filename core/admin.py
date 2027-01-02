@@ -3,8 +3,11 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpResponseRedirect
+from django.shortcuts import redirect
+from django.urls import path
+from django.views.decorators.http import require_POST
 
 from core.archive import TournamentArchived, lock_tournament
 from core.enquiries.retention import lock_replies_for_archive
@@ -15,6 +18,7 @@ from core.forms.league import (
 )
 from core.forms.team import TeamContactForm, check_unique_contact_emails
 from core.models import (
+    AppDevice,
     Field,
     League,
     OrganizerRequest,
@@ -29,7 +33,12 @@ from core.models import (
     TournamentMembership,
     _leagues_error,
 )
+from core.models.site import SITE_SETTINGS_PK
 from core.notifications.archive import drop_queued_mail
+from core.notifications.push import config as push_config
+from core.notifications.push.drain import last_problem
+from core.notifications.push.fcm import NotConfigured
+from core.notifications.push.trial import send_test
 from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
 from core.people.rejection_notice import lock_rejection_notices_for_archive
 from core.teams.contact_retention import NOTHING_DELETED, purge_kept_data
@@ -88,10 +97,130 @@ class OrganizerRequestModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class SiteSettingsForm(forms.ModelForm):
+    """The push key comes as a file and never goes back to the page, also not after an error."""
+
+    push_key = forms.FileField(
+        label="service account key (.json)",
+        required=False,
+        help_text=(
+            "Secret: whoever has it can send messages to everybody's app. Firebase console, "
+            "Project settings, Service accounts, Generate new private key. A new file replaces "
+            "the key in use. The key is stored encrypted and cannot be shown again."
+        ),
+    )
+    remove_push_key = forms.BooleanField(
+        label="remove the key in use", required=False, help_text="Push messages stop at once."
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        upload, project = cleaned.get("push_key"), cleaned.get("push_project_id")
+        self.new_key = None
+        if cleaned.get("remove_push_key"):
+            if upload:
+                self.add_error("remove_push_key", "Choose a new key or remove the one in use.")
+            return cleaned
+        if upload:
+            if upload.size > push_config.MAX_KEY_BYTES:
+                self.add_error("push_key", "This file is too large for a service account key.")
+                return cleaned
+            try:
+                self.new_key = push_config.check_key(upload.read())
+            except ValidationError as error:
+                self.add_error("push_key", error)
+                return cleaned
+            key_project = self.new_key[1]["project_id"]
+        elif self.instance.push_service_account:
+            key_project = push_config.project_of(self.instance.push_service_account)
+        else:
+            return cleaned
+        if key_project and key_project != project:
+            # On the file when there is one: an error drops its field's value, and the check
+            # that the values are complete would then ask for a project ID.
+            self.add_error(
+                "push_key" if upload else "push_project_id",
+                f"The service account key belongs to the project {key_project}. The project ID "
+                "has to be the same.",
+            )
+        return cleaned
+
+    def save(self, commit=True):
+        site = self.instance
+        if self.cleaned_data.get("remove_push_key"):
+            site.push_service_account = site.push_service_account_label = ""
+        elif self.new_key:
+            text, info = self.new_key
+            site.push_service_account = push_config.seal(text)
+            site.push_service_account_label = push_config.account_label(info)
+        return super().save(commit)
+
+
 @admin.register(SiteSettings)
 class SiteSettingsModelAdmin(admin.ModelAdmin):
     """The one row of site settings: added once, never deleted (deleting it would reset
     every setting to its default)."""
+
+    form = SiteSettingsForm
+    change_form_template = "admin/core/sitesettings/change_form.html"
+    readonly_fields = ("push_service_account_label", "last_push_problem")
+    fieldsets = (
+        (None, {"fields": ("archive_deletes_data", "mail_sending_enabled")}),
+        (
+            "Push notifications of the RefMate app",
+            {
+                "description": (
+                    "The Firebase project that carries the messages to the phones; docs/deploy.md "
+                    "has the steps. The values are in the Firebase console, Project settings. "
+                    "Leave a kind of phone empty to run without push for it."
+                ),
+                "fields": (
+                    "push_project_id",
+                    "push_sender_id",
+                    "push_android_api_key",
+                    "push_android_app_id",
+                    "push_ios_api_key",
+                    "push_ios_app_id",
+                    "push_ios_bundle_id",
+                    "push_service_account_label",
+                    "push_key",
+                    "remove_push_key",
+                    "last_push_problem",
+                ),
+            },
+        ),
+    )
+
+    @admin.display(description="Last problem while sending")
+    def last_push_problem(self, site):
+        return last_problem() or "None in the last 7 days."
+
+    def get_urls(self):
+        test = path(
+            "push-test/",
+            self.admin_site.admin_view(require_POST(self.push_test)),
+            name="core_sitesettings_push_test",
+        )
+        return [test, *super().get_urls()]
+
+    def push_test(self, request):
+        """Send one test message to the site admin's own phones, with the saved settings."""
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        try:
+            results = send_test(AppDevice.objects.taking_push().filter(user=request.user))
+        except NotConfigured as error:
+            messages.error(request, str(error))
+        else:
+            if not results:
+                messages.warning(
+                    request,
+                    "None of your phones takes notifications. Sign in to the RefMate app with "
+                    "this account and switch them on.",
+                )
+            for line, accepted in results:
+                (messages.success if accepted else messages.error)(request, line)
+        return redirect("admin:core_sitesettings_change", SITE_SETTINGS_PK)
 
     def has_add_permission(self, request):
         return super().has_add_permission(request) and not SiteSettings.objects.exists()

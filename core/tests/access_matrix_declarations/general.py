@@ -12,6 +12,7 @@ from core.tests.access_matrix_declarations.vocabulary import (
     G_PUBLIC,
     G_REGION_ADMIN,
     G_REQUEST_DECIDER,
+    G_SESSION_API,
     G_SIGNED_IN,
     G_SITE_ADMIN,
     RESCUE,
@@ -763,6 +764,7 @@ GLOBAL = {
     "core:backup_start": G_SITE_ADMIN,
     "core:contact": G_PUBLIC,
     "core:profile": G_SIGNED_IN,
+    "core:profile_device_sign_out": G_SIGNED_IN,  # only the caller's own phones
     "core:question_list": G_SITE_ADMIN,  # questions sent without a tournament
     "core:question_detail": G_SITE_ADMIN,
     "core:todo_settings": G_SITE_ADMIN,
@@ -813,6 +815,10 @@ GLOBAL = {
     "inspection:library_delete": G_SITE_ADMIN,
     "documents:type_copy": G_SITE_ADMIN,
     "interviews:library_copy": G_SITE_ADMIN,
+    "app_api:session": G_PUBLIC,  # says whether you are signed in
+    "app_api:devices": G_SESSION_API,
+    "app_api:device": G_API_TOKEN,
+    "app_api:calendar": G_API_TOKEN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,

@@ -26,19 +26,25 @@ class RescueFeed:
     def ical(request):
         """The feed's runs (``core.ical.providers``). A league or whole-tournament feed carries
         the placed runs of its rescue leagues as the public sees them (no draft stage), with the team and the field; a referee feed the runs the referee's
-        account judges. A team's runs come with its schedule (``core.ical.team``)."""
+        account judges, and scope "user" the same for an account. A team's runs come with its
+        schedule (``core.ical.team``)."""
         from core.ical.export import ExportItem
 
+        judge = None
+        if request.scope == "referee" and request.referee:
+            judge = request.referee.person.user_id
+        elif request.scope == "user" and request.user:
+            judge = request.user.pk
         if request.scope in ("event", "league"):
             runs = RescueRun.objects.filter(
                 stage__league__in=[lg for lg in request.leagues if lg.league_type == "rescue"]
             ).exclude(stage__status=Stage.Status.DRAFT)
             text = gettext("Rescue run #%(number)s: %(team)s (%(where)s)")
-        elif request.scope == "referee" and request.referee and request.referee.person.user_id:
+        elif judge:
             runs = (
                 RescueRun.objects.filter(
                     stage__league__tournament=request.tournament,
-                    people__user_id=request.referee.person.user_id,
+                    people__user_id=judge,
                 )
                 .exclude(stage__status=Stage.Status.DRAFT)
                 .distinct()
@@ -66,6 +72,7 @@ class RescueFeed:
                 ends_at=run.start_time + run.length_with(limits[run.stage_id]),
                 location=run.field.name,
                 categories=(run.stage.league.abbrev, gettext("Run")),
+                finished=run.status in RescueRun.FINISHED_STATUSES,
             )
             for run in runs
         ]

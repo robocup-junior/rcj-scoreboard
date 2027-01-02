@@ -89,6 +89,7 @@ def export_team_schedule_items(request: ExportRequest) -> list[ExportItem]:
                 ends_at=ends,
                 location=row.venue if row.placed else "",
                 categories=(team.league.abbrev,),
+                finished=row.finished,
             )
         )
     return items
@@ -106,7 +107,7 @@ def _team_event_item(event: TeamEvent, *categories: str) -> ExportItem:
 
 
 def export_team_event_items(request: ExportRequest) -> list[ExportItem]:
-    """Team events a team is invited to or a referee staffs."""
+    """Team events a team is invited to, or a referee or an account staffs."""
     if request.scope == "team" and request.team is not None:
         team = request.team
         events = [e for e in events_for_team(team, public=False) if not e.is_cancelled]
@@ -126,6 +127,16 @@ def export_team_event_items(request: ExportRequest) -> list[ExportItem]:
         ]
         attach_labels(request.tournament, events)
         return [_team_event_item(e, gettext("Referee")) for e in events]
+    if request.scope == "user" and request.user is not None:
+        events = [
+            e
+            for e in events_for_staff(
+                request.tournament, referee_ids=[], user=request.user, include_draft=False
+            )
+            if not e.is_cancelled
+        ]
+        attach_labels(request.tournament, events)
+        return [_team_event_item(e, gettext("Staff")) for e in events]
     return []
 
 

@@ -19,6 +19,7 @@
       {% if not can_view_consent %}outside your scope{% elif optin %}{% if optin.active %}opted in{% else %}opted out{% endif %} ({{ optin.get_source_display }}{% if optin.recorded_by %}, recorded by {{ optin.recorded_by.email }}{% endif %}, {{ optin.opted_in_at|date:"j M Y H:i T" }}){% if optin.consent_note %}: {{ optin.consent_note }}{% endif %}{% elif follows %}confirmed public team follow{% else %}no record{% endif %}</p>
     {% if follows %}<p class="mb-1"><strong>Public follow consent:</strong> {% for f in follows %}confirmed public team follow of {{ f.team.name }} ({{ f.confirmed_at|date:"j M Y H:i T" }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     {% if preferences %}<p class="mb-0"><strong>Wants:</strong> reminders {{ preferences.reminders|yesno:"yes,no" }}, change notices {{ preferences.changes|yesno:"yes,no" }}</p>{% endif %}
+    {% if phones is not None %}<p class="mb-0"><strong>Push:</strong> {% if phones %}on {{ phones }} phone{{ phones|pluralize }} with the RefMate app, whatever the consent for e-mail says. The rest of this page is about e-mail.{% else %}on no phone; the person switches it on in the RefMate app{% endif %}</p>{% endif %}
   </div></div>
   {% for reason in reasons %}<div class="alert alert-warning">{{ reason }}</div>{% endfor %}
   {% if held %}<div class="alert alert-info">Pending changes are held: {{ held }}.</div>{% endif %}
@@ -34,7 +35,7 @@
   {% endif %}
   <div class="panel"><div class="panel-head"><div class="panel-title">Last notifications</div></div>
     {% if deliveries %}<ul class="list-unstyled p-3 mb-0">{% for d in deliveries %}
-      <li>{{ d.created_at|date:"j M Y H:i T" }}: {{ d.get_kind_display }}, {{ d.get_status_display }}{% if d.reason %} ({{ d.reason }}){% endif %}: {{ d.subject }}</li>{% endfor %}</ul>
+      <li>{{ d.created_at|date:"j M Y H:i T" }}: {{ d.get_kind_display }} by {{ d.get_channel_display|lower }}, {{ d.get_status_display }}{% if d.reason %} ({{ d.reason }}){% endif %}: {{ d.subject }}</li>{% endfor %}</ul>
     {% else %}<div class="panel-empty">None.</div>{% endif %}</div>
 {% endif %}
 {% endblock %}

@@ -21,6 +21,7 @@ from django.utils import timezone
 from core.models import NotificationSettings, OutboundEmail
 from core.notifications.audience import audience
 from core.notifications.items import all_items
+from core.notifications.models import CHANNEL_EMAIL
 from core.notifications.outbox import _drop_reason
 from core.notifications.planner import plan_tournament, tournament_tz
 from core.notifications.wording import fmt_when
@@ -85,6 +86,7 @@ def preview(tournament, candidate: NotificationSettings, now=None) -> Preview:
     queued = list(
         OutboundEmail.objects.filter(
             tournament=tournament,
+            channel=CHANNEL_EMAIL,
             kind__in=OutboundEmail.NOTIFICATION_KINDS,
             status=OutboundEmail.Status.QUEUED,
             send_after__lte=now,

@@ -318,6 +318,9 @@ REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjref
 # The server the app uses when its link names none. Links made on any other address name it.
 REFEREE_APP_DEFAULT_SERVER = "https://scoreboard.junior.robocup.org"
 
+# Push notifications of the app (#746): the Firebase project is in Site settings.
+PUSH_SEND_PER_MINUTE = env.int("PUSH_SEND_PER_MINUTE", default=300)
+
 # Where volunteers apply for a tournament whose people come from the slot manager. Empty: the
 # pages say so without a link (no slot manager API is called yet).
 SLOT_MANAGER_URL = env("SLOT_MANAGER_URL", default="")
@@ -387,6 +390,7 @@ if not DEBUG:
         "NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR",
         "FOLLOW_EMAILS_PER_HOUR",
         "ICAL_EXPORT_MAX_EVENTS",
+        "PUSH_SEND_PER_MINUTE",
     ):
         if globals()[_name] < 1:
             raise ImproperlyConfigured(f"{_name} must be at least 1.")

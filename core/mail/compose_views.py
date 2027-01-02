@@ -30,6 +30,8 @@ from core.mail.views import (
     template_groups,
 )
 from core.models import Mailing, MailTemplate, OutboundEmail, tournament_tz
+from core.notifications.models import CHANNEL_PUSH
+from core.notifications.push.message import text as push_text
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 
@@ -801,3 +803,8 @@ class MailDetailView(_MailScopeMixin, DetailView):
 
     def get_queryset(self):
         return self.detail_emails().select_related("team")
+
+    def get_context_data(self, **kwargs):
+        email = self.object
+        text = push_text(email) if email.channel == CHANNEL_PUSH else email.plain_body
+        return super().get_context_data(text=text, **kwargs)

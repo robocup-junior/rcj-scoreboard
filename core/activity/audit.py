@@ -7,9 +7,10 @@ stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything 
 
 The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
 tournament (accounts, region-admin grants, organizer requests, short links, the site settings,
-backup runs) or that its organizers must not see (unconfirmed applications). Their entries carry
-``"scope": "site"`` instead of a tournament, never appear on a tournament's Activity page, and are
-read with ``site_entries()``. Any other entry without a tournament is still refused.
+backup runs, devices of the app) or that its organizers must not see (unconfirmed applications).
+Their entries carry ``"scope": "site"`` instead of a tournament, never appear on a tournament's
+Activity page, and are read with ``site_entries()``. Any other entry without a tournament is still
+refused.
 
 Update entries also carry ``additional_data["unchanged"]``: the record's other audited
 fields as they stood, so the Activity page can show the whole row before and after.
@@ -71,6 +72,7 @@ SITE_MODELS = frozenset(
         "core.PastTournament",
         "core.SiteSettings",
         "core.BackupRun",
+        "core.AppDevice",
         "core.UnconfirmedApplication",
     }
 )

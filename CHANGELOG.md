@@ -52,6 +52,7 @@
 ## 2026-12-29
 
 ### Added
+- **RefMate app** People who sign in there see their own schedule on the phone and can switch on push messages for reminders and changes. A site admin enters the Firebase project in Site settings first. Your profile lists the phones the app is signed in on, and signs out one that you lost.
 - **Sign in** The sign-in e-mail also has a code to type, for the RefMate app or when the link opens in another browser.
 - **Referees** Open each of your matches in the referee app from My schedule.
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.

@@ -60,6 +60,7 @@ __all__ = [
     "TIEBREAK_ORDER_DEFAULT",
     "AccommodationBlock",
     "AccommodationRequest",
+    "AppDevice",
     "ApplicationMarker",
     "BackupRun",
     "BadgeKind",
@@ -184,9 +185,10 @@ audit_register_site(RegionAdmin)
 # A request exists before its tournament does (it is approved into one), so it is site-scoped.
 audit_register_site(OrganizerRequest)
 # Site admins change the site settings in Django admin; each change is a site entry.
-audit_register_site(SiteSettings)
+audit_register_site(SiteSettings, exclude_fields=["push_service_account"])
 
 # Bare imports so migration autodetection sees models living in feature modules.
+from core.app_api.models import AppDevice  # noqa: E402
 from core.backups.models import BackupRun  # noqa: E402
 from core.badges.models import BadgeKind, BadgeLayout, CustomBadge  # noqa: E402
 from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage  # noqa: E402
@@ -253,6 +255,19 @@ audit_register_site(ShortLink, exclude_fields=["click_count"])
 # A backup run sits above any tournament (#769). Only a site admin's "Back up now" writes an
 # entry: backup_nightly saves its runs with the audit log off, as the runs are the record.
 audit_register_site(BackupRun)
+# A phone signed in to the RefMate app belongs to an account, not to a tournament (#746). The
+# entries say that a device was added or signed out; its secrets are never logged.
+audit_register_site(
+    AppDevice,
+    exclude_fields=[
+        "token_hash",
+        "session_hash",
+        "push_token",
+        "push_key",
+        "push_secret",
+        "last_seen_at",
+    ],
+)
 # The list of RoboCup tournaments volunteers choose from; only site admins change it.
 audit_register_site(PastTournament)
 # Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows

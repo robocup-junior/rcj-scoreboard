@@ -97,6 +97,7 @@ def _referee_items(referee) -> list[ExportItem]:
                 ends_at=match.scheduled_start + duration_of(match),
                 location=match.field.name if match.field else "",
                 categories=(league.abbrev, gettext("Referee")),
+                finished=match.status in Match.TERMINAL_STATUSES,
             )
         )
     return items
@@ -118,6 +119,7 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
                 ends_at=match.scheduled_start + duration_of(match),
                 location=match.field.name if match.field else "",
                 categories=(league.abbrev, gettext("Match")),
+                finished=match.status in Match.TERMINAL_STATUSES,
             )
         )
     return items

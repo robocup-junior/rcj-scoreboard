@@ -49,7 +49,7 @@ from core.notifications import wording
 from core.notifications.archive_prompt import prompt_due
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.items import all_items
-from core.notifications.models import base_url_missing_in_production
+from core.notifications.models import CHANNEL_EMAIL, base_url_missing_in_production
 from core.notifications.render import BaseUrlMissing, absolute_url, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,11 @@ RETRY_DELAYS = (
     datetime.timedelta(minutes=30),
 )
 MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
+
+START_CHANGED = "The reminder's start time has changed."
+ITEM_GONE = "The reminder's item is no longer on the schedule."
+#: A reminder dropped for one of these may be queued again once its item or start is back.
+REPLANNED_REASONS = (START_CHANGED, ITEM_GONE)
 
 Status = OutboundEmail.Status
 Kind = OutboundEmail.Kind
@@ -88,8 +93,9 @@ def _retry_delay(attempts: int) -> datetime.timedelta:
 
 
 def _outbox():
-    """Every row the pass may send: notifications, and composed mail that was queued."""
-    return OutboundEmail.objects.all()
+    """Every row the pass may send: notifications, and composed mail that was queued. Push has
+    its own sender (``core.notifications.push.drain``)."""
+    return OutboundEmail.objects.filter(channel=CHANNEL_EMAIL)
 
 
 def _is_notification(delivery: OutboundEmail) -> bool:
@@ -98,7 +104,7 @@ def _is_notification(delivery: OutboundEmail) -> bool:
 
 def _requeue_stale(now) -> int:
     def stale():
-        return OutboundEmail.objects.filter(
+        return _outbox().filter(
             status=Status.SENDING,
             claimed_at__lt=now - CLAIM_TTL,
         )
@@ -247,10 +253,10 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
                     )
                 )
                 if item is None or item.cancelled or item.finished:
-                    return "The reminder's item is no longer on the schedule."
+                    return ITEM_GONE
                 expiry = parse_datetime((delivery.payload or {}).get("expires_at", ""))
                 if item.start is None or (expiry is not None and item.start != expiry):
-                    return "The reminder's start time has changed."
+                    return START_CHANGED
                 if "item_fp" in delivery.payload and delivery.payload["item_fp"] != item.fp:
                     with wording.speaking(delivery.payload):
                         _refresh_waiting_reminder(delivery, item, tournament)
@@ -426,16 +432,13 @@ def _send_one(
                 mail.kind == Kind.REMINDER
                 and mail.sent_at is None
                 and mail.payload.get("expires_at")
-                and reason
-                in (
-                    "The reminder's start time has changed.",
-                    "The reminder's item is no longer on the schedule.",
-                )
+                and reason in REPLANNED_REASONS
             ):
                 # Queuing consumes reminder points. A discarded, unsent item or start
                 # must be eligible if restored, without resetting a newer start's points.
                 NotifiedItemState.objects.filter(
                     tournament_id=mail.tournament_id,
+                    channel=CHANNEL_EMAIL,
                     email__iexact=mail.to_email,
                     item_key=mail.item_key,
                     reminded_points__start=mail.payload["expires_at"],

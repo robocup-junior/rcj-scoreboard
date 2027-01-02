@@ -42,6 +42,28 @@
     {% if form.stale %}</fieldset>{% endif %}
   </form>
 
+  {% if app_devices or phone_note %}
+    {% translate "Phones with the RefMate app" as devices_title %}
+    {% card title=devices_title id="app-devices" heading=2 %}
+      {% if phone_note %}<div class="alert alert-success" role="status">{{ phone_note }}</div>{% endif %}
+      {% if app_devices %}<p class="form-text mt-0">{% translate "The app is signed in to your account on these phones. Sign out a phone that you lost or no longer use. The app on it is then signed out of your account and gets no notifications." %}</p>{% endif %}
+      <ul class="list-unstyled mb-0 d-grid gap-2">
+        {% for device in app_devices %}
+          <li class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div id="app-device-{{ device.pk }}">
+              {% if device.app_version %}{% blocktranslate with platform=device.get_platform_display version=device.app_version %}{{ platform }}, app version {{ version }}{% endblocktranslate %}{% else %}{{ device.get_platform_display }}{% endif %}
+              <div class="form-text mt-0">{% blocktranslate with signed_in=device.created_at last_used=device.last_seen_at %}Signed in {{ signed_in }}, last used {{ last_used }}{% endblocktranslate %}</div>
+            </div>
+            <form method="post" action="{% url 'core:profile_device_sign_out' device.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-outline-danger btn-sm" aria-describedby="app-device-{{ device.pk }}">{% translate "Sign out this phone" %}</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endcard %}
+  {% endif %}
+
   <h2 class="h5 mt-4 mb-1" id="your-data">{% translate "Your data" %}</h2>
   <p class="form-text mt-0">{% translate "The privacy notice of each tournament and your choices there." %}</p>
   {% for section in sections %}

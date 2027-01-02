@@ -1,9 +1,16 @@
 """Site-wide settings: one row, changed by site admins in Django admin (#753)."""
 
+from django.core.exceptions import ValidationError
 from django.db import models
 
 #: The primary key of the one row.
 SITE_SETTINGS_PK = 1
+
+
+def _push_value(label, help_text="", max_length=200):
+    return models.CharField(
+        label, max_length=max_length, blank=True, default="", db_default="", help_text=help_text
+    )
 
 
 class SiteSettings(models.Model):
@@ -37,6 +44,26 @@ class SiteSettings(models.Model):
         ),
     )
 
+    # The Firebase project of the RefMate app's push notifications (#746). All but the key are
+    # public: the app reads them from ``/api/v1/app/session/``.
+    push_project_id = _push_value("project ID")
+    push_sender_id = _push_value("sender ID", "The project number, under Cloud Messaging.")
+    push_android_api_key = _push_value("Android: API key")
+    push_android_app_id = _push_value("Android: app ID")
+    push_ios_api_key = _push_value("iPhone: API key")
+    push_ios_app_id = _push_value("iPhone: app ID")
+    push_ios_bundle_id = _push_value("iPhone: bundle ID")
+    #: Encrypted (``core.notifications.push.config``), left out of the change log.
+    push_service_account = models.TextField(blank=True, default="", db_default="", editable=False)
+    push_service_account_label = models.CharField(
+        "service account key in use",
+        max_length=300,
+        blank=True,
+        default="",
+        db_default="",
+        editable=False,
+    )
+
     class Meta:
         verbose_name = verbose_name_plural = "site settings"
         constraints = [
@@ -51,6 +78,23 @@ class SiteSettings(models.Model):
     def save(self, *args, **kwargs):
         self.pk = SITE_SETTINGS_PK
         super().save(*args, **kwargs)
+
+    def clean(self):
+        """A platform has all its push values or none, or its app would silently get no push."""
+        shared = {"push_project_id", "push_sender_id"}
+        for prefix in ("push_android_", "push_ios_"):
+            own = {f.name for f in self._meta.fields if f.name.startswith(prefix)}
+            if any(getattr(self, name) for name in own):
+                missing = [name for name in sorted(own | shared) if not getattr(self, name)]
+                if missing:
+                    raise ValidationError(
+                        dict.fromkeys(missing, "Needed for push on this kind of phone.")
+                    )
+
+    @classmethod
+    def load(cls) -> SiteSettings:
+        """The row, or one with the defaults."""
+        return cls.objects.filter(pk=SITE_SETTINGS_PK).first() or cls(pk=SITE_SETTINGS_PK)
 
     @classmethod
     def sends_mail(cls) -> bool:

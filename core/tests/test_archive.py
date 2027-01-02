@@ -340,6 +340,10 @@ COMMANDS = {
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
     ),
+    "send_test_push": (
+        "allowed: sends one test message to a person's own phones, no database rows change "
+        "(core/tests/test_push.py)"
+    ),
     "generate_regular_notifications": (
         "allowed: reads archive state itself: it skips archived tournaments "
         "(core/tests/test_regular_notifications.py)"

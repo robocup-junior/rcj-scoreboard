@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 from django.conf import settings
 
 from core.mail.models import Mailing, OutboundEmail
-from core.models import Team
+from core.models import AppDevice, Team
+from core.notifications.models import CHANNEL_EMAIL, CHANNEL_PUSH
 from core.notifications.planner import plan_tournament, short_notice_minutes
 from core.notifications.wording import fmt_when
 
@@ -32,7 +33,7 @@ class MailRow:
     source: str
     when: datetime.datetime
     future: bool
-    #: ``mail-<pk>``, ``mailing-<pk>`` or ``held-<email>``: what a row action names.
+    #: ``mail-<pk>``, ``mailing-<pk>`` or ``held-<email>`` (``heldpush-<email>`` for push): what a row action names.
     key: str = ""
     to: list[str] = field(default_factory=list)
     subject: str = ""
@@ -58,6 +59,7 @@ class MailRow:
     pk: int | None = None
     can_open: bool = False
     actions: bool = False  # Send now / Don't send
+    channel: str = CHANNEL_EMAIL
     #: A waiting row whose body links to the test-mode address (Rewrite links to this server).
     rewritable: bool = False
 
@@ -115,6 +117,7 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
                 league_ids={t.league_id for t in teams if t.league_id},
                 for_referee=mail.for_referee,
                 pk=mail.pk,
+                channel=mail.channel,
                 actions=future and mail.status == OutboundEmail.Status.QUEUED,
                 rewritable=future
                 and mail.status == OutboundEmail.Status.QUEUED
@@ -175,7 +178,11 @@ def planned_rows(
     )
     rows = []
     groups: dict[tuple, MailRow] = {}
-    for plan in plan_tournament(tournament, now, dry_run=True):
+    plans = [(CHANNEL_EMAIL, p) for p in plan_tournament(tournament, now, dry_run=True)]
+    if AppDevice.objects.taking_push().exists():
+        phones = plan_tournament(tournament, now, dry_run=True, channel=CHANNEL_PUSH)
+        plans += [(CHANNEL_PUSH, p) for p in phones]
+    for channel, plan in plans:
         if may_see_recipient is not None and not may_see_recipient(plan):
             continue
         pending = [st for st in plan.save if st.pending_since]
@@ -192,7 +199,8 @@ def planned_rows(
                     source=HELD,
                     when=when,
                     future=True,
-                    key=f"held-{plan.email}",
+                    key=f"{'heldpush' if channel == CHANNEL_PUSH else 'held'}-{plan.email}",
+                    channel=channel,
                     to=[plan.email],
                     subject=f"Schedule changes for {tournament.name} ({count} item{'s' if count > 1 else ''})",
                     about=", ".join(sorted({st.title for st in pending}))[:200],
@@ -215,7 +223,7 @@ def planned_rows(
         for up in plan.upcoming:
             if not horizon_all and up.when - now > HORIZON:
                 continue
-            key = (up.item_key, up.point, up.when)
+            key = (channel, up.item_key, up.point, up.when)
             team_ids = {up.team_id} if up.team_id else set(plan.audience_team_ids)
             row = groups.get(key)
             if row is None:
@@ -224,6 +232,7 @@ def planned_rows(
                     when=up.when,
                     future=True,
                     key=f"reminder-{len(groups)}",
+                    channel=channel,
                     subject=f"Reminder: {up.title} at {fmt_when(up.start, tz)}",
                     about=str(up.title),
                     category=up.item_kind,

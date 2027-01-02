@@ -477,6 +477,45 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     into dated version folders that the scoreboard never prunes; their retention is whatever
     the operator sets on the remote.
 
+- **RefMate app: devices and push notifications** ([#746](https://github.com/robocup-junior/rcj-scoreboard/issues/746)).
+  Decided by dbscoach on 2026-12-31:
+  - *What is kept:* for each phone signed in to the app, the account, Android or iPhone, the app
+    version, when it was signed in and last used (to the hour), and hashes of its secret and of
+    the browser session it was signed in with. If the person switches notifications on, also the
+    push token that Google gives the app, and a public key and a secret of the phone for
+    encrypting its messages. The messages are rows of Outgoing messages with the channel "push",
+    one for each person and message, with the text, the time and the result. As for mail, the
+    planner keeps the address with the matches and tasks the person was already told about.
+  - *Purpose:* showing the person's own calendar in the app, and telling them about their
+    matches and other tasks. Outgoing messages shows whether a person was informed.
+  - *Consent:* switching notifications on in the app is the person's own choice and counts for
+    push only. The opt-in for schedule mail is separate, and neither changes the other. Switching
+    it off or signing out deletes the push token at once.
+  - *Who receives it:* Google (Firebase Cloud Messaging) gets the push token and the message, and
+    for an iPhone passes both on to Apple. The text is encrypted for the phone, so Google and
+    Apple see only that there is news, when it was sent and until when it is of use. For a
+    reminder that is the start of the match or task. No setting switches that off. An app that gave no
+    key gets only the news that there is something to read. The text names the match or task, its
+    time and its place. It holds no results of others, contacts or notes.
+  - *Who reads it here:* the same people who may read the notification mails of that person in
+    Outgoing messages.
+  - *Deleted:* a signed-out phone after 30 days, and a phone not used for 400 days, so that the
+    app still works at next year's RoboCup. A phone without notifications goes 14 days after it
+    last opened the app's page. Deleting the account deletes its phones, and deactivating it signs
+    them out. The messages stay and go by the rules for notification mails: archiving drops those
+    still waiting, and the planner's rows go when the tournament is archived with deleting
+    personal data switched on.
+  - *A lost phone:* the person signs it out on their profile page. It lists every phone the app is
+    signed in on, also one with notifications off, with Android or iPhone, the app version, and
+    when it was signed in and last used. Signing it out also ends the session in which its app
+    shows the scoreboard's pages. Other browsers stay signed in. A site admin can end the access
+    of all of a person's phones by deactivating the account. The app's own token can only read the
+    calendar and its own setting.
+  - *Audit log:* signing a device in and out is logged with the platform and app version. The
+    secret, the session and the push token are never written there or to the application logs.
+    A change of the push settings is logged too, for the service account key only its account and
+    the start of its key ID.
+
 ## Tournament downloads
 
 Hosts can download a private ZIP from Tournament settings before or after archiving.

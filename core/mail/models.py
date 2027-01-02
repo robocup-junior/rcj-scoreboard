@@ -258,6 +258,11 @@ class OutboundEmail(models.Model):
         sports = {self.sport} if self.sport else set(self.payload.get("recipient_sports") or {})
         return ", ".join(label for value, label in League.Type.ordered_choices() if value in sports)
 
+    @property
+    def reached_a_phone(self) -> bool:
+        """Whether a push message was accepted for at least one phone of the person."""
+        return any(str(r).startswith("sent") for r in (self.payload.get("phones") or {}).values())
+
     def record_event(self, event: str, *, status: str | None = None) -> None:
         """Append a timestamped event and, if given and forward-moving,
         advance ``status``. Callers control "forward-moving" (e.g. the

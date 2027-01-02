@@ -546,6 +546,7 @@ EXPECTED_GATES = {
     "LoginRequiredMixin": {
         "core:app_start",
         "core:profile",
+        "core:profile_device_sign_out",
         "core:organizer_request_create",
         "core:organizer_request_list",
         "core:organizer_request_review",
@@ -700,6 +701,10 @@ EXPECTED_GATES = {
         "android_assetlinks",
         "apple_app_site_association",
         "core:ical_feed",  # the export token in the URL is the whole credential
+        "app_api:session",  # the RefMate app: signed-in user or device token, checked in the view
+        "app_api:devices",
+        "app_api:device",
+        "app_api:calendar",
         "live_api:events",  # a controller's bearer token is checked in the view
         "live_api:matches",
         "live_api:team",

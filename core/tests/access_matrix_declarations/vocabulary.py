@@ -64,6 +64,7 @@ def junior_exec(caller, world):
 G_PUBLIC = "public"  # no gate
 G_LOGOUT = "logout"  # POST signs out and goes to the login page; GET is a 405
 G_SIGNED_IN = "signed in"  # any account; a visitor goes to the login page
+G_SESSION_API = "session api"  # any account; a visitor gets a 401, not the login page
 G_REGION_ADMIN = "region admin"  # admin of some region, or a site admin
 G_SITE_ADMIN = "site admin"  # superuser
 G_DJANGO_ADMIN = "django admin"  # is_staff, framework-owned

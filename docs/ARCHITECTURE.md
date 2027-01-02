@@ -45,6 +45,7 @@ that many domains build on sits at the top level.
 
 | Package | What it holds |
 |---|---|
+| `app_api/` | The `/api/v1/app/` endpoints of the RefMate app: its sign-ins (devices), session information and a person's calendar. |
 | `activity/` | The audit trail: writing entries (`audit`), tagging them, and the Activity page. |
 | `calendar/` | The calendar page: where its items come from (one provider per kind), filters, drag and drop, the busy check, table hours. |
 | `dashboard/` | The staff dashboard's timeline: progress rings, the day, weeks or final digest, podiums and "Needs you". |
@@ -52,7 +53,7 @@ that many domains build on sits at the top level.
 | `team_events/` | Calendar items such as breaks and ceremonies: models, writes, categories, planning, their calendar provider. |
 | `teams/` | What belongs to a team: contacts, contact kinds, CSV import, its schedule. |
 | `mail/` | Composed mail: models, recipients, saved texts, views. |
-| `notifications/` | Automatic notices and reminders: rules, planner, outbox, opt-in. |
+| `notifications/` | Automatic notices and reminders: rules, planner, outbox, opt-in. `push/` queues and sends them to phones. |
 | `publish/` | Working and published values, the publish bar and the publish pop-up. |
 | `setup/` | The setup wizard, setup templates, copying and exporting tournaments, the to-do list. Every kind of to-do (`TodoItem.step`) declares a `TodoKind` with its area and defaults next to its code (`todo_rules.py`); a test finds a step without one. Hosts and site admins change them on the To-do settings page. Never write a time or a count into a to-do. |
 | `people/` | People and their roles: the one path to give and take roles, volunteer applications, join links, CSV import. |

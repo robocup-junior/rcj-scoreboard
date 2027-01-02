@@ -26,6 +26,7 @@ from core.tests.access_matrix_declarations.vocabulary import G_REGION_ADMIN as G
 from core.tests.access_matrix_declarations.vocabulary import (
     G_REQUEST_DECIDER as G_REQUEST_DECIDER,
 )
+from core.tests.access_matrix_declarations.vocabulary import G_SESSION_API as G_SESSION_API
 from core.tests.access_matrix_declarations.vocabulary import G_SIGNED_IN as G_SIGNED_IN
 from core.tests.access_matrix_declarations.vocabulary import G_SITE_ADMIN as G_SITE_ADMIN
 from core.tests.access_matrix_declarations.vocabulary import RESCUE as RESCUE

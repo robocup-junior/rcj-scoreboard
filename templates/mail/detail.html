@@ -18,6 +18,8 @@
     <dl class="row mb-0">
       <dt class="col-sm-2">To</dt>
       <dd class="col-sm-10">{{ email.to_email }}</dd>
+      <dt class="col-sm-2">Channel</dt>
+      <dd class="col-sm-10">{{ email.get_channel_display }}{% if email.reason %} &middot; {{ email.reason }}{% endif %}</dd>
       <dt class="col-sm-2">Team</dt>
       <dd class="col-sm-10">{{ email.team_label|default:"—" }}</dd>
       <dt class="col-sm-2">Sport</dt>
@@ -44,17 +46,18 @@
   </div>
 </div>
 
-<div class="panel mb-3">
+{% if email.channel != "push" %}<div class="panel mb-3">
   <div class="panel-head"><div class="panel-title">HTML body</div></div>
   <div class="panel-body">
     <pre class="mb-0" style="white-space: pre-wrap;">{{ email.html_body }}</pre>
   </div>
 </div>
+{% endif %}
 
 <div class="panel">
-  <div class="panel-head"><div class="panel-title">Plain-text body</div></div>
+  <div class="panel-head"><div class="panel-title">{% if email.channel == "push" %}Text of the message{% else %}Plain-text body{% endif %}</div></div>
   <div class="panel-body">
-    <pre class="mb-0" style="white-space: pre-wrap;">{{ email.plain_body }}</pre>
+    <pre class="mb-0" style="white-space: pre-wrap;">{{ text }}</pre>
   </div>
 </div>
 {% endblock %}
