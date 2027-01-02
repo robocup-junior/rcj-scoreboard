@@ -18,6 +18,7 @@ from core.setup import todo_rules, wizard
 from core.setup.todo import TodoContext, Urgency, next_step, tournament_todo, visible_items
 from core.setup.todo_rules import GROUPS, NOW, TodoKind, TodoRules, Value, kind_of, save_rule
 from core.tests.factories import LeagueFactory
+from rescue import run_todos
 from soccer.schedule import clash_notices
 
 pytestmark = pytest.mark.django_db
@@ -83,6 +84,7 @@ def test_every_to_do_has_a_kind_in_an_area():
         *(f"volunteer_{key}" for key, _label in CATEGORIES if key != ALL),
         *(f"wizard_{step.key}" for step in wizard.STEPS),
         *clash_notices.KINDS,
+        *(kind.step for kind in run_todos.KINDS),  # its items name them by constants
     }
     kinds = todo_rules.kinds().values()
     assert {step for step in steps if kind_of(step) is None} == set()

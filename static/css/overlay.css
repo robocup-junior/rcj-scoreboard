@@ -27,4 +27,12 @@ body {
 /* "last update 12 seconds ago", when the referee's phone went silent. */
 .overlay-score .live-note { font-size: .85vw; font-weight: 400; line-height: 1.2; }
 .live-feed { padding: .3vw .8vw; border-radius: .4vw; background: var(--plate); color: var(--ink-2); font-size: 1vw; }
-#overlay-match:empty ~ .live-feed { display: none; }
+#overlay-match.is-idle ~ .live-feed { display: none; }
+/* Between two matches: the result and the next match, the second one smaller above the first. */
+#overlay-match { display: flex; flex-direction: column-reverse; align-items: center; gap: .6vw; }
+.overlay-score strong { display: block; font-size: 3.4vw; line-height: 1; }
+.overlay-score small { display: block; margin-top: .3vw; font-size: 1vw; font-weight: 400; color: var(--ink-2); }
+.is-second { padding: .5vw 1.2vw; font-size: 1.2vw; opacity: .92; }
+.is-second .overlay-score { min-width: 7vw; padding: 0 1vw; }
+.is-second strong { font-size: 1.8vw; }
+.is-second small { font-size: .8vw; }

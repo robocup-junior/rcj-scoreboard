@@ -32,6 +32,7 @@ MODULES = (
     "soccer.todo_kinds",
     "soccer.results.todo",
     "rescue.todo",
+    "rescue.run_todos",
     "documents.todo",
     "interviews.todo",
     "inspection.todo",

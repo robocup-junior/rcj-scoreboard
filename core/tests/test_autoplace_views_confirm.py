@@ -1,5 +1,6 @@
 """Auto-place confirm page: preconditions, preview and the referee rule."""
 
+import datetime
 from urllib.parse import quote
 
 import pytest
@@ -11,9 +12,10 @@ from core.tests.autoplace_views_helpers import _url
 from core.tests.autoplace_views_helpers import draft_stage as draft_stage
 from core.tests.autoplace_views_helpers import frozen_stage as frozen_stage
 from core.tests.autoplace_views_helpers import ready_stage as ready_stage
-from core.tests.factories import StageFactory, UserFactory
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, UserFactory
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageConfig
 from soccer.schedule.report import UnplacedReason
+from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.views.autoplace import _unplaced_detail_text, build_plan
 from tests.helpers import give_permission
 
@@ -63,6 +65,33 @@ class TestConfirmPage:
         assert "Ask an organizer to add field hours." in body
         # The committee manages referees itself, so that fix stays a link.
         assert "Add referees</a>" in body
+
+
+def test_a_league_that_no_field_lists_is_named_with_a_link_to_a_field(frozen_stage, tournament):
+    """#942: the fields have hours but list another league, so the fix is on a field's card."""
+    other = LeagueFactory(tournament=tournament, league_type=frozen_stage.league.league_type)
+    field = FieldFactory(tournament=tournament, name="Field 1")
+    field.leagues.add(other)
+    FieldAvailabilityFactory(
+        field=field,
+        date=tournament.start_date,
+        starts_at=datetime.time(9, 0),
+        ends_at=datetime.time(12, 0),
+    )
+
+    row = _field_hours_row(frozen_stage)
+
+    assert row.status == "fail"
+    assert f"No field lists {frozen_stage.league.abbrev}" in row.detail
+    assert row.fix_url.endswith(f"?sport=soccer&location={field.pk}")
+
+    # Once a field lists the league, its hours count.
+    field.leagues.add(frozen_stage.league)
+    assert _field_hours_row(frozen_stage).status == "ok"
+
+
+def _field_hours_row(stage):
+    return next(p for p in build_plan(stage).preconditions if p.label == "Field hours present")
 
 
 def _break_timezone(stage):

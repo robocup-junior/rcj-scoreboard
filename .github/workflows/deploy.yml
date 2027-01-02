@@ -11,7 +11,8 @@ on:
 permissions:
   contents: read
 
-# One deploy at a time, in push order.
+# One deploy at a time. A push that waits here is dropped when a newer one arrives; the newer
+# deploy contains it.
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -22,6 +23,7 @@ jobs:
     # PORTAINER_WEBHOOK_URL is a secret of this environment, which only main may deploy to, so a
     # workflow pushed on another branch cannot read it.
     environment: production
+    timeout-minutes: 20
     env:
       # Secrets are not usable in step-level `if:`; route through env
       # so the step can skip gracefully until the operator creates the
@@ -34,4 +36,36 @@ jobs:
             echo "PORTAINER_WEBHOOK_URL secret is not set - skipping redeploy (see docs/deploy.md)."
             exit 0
           fi
-          curl --fail --silent --show-error -X POST "$PORTAINER_WEBHOOK_URL"
+          # Portainer answers 409 while it still redeploys the stack.
+          curl --fail --silent --show-error --max-time 30 \
+            --retry 10 --retry-delay 15 --retry-all-errors -X POST "$PORTAINER_WEBHOOK_URL"
+
+      # The webhook only starts the redeploy. A build or start that fails leaves the old version
+      # running, so look at the commit in the footer of the public page.
+      - name: Wait until the site runs this commit
+        if: env.PORTAINER_WEBHOOK_URL != ''
+        env:
+          URL: https://scoreboard.junior.robocup.org/
+          API: ${{ github.api_url }}/repos/${{ github.repository }}/compare
+          GH_TOKEN: ${{ github.token }}
+          WAIT_SECONDS: 600
+        run: |
+          live="" SECONDS=0
+          while [ "$SECONDS" -lt "$WAIT_SECONDS" ]; do
+            # While the containers are replaced, the page fails or has no commit.
+            page=$(curl --silent --location --max-time 20 "$URL" || true)
+            now=$(sed -nE 's|.*/commit/([0-9a-f]{40}).*|\1|p' <<<"$page")
+            now=${now:0:40}
+            if [ -n "$now" ]; then
+              if [ "$now" != "$live" ]; then echo "The site runs $now."; fi
+              live=$now
+              if [ "$live" = "$GITHUB_SHA" ]; then exit 0; fi
+              # "ahead": it runs a newer commit that contains this one.
+              answer=$(curl --silent --max-time 20 -H "Authorization: Bearer $GH_TOKEN" \
+                "$API/$GITHUB_SHA...$live" || true)
+              if [[ $answer =~ \"status\":\ ?\"ahead\" ]]; then exit 0; fi
+            fi
+            sleep 10
+          done
+          echo "::error::The site does not run $GITHUB_SHA after $((WAIT_SECONDS / 60)) minutes. It runs ${live:-an unknown commit}. See the stack's log in Portainer."
+          exit 1

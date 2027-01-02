@@ -51,7 +51,7 @@ _APPS = ("core", "soccer", "rescue", "inspection", "interviews")
 #: model label -> URL name of the view whose POST creates or edits it (directly or through a
 #: helper it calls). Reviewed by hand against the sweep; the test checks the name still exists.
 WRITERS: dict[str, str] = {
-    "core.User": "accounts:verify",  # first sign-in by e-mail link creates the account
+    "core.User": "accounts:login",  # asking for a sign-in e-mail creates the account
     "core.VolunteerProfile": "core:profile",
     "core.TournamentMembership": "tournament:people",  # Everyone: add organizer
     "core.StageRound": "tournament:stage_next_round",
