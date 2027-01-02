@@ -81,6 +81,52 @@
     return Array.from({ length: n }, (_, i) => prefix + ' ' + (start + i));
   }
 
+  /* Why Save refuses a soccer field's full name over its numbers, else '' (Field.clean, with the
+     short name of core.fields.setup.full_name_short_name). A digit is any decimal digit, as on
+     the server. The short name is the first DATA.maxShort characters and loses the number only
+     when the last number ends after them and is longer than half of them; a short name that is
+     taken gets a count, which is a number. */
+  const DIGIT = /\p{Nd}/u;
+  function numberRefusal(name) {
+    const chars = [...name];
+    let end = chars.length;
+    while (end && !DIGIT.test(chars[end - 1])) end--;
+    if (!end) return 'Field name must contain a number.';
+    let start = end;
+    while (start && DIGIT.test(chars[start - 1])) start--;
+    const short = chars.slice(0, DATA.maxShort).join('');
+    const cut = end > DATA.maxShort && end - start > Math.floor(DATA.maxShort / 2);
+    return cut && !DIGIT.test(short) && !DATA.usedShortNames.includes(short) ? 'Field short name must contain a number.' : '';
+  }
+
+  /* What Save refuses among names taken as typed, in the server's words and order
+     (core.fields.setup.add_fields): a name that is in the list twice, one already in use (but
+     for case and runs of spaces), a name that is too long, and a soccer field's name or short
+     name without a number. */
+  function refusals(list, group) {
+    // Python's casefold, nearly: "Straße 1" and "STRASSE 1" are one name. (The dotless ı is an i
+    // here and not on the server; Save decides.)
+    const key = (name) => name.toLowerCase().toUpperCase().toLowerCase();
+    const quoted = (found) => found.map((name) => '“' + name + '”').join(', ');
+    const stored = new Map(DATA.usedNames.map((name) => [key(name.trim().replace(/\s+/g, ' ')), name]));
+    const seen = new Set(), twice = new Set(), taken = [], invalid = [];
+    for (const name of list) {
+      if (seen.has(key(name))) { twice.add(name); continue; }
+      seen.add(key(name));
+      const length = [...name].length;
+      const numbers = group === 'soccer' ? numberRefusal(name) : '';
+      if (length > DATA.maxName) invalid.push('“' + name + '”: Ensure this value has at most ' + DATA.maxName + ' characters (it has ' + length + ').');
+      else if (numbers) invalid.push('“' + name + '”: ' + numbers);
+      else if (stored.has(key(name))) taken.push(stored.get(key(name)));
+    }
+    const out = [];
+    if (twice.size === 1) out.push(quoted([...twice]) + ' is in the list twice.');
+    else if (twice.size) out.push('These names are in the list twice: ' + quoted([...twice]) + '.');
+    if (taken.length === 1) out.push(quoted(taken) + ' is already in use; pick another name.');
+    else if (taken.length) out.push('These names are already used here: ' + quoted(taken) + '.');
+    return out.concat(invalid);
+  }
+
   /* A refused save shows the page again with what was typed: nothing was added, so the line does
      not say "Creates" until something is changed. */
   let refused = !!form.querySelector('[data-loc-error]');
@@ -97,9 +143,17 @@
       if (cal()) cal().setProposedColumns(group, []);
       return;
     }
+    // Save adds all the names or none, so one refused name leaves no column to draw.
+    const problems = refused || !(DATA.exact || typedNames().length) ? [] : refusals(list, group);
     const shown = list.length > 6 ? list.slice(0, 5).concat(['…', list[list.length - 1]]) : list;
     el.preview.textContent = refused ? 'Nothing was added: see the message above.'
+      : problems.length ? 'Save would add nothing. ' + problems.join(' ')
       : 'Creates ' + shown.join(', ') + '.';
+    el.preview.classList.toggle('text-danger', !!problems.length);
+    if (problems.length) {
+      if (cal()) cal().setProposedColumns(group, []);
+      return;
+    }
     if (!cal()) return;
     const typed = TYPED.includes(group);
     const typeLine = typed ? typeText() : '';

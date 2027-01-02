@@ -3,6 +3,7 @@
 ``{% live_dropouts tournament %}`` keeps the to-dos of a dashboard current."""
 
 import json
+from urllib.parse import urlencode
 
 from django import template
 from django.templatetags.static import static
@@ -22,15 +23,17 @@ def live_match(pk):
 
 
 @register.simple_tag
-def live_feed(tournament):
+def live_feed(tournament, key=""):
+    """``key``: the one in an overlay's link, which also has to open the scores."""
     if tournament.is_archived:
         return ""
+    url = reverse("soccer:live_scores", args=[tournament.slug])
     return format_html(
         '<link rel="stylesheet" href="{}">'
         '<span class="live-feed" data-live-feed data-url="{}" data-pass="{}" hidden></span>'
         '<script src="{}" defer></script>',
         static("css/live_scores.css"),
-        reverse("soccer:live_scores", args=[tournament.slug]),
+        f"{url}?{urlencode({'key': key})}" if key else url,
         live_socket.pass_for(tournament),
         static("js/live_scores.js"),
     )

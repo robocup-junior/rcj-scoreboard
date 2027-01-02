@@ -50,7 +50,9 @@ class RescueRankingView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
 
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        return render(request, self.template_name, _ranking_context(self.tournament, stage))
+        # ``caps`` from the scope: the page tells the committee where rounds are made public.
+        ctx = {**self.scope_context(), **_ranking_context(self.tournament, stage)}
+        return render(request, self.template_name, ctx)
 
 
 class RescueRankingPrintView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
