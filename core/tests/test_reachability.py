@@ -78,8 +78,8 @@ _MAX_REQUESTS = 2500
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
     "soccer:live_scores": (
-        "data feed: the live scores as JSON, fetched by static/js/live_scores.js when a page "
-        "has no WebSocket"
+        "data feed: the live scores as JSON and a new pass for them, fetched by "
+        "static/js/live_scores.js"
     ),
     "soccer:live_dropouts": (
         "data feed: which live scores dropped out, fetched by static/js/todo_refresh.js on an "

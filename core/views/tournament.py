@@ -417,7 +417,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         (:func:`todo_filter_spec`, saved per user).
 
         The League filter offers the leagues whose to-dos the viewer sees or which they hold a
-        capability in (OnStage has no to-dos of its own), and "No league" for the to-dos of the
+        capability in (an OnStage league only while it has a to-do), and "No league" for the to-dos of the
         whole tournament; ticking none means every league. A row of the whole tournament shows
         while the "Show tournament-wide to-dos" switch is on ("No league" turns it on); a row of
         leagues while no league is ticked or one of its leagues is. "All volunteer to-dos"
@@ -438,8 +438,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         offered = [
             league
             for league in todo_ctx.leagues
-            if league.league_type != League.Type.ONSTAGE
-            and (league.pk in tagged or self.staff.caps(league))
+            if league.pk in tagged
+            or (league.league_type != League.Type.ONSTAGE and self.staff.caps(league))
         ]
         spec = todo_filter_spec(offered)
         state = resolve_filters(self.request, self.tournament, spec)

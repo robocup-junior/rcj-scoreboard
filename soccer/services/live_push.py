@@ -1,8 +1,8 @@
 """The live state of a match as public pages see it, and its way to them.
 
 Every change is sent through PostgreSQL's NOTIFY, so all web processes hear it, whichever one
-the phone reached (``soccer.services.live_socket`` passes it on). Pages without a WebSocket read the same
-states from ``soccer.views.live``.
+the phone reached: ``soccer.services.live_socket`` passes it on, ``soccer.services.live_http`` to pages
+without a WebSocket.
 """
 
 from __future__ import annotations
