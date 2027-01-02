@@ -15,7 +15,7 @@ from core.setup.todo import TodoContext, Urgency, lapse_solved
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import todo
 from soccer.models import ControllerUpdate, Match
-from soccer.publish.matches import set_visibility
+from soccer.publish.matches import publish_quietly, set_visibility
 from soccer.referees.assignments import assign_referee
 from soccer.schedule import problems
 from soccer.schedule import warnings as registry
@@ -307,6 +307,108 @@ def test_the_public_never_sees_a_match_before_its_feeder_uncleared(
     dismiss(item)
     run_timed_work(tournament.pk, late)
     assert found("early_start", late)[0].dismissed and publish() == []
+
+
+def _slot(tournament, time):
+    return at(tournament, *time)
+
+
+@pytest.mark.parametrize(
+    ("public", "draft", "selected", "held"),
+    [
+        pytest.param(
+            {"SF1": (9, 0), "F": (10, 0)},
+            {"SF1": (10, 30), "F": (11, 30)},
+            ["SF1"],
+            {"SF1": "together"},
+            id="only the earlier of two moved later",
+        ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (10, 0)},
+            {"SF1": (8, 0), "F": (8, 30)},
+            ["F"],
+            {"F": "together"},
+            id="only the later of two moved earlier",
+        ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (10, 0)},
+            {"SF1": (10, 30), "F": "team picked by hand"},
+            ["SF1"],
+            {"SF1": "together"},
+            id="the source changed in the draft only",
+        ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (10, 0)},
+            {"SF1": (10, 30), "F": "cancelled"},
+            ["SF1"],
+            {"SF1": "together"},
+            id="cancelled in the draft only",
+        ),
+        pytest.param(
+            {"SF1": (9, 0), "SF2": (9, 0), "F": (10, 0)},
+            {"SF1": (10, 30), "SF2": (11, 20), "F": (11, 30)},
+            ["SF1", "SF2", "F"],
+            {"SF1": "together", "SF2": "uncleared", "F": "uncleared"},
+            id="held for a second feeder",
+        ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (10, 0)},
+            {"SF1": "other field", "F": (9, 10)},
+            ["SF1"],
+            {},
+            id="an unrelated change, early in the draft only",
+        ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (9, 10)},
+            {"SF1": "other field"},
+            ["SF1"],
+            {},
+            id="an unrelated change to the feeder of a public early match",
+        ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (9, 10)},
+            {"F": "other field"},
+            ["F"],
+            {"F": "uncleared"},
+            id="a change to a public early match",
+        ),
+    ],
+)
+def test_publishing_judges_what_the_public_would_see(
+    tournament, stage, host, public, draft, selected, held
+):
+    rows = {}
+    for label, time in public.items():
+        values = {"code": f"SO#{stage.order}:{label}", "visibility": "internal"}
+        if label == "F":
+            values |= {"home_team": None, "home_placeholder": f"Winner of {rows['SF1'].code}"}
+            if "SF2" in rows:
+                values |= {
+                    "away_team": None,
+                    "away_placeholder": f"Winner of {rows['SF2'].code}",
+                }
+        rows[label] = scheduled_match(stage, start=_slot(tournament, time), **values)
+    publish_quietly(Match.objects.filter(pk__in=[m.pk for m in rows.values()]))
+    for label, change in draft.items():
+        rows[label].refresh_from_db()
+        if change == "other field":
+            _change(rows[label], field=open_field(tournament))
+        elif change == "cancelled":
+            _change(rows[label], status=Match.Status.CANCELLED)
+        elif change == "team picked by hand":
+            team = TeamFactory(league=stage.league)
+            _change(rows[label], home_team=team, home_placeholder="")
+        else:
+            _change(rows[label], scheduled_start=_slot(tournament, change))
+
+    result = set_visibility(tournament, [rows[x].pk for x in selected], "publish", actor=host)
+
+    kinds = {
+        text.partition(":")[0]: "together" if text.endswith(" together") else "uncleared"
+        for text in result.skipped
+    }
+    assert kinds == held
+    assert result.changed == len(selected) - len(held)
 
 
 def test_the_access_of_a_controller_that_ends_too_early(tournament, stage, league, found, host):
