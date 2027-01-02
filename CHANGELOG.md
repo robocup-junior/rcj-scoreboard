@@ -1,5 +1,10 @@
 # What changed
 
+## 2027-01-02
+
+### Fixed
+- **Rescue Maze maps** A click on a cognitive target in the map builder opens its card again, where you choose the rings or draw a pattern.
+
 ## 2027-01-01
 
 ### Added
