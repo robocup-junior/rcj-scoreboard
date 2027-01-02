@@ -53,11 +53,11 @@ def uncleared(tournament, going) -> dict[int, tuple[Match, Match, bool]]:
 
     Judged on what the public would see afterwards: the working values of what goes out, the
     published snapshot of every other published match. A match that is not public counts with its
-    planned values, but only as the match that another one waits for. The waiting match of an early pair is
-    held without a clearance; the earlier one only if it would make a public pair early that the
-    public does not see early yet. A held match keeps its old public state, so this repeats until nothing more is
-    held. ``together``: the pair is early only because one of the two goes out without the other, so
-    no clearance can help."""
+    planned values, but only as the match that another one waits for. The waiting match of an early
+    pair is held without a clearance; the earlier one only if it would show a public pair early at
+    times that the public does not see yet. A held match keeps its old public state, so this
+    repeats until nothing more is held. ``together``: the pair is early only because one of the two
+    goes out without the other, so no clearance can help."""
     wanted = {m.pk for m in going}
     if not wanted:
         return {}
@@ -84,7 +84,7 @@ def uncleared(tournament, going) -> dict[int, tuple[Match, Match, bool]]:
             ).values_list("key", flat=True)
         )
     public = {v.pk: v for v in published_view([m for m in matches if m.is_published])}
-    already = {(p.match.pk, p.other.pk) for p in _early(public.values())}
+    already = {full_key(p) for p in _early(public.values())}
     held = {}
     while True:
         out = wanted - held.keys()
@@ -99,15 +99,18 @@ def uncleared(tournament, going) -> dict[int, tuple[Match, Match, bool]]:
             if planned.get(pair) == key and key in cleared:
                 continue
             together = pair not in planned or planned[pair] in cleared
-            bad.append((pair, (problem.match, problem.other, together)))
-        new = {waiting: found for (waiting, _), found in bad if waiting in out}
+            bad.append((pair, key, (problem.match, problem.other, together)))
+        new = {waiting: found for (waiting, _), _, found in bad if waiting in out}
+        # One whose earlier match is held in this same step is judged again with what that one
+        # keeps in public.
+        new = {pk: found for pk, found in new.items() if found[1].pk not in new} or new
         # The earlier matches only once no waiting one is left to hold: holding that one may be
         # enough.
         if not new:
             new = {
                 feeder: found
-                for (waiting, feeder), found in bad
-                if feeder in out and (waiting, feeder) not in already
+                for (_, feeder), key, found in bad
+                if feeder in out and key not in already
             }
         if not new:
             return held

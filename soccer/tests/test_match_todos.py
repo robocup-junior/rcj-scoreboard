@@ -377,7 +377,7 @@ def _slot(tournament, time):
             {"SF1": (9, 0), "SF2": (9, 0), "F": (10, 0)},
             {"SF1": (10, 30), "SF2": (11, 20), "F": (11, 30)},
             ["SF1", "SF2", "F"],
-            {"SF1": "F held", "SF2": "F held", "F": "uncleared"},
+            {"SF1": "other held", "SF2": "other held", "F": "uncleared"},
             id="held for a second feeder",
         ),
         pytest.param(
@@ -415,6 +415,27 @@ def _slot(tournament, time):
             {},
             id="an unrelated change, the early match is not public",
         ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (9, 10)},
+            {"SF1": (10, 30)},
+            ["SF1"],
+            {"SF1": "uncleared"},
+            id="a new time in a pair that is early in public",
+        ),
+        pytest.param(
+            {"QF": (8, 0), "SF1": (11, 0), "F": (12, 0)},
+            {"QF": (8, 50), "SF1": (9, 0), "F": (10, 0)},
+            ["QF", "SF1", "F"],
+            {"SF1": "uncleared", "F": "other held"},
+            id="three rounds: the match before it is held",
+        ),
+        pytest.param(
+            {"QF": (8, 0), "SF1": (9, 0), "F": (11, 0)},
+            {"QF": (10, 30), "SF1": (10, 40), "F": "other field"},
+            ["QF", "SF1", "F"],
+            {"QF": "other held", "SF1": "uncleared"},
+            id="three rounds: an unrelated change to the last",
+        ),
     ],
 )
 def test_publishing_judges_what_the_public_would_see(
@@ -423,6 +444,8 @@ def test_publishing_judges_what_the_public_would_see(
     rows = {}
     for label, time in public.items():
         values = {"code": f"SO#{stage.order}:{label}", "visibility": "internal"}
+        if label == "SF1" and "QF" in rows:
+            values |= {"home_team": None, "home_placeholder": f"Winner of {rows['QF'].code}"}
         if label == "F":
             values |= {"home_team": None, "home_placeholder": f"Winner of {rows['SF1'].code}"}
             if "SF2" in rows:
@@ -448,7 +471,7 @@ def test_publishing_judges_what_the_public_would_see(
 
     result = set_visibility(tournament, [rows[x].pk for x in selected], "publish", actor=host)
 
-    says = {" together": "together", "in the to-dos": "uncleared", "has ended": "F held"}
+    says = {" together": "together", "in the to-dos": "uncleared", "has ended": "other held"}
     kinds = {
         text.partition(":")[0]: next(kind for end, kind in says.items() if text.endswith(end))
         for text in result.skipped
