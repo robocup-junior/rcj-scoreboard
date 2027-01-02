@@ -145,7 +145,8 @@ def _league_teams(league, ids) -> list[int]:
 
 
 def _teams_changed_since(match, moment) -> bool:
-    """Whether a team of the match was replaced. A side that only got its team does not count."""
+    """Whether a team of the match was replaced. A side that only got its team does not count, nor
+    one that has the same team again: an earlier match was reopened and entered as before."""
     entries = LogEntry.objects.filter(
         content_type=ContentType.objects.get_for_model(Match),
         object_pk=str(match.pk),
@@ -154,7 +155,7 @@ def _teams_changed_since(match, moment) -> bool:
         changes__has_any_keys=["home_team", "away_team"],
     )
     return any(
-        entry.changes[side][0] not in (None, "None")
+        entry.changes[side][0] not in (None, "None", str(getattr(match, f"{side}_id")))
         for entry in entries
         for side in ("home_team", "away_team")
         if side in entry.changes

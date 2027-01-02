@@ -6,6 +6,7 @@ from django.db import models
 from soccer.models.match import Match
 
 
+# The migration that adds this model imports it, so it keeps its name and place.
 def _clear_link(collector, field, sub_objs, using):
     """``SET_NULL``, except on the results that the same delete removes with their match: the
     link of such a row would be cleared just before the row goes, and nothing would log it."""

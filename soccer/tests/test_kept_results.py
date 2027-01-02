@@ -199,6 +199,8 @@ def test_the_same_digits_for_swapped_sides_still_ask(refused, decide, semi, clie
     kept.refresh_from_db()
     assert (kept.state, kept.match.home_goals) == ("waiting", 3)
     assert kept_results.waiting(semi.stage.league.tournament) == [kept]
+    todos = reverse("tournament:dashboard", args=[semi.stage.league.tournament.slug])
+    assert "The match had other teams or sides then." in client.get(todos).content.decode()
     page = client.get(url).content.decode()
     assert "Keep the saved result" in page and "Same score as the saved result" not in page
 
@@ -212,6 +214,18 @@ def test_a_deleted_team_does_not_hand_its_goals_to_the_replacement(refused, deci
     page = decide(kept, "use").content.decode()
     assert "cannot tell which team has which goals" in page and "Use the sent result" not in page
     assert (kept.state, kept.match.status) == ("waiting", "scheduled")
+
+
+def test_a_team_that_comes_back_was_not_replaced(refused, decide, semi):
+    """An earlier match is reopened and entered again with the same winner."""
+    kept = refused(semi)
+    team = semi.home_team
+    for side in (None, team):
+        semi.home_team = side
+        semi.home_placeholder = "" if side else "Winner of QF1"
+        semi.save()
+    decide(kept, "use")
+    assert (kept.state, kept.match.home_goals) == ("used", 3)
 
 
 def test_a_cancelled_later_match_is_not_to_be_reopened(refused, decide, semi, final, client_for):

@@ -216,11 +216,13 @@ def kept_result_items(league, ctx, kept_results) -> list:
         by_match.setdefault(kept.match.code, []).append(kept)
     if len(by_match) == 1:
         title = f"A result the referee sent for match {first.code} was not saved"
-        hint = f"The referee sent {_sent(mine)}. {_saved(first)} Decide on the match page."
+        other = " The match had other teams or sides then." if _same_digits(mine) else ""
+        hint = f"The referee sent {_sent(mine)}. {_saved(first)}{other} Decide on the match page."
     else:
         title = f"{len(by_match)} results that referees of {league.abbrev} sent were not saved"
         named = [
-            f"{code} (sent {_sent(rows)}, {_saved_score(rows[0].match)})"
+            f"{code} (sent {_sent(rows)}, {_saved_score(rows[0].match)}"
+            f"{', with other teams or sides then' if _same_digits(rows) else ''})"
             for code, rows in list(by_match.items())[:3]
         ]
         more = len(by_match) - len(named)
@@ -251,6 +253,16 @@ def kept_result_items(league, ctx, kept_results) -> list:
             done=False,
         )
     ]
+
+
+def _same_digits(rows) -> bool:
+    """A result that waits has the digits of the saved one: then the teams differ
+    (``soccer.services.kept_results.is_saved``)."""
+    return any(
+        kept.match.status == Match.Status.COMPLETED
+        and (kept.home_goals, kept.away_goals) == (kept.match.home_goals, kept.match.away_goals)
+        for kept in rows
+    )
 
 
 def _sent(rows) -> str:
