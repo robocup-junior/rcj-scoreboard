@@ -150,20 +150,6 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         done=data.fields > 0,
         step="fields",
     )
-    team_count = ctx.team_counts.get(league.pk, 0)
-    add(
-        key=f"league:{league.pk}:teams",
-        stage=None,
-        phase=PHASE_SETUP + 2,
-        title="Add the teams",
-        hint=f"{team_count} team{'s' if team_count != 1 else ''} so far.",
-        url=reverse("tournament:team_list", kwargs=league_kw),
-        cap=Cap.LEAGUE_CONFIGURE,
-        required=True,
-        due=ctx.event_start,
-        done=team_count > 0,
-        step="teams",
-    )
     for index, stage in enumerate(run_stages):
         kw = {**league_kw, "pk": stage.pk}
         base = PHASE_STAGES + index * PHASE_STAGE_STEP
