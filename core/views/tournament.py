@@ -112,6 +112,7 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from core.web.widgets import league_label
+from soccer.services import live_dropouts
 
 #: The League filter's row for the to-dos of the whole tournament.
 NO_LEAGUE = "none"
@@ -228,6 +229,13 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         # league cards); committee and above keep the workspace.
         public_view = not user.is_authenticated or is_below_committee(self.staff)
         ctx["public_view"] = public_view
+        if (
+            not public_view
+            and not self.tournament.is_archived
+            and Cap.RESULTS_CORRECT in self.staff.caps(sport="soccer")
+        ):
+            # Before the to-dos are read: what drops out in between then counts as not shown yet.
+            ctx["known_dropouts"] = live_dropouts.shown(self.tournament)
         with translation.override("en"):  # as the page will be, if there is any of it to show
             ctx["todo_panel"], ctx["todo_filter"] = (
                 self._todo_panel() if self.has_staff_role or not public_view else (None, None)
@@ -409,7 +417,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         (:func:`todo_filter_spec`, saved per user).
 
         The League filter offers the leagues whose to-dos the viewer sees or which they hold a
-        capability in (OnStage has no to-dos of its own), and "No league" for the to-dos of the
+        capability in (an OnStage league only while it has a to-do), and "No league" for the to-dos of the
         whole tournament; ticking none means every league. A row of the whole tournament shows
         while the "Show tournament-wide to-dos" switch is on ("No league" turns it on); a row of
         leagues while no league is ticked or one of its leagues is. "All volunteer to-dos"
@@ -430,8 +438,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         offered = [
             league
             for league in todo_ctx.leagues
-            if league.league_type != League.Type.ONSTAGE
-            and (league.pk in tagged or self.staff.caps(league))
+            if league.pk in tagged
+            or (league.league_type != League.Type.ONSTAGE and self.staff.caps(league))
         ]
         spec = todo_filter_spec(offered)
         state = resolve_filters(self.request, self.tournament, spec)

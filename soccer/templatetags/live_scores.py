@@ -1,6 +1,8 @@
 """Live scores on a page: ``{% live_match pk %}`` where a match's score goes, and once
-``{% live_feed tournament %}`` where the page says whether its scores are current."""
+``{% live_feed tournament %}`` where the page says whether its scores are current.
+``{% live_dropouts tournament known %}`` keeps the to-dos of a dashboard current."""
 
+import json
 from urllib.parse import urlencode
 
 from django import template
@@ -33,4 +35,15 @@ def live_feed(tournament, key=""):
         f"{url}?{urlencode({'key': key})}" if key else url,
         live_socket.pass_for(tournament),
         static("js/live_scores.js"),
+    )
+
+
+@register.simple_tag
+def live_dropouts(tournament, known):
+    """``known`` is what the page shows; the script asks whether it is still true."""
+    return format_html(
+        '<span data-live-dropouts="{}" data-known="{}" hidden></span><script src="{}" defer></script>',
+        reverse("soccer:live_dropouts", args=[tournament.slug]),
+        json.dumps(known),
+        static("js/todo_refresh.js"),
     )

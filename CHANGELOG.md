@@ -2,6 +2,10 @@
 
 ## 2027-01-02
 
+### Added
+- **To-dos** New to-dos: a team has no contact with an e-mail address, a soccer team has no match although matches are planned, the tournament starts soon and is still private or has no go-live date, and calendar items start soon that are not published. OnStage leagues are asked for their teams, too. Choose which ones show, and how early, on To-do settings, linked from Notification settings.
+- **Dashboard** When the live score of a running match stops coming in for a minute, hosts and the soccer committee get a to-do at the top of Needs you. It appears without a reload. Hosts can set after how long it appears, or switch it off, in the To-do settings.
+
 ### Changed
 - **Results** A match number typed into the top bar's Jump to box opens the match page at the score, with the home goals ready to type. The small score box no longer opens over the page you were on; the field on the Enter results page still opens it.
 
@@ -10,6 +14,9 @@
 ### Added
 - **Displays** The live score of a soccer field gets into OBS by dragging a link from the new page "Score for OBS". The page shows the steps with pictures and the pixel sizes for Full HD and Ultra HD. Organizers can copy its link for volunteers, who need no account; it works until the tournament ends, also while the tournament is private.
 - **Displays** Between two matches, the overlay for livestreams shows the last result and the next match on the field.
+
+### Changed
+- **Matches** Live scores show a goal within a second also where a network does not let the page's usual connection through, and within about 3 seconds in the worst case. Before, it could take 20 seconds.
 
 ## 2026-12-31
 

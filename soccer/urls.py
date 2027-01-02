@@ -212,6 +212,7 @@ urlpatterns = [
     path("overlay/<int:pk>/", overlay.FieldOverlayView.as_view(), name="field_overlay"),
     path("schedule/", public_schedule.ScheduleView.as_view(), name="schedule"),
     path("live.json", live.LiveScoresView.as_view(), name="live_scores"),
+    path("live-dropouts.json", live.LiveDropoutsView.as_view(), name="live_dropouts"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
     path("matches/<int:number>/", include(match_patterns)),
     # The popup looks a match up by whatever was typed: a number or an old code.
