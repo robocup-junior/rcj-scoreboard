@@ -15,7 +15,7 @@
       <span class="pill big {{ hero_status.0 }}">{{ hero_status.1 }}</span>
       {% if tournament.is_archived %}<span class="pill big mute">{% translate "Archived" %}</span>{% endif %}
       {% if not tournament.is_public %}<span class="pill big mute" title="{% translate "Visible only to the people linked to it" %}">&#128274; {% translate "private" context "tournament" %}</span>{% endif %}
-      {% if my_application %}<a class="pill big" href="{{ my_application.url }}" data-my-application>{% if my_application.waiting %}{% translate "Your application" %}{% else %}{% translate "You volunteer here" %}{% endif %}: {{ my_application.state }}</a>{% endif %}
+      {% if my_application %}<a class="pill big" href="{{ my_application.url }}" data-my-application>{% if my_application.accepted %}{% translate "You volunteer here" %}{% else %}{% translate "Your application" %}{% endif %}: {{ my_application.state }}</a>{% endif %}
     </div>
     <h1 id="hero-title">{{ tournament.name }}</h1>
     <div class="pub-hero-facts">

@@ -9,7 +9,7 @@ own; volunteers confirm the copy, nobody is mailed), the check-in points (their 
 On site switches are not copied), and the Rescue rounds, fields and run-counting settings, and the rule sets of the Rescue run stages (a copy of each, linked to the new stage), the
 interview templates and each league's interview (settings and rubric), the role
 list (names, descriptions, sports, leagues, permission sets, the referee mark, which roles are
-defaults, whether the international side confirms beds first), the accommodation blocks
+defaults), the accommodation blocks
 (nesting and the default block kept) with the roles that use them (not the switch or the
 total), the qualifications with what each role asks for (never anyone's values), the badge
 kinds with their artwork, and the standings template. Artwork files are copied as new files in
@@ -625,8 +625,8 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
     """The role list, never who holds a role. A role the target has already (a built-in role,
     made with the tournament) keeps the target's default choice, made on the create form. A
     built-in role is the target's role carrying the same permission set, or its general
-    referee role, whatever either is named; it takes the source role's description and its
-    beds_loc_only and whether the volunteer form offers it. Returns each source role's pk -> the target's role."""
+    referee role, whatever either is named; it takes the source role's description and
+    whether the volunteer form offers it. Returns each source role's pk -> the target's role."""
     defaults = set(source.default_roles.values_list("pk", flat=True))
     roles = {}
     for role in source.roles.order_by("pk"):
@@ -647,11 +647,8 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 }
                 for language, texts in role.translations.items()
             }
-            builtin.beds_loc_only = role.beds_loc_only
             builtin.on_volunteer_form = role.on_volunteer_form
-            builtin.save(
-                update_fields=["description", "translations", "beds_loc_only", "on_volunteer_form"]
-            )
+            builtin.save(update_fields=["description", "translations", "on_volunteer_form"])
             roles[role.pk] = builtin
             continue
         copy, created = Role.objects.get_or_create(
@@ -665,7 +662,6 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 "is_referee": role.is_referee,
                 "description": role.description,
                 "translations": deepcopy(role.translations),
-                "beds_loc_only": role.beds_loc_only,
                 "on_volunteer_form": role.on_volunteer_form,
             },
         )

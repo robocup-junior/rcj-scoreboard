@@ -62,6 +62,9 @@ ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
         'the owner\'s words for the "Notify me" box (#692, owner OK): RoboCup and other '
         "volunteering events beyond one tournament, not calendar items"
     ),
+    (r"^Deny$", ("templates/people/_approval_actions.html",)): (
+        "the volunteer lead's word for the execs' decision, next to Accept"
+    ),
 }
 
 USER_ATTRS = {

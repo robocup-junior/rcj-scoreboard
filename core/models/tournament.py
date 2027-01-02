@@ -118,34 +118,44 @@ class Tournament(models.Model):
             "request on the Referees page."
         ),
     )
-    volunteers_may_decide_requests = models.BooleanField(
-        "Volunteers may decide volunteer requests",
-        default=True,
-        help_text=(
-            "Besides organizers and the committees of the requested leagues' sports, the "
-            "tournament's other volunteers may accept or decline a volunteer request, only for "
-            "applications of their own sport."
-        ),
-    )
     approval_mode = models.CharField(
         "Approval mode",
         max_length=13,
         choices=ApprovalMode.choices,
         default=ApprovalMode.REGULAR,
         db_default=ApprovalMode.REGULAR,
-        help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
+        help_text=(
+            "International tournament: the execs, the LOC, Cvent registration and visa letters. "
+            "The approval steps are switched on their own."
+        ),
     )
-    approval_hold_hours = models.PositiveSmallIntegerField(
-        "Hold hours",
-        default=48,
-        db_default=48,
-        help_text="International mode: how long a Held application waits for confirmation.",
+    committees_accept = models.BooleanField(
+        "League committees choose their volunteers",
+        default=False,
+        db_default=False,
+        help_text=(
+            "On: the organizers, or the LOC for its own region, can send an application to a league "
+            "committee, which accepts it or hands it back. Off: the organizers accept volunteers "
+            "themselves."
+        ),
     )
-    peer_approval_from = models.DateField(
-        "Volunteers may approve from",
-        null=True,
-        blank=True,
-        help_text="Empty: volunteers may decide at any time. Otherwise from this date on.",
+    loc_decides = models.BooleanField(
+        "The LOC decides the volunteers of its own region",
+        default=False,
+        db_default=False,
+        help_text=(
+            "On: the local organizing committee checks the applications from its region in place "
+            "of the organizers. Off: the organizers check those too."
+        ),
+    )
+    acceptance_email_step = models.BooleanField(
+        "The acceptance email is a step of its own",
+        default=False,
+        db_default=False,
+        help_text=(
+            "On: an accepted volunteer hears nothing until an organizer or the LOC sends the "
+            "acceptance emails, for one or many at once. Off: accepting sends the email at once."
+        ),
     )
     volunteer_applications_close_on = models.DateField(
         "Volunteer applications close on",
@@ -182,6 +192,13 @@ class Tournament(models.Model):
         default=True,
         db_default=True,
         help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
+    )
+    volunteer_chat_url = models.URLField(
+        "Discord invitation",
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Linked in the messages Accepted and Not accepted. Empty: not mentioned.",
     )
     visa_letters_by = models.CharField(
         "Who sends visa letters?",
@@ -230,7 +247,7 @@ class Tournament(models.Model):
         "Total beds per night",
         null=True,
         blank=True,
-        help_text="The real beds: only the LOC can confirm more on a night, after a warning. "
+        help_text="The real beds: confirming more on a night asks first. "
         "Empty: the beds of the top-level blocks added up.",
     )
     #: The nights whose total differs from ``accommodation_total_beds``: the ISO date a night
@@ -334,9 +351,17 @@ class TournamentMembership(models.Model):
     class Role(models.TextChoices):
         HOST = "host", "Host"
 
+    class Area(models.TextChoices):
+        LEAGUES = "leagues", "League Exec"
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")
     role = models.CharField(max_length=10, choices=Role.choices)
+    #: What an exec looks after. Every exec has the same rights; this says whom to ask and who
+    #: gets the daily mail about applications.
+    area = models.CharField(
+        max_length=10, choices=Area.choices, blank=True, default="", db_default=""
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

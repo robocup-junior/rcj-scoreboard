@@ -89,8 +89,14 @@ class Cap(StrEnum):
     TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
 
 
+#: What the junior execs of an international tournament hold besides their roles: everything about
+#: its volunteers, and none of the organizers' other rights.
+JUNIOR_EXEC_CAPS = frozenset(
+    {Cap.TOURNAMENT_VOLUNTEERS_MANAGE, Cap.VOLUNTEERS_MANAGE, Cap.STAFF_GRANT}
+)
 SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
-# Host-only: whole-tournament setup. Committees never hold these; hosts and admins hold every Cap.
+# Whole-tournament setup. Committees never hold these; hosts and admins hold every Cap, and the
+# junior execs ``TOURNAMENT_VOLUNTEERS_MANAGE``.
 TOURNAMENT_CAPS = frozenset(c for c in Cap if c.value.startswith("tournament."))
 
 CAP_LABELS: dict[Cap, str] = {
@@ -104,8 +110,8 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.RESULTS_CORRECT: "Correct signed results, reopen matches",
     Cap.RANKING_VIEW: "See the internal stage rankings",
     Cap.REFEREES_MANAGE: "Manage referees and assign them",
-    Cap.STAFF_GRANT: "Grant the sport's other roles",
-    Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
+    Cap.STAFF_GRANT: "Grant the league's other roles",
+    Cap.VOLUNTEERS_MANAGE: "See and assign the league's volunteers",
     Cap.SCREENS_MANAGE: "Set up the displays of their leagues",
     Cap.DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.DOCS_REVIEW: "Review assigned team documents",
@@ -115,7 +121,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.INTERVIEWS_CONFIGURE: "Set up interviews, assign interviewers and read their scores",
     Cap.INTERVIEW_SCORE: "Score the team interviews assigned to them",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
-    Cap.MAIL_SEND: "Email teams of the sport and read the outgoing messages",
+    Cap.MAIL_SEND: "Email teams of the league and read the outgoing messages",
     Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete message templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
     Cap.TOURNAMENT_LEAGUES_MANAGE: "Create, delete and reorder leagues",

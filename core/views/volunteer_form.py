@@ -3,7 +3,8 @@ application is sent once they confirm their e-mail (``core.views.apply_confirm``
 
 The application is the visitor's ``Person`` with status ``applied``; the form's page is
 the volunteer's page afterwards: the checklist, the sections they sent (each folds open, to change
-it), their bed, their questions and Retract. A join link opens the same form (``core.views.join``). Deciding it is the
+it), their bed, their questions, Withdraw and Retract. A
+join link opens the same form (``core.views.join``). Deciding it is the
 Volunteer applications page (``core.views.applications``), through
 :func:`core.people.approval.decide`; an auto-approve join link approves with :func:`approve` and
 makes a referee with :func:`core.people.approval.make_referee`.
@@ -32,7 +33,7 @@ from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
 from core.forms.retract import RetractRequestForm
 from core.i18n import content
-from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
+from core.mail.volunteer_texts import received_mail, send_now
 from core.mixins import LoginRequiredVisibleMixin, refusing_late_archive
 from core.models import PendingToast
 from core.people.accommodation import may_ask, night_words, record_bed_request, request_of
@@ -49,24 +50,30 @@ from core.people.approval import (
     Rejected,
     accept_sports,
     decision_toast_text,
-    end_changed_hold,
     make_referee,
+    tell_asker,
 )
 from core.people.availability import day_picks
 from core.people.checklist import DONE, checklist
 from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
+from core.people.groups import group_value, only_league, set_group
 from core.people.models import REFEREE_WISH, Person
 from core.people.names import shown_role, shown_role_name
 from core.people.profile import keep_answers, profile_answers
-from core.people.retract import can_retract, retractable
+from core.people.retract import can_retract, helped, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
 from core.people.updates import application_parts, record_change
 from core.views.apply_confirm import hold_for_confirmation
 from core.views.join import notify_hosts, qr_svg, stored_answers, warn_kept_days
-from core.views.volunteer_page import bed_context, open_sections, section_facts
+from core.views.volunteer_page import (
+    bed_context,
+    open_question,
+    open_sections,
+    section_facts,
+)
 from documents.review_offers import offer_counts
 
 #: An application that can be changed: it waits, or it was accepted.
@@ -299,6 +306,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             kwargs.setdefault("denied_request", person)
         if person is not None and person.status == Person.Status.APPROVED:
             kwargs.setdefault("approved_request", person)
+        if person is not None and person.status == Person.Status.WITHDRAWN:
+            kwargs.setdefault("withdrawn_request", person)
         shown = (
             kwargs.get("denied_request")
             or kwargs.get("approved_request")
@@ -316,6 +325,9 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 kwargs["bed_section"] = bed_context(self.tournament, person)
             else:
                 kwargs = {**kwargs, **self._sections(person)}
+        if person is not None and person.status in SENT:
+            kwargs["question"] = open_question(person)
+            kwargs["can_withdraw"] = not self.tournament.is_archived and not helped(person)
         if person is not None and retractable(person):
             kwargs.setdefault("can_retract", can_retract(person))
             kwargs.setdefault("retract_offered", True)
@@ -421,12 +433,11 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     keep_answers(user, form.cleaned_data)
                 delete_draft(tournament, user)
                 if changing:
-                    if record_change(person, before) and end_changed_hold(person):
-                        notify_hosts(
-                            tournament,
-                            f"{person.full_name} changed their application to "  # not translated
-                            f"{tournament.name} during the hold. It waits for a new decision.",
-                            exclude=user,
+                    if record_change(person, before) and person.info_asked_at:
+                        tell_asker(  # not translated
+                            person,
+                            f"{person.full_name} changed the application. Your question is "
+                            "still open.",
                         )
                 elif person.status in UNDECIDED:
                     notify_hosts(
@@ -441,12 +452,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if person.status in UNDECIDED and changing:
             messages.success(self.request, _("Your changes are saved."))
             return redirect("tournament:volunteer_form", slug=tournament.slug)
-        if person.status == Person.Status.APPLIED:
-            send_now(
-                volunteer_mail(
-                    tournament, Purpose.APPLICATION_RECEIVED, reader=person, applicant=person
-                )
-            )
+        if person.status in UNDECIDED:
+            send_now(received_mail(person))
         if person.status == Person.Status.APPROVED:
             # Already approved: they stay so with their roles; changed wishes wait for a decider
             # on their page (Rulings G and AE).
@@ -456,6 +463,15 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 % {"tournament": tournament.name},
             )
             warn_kept_days(self.request, getattr(person, "availability_kept", None))
+            return redirect("tournament:volunteer_form", slug=tournament.slug)
+        if person.status == Person.Status.WAITLISTED:
+            messages.success(
+                self.request,
+                _(
+                    "Application sent. You applied after the closing date, so you are on the "
+                    "waiting list. We write to you if a place opens."
+                ),
+            )
             return redirect("tournament:volunteer_form", slug=tournament.slug)
         messages.success(
             self.request,
@@ -578,4 +594,6 @@ def approve_without_decider(
         skip_committee=True,  # anyone the link reaches: a committee role only ever by hand
         given=given,
     )
+    if not group_value(person) and (league := only_league(person)):
+        set_group(person, str(league.pk), [league])
     return person

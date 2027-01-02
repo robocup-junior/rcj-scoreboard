@@ -12,8 +12,7 @@ from core.enquiries.questions import earlier_questions
 from core.models import Enquiry, JoinLink, PendingToast
 from core.people.accommodation import offered_nights, request_of
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
-from core.people.approval import A, decide, expire_holds, plan
-from core.people.approval_models import ApprovalMode, Side
+from core.people.approval import EXEC, A, decide, plan
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
@@ -105,40 +104,15 @@ def test_the_leagues_picked_through_a_join_link_survive_a_save(
     assert names == [(1, "Runner", None), *kept]
 
 
-@pytest.mark.parametrize("changed", [{"tshirt_size": "l"}, {"arrival_unknown": "on"}])
-def test_a_change_during_the_hold_waits_for_a_new_decision(
-    client, volunteer, tour, runner, host, changed
+def test_a_changed_form_after_a_question_leaves_it_open_and_tells_who_asked(
+    client, volunteer, tour, runner, host
 ):
-    tour.approval_mode = ApprovalMode.INTERNATIONAL
-    tour.save(update_fields=["approval_mode"])
-    _change(client, tour, runner)
-    person = Person.objects.get()
-    ran_out = timezone.now() - datetime.timedelta(minutes=1)
-    hold = plan(
-        person,
-        A.APPROVE,
-        mode=tour.approval_mode,
-        sides=frozenset({Side.LOCAL}),
-        now=ran_out,
-        hold_hours=0,
-    )
-    decide(person, hold, actor=host, roles=[runner])
-
-    # Sent again as it is: the approval still fits what they sent.
-    _change(client, tour, runner)
+    person = make_applicant(tournament=tour, user=volunteer, referee=False)
+    decide(person, plan(person, A.ASK, seat=EXEC), actor=host, note="Which days?")
+    assert _change(client, tour, runner, application_note="All of them").status_code == 302
     person.refresh_from_db()
-    assert (person.status, person.hold_until) == (Person.Status.HELD, ran_out)
-
-    _change(client, tour, runner, **changed)
-    person.refresh_from_db()
-    assert (person.status, person.held_side, person.hold_until) == (
-        Person.Status.APPLIED,
-        "",
-        None,
-    )
-    assert person.application_decisions.last().action == A.CHANGED
-    assert PendingToast.objects.filter(recipient=host, text__contains="changed").count() == 1
-    assert expire_holds(tour, timezone.now()) == []
+    assert person.info_asked_at
+    assert PendingToast.objects.filter(recipient=host, text__endswith="is still open.").exists()
 
 
 def test_a_second_click_on_send_leaves_one_application_without_a_change(

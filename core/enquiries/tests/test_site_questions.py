@@ -126,7 +126,7 @@ def test_a_site_admin_answers_by_e_mail(admin_client, admin_user, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", refuse)
         page = admin_client.post(_url(question), answer).content.decode()
-    assert "The e-mail could not be sent." in page
+    assert "The email could not be sent." in page
     assert "Apply to a tournament near you." in page
     question.refresh_from_db()
     assert question.awaits_staff

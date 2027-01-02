@@ -1,45 +1,36 @@
 """The changes the Settings tab of Volunteer applications posts: the decision rules, the
-response times of the volunteer to-dos, the groups, approvers or junior execs, the privacy
+response times of the volunteer to-dos, the LOC, the privacy
 notice and the mail about its change (organizers), and the draft reminder (anyone who manages
 volunteers). Each change runs under the tournament lock and an archived tournament refuses it."""
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.html import format_html_join
 from django.views.generic import TemplateView, View
 
 from core.archive import lock_tournament
 from core.forms.application_settings import ApplicationRulesForm, ResponseTimesForm
-from core.forms.join import JoinSettingsForm
 from core.forms.notice import NoticeForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
-from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
-from core.people.approvers import may_join_group
-from core.people.consent import (
-    NOTICE_TOO_LONG,
-    mail_notice_change,
-)
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
+from core.people.approvers import has_loc, may_join_group
+from core.people.consent import NOTICE_TOO_LONG, mail_notice_change
 from core.people.drafts import remind_drafts, unsent_drafts
+from core.regions import region_choices
 from core.roles import Cap
+from core.scopes import staff_snapshot
 from core.views.applications import application_tabs
 from core.web.nav import safe_next_url
 
 GROUP_NAME_MAX = 60
-
-
-def group_purposes() -> list[tuple[str, str]]:
-    """What a new group is for, as the create form picks it: approving for a side (the side's
-    value), or junior execs."""
-    return [
-        *((side.value, f"Approves for the {side.label.lower()} side") for side in Side),
-        (
-            ApprovalGroup.Kind.JUNIOR_EXECS.value,
-            "Junior execs: approve for the international side and edit role descriptions",
-        ),
-    ]
+Kind = ApprovalGroup.Kind
+#: What a LOC group without a host region does (``ApprovalGroup``).
+NO_REGION = "None: only notes, beds and messages"
 
 
 class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
@@ -51,18 +42,22 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         organizer = self.holds(Cap.TOURNAMENT_SETTINGS)
         return super().get_context_data(
-            decision_switch=JoinSettingsForm(
-                instance=self.tournament, fields=["volunteers_may_decide_requests"]
-            ),
             tabs=application_tabs(self, "settings"),
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
-            approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
+            loc_groups=self._groups(Kind.LOC),
+            junior_groups=self._groups(Kind.JUNIOR_EXECS),
             draft_count=unsent_drafts(self.tournament).count(),
-            group_purposes=group_purposes(),
+            international=self.tournament.approval_mode == ApprovalMode.INTERNATIONAL,
+            has_loc=has_loc(self.tournament),
+            no_region=NO_REGION,
+            regions=[("", NO_REGION), *region_choices()],
             **kwargs,
         )
+
+    def _groups(self, kind):
+        return self.tournament.approval_groups.filter(kind=kind).prefetch_related("members__user")
 
 
 class _SettingsWrite(CapabilityRequiredMixin, View):
@@ -74,6 +69,10 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         with transaction.atomic():
             tournament = lock_tournament(self.tournament.pk)
+            # The check before the lock read the caller's roles as they were then.
+            staff = staff_snapshot(request.user, tournament)
+            if self.required_cap("POST") not in staff.caps():
+                raise PermissionDenied
             response = self._apply(request, tournament)
         if response is not None:
             return response
@@ -93,31 +92,24 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
         if form.stale:
             return False, self._conflict(request, form)
         errors = [
-            f"{form.fields[name].label}: {error}" if label_errors and name in form.fields else error
+            (f"{form.fields[name].label}: " if label_errors and name in form.fields else "", error)
             for name, errs in form.errors.items()
             for error in errs
         ]
-        messages.error(request, " ".join(errors))
+        messages.error(request, format_html_join(" ", "{}{}", errors))  # an error may hold a link
         return False, None
 
 
 class ApplicationRulesView(_SettingsWrite):
-    """The volunteer application rules: approval mode, hold, dates and the draft reminder."""
+    """The volunteer rules (``core.forms.application_settings.ApplicationRulesForm``)."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
         form = ApplicationRulesForm(request.POST, instance=tournament)
-        turned_off = form.is_valid() and form.peer_approval_turned_off
-        saved, conflict = self._save_settings_form(
-            request, form, success_msg="Saved the volunteer application rules."
+        _saved, conflict = self._save_settings_form(
+            request, form, success_msg="Saved the volunteer rules.", label_errors=True
         )
-        if saved and turned_off:
-            messages.info(
-                request,
-                "Peer approval is now off: in the international mode the two sides decide. "
-                "You can turn it on again under Peer approval.",
-            )
         return conflict
 
 
@@ -167,19 +159,22 @@ class ApplicationNoticeMailView(_SettingsWrite):
         count = mail_notice_change(tournament, request.user)
         messages.success(
             request,
-            f"Queued {count} e-mail{'' if count == 1 else 's'} about the changed privacy notice.",
+            f"Queued {count} email{'' if count == 1 else 's'} about the changed privacy notice.",
         )
 
 
 class ApplicationGroupsView(_SettingsWrite):
-    """The groups, approvers or junior execs: ``create``, ``add`` a member by e-mail, ``remove``
-    a member or ``delete`` a group. Only someone already in the tournament can join a group."""
+    """The LOC, one group per host region, and the junior execs of an international event:
+    ``create``, ``region``,
+    ``add`` a member by e-mail, ``remove`` a member or ``delete`` a group. Only someone already in
+    the tournament can join."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
         handler = {
             "create": self._create,
+            "region": self._region,
             "add": self._add,
             "remove": self._remove,
             "delete": self._delete,
@@ -197,20 +192,40 @@ class ApplicationGroupsView(_SettingsWrite):
 
     def _create(self, request, tournament):
         name = " ".join((request.POST.get("name") or "").split())
-        purpose = request.POST.get("purpose")
-        if not 0 < len(name) <= GROUP_NAME_MAX:
+        junior = request.POST.get("kind") == Kind.JUNIOR_EXECS
+        region = "" if junior else request.POST.get("region") or ""
+        if junior and tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+            messages.error(request, "Only an international tournament has junior execs.")
+        elif not junior and not has_loc(tournament):
+            messages.error(
+                request, "This tournament has no LOC: switch its approval step on first."
+            )
+        elif not 0 < len(name) <= GROUP_NAME_MAX:
             messages.error(request, f"A group needs a name of 1 to {GROUP_NAME_MAX} characters.")
         elif tournament.approval_groups.filter(name=name).exists():
             messages.error(request, f'There is already a group called "{name}".')
-        elif purpose not in dict(group_purposes()):
-            messages.error(request, "Pick what the group is for.")
+        elif region and region not in dict(region_choices()):
+            messages.error(request, "Pick the host region.")
         else:
-            if purpose == ApprovalGroup.Kind.JUNIOR_EXECS:
-                fields = {"kind": ApprovalGroup.Kind.JUNIOR_EXECS}
-            else:
-                fields = {"side": purpose}
-            ApprovalGroup.objects.create(tournament=tournament, name=name, **fields)
+            ApprovalGroup.objects.create(
+                tournament=tournament,
+                name=name,
+                region=region,
+                kind=Kind.JUNIOR_EXECS if junior else Kind.LOC,
+            )
             messages.success(request, f'Created the group "{name}".')
+
+    def _region(self, request, tournament):
+        group = get_object_or_404(
+            tournament.approval_groups, pk=request.POST.get("group"), kind=Kind.LOC
+        )
+        region = request.POST.get("region") or ""
+        if region and region not in dict(region_choices()):
+            messages.error(request, "Pick the host region.")
+            return
+        group.region = region
+        group.save(update_fields=["region"])
+        messages.success(request, f"Saved the region of {group.name}.")
 
     def _add(self, request, tournament):
         group = get_object_or_404(tournament.approval_groups, pk=request.POST.get("group"))
@@ -239,9 +254,9 @@ class ApplicationGroupsView(_SettingsWrite):
 
 class ApplicationRemindDraftsView(_SettingsWrite):
     """Remind volunteers with an unsent draft now (``core.people.drafts``): all of them, or the
-    one posted as ``draft``. For anyone who manages volunteers, of any league or sport."""
+    one posted as ``draft``. For the organizers, who alone see the drafts."""
 
-    required_caps = Cap.VOLUNTEERS_MANAGE
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
     done = "tournament:applications_drafts"
 
     def _apply(self, request, tournament):

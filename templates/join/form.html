@@ -19,7 +19,7 @@
   </div>
 </div>
 
-{% if link.approves_at_once %}{% if link.gives_referee %}{% translate "Join as referee" as submit_label %}{% else %}{% translate "Join" context "button" as submit_label %}{% endif %}{% else %}{% translate "Send request" as submit_label %}{% endif %}
+{% if link.approves_at_once %}{% if link.gives_referee %}{% translate "Join as referee" as submit_label %}{% else %}{% translate "Join" context "button" as submit_label %}{% endif %}{% else %}{% translate "Send application" as submit_label %}{% endif %}
 <div class="page" style="max-width:720px">
   {% if not view.own_person.user_id %}{% include "people/_introduction.html" %}{% endif %}
   <p>

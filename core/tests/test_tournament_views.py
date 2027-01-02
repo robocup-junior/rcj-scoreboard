@@ -333,11 +333,7 @@ def test_create_and_edit_show_the_same_settings_in_the_same_sections(region_admi
     create_form = TournamentCreateForm(user=region_admin)
     edit_form = TournamentUpdateForm(instance=tournament)
     assert all(name in create_form.fields and name in edit_form.fields for name in _SHARED_SETTINGS)
-    for name in (
-        "show_join_link_to_members",
-        "accept_volunteer_requests",
-        "volunteers_may_decide_requests",
-    ):
+    for name in ("show_join_link_to_members", "accept_volunteer_requests"):
         assert name not in create_form.fields and name not in edit_form.fields
     assert [title for title, _ in create_form.sections] == [
         "Basics",

@@ -1,10 +1,6 @@
 """The timed work of the volunteer application flow, for every live tournament:
 
-- accept each Held application whose hold ran out into the approval that started it, give the
-  roles picked with that approval, and queue their mail;
-- make final each change of a confirmed bed that waited its hold hours, and queue its
-  accommodation mail (``core.people.accommodation_change``);
-- queue the pending digest to the approvers, once per day of the tournament;
+- queue the pending digest to those who decide applications, once per day of the tournament;
 - queue the reminder for each draft that is due;
 - unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
 
@@ -29,23 +25,13 @@ from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
 from core.enquiries.overdue import release_overdue_assignments
-from core.mail.volunteer_texts import acceptance_mails, queue
 from core.models import NotifierStatus, Tournament
 from core.models.hours import tournament_tz
-from core.people.accommodation_change import settle_changes
-from core.people.approval import expire_holds
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts
 from core.people.unconfirmed import delete_expired
 
 logger = logging.getLogger(__name__)
-
-
-def _expire_holds(tournament, now) -> None:
-    for outcome in expire_holds(tournament, now):
-        for n, mail in enumerate(acceptance_mails(outcome.person, outcome.newly)):
-            mail.dedupe_key = f"hold-expired:{outcome.decision.pk}:{n}"
-            queue(mail)
 
 
 def _queue_digest(tournament, now) -> None:
@@ -57,10 +43,7 @@ def _queue_digest(tournament, now) -> None:
         tournament.save(update_fields=["pending_digest_sent_on"])
 
 
-#: In this order: holds expire first, so the digest no longer counts them.
 STEPS = (
-    ("hold expiries", _expire_holds),
-    ("bed changes", settle_changes),
     ("approval digest", _queue_digest),
     ("draft reminders", remind_due_drafts),
     ("overdue enquiries", release_overdue_assignments),
@@ -87,8 +70,8 @@ def run_timed_work(tournament_id, now) -> bool:
 
 class Command(BaseCommand):
     help = (
-        "Expire application holds and waiting bed changes, queue the timed volunteer mail and "
-        "unassign overdue enquiries; delete the applications nobody confirmed (idempotent)."
+        "Queue the timed volunteer mail and unassign overdue enquiries; delete the applications "
+        "nobody confirmed (idempotent)."
     )
 
     def add_arguments(self, parser):

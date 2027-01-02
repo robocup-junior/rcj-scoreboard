@@ -1,0 +1,9 @@
+{# Withdraw (core.views.volunteer_steps), at any step until they have helped. Needs tournament, can_withdraw. #}
+{% load i18n ui %}
+{% if can_withdraw %}{% card title=_("Withdraw") id="withdraw" %}
+  <p>{% translate "If you can no longer come, withdraw your application. Your roles and your accommodation are cancelled, and we send you an email. You can apply again later." %}</p>
+  <form method="post" action="{% url 'tournament:volunteer_withdraw' slug=tournament.slug %}" data-confirm-danger data-confirm-label="{% translate "Withdraw" context "button" %}" data-confirm="{% translate "Withdraw your application? Your roles and your accommodation are cancelled." %}">
+    {% csrf_token %}
+    <button class="btn btn-outline-danger btn-sm" type="submit">{% translate "Withdraw my application" %}</button>
+  </form>
+{% endcard %}{% endif %}

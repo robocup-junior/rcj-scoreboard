@@ -94,7 +94,7 @@ def parse(raw: bytes) -> Parsed | None:
         from_name=service.clean_line(name, 200),
         from_email=address[:254],
         subject=service.clean_line(_header(message, "Subject"), 200),
-        text=service.clean_text(text) or "(The e-mail had no text.)",
+        text=service.clean_text(text) or "(The email had no text.)",
         message_id=message_id if MESSAGE_ID.fullmatch(message_id) else "",
         references=f"{_header(message, 'In-Reply-To')} {_header(message, 'References')}",
         attachments=min(attachments, 999),
@@ -116,7 +116,7 @@ def receive(address: str, raw: bytes, *, uid_key: str) -> EnquiryMessage | None:
         raise NoReader
     parsed = parse(raw)
     if parsed is None:
-        raise Unprocessable("The e-mail names no sender address.")
+        raise Unprocessable("The email names no sender address.")
     tournaments = [row.tournament for row in readers]
     pk = answered_enquiry_pk(parsed.references)
     if pk is not None:

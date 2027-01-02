@@ -276,14 +276,14 @@ def test_a_failed_email_can_be_sent_again(organizer, tour, post, monkeypatch):
         (message,) = post("upload", person, letter=_pdf())
     assert "could not be sent" in message
     page = organizer.get(_url(tour)).content.decode()
-    assert "E-mail not sent" in page and 'value="resend"' in page
+    assert "Email not sent" in page and 'value="resend"' in page
 
     # A second click while the first one's e-mail is on its way sends nothing.
     sends = []
     assert visa_letters.resend(person, sends.append)
     assert not visa_letters.resend(person, sends.append)
     page = organizer.get(_url(tour)).content.decode()
-    assert "Sending e-mail" in page and 'value="resend"' not in page
+    assert "Sending email" in page and 'value="resend"' not in page
 
     # The notifier finishes an e-mail whose first send was cut off: the page says so.
     sending = OutboundEmail.objects.get(status=OutboundEmail.Status.SENDING)

@@ -1,6 +1,5 @@
-"""Accommodation (Shape 4, ``core.people.accommodation``): who confirms for which side, the beds
-the blocks (nested, one the default) and the total allow and the LOC's yes to more, the two
-confirmations in either order and the e-mail, the block picked on acceptance (and the LOC's
+"""Accommodation (Shape 4, ``core.people.accommodation``): the beds the blocks (nested, one the
+default) and the total allow and the yes to more, the block picked on acceptance (and the LOC's
 to-do when a role change leaves it matching no role), the nights offered
 and first ticked, the confirmed nights, when a decided request is asked again, the proof of
 travel (its limits, who reads it, when it is deleted), the checklist step, the Blocks tab and
@@ -30,10 +29,9 @@ from core.people.accommodation import (
     set_block,
 )
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
-from core.people.approval_models import ApprovalMode, Side
 from core.people.checklist import checklist
 from core.people.models import Person
-from core.people.service import give_role, permission_role, referee_role
+from core.people.service import give_role
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import (
     PersonFactory,
@@ -111,31 +109,22 @@ def _member(tour, role):
     return person
 
 
-# --- who confirms -----------------------------------------------------------------------------
-
-
 # --- beds -------------------------------------------------------------------------------------
 
 
-def test_only_confirmed_requests_hold_beds_and_one_sides_yes_is_enough(tour, everyone):
+def test_only_confirmed_requests_hold_beds(tour, everyone):
     everyone.beds = 5
     everyone.save()
     night = _keys(tour)[0]
     by = UserFactory()
-    for mode, held in ((ApprovalMode.REGULAR, 1), (ApprovalMode.INTERNATIONAL, 2)):
-        AccommodationRequest.objects.all().delete()
-        tour.approval_mode = mode
-        tour.save(update_fields=["approval_mode"])
-        _bed(_accepted(tour))
-        confirm(_bed(_accepted(tour)), side=Side.LOCAL, by=by)
-        decline(_bed(_accepted(tour)), side=Side.LOCAL, by=by)
-        send_back(_bed(_accepted(tour)), side=Side.LOCAL, by=by, note="Other nights")
-        if mode == ApprovalMode.INTERNATIONAL:
-            confirm(_bed(_accepted(tour)), side=Side.INTERNATIONAL, by=by)
+    _bed(_accepted(tour))
+    confirm(_bed(_accepted(tour)), by=by)
+    decline(_bed(_accepted(tour)), by=by)
+    send_back(_bed(_accepted(tour)), by=by, note="Other nights")
 
-        ledger = Ledger(tour)
+    ledger = Ledger(tour)
 
-        assert (ledger.taken[everyone.pk, night], ledger.total[night]) == (held, held), mode
+    assert (ledger.taken[everyone.pk, night], ledger.total[night]) == (1, 1)
 
 
 def test_a_role_change_warns_that_the_picked_block_is_astray(tour, host_client):
@@ -162,10 +151,10 @@ def test_a_role_change_warns_that_the_picked_block_is_astray(tour, host_client):
         ), page
 
 
-def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_saves_nothing(
+def test_the_confirmer_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_saves_nothing(
     tour, host_client, everyone
 ):
-    confirm(_bed(_accepted(tour)), side=Side.LOCAL, by=UserFactory())  # the one bed
+    confirm(_bed(_accepted(tour)), by=UserFactory())  # the one bed
     bed = _bed(_accepted(tour))
     url = _url(tour, "accommodation_confirm", pk=bed.person.pk)
     post = {"decision": "approve", "block": str(everyone.pk), "nights": bed.nights}
@@ -199,12 +188,12 @@ def test_the_travel_times_name_the_tournament_s_zone(tour, host_client):
     assert own_page.content.decode().count("Time zone: Europe/Berlin.") == 2
 
 
-def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour, everyone):
+def test_a_bed_on_other_nights_than_asked_holds_only_those(tour, everyone):
     person = _accepted(tour)
     asked = _keys(tour)[:2]
     bed = _bed(person, nights=asked)
 
-    confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=asked[:1])
+    confirm(bed, by=UserFactory(), nights=asked[:1])
 
     bed.refresh_from_db()
     assert (bed.nights, bed.confirmed_nights) == (asked, asked[:1])
@@ -456,8 +445,8 @@ def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_bed
     assert (referees.parent, referee.accommodation_block) == (soccer, referees)
     by = UserFactory()
     refereeing, judging = _bed(_member(tour, referee)), _bed(_member(tour, judge))
-    confirm(refereeing, side=Side.LOCAL, by=by)
-    confirm(judging, side=Side.LOCAL, by=by)
+    confirm(refereeing, by=by)
+    confirm(judging, by=by)
     judges = judging.block
     picked, unpicked = _accepted(tour), _accepted(tour)
     set_block(picked, referees.pk)
@@ -488,15 +477,9 @@ def test_saving_the_blocks_points_the_roles_and_a_deleted_block_hands_on_its_bed
 def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=6)
     block = AccommodationBlock.objects.create(tournament=tour, name="Referees", parent=soccer)
-    role = RoleFactory(
-        tournament=tour, name="Referee", accommodation_block=block, beds_loc_only=True
-    )
+    role = RoleFactory(tournament=tour, name="Referee", accommodation_block=block)
     _bed(_member(tour, role))
-    for builtin in (referee_role(tour), permission_role(tour, "soccer.inspector")):
-        builtin.beds_loc_only = True
-        builtin.save(update_fields=["beds_loc_only"])
     target = TournamentFactory(slug="next")
-    builtins = referee_role(target), permission_role(target, "soccer.inspector")
 
     copy_setup(tour, target)
 
@@ -504,10 +487,6 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     assert _setup(target) == _setup(tour)
     referee = target.roles.get(name="Referee")
     assert referee.accommodation_block == copied.get(name="Referees")
-    assert referee.beds_loc_only
     assert not AccommodationRequest.objects.filter(person__tournament=target).exists()
     target.refresh_from_db()
     assert not target.accommodation_enabled
-    for builtin in builtins:  # a copied builtin role keeps who confirms its beds
-        builtin.refresh_from_db()
-        assert builtin.beds_loc_only, builtin

@@ -111,13 +111,7 @@ ALLOWED_TEXT: dict[str, str] = {
     ),
     **{
         f"route:{name}.known-accounts": f"{_D} D-8 b: address suggestions for organizers"
-        for name in (
-            "tournament:people",
-            "tournament:person_create",
-            "soccer:people",
-            "rescue:people",
-            "onstage:people",
-        )
+        for name in ("tournament:person_create",)
     },
     "tpl:templates/cabinet/_filter_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "tpl:templates/documents/_reviewer_status_controls.html:r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
@@ -178,6 +172,11 @@ ALLOWED_ROW_TICKS.update(
     }
 )
 
+ALLOWED_ROW_TICKS["tpl:templates/people/groups.html:volunteers"] = (
+    "Groups: ticks on the rows of the volunteer table, to act on several at once (the volunteer "
+    "lead asked for it); not a chooser"
+)
+
 ALLOWED_JS: dict[str, str] = {
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
@@ -216,7 +215,7 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CALF-6, MV-1",
         "CK-CHOOSERS-01",
         "W3-B5",
-        "Everyone and Volunteer applications: name/e-mail box instead of the People pick list",
+        "Everyone and Volunteer applications: name/email box instead of the People pick list",
         _P + "people/_filter_controls.html:q",
         _P + "people/_application_filters.html:q",
         "route:tournament:people.q",
@@ -225,17 +224,10 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "route:onstage:people.q",
         "route:tournament:applications.q",
         "route:tournament:applications_approved.q",
+        "route:tournament:applications_committee.q",
         "route:tournament:applications_declined.q",
         "route:tournament:applications_waitlist.q",
-    ),
-    "C-7": _gap(
-        "CALF-6, MV-1",
-        "CK-CHOOSERS-04",
-        "W3-B5",
-        "Dashboard approved volunteers: search box",
-        _P + "tournament/_volunteer_panel.html:approved-search",
-        "route:tournament:dashboard.approved-search",
-        "js:approved_volunteers.js",
+        "route:tournament:applications_withdrawn.q",
     ),
 }
 

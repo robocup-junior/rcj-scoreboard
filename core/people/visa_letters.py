@@ -160,7 +160,7 @@ def upload(person, file, then: Callable[[bool], None]) -> None:
     account; without one, the account of their address is linked first. Raises ValidationError
     when they have no address, or its account is another volunteer's here."""
     if not address(person):
-        raise ValidationError("Add an e-mail address on their page first.")
+        raise ValidationError("Add an email address on their page first.")
     with transaction.atomic():
         Person.objects.select_for_update(no_key=True).get(pk=person.pk)
         account = link_account(person)

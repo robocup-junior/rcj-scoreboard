@@ -587,9 +587,10 @@
     });
   });
   document.addEventListener("focusin", function (e) {
-    // Tabbing out of an open panel closes it, as a click outside does.
+    // Tabbing out of an open panel closes it, as a click outside does. Pressing on a row's name
+    // focuses the dialog around the panel, which is no way out.
     opened.slice().forEach(function (pop) {
-      if (!pop.contains(e.target)) pop.plClose(false);
+      if (!pop.contains(e.target) && !e.target.contains(pop)) pop.plClose(false);
     });
   });
 

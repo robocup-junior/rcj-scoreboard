@@ -116,13 +116,12 @@ def _sport_rank():
 
 
 class JoinSettingsForm(ModelForm):
-    """The three join switches live on separate cards, each saved independently."""
+    """The join switches live on separate cards, each saved independently."""
 
     class Meta:
         model = Tournament
         fields = (
             "accept_volunteer_requests",
-            "volunteers_may_decide_requests",
             "show_join_link_to_members",
         )
 
@@ -180,7 +179,7 @@ class VolunteerForm(
     #: when the form is shown again or kept as a draft (``core.people.profile.keep_answers``).
     filled_in_signed_out = forms.BooleanField(required=False, widget=forms.HiddenInput)
     email = forms.EmailField(
-        label=_("Your e-mail address"),
+        label=_("Your email address"),
         max_length=254,
         widget=forms.EmailInput(attrs={"autocomplete": "email"}),
         help_text=_(
@@ -310,6 +309,8 @@ class VolunteerForm(
             fill_dietary_text(self)
         if registration_offered(tournament):
             self.fields.update(registration_fields())
+            # The LOC decides the applications from its region, so an empty one would reach nobody.
+            self.fields["region"].required = True
         if tournament.start_date:
             self.fields["age"].label = gettext(
                 "Age you will be when the tournament starts on %(date)s"

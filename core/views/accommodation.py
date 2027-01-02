@@ -30,7 +30,6 @@ from core.mixins import (
     TournamentLockedPostMixin,
 )
 from core.people.accommodation import (
-    CONFIRMED_STATES,
     MAX_FILE_MB,
     MAX_FILES,
     Ledger,
@@ -40,7 +39,7 @@ from core.people.accommodation import (
     astray_where,
     beds_astray,
     confirm,
-    confirm_side,
+    confirms_beds,
     current_nights,
     decline,
     has_proof,
@@ -53,11 +52,10 @@ from core.people.accommodation import (
     to_confirm,
     undo,
 )
-from core.people.accommodation_change import confirm_change, final_at
 from core.people.accommodation_decline import can_decline, decline_and_tell, declined_text
 from core.people.accommodation_models import ProofFile
-from core.people.accommodation_waiting_list import LISTABLE, waitlist
-from core.people.approval_models import Side
+from core.people.accommodation_waiting_list import waitlist
+from core.people.groups import group_label
 from core.roles import Cap
 from core.web.nav import safe_next_url
 from core.web.ui import tab_items
@@ -66,19 +64,19 @@ from documents.file_serving import serve_file
 #: A request's state on the confirmers' page: (pill tone, label).
 STATE_PILLS = {
     State.ASKED: ("mute", pgettext_lazy("bed request", "asked")),
-    State.CONFIRMED_INTERNATIONAL: (
-        "warn",
-        "confirmed by the international side",  # not translated
-    ),
-    State.CONFIRMED_LOCAL: ("warn", "confirmed by the LOC"),  # not translated
     State.CONFIRMED: ("ok", pgettext_lazy("bed request", "confirmed")),
     State.REWORK: ("warn", pgettext_lazy("bed request", "sent back")),
     State.WAITLISTED: ("warn", pgettext_lazy("bed request", "on the waiting list")),
     State.DECLINED: ("danger", pgettext_lazy("bed request", "declined")),
 }
-PROVISIONAL_STATES = (State.CONFIRMED_LOCAL, State.CONFIRMED_INTERNATIONAL)
-#: A bed confirmed by all it needs whose change by the LOC waits for the international side.
-CHANGE_PILL = ("warn", "change by the LOC")
+
+#: What the volunteer reads of their own request, where the organizer's word says who acts next.
+OWN_PILLS = STATE_PILLS | {
+    State.ASKED: ("accent", pgettext_lazy("bed request", "Waiting for confirmation")),
+}
+
+#: The status in the list, where the whole words are too long for the column.
+SHORT_LABELS = {State.WAITLISTED: "waiting list"}
 
 _TABS = [
     ("overview", "Overview", "tournament:accommodation"),
@@ -92,50 +90,21 @@ def _tabs(view, active):
     return tab_items(view.request, spec, active, slug=view.tournament.slug)
 
 
-def _changing(request) -> bool:
-    """Whether a change the LOC made to ``request`` waits for the international side."""
-    return request.state == State.CONFIRMED and request.changed_at is not None
-
-
-def _waits(ledger, request) -> str:
-    """Whom a bed one side confirmed, or a change of the LOC, waits for; empty for any other."""
-    if _changing(request):
-        return "the international side"
-    if request.state not in PROVISIONAL_STATES:
-        return ""
-    return "the LOC" if ledger.waits_for(request, Side.LOCAL) else "the international side"
-
-
-def _said(request, done, name, side, *, hold_hours=None):
-    """Tell the confirmer what :func:`confirm` did; ``hold_hours`` when it changed a bed
-    confirmed by all it needs."""
-    if not done.final and hold_hours is not None:
-        messages.success(
-            request,
-            f"Saved the change to {name}'s bed. It waits for the international side and is "
-            f"final on its own after {hold_hours} hours.",
-        )
-    elif not done.final:
-        other = "the international side" if side == Side.LOCAL else "the LOC"
-        messages.success(request, f"Saved your approval of {name}'s bed. It waits for {other}.")
-    elif done.mailed is False:
-        messages.warning(request, f"Confirmed {name}'s bed, but the e-mail could not be sent.")
+def _said(request, done, name):
+    """Tell the confirmer what :func:`confirm` did."""
+    if done.mailed is False:
+        messages.warning(request, f"Confirmed {name}'s bed, but the email could not be sent.")
     else:
         messages.success(request, f"Confirmed {name}'s bed.")
 
 
 class BedConfirmersGate(RoleRequiredMixin):
-    """Those who manage all volunteers, and the approver groups' members while the tournament
-    offers beds (``core.people.accommodation.confirm_side``)."""
+    """Those who manage all volunteers, and the LOC (``core.people.accommodation.confirms_beds``)."""
 
     required_role = "the bed confirmers"
 
     def has_required_role(self, user, tournament) -> bool:
-        return confirm_side(user, tournament, self.staff) is not None
-
-    @property
-    def side(self) -> str:
-        return confirm_side(self.request.user, self.tournament, self.staff)
+        return confirms_beds(user, self.staff, tournament)
 
     @property
     def manages(self) -> bool:
@@ -144,39 +113,31 @@ class BedConfirmersGate(RoleRequiredMixin):
 
 class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateView):
     """``people/accommodation/``: the beds per night, the alerts, the requests and the
-    waiting list for a bed (longest wait first); undo, the waiting list and the
-    international side's "Confirm now" of a change post here, a confirmation and a decline on the
-    request's own pages. A post about a request that changed since the page was loaded does nothing and
+    waiting list for a bed (longest wait first); undo and the waiting list post here, a
+    confirmation and a decline on the request's own pages. A post about a request that changed since the page was loaded does nothing and
     gets the page as it is now, saying who changed it."""
 
+    rechecks_rights = True
     template_name = "people/accommodation.html"
 
     def get_context_data(self, **kwargs):
         ledger = Ledger(self.tournament)
-        side = self.side
         rows = []
         for request in ledger.requests:
-            changing = _changing(request)
-            tone, label = CHANGE_PILL if changing else STATE_PILLS[request.state]
-            locked = side != Side.LOCAL and request.state == State.CONFIRMED
+            tone, label = STATE_PILLS[request.state]
             nights = current_nights(request)
-            by, at = (
-                (request.changed_by, request.changed_at)
-                if changing
-                else (request.decided_by, request.decided_at)
-            )
             rows.append(
                 {
                     "request": request,
                     "token": token_for(request),
+                    "league": group_label(request.person),
                     "roles": roles_label(request.person),
+                    "short": SHORT_LABELS.get(request.state, label),
                     "block": ledger.names.get(ledger.block_of[request.pk], ""),
                     "nights": night_words(nights),
                     "asked": night_words(request.nights) if nights != request.nights else "",
-                    "confirmed_now": night_words(request.confirmed_nights) if changing else "",
-                    "final_at": final_at(request, self.tournament) if changing else None,
-                    "by": by,
-                    "at": at,
+                    "by": request.decided_by,
+                    "at": request.decided_at,
                     "files": list(request.files.all()),
                     "proof": has_proof(request),
                     "tone": tone,
@@ -184,19 +145,11 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
                     "full": night_words(ledger.full_nights(request))
                     if request.state != State.DECLINED
                     else "",
-                    "waits": _waits(ledger, request),
-                    "can_confirm": not locked
-                    and (
-                        ledger.waits_for(request, side)
-                        or request.state in (State.REWORK, State.DECLINED, State.WAITLISTED)
-                    ),
-                    "can_change": side == Side.LOCAL and request.state == State.CONFIRMED,
-                    "can_confirm_change": changing and side == Side.INTERNATIONAL,
-                    "can_decline": can_decline(request, side),
-                    "can_waitlist": request.state in LISTABLE,
-                    "can_undo": not locked
-                    and request.state != State.ASKED
-                    and not (side != Side.LOCAL and request.state == State.CONFIRMED_LOCAL),
+                    "can_confirm": request.state != State.CONFIRMED,
+                    "can_change": request.state == State.CONFIRMED,
+                    "can_decline": can_decline(request),
+                    "can_waitlist": request.state == State.ASKED,
+                    "can_undo": request.state != State.ASKED,
                 }
             )
         listed = [row for row in rows if row["request"].state == State.WAITLISTED]
@@ -208,8 +161,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
             alerts=ledger.alerts(),
             rows=[row for row in rows if row["request"].state != State.WAITLISTED],
             listed=listed,
-            waiting=to_confirm(ledger, side),
-            side=side,
+            waiting=to_confirm(ledger),
             max_files=MAX_FILES,
             max_file_mb=MAX_FILE_MB,
         )
@@ -228,29 +180,20 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
             return back
         if not posted_token_matches(token_for(bed), request.POST):
             return self.render_to_response(self.get_context_data(stale=Stale(bed)), status=409)
-        name, action, side = bed.person.full_name, request.POST.get("action"), self.side
+        name, action = bed.person.full_name, request.POST.get("action")
         try:
             if action == "waitlist":
-                if waitlist(bed, side=side, by=request.user):
+                if waitlist(bed, by=request.user):
                     messages.success(request, f"Put {name}'s request on the waiting list.")
                 else:
                     messages.warning(
                         request,
-                        f"Put {name}'s request on the waiting list, but the e-mail could not be "
+                        f"Put {name}'s request on the waiting list, but the email could not be "
                         "sent.",
                     )
             elif action == "undo":
-                undo(bed, side=side)
+                undo(bed)
                 messages.success(request, f"{name}'s request is open again.")
-            elif action == "confirm_change":
-                done = confirm_change(bed, side=side, by=request.user)
-                if done.mailed is False:
-                    messages.warning(
-                        request,
-                        f"Confirmed the change to {name}'s bed, but the e-mail could not be sent.",
-                    )
-                else:
-                    messages.success(request, f"Confirmed the change to {name}'s bed.")
             else:
                 messages.error(request, "Nothing to record.")
         except Refused as exc:
@@ -265,6 +208,8 @@ def _all_nights(bed) -> set:
 
 class _OneBedView(TournamentLockedPostMixin, BedConfirmersGate, TemplateView):
     """A page about the request of the volunteer ``pk``."""
+
+    rechecks_rights = True
 
     def bed(self):
         return (
@@ -317,7 +262,7 @@ class AccommodationDeclineView(_OneBedView):
         bed = self.bed()
         if bed is None:
             return self._none()
-        return self._editor(bed) if can_decline(bed, self.side) else self._refused(bed)
+        return self._editor(bed) if can_decline(bed) else self._refused(bed)
 
     def locked_post(self, request, *args, **kwargs):
         bed = self.bed()
@@ -327,22 +272,22 @@ class AccommodationDeclineView(_OneBedView):
         body = request.POST.get("body", "").strip()
         if not posted_token_matches(token_for(bed), request.POST):
             return self._editor(bed, (subject, body), stale=Stale(bed))
-        if not can_decline(bed, self.side):
+        if not can_decline(bed):
             return self._refused(bed)
         name, action = bed.person.full_name, request.POST.get("action")
         if action == "skip":
-            decline(bed, side=self.side, by=request.user)
-            messages.success(request, f"Declined {name}'s bed. No e-mail went out.")
+            decline(bed, by=request.user)
+            messages.success(request, f"Declined {name}'s bed. No email went out.")
         elif action != "send":
-            messages.error(request, "Choose whether the e-mail goes out.")
+            messages.error(request, "Choose whether the email goes out.")
             return self._editor(bed, (subject, body))
         elif not subject or not body:
-            messages.error(request, "The e-mail needs a subject and a text.")
+            messages.error(request, "The email needs a subject and a text.")
             return self._editor(bed, (subject, body))
-        elif decline_and_tell(bed, side=self.side, by=request.user, subject=subject, html=body):
-            messages.success(request, f"Declined {name}'s bed and sent the e-mail.")
+        elif decline_and_tell(bed, by=request.user, subject=subject, html=body):
+            messages.success(request, f"Declined {name}'s bed and sent the email.")
         else:
-            messages.warning(request, f"Declined {name}'s bed, but the e-mail could not be sent.")
+            messages.warning(request, f"Declined {name}'s bed, but the email could not be sent.")
         return redirect(self._back())
 
 
@@ -366,39 +311,26 @@ class AccommodationConfirmView(_OneBedView):
 
     def get_context_data(self, *, bed, ledger, ask=(), **kwargs):
         block_id = ledger.block_of[bed.pk]
-        local = self.side == Side.LOCAL
         final = bed.state == State.CONFIRMED
-        changing = _changing(bed)
-        different = bed.confirmed_nights != bed.nights
         form = kwargs["form"]
         kwargs.update(
             bed=bed,
             roles=roles_label(bed.person),
             nights=night_words(bed.nights),
             confirmed=night_words(bed.confirmed_nights)
-            if final and (changing or different)
+            if final and bed.confirmed_nights != bed.nights
             else "",
-            proposed=night_words(bed.confirmed_nights)
-            if bed.state in PROVISIONAL_STATES and different
-            else "",
-            change=night_words(bed.change_nights) if changing else "",
-            change_block=ledger.names.get(bed.change_block_id, "") if changing else "",
-            final_at=final_at(bed, self.tournament) if changing else None,
-            change_rule=self._change_rule(bed, ledger, block_id) if final and local else "",
+            change_rule=self._change_rule(bed) if final else "",
             days=night_days(form["nights"], {} if final else dict.fromkeys(bed.nights, "asked")),
             final_nights=bed.confirmed_nights if final else [],
             block_name=ledger.names.get(block_id, ""),
-            full=[]
-            if bed.state == State.CONFIRMED
-            else ledger.over(bed, block_id, current_nights(bed)),
-            local=local,
+            full=[] if final else ledger.over(bed, block_id, current_nights(bed)),
             ask=ask,
-            beds_map=_beds_map(ledger, bed) if local and not ask else None,
-            waits=_waits(ledger, bed),
+            beds_map=_beds_map(ledger, bed) if not ask else None,
             files=list(bed.files.all()),
             proof=has_proof(bed),
             pill=STATE_PILLS[bed.state],
-            frozen=bed.state in CONFIRMED_STATES,
+            frozen=final,
             astray=next(
                 (
                     (astray_where(found, block), names)
@@ -409,26 +341,14 @@ class AccommodationConfirmView(_OneBedView):
         )
         return super().get_context_data(**kwargs)
 
-    def _change_rule(self, bed, ledger, block_id) -> str:
-        """What saving a change of a bed confirmed by all it needs does."""
+    def _change_rule(self, bed) -> str:
+        """What saving a change of a confirmed bed does."""
         name = bed.person.first_name or bed.person.full_name
-        moved = (
-            f" A change of only the block is final at once and sends no e-mail; you can then "
-            f"write to {name} yourself."
-        )
-        if ledger.loc_alone(bed, block_id):
-            return (
-                f"{name}'s bed is confirmed. A change you save here is final at once. When the "
-                f'nights change, {name} gets the text "Accommodation confirmed" with the new '
-                f"ones.{moved}"
-            )
         return (
-            f"{name}'s bed is confirmed by both sides. A change of its nights you save here "
-            "takes its beds at once and goes to the international side, which can confirm it "
-            f"early but cannot stop it. It is final on its own after the hold time "
-            f"({self.tournament.approval_hold_hours} hours). Until then {name}'s own page shows "
-            f'the nights confirmed now. {name} then gets the text "Accommodation confirmed" '
-            f"with the new ones.{moved}"
+            f"{name}'s bed is confirmed. A change you save here is final at once. When the "
+            f'nights change, {name} gets the text "Accommodation confirmed" with the new '
+            "ones. A change of only the block sends no email; you can then "
+            f"write to {name} yourself."
         )
 
     def locked_post(self, request, *args, **kwargs):
@@ -444,17 +364,15 @@ class AccommodationConfirmView(_OneBedView):
         )
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
-        data, name, side = form.cleaned_data, bed.person.full_name, self.side
-        hold_hours = self.tournament.approval_hold_hours if bed.state == State.CONFIRMED else None
+        data, name = form.cleaned_data, bed.person.full_name
         try:
             if data["decision"] == ConfirmForm.REWORK:
-                send_back(bed, side=side, by=request.user, note=data["note"])
+                send_back(bed, by=request.user, note=data["note"])
                 messages.success(request, f"Sent {name}'s request back.")
             elif data["decision"] == ConfirmForm.CHANGE:
                 was = bed.block_id
                 done = confirm(
                     bed,
-                    side=side,
                     by=request.user,
                     nights=data["nights"],
                     block=form.block_id,
@@ -464,17 +382,16 @@ class AccommodationConfirmView(_OneBedView):
                 )
                 if done.moved:
                     return self._moved(bed, was)
-                _said(request, done, name, side, hold_hours=hold_hours)
+                _said(request, done, name)
             else:
                 done = confirm(
                     bed,
-                    side=side,
                     by=request.user,
                     note=data["note"],
                     ledger=ledger,
                     override=data["override"],
                 )
-                _said(request, done, name, side, hold_hours=hold_hours)
+                _said(request, done, name)
         except NeedsConfirm as exc:
             # Nothing is saved: the same decision again, with the beds over to say yes to.
             post = request.POST.copy()
@@ -492,17 +409,17 @@ class AccommodationConfirmView(_OneBedView):
 
     def _moved(self, bed, was):
         """After a change of only the block (final, no e-mail): to "Send a message" with a
-        message to the volunteer saying where the bed was and is now. Only the LOC changes a
-        bed, and it may write to volunteers (``core.mail.compose_views._LocMailMixin``)."""
+        message to the volunteer saying where the bed was and is now. Whoever changes a
+        bed may write to volunteers (``core.mail.compose_views._LocMailMixin``)."""
         name, first = bed.person.full_name, bed.person.first_name or bed.person.full_name
         if was is None:
             messages.success(
-                self.request, f"Moved {name}'s bed. No e-mail went out: tell {first} yourself."
+                self.request, f"Moved {name}'s bed. No email went out: tell {first} yourself."
             )
             return redirect(self.url("tournament:accommodation"))
         messages.success(
             self.request,
-            f"Moved {name}'s bed. No e-mail went out: send {first} the message below if you "
+            f"Moved {name}'s bed. No email went out: send {first} the message below if you "
             "like, or leave the page.",
         )
         query = urlencode({"bed_moved": bed.pk, "was": was})
@@ -510,7 +427,7 @@ class AccommodationConfirmView(_OneBedView):
 
 
 def _beds_map(ledger, bed) -> dict:
-    """What ``js/accommodation_confirm.js`` needs to ask the LOC before ``bed`` goes over the
+    """What ``js/accommodation_confirm.js`` needs to ask before ``bed`` goes over the
     beds, counted as ``Ledger.over`` counts them."""
     keys = [night.key for night in ledger.nights]
     taking = held(bed)
@@ -541,6 +458,7 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
     one the default) with their roles, and the e-mail sent when a bed is confirmed.
     ``?inside=<block pk>`` puts the new row inside that block."""
 
+    rechecks_rights = True
     template_name = "people/accommodation_blocks.html"
     required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
     manages = True
@@ -607,7 +525,7 @@ class AccommodationFileView(LoginRequiredVisibleMixin, View):
         if stored is None:
             raise Http404
         own = stored.request.person.user_id == request.user.pk
-        if not own and confirm_side(request.user, self.tournament, self.staff) is None:
+        if not own and not confirms_beds(request.user, self.staff, self.tournament):
             raise Http404
         try:
             file = stored.file.open("rb")

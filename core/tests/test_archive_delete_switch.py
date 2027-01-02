@@ -143,7 +143,7 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     assert "Deleting personal data is switched off on this server, so archiving deletes" in page
     assert "It keeps the Discord handles and phone numbers of 1 team contact," in page
     assert (
-        "the proof of travel of 1 volunteer, the e-mail addresses of 1 visitor who follows"
+        "the proof of travel of 1 volunteer, the email addresses of 1 visitor who follows"
         " teams, 1 enquiry from volunteers" in page
     )
     assert "Archiving deletes the Discord" not in page
@@ -179,9 +179,9 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     )
     page = _text(host_client.get(url))
     assert "Delete kept data" in page
-    assert "It still holds the schedule-mail records of 2 e-mail addresses." in page
+    assert "It still holds the schedule-mail records of 2 email addresses." in page
     response = host_client.post(_delete_kept_url(tournament), follow=True)
-    assert "Deleted the schedule-mail records of 2 e-mail addresses." in _text(response)
+    assert "Deleted the schedule-mail records of 2 email addresses." in _text(response)
     assert not NotifiedItemState.objects.filter(tournament=tournament).exists()
     assert not NotificationRecipientState.objects.filter(tournament=tournament).exists()
     assert "Delete kept data" not in _text(response), "nothing left to delete: no button"
@@ -226,7 +226,7 @@ def test_with_the_switch_on_an_archive_deletes_and_a_live_tournament_refuses_to(
     host_client.force_login(admin_user)
     response = _admin_archive(host_client, tournament)
 
-    assert "Deleted the e-mail addresses of 1 visitor who followed teams." in _text(response)
+    assert "Deleted the email addresses of 1 visitor who followed teams." in _text(response)
     _assert_deleted(kept)
     _assert_dropped(kept)
 

@@ -1,0 +1,22 @@
+{# The messages between a volunteer and the organizers, oldest first, with a reply box when a question of theirs waits. Needs person (core.enquiries.conversation.load_conversations) and tournament. #}
+<h3 class="application-section">Messages</h3>
+<ol class="conversation">
+  {% for line in person.conversation %}
+  <li class="{% if line.theirs %}from-them{% else %}from-us{% endif %}">
+    <div class="conversation-who"><strong>{% if line.theirs %}{{ person.full_name }}{% else %}{{ line.who }}{% endif %}</strong> <span class="text-muted">{{ line.at|date:"j M, H:i T" }}{% if line.by_email %}, by email{% endif %}</span>{% if line.not_sent %} <span class="pill danger">Not sent</span>{% endif %}</div>
+    <div>{{ line.body|linebreaksbr }}</div>
+  </li>
+  {% endfor %}
+</ol>
+{% with enquiry=person.open_enquiry %}{% if enquiry %}
+<form method="post" class="conversation-reply" action="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <label class="form-label mb-1" for="reply-{{ enquiry.pk }}">Reply to {{ person.full_name }}</label>
+  <textarea class="form-control form-control-sm mb-2" id="reply-{{ enquiry.pk }}" name="reply-body" rows="3" required></textarea>
+  <button class="btn btn-sm btn-primary" type="submit" name="action" value="reply_resolve">Send reply</button>
+  <span class="form-text">They get it by email. <a href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">Open in Enquiries</a> to pass it to someone else.</span>
+</form>
+{% elif person.info_asked_at and person.status == "applied" %}
+<p class="form-text mb-0">Waiting for {{ person.full_name }} to answer.</p>
+{% endif %}{% endwith %}

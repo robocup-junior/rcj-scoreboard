@@ -122,12 +122,12 @@ def _send_link(request, kept, token) -> bool:
         % names
     )
     outro = _(
-        "The link works for %(days)s days. If this was not you, ignore this e-mail and nothing "
+        "The link works for %(days)s days. If this was not you, ignore this email and nothing "
         "is sent."
     ) % {"days": KEPT_DAYS}
     try:
         send_mail(
-            subject=_("Confirm your e-mail address - %(tournament)s") % names,
+            subject=_("Confirm your email address - %(tournament)s") % names,
             message=f"{intro}\n\n{url}\n\n{outro}\n",
             from_email=None,
             recipient_list=[kept.email],

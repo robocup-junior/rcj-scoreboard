@@ -118,7 +118,7 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
             form.add_error(None, self._stale_text())
             return self._page(status=409, stale=True, reply_form=form)
         except site.SEND_ERRORS:
-            form.add_error(None, "The e-mail could not be sent. Try again later.")
+            form.add_error(None, "The email could not be sent. Try again later.")
             return self._page(reply_form=form)
         return self._back(done, "Sent the answer.")
 

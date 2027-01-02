@@ -33,7 +33,7 @@ from core.forms.roles import (
 from core.forms.spoken import SpokenLanguagesField
 from core.models import League, Person
 from core.people.accommodation import astray_pks, astray_warnings
-from core.people.applications import HOST_OR_COMMITTEE, offered_roles, person_in_scope
+from core.people.applications import offered_roles, person_in_scope
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.qualification_service import save_values
@@ -154,7 +154,7 @@ class VolunteerForm(
         help_texts = {
             "external_id": (
                 "Optional. This person's id in the system their list came from. A re-import "
-                "matches on it first, then on the e-mail address, then on the name."
+                "matches on it first, then on the email address, then on the name."
             ),
         }
         widgets = {
@@ -192,10 +192,7 @@ class VolunteerForm(
         self.options = editable_options(tournament, self.sport, organizer=self.organizer)
         if not self.organizer:
             # Only what the Decide picker would offer them for a person of their sport.
-            offered = {
-                role.permission or str(role.pk)
-                for role in offered_roles(actor, tournament, HOST_OR_COMMITTEE)
-            }
+            offered = {role.permission or str(role.pk) for role in offered_roles(actor, tournament)}
             self.options = [option for option in self.options if option.token in offered]
         self._scope = None if self.organizer else {option.token for option in self.options}
         # A committee that could not give every role the person holds may not move their account.
@@ -339,6 +336,7 @@ class VolunteerForm(
         if not self.account_locked:
             self._clean_link_account(cleaned, email)
             self._clean_unlink(cleaned)
+        self._clean_new_roles(cleaned)
         self.clean_availability(cleaned)
         self._clean_availability_change(cleaned)
         self._clean_referee_loss(cleaned)
@@ -481,6 +479,18 @@ class VolunteerForm(
             )
         elif choice == "unassign":
             self.unassign_match_ids = current
+
+    def _clean_new_roles(self, cleaned) -> None:
+        """A permission role approves its holder (``core.people.service.give_role``), so someone
+        who is not accepted gets none here: their application is decided first."""
+        person = self.instance
+        if person.pk is None or person.status == person.Status.APPROVED:
+            return
+        if set(cleaned.get("assigned_roles") or ()) - set(self.fields["assigned_roles"].initial):
+            self.add_error(
+                "assigned_roles",
+                f"{person.full_name} is not an accepted volunteer. Accept the application first.",
+            )
 
     def _clean_unlink(self, cleaned) -> None:
         """Unlinking the account drops the review assignments their reviewer roles gave it

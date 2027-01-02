@@ -40,7 +40,7 @@ SHORT = {TITLE: 120, LABEL: 300}
 #: The cards of ``people/_application_cards.html`` in page order: name, title and the fields
 #: whose label and help text can change. A card is listed while it has one of its fields.
 CARDS = (
-    ("your_email", _("Your e-mail address"), ("email",)),
+    ("your_email", _("Your email address"), ("email",)),
     (
         "availability",
         _("When you can help"),

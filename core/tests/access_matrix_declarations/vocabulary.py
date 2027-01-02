@@ -55,9 +55,9 @@ def holds(caller, cap, sport):
     return cap in caller.caps(sport)
 
 
-def junior_exec(caller, world):
-    """A junior execs group counts only in international mode (``core.people.role_edit``)."""
-    return caller.junior_exec and world.tournament.approval_mode == ApprovalMode.INTERNATIONAL
+def loc_member(caller, world):
+    """Only an international event has an LOC (``core.people.approvers.loc_regions``)."""
+    return caller.loc_member and world.tournament.approval_mode == ApprovalMode.INTERNATIONAL
 
 
 # Root-mounted routes: name -> how they are gated.

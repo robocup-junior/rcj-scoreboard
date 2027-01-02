@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui tz role_marks %}
-{# Accommodation, Overview tab (core.views.accommodation.AccommodationView): the beds per night of each block, the alerts, and the requests with their proof and state. Needs tabs, ledger, night_rows, alerts, rows, listed (the waiting list for a bed), waiting, side, max_files, max_file_mb; stale when a post was refused because its request changed. #}
+{% load ui %}
+{# Accommodation, Overview tab (core.views.accommodation.AccommodationView): the beds per night of each block, the alerts, and the requests with their proof and state. Needs tabs, ledger, night_rows, alerts, rows, listed (the waiting list for a bed), waiting, max_files, max_file_mb; stale when a post was refused because its request changed. #}
 
 {% block title %}Accommodation · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -17,7 +17,7 @@
 {% for alert in alerts %}<div class="alert alert-warning small" role="alert">{{ alert }}</div>{% endfor %}
 
 {% card title="Beds per night" id="accommodation-beds" flush=True %}
-  <p class="card-intro px-3 pt-2">Allocated beds of all beds, for each block and night. A bed is allocated once it is confirmed by all it needs. + pending confirmation: beds asked for that are not final yet: asked, confirmed by one side only, or a change of the LOC that waits out its hold time (counted on its new nights). Free after: the beds still free once all pending beds are confirmed. A block counts the beds of the blocks inside it.</p>
+  <p class="card-intro px-3 pt-2">Allocated beds of all beds, for each block and night. A bed is allocated once it is confirmed. + pending confirmation: beds asked for that are not confirmed yet. Free after: the beds still free once all pending beds are confirmed. A block counts the beds of the blocks inside it.</p>
   {% if ledger.nights %}
   <div class="table-wrap">
     <table class="table table-sm align-middle mb-0">
@@ -45,67 +45,7 @@
 {% card title="Requests" id="accommodation-requests" flush=True %}
   {% card_pills %}{% if waiting %}<span class="pill warn">{{ waiting }} to confirm</span>{% endif %}{% endcard_pills %}
   {% if rows %}
-  {% timezone tournament.timezone %}
-  <div class="table-wrap">
-    <table class="table table-sm align-middle stack mb-0">
-      <thead>
-        <tr>
-          <th scope="col">Name</th>
-          <th scope="col">Block</th>
-          <th scope="col">Nights</th>
-          <th scope="col">Proof</th>
-          <th scope="col">State</th>
-          <th scope="col" class="text-end">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in rows %}{% with bed=row.request %}
-        <tr id="accommodation-{{ bed.person.pk }}">
-          <td class="stack-title">{{ bed.person.full_name }}{% role_mark bed.person %}{% if row.roles %}<div><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</td>
-          <td data-label="Block">{{ row.block|default:"—" }}</td>
-          <td data-label="Nights">{{ row.nights|default:"—" }}{% if row.confirmed_now %}<div><small class="text-muted">confirmed now: {{ row.confirmed_now }}</small></div>{% endif %}{% if row.asked %}<div><small class="text-muted">asked {{ row.asked }}</small></div>{% endif %}<div><small class="text-muted">{% include "people/_travel_answer.html" with person=bed.person %}</small></div>{% if bed.note %}<div><small class="text-muted">{{ bed.note }}</small></div>{% endif %}</td>
-          <td data-label="Proof">
-            {% for file in row.files %}<div><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a></div>{% endfor %}
-            {% if bed.proof_link %}<div><a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">link</a>{% if bed.proof_note %} <small class="text-muted">({{ bed.proof_note }})</small>{% endif %}</div>{% endif %}
-            {% if not row.proof %}<span class="pill danger">missing</span>{% endif %}
-          </td>
-          <td data-label="State">
-            <span class="pill {{ row.tone }}">{{ row.label }}</span>
-            {% if row.full %}<div><span class="pill warn">full on {{ row.full }}</span></div>{% endif %}
-            {% if row.waits %}<div><small class="text-muted">waits for {{ row.waits }}{% if row.final_at %}; final on its own on {{ row.final_at|date:"D j M, H:i T" }}{% endif %}</small></div>{% endif %}
-            {% if row.by and row.at %}<div><small class="text-muted">{{ row.by.get_full_name|default:row.by.email }}, {{ row.at|date:"j M" }}</small></div>{% endif %}
-          </td>
-          <td class="text-end stack-actions" data-label="">
-            {% if row.can_confirm %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Confirm</a>{% endif %}
-            {% if row.can_change %}<a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Change</a>{% endif %}
-            {% if row.can_waitlist %}
-            <form method="post" class="d-inline" data-confirm-label="Put on the list" data-confirm="Put {{ bed.person.full_name }}'s request on the waiting list for a bed? They get the e-mail &ldquo;Your bed request is on the waiting list&rdquo;. It does not change their application. You can still confirm or decline the bed later.">
-              {% csrf_token %}
-              <input type="hidden" name="request" value="{{ bed.pk }}">
-              <input type="hidden" name="token" value="{{ row.token }}">
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <input type="hidden" name="action" value="waitlist">
-              <button class="btn btn-sm btn-outline-secondary" type="submit">Waiting list</button>
-            </form>
-            {% endif %}
-            {% if row.can_decline or row.can_undo or row.can_confirm_change %}
-            <form method="post" class="d-inline">
-              {% csrf_token %}
-              <input type="hidden" name="request" value="{{ bed.pk }}">
-              <input type="hidden" name="token" value="{{ row.token }}">
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              {% if row.can_confirm_change %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm_change">Confirm now</button>{% endif %}
-              {% if row.can_decline %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:accommodation_decline' slug=tournament.slug pk=bed.person.pk %}">Decline</a>{% endif %}
-              {% if row.can_undo %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% endwith %}{% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endtimezone %}
+  {% include "people/_accommodation_rows.html" %}
   {% else %}
   {% if listed %}{% card_empty "Every request is on the waiting list." %}{% else %}{% card_empty "Nobody asked for a bed yet." %}{% endif %}
   {% endif %}
@@ -114,46 +54,7 @@
 {% if listed %}
 {% card title="Waiting list for a bed" id="accommodation-waiting-list" count=listed|length flush=True %}
   <p class="card-intro px-3 pt-2">Longest wait first. Nobody gets a bed automatically when one becomes free: you confirm it here. People on this list are not counted in "Beds per night". All dates and times in <strong>{{ tournament.timezone }}</strong>.</p>
-  {% timezone tournament.timezone %}
-  <div class="table-wrap">
-    <table class="table table-sm align-middle stack mb-0">
-      <thead>
-        <tr>
-          <th scope="col">Name</th>
-          <th scope="col">Block</th>
-          <th scope="col">Nights</th>
-          <th scope="col">On the list since</th>
-          <th scope="col">Missing beds</th>
-          <th scope="col" class="text-end">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in listed %}{% with bed=row.request %}
-        <tr id="accommodation-{{ bed.person.pk }}">
-          <td class="stack-title">{{ bed.person.full_name }}{% role_mark bed.person %}{% if row.roles %}<div><small class="text-muted">{{ row.roles }}</small></div>{% endif %}</td>
-          <td data-label="Block">{{ row.block|default:"—" }}</td>
-          <td data-label="Nights">{{ row.nights|default:"—" }}<div><small class="text-muted">{% include "people/_travel_answer.html" with person=bed.person %}</small></div>{% if bed.note %}<div><small class="text-muted">{{ bed.note }}</small></div>{% endif %}{% if not row.proof %}<div><span class="pill danger">proof missing</span></div>{% endif %}</td>
-          <td data-label="On the list since">{{ row.at|date:"j M Y" }}{% if row.by %}<div><small class="text-muted">{{ row.by.get_full_name|default:row.by.email }}</small></div>{% endif %}</td>
-          <td data-label="Missing beds">{% if row.full %}<span class="pill warn">full on {{ row.full }}</span>{% else %}<span class="pill ok">none, a bed is free</span>{% endif %}</td>
-          <td class="text-end stack-actions" data-label="">
-            {% if row.can_confirm %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Confirm</a>{% endif %}
-            {% if row.can_decline or row.can_undo %}
-            <form method="post" class="d-inline">
-              {% csrf_token %}
-              <input type="hidden" name="request" value="{{ bed.pk }}">
-              <input type="hidden" name="token" value="{{ row.token }}">
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              {% if row.can_decline %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:accommodation_decline' slug=tournament.slug pk=bed.person.pk %}">Decline</a>{% endif %}
-              {% if row.can_undo %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% endwith %}{% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endtimezone %}
+  {% include "people/_accommodation_rows.html" with rows=listed %}
 {% endcard %}
 {% endif %}
 <p class="small text-muted">A missing proof of travel only warns. You can confirm anyway. Each file opens in a new tab. Up to {{ max_files }} files, {{ max_file_mb }} MB each.</p>

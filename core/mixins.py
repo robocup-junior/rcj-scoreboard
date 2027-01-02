@@ -404,6 +404,8 @@ def _run_under_tournament_lock(view, request, handler, *args, **kwargs):
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         view._tournament_locked = True
+        if getattr(view, "rechecks_rights", False):
+            view.recheck_rights()
         try:
             return handler(request, *args, **kwargs)
         finally:
@@ -432,6 +434,17 @@ class TournamentLockedPostMixin:
     """
 
     locked_post_actions: tuple[str, ...] | None = None
+    #: Whether a POST checks the caller's role again once it holds the lock: the check before it
+    #: read their roles as they were then. ``rights_read`` names what else the view keeps of them.
+    rechecks_rights = False
+    rights_read: tuple[str, ...] = ()
+
+    def recheck_rights(self) -> None:
+        for name in self.rights_read:
+            self.__dict__.pop(name, None)
+        self.staff = staff_snapshot(self.request.user, self.tournament)
+        if not self.has_required_role(self.request.user, self.tournament):
+            raise PermissionDenied
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)

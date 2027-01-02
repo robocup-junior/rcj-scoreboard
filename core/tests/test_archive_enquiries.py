@@ -135,7 +135,7 @@ def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
     url = _archive_url(tournament)
     SiteSettings(archive_deletes_data=False).save()
     keeps = (
-        '2 enquiries from volunteers without "Retain my data" and 3 e-mails sent to volunteers'
+        '2 enquiries from volunteers without "Retain my data" and 3 emails sent to volunteers'
         ' without "Retain my data".'
     )
     page = host_client.get(url)
@@ -164,7 +164,7 @@ def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
         '"Retain my data". 1 of them still waits for an answer.'
     ) in text
     assert (
-        'Archiving deletes 3 e-mails sent to volunteers who didn\'t tick "Retain my data".' in text
+        'Archiving deletes 3 emails sent to volunteers who didn\'t tick "Retain my data".' in text
     )
     box = page.split('id="archive-enquiry-list"', 1)[1].split("</table>", 1)[0]
     for subject in ("Parking at the venue", "Where is the hotel"):
@@ -190,7 +190,7 @@ def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
 
     said = " ".join(m.message for m in response.context["messages"])
     assert 'Deleted 2 enquiries from volunteers who did not tick "Retain my data".' in said
-    assert 'Deleted 3 e-mails sent to volunteers who did not tick "Retain my data".' in said
+    assert 'Deleted 3 emails sent to volunteers who did not tick "Retain my data".' in said
     assert set(Enquiry.objects.all()) == {scene.kept, scene.unlinked, scene.elsewhere}
     gone = [scene.waiting.pk, scene.answered.pk]
     assert not EnquiryMessage.objects.filter(enquiry_id__in=gone).exists()
@@ -314,7 +314,7 @@ def test_mail_sent_before_a_change_of_address_is_deleted_too(tournament):
     # The approvers' mail about her names nobody.
     waiting = volunteer_mail(
         tournament,
-        Purpose.APPROVAL_WAITING,
+        Purpose.PENDING_APPROVALS,
         reader=UserFactory(email="boss@example.test"),
         applicant=ada,
     )
@@ -333,7 +333,7 @@ def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
     by_key.save(update_fields=["dedupe_key"])
     by_address = _volunteer_mail(tournament, "ADA@home.test")
     shared = _volunteer_mail(tournament, "shared@example.test")
-    approvers = _volunteer_mail(tournament, "ada@home.test", Purpose.APPROVAL_WAITING)
+    approvers = _volunteer_mail(tournament, "ada@home.test", Purpose.PENDING_APPROVALS)
     # Kim moved; the old address now belongs to Bob, but the change's key names Kim.
     kim = PersonFactory(tournament=tournament, email="kim@new.test")
     PersonFactory(tournament=tournament, email="kim@old.test")

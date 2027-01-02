@@ -1,12 +1,19 @@
 """The people import (``/people/import/``): the preview, what a confirmed file creates and updates,
 and what a failing or repeated upload leaves behind."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from core.models import Person, Role
 from core.people.csv_import import COLUMN_ORDER
 from core.people.service import permission_role
-from core.tests.factories import PersonFactory, RoleAssignmentFactory, volunteer_csv
+from core.tests.factories import (
+    PersonFactory,
+    RoleAssignmentFactory,
+    UserFactory,
+    volunteer_csv,
+)
 from core.tests.people_views_helpers import _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
@@ -36,6 +43,7 @@ def facet_the_import_never_creates_a_role_named_like_a_built_in(tournament, voca
     keeper.save(update_fields=["name"])
     view = PeopleImportConfirmView()
     view.kwargs = {"slug": tournament.slug}
+    view.request = SimpleNamespace(user=UserFactory(is_superuser=True))
     for league_pk in (None, vocabulary["soccer"].pk):
         spec = {"pk": None, "builtin": "", "league_pk": league_pk, "name": "score DESK"}
         with pytest.raises(ValidationError, match="built-in role"):

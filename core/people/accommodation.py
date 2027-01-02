@@ -14,29 +14,20 @@ The beds come in blocks (``AccommodationBlock``), which nest: a bed counts towar
 every block around it, so a block's beds cap its whole subtree. A block, and the total, has the
 same beds each night unless the Blocks tab gives a night its own number. A volunteer's block is
 the one picked when they were accepted (``Person.accommodation_block``), else the one their
-first role names (in the order of the role list), else the default block. Once a side confirmed
-a request its block is frozen on it, so a later role change does not move the bed; the LOC
-gets a to-do when the roles then name other blocks (:func:`beds_astray`). A night's bed is
-*taken* once a side confirmed it, on the confirmed nights; a request nobody confirmed yet, sent
+first role names (in the order of the role list), else the default block. Once a request
+is confirmed its block is frozen on it, so a later role change does not move the bed; those who
+confirm beds get a to-do when the roles then name other blocks (:func:`beds_astray`). A night's bed is
+*taken* once it is confirmed, on the confirmed nights; a request nobody confirmed yet, sent
 back, declined or on the waiting list holds no bed. The Overview shows the nights asked for beside the taken beds.
 
-The bed confirmers are those who manage all volunteers and, while the tournament offers beds,
-the members of its approver groups. Each confirms for a side (:func:`confirm_side`). In the
-regular approval mode everyone is the LOC, and its confirmation is final. In the international
-mode a bed needs the LOC and the international side, in either order, unless the role of the
-volunteer's block says "LOC confirms beds alone" (:meth:`Ledger.loc_alone`). The final
-confirmation sends the saved text "Accommodation confirmed". A confirmation with other nights or
-another block than the other side's clears that side's. A confirmation that puts a block (at any
-level) or the total over its beds asks the LOC first (:class:`NeedsConfirm`) and is refused to
-the international side.
+The organizers and, where there is one, the LOC confirm the beds
+(:func:`confirms_beds`), with the same rights. One confirmation is final and sends the saved text
+"Accommodation confirmed". One that puts a block (at any level) or the total over its beds asks
+first (:class:`NeedsConfirm`). A confirmed bed is changed the same way: new nights send
+"Accommodation confirmed" again, and a change of only the block sends nothing
+(``core.people.accommodation_change``).
 
-Only the LOC changes a bed confirmed by all it needs. When the LOC confirms it alone the change
-is final at once; else it takes the beds at once and waits for the international side, which
-can only confirm it early, and it is final by itself after the tournament's hold hours
-(``core.people.accommodation_change``). Until then the volunteer sees the bed as it was. A final
-change of the nights sends "Accommodation confirmed" again.
-
-A confirmer of either side can put a request on the waiting list for a bed (``core.people.accommodation_waiting_list``),
+They can put a request on the waiting list for a bed (``core.people.accommodation_waiting_list``),
 which mails the volunteer and does not touch the application. It counts in no night, neither as
 taken nor as pending; nobody gets a bed automatically. New nights keep the place on the list.
 
@@ -64,8 +55,7 @@ from core.calendar.hours import availability_days, day_label
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import send_now, volunteer_mail
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
-from core.people.approval_models import ApprovalMode, Side
-from core.people.approvers import group_sides
+from core.people.approvers import on_loc
 from core.people.models import Person, Role, RoleAssignment
 from core.roles import Cap
 
@@ -75,10 +65,6 @@ State = AccommodationRequest.State
 MAX_FILES = 10
 MAX_FILE_MB = 50
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
-#: The states that take a bed on the confirmed nights, frozen in the request's block.
-CONFIRMED_STATES = frozenset(
-    {State.CONFIRMED_INTERNATIONAL, State.CONFIRMED_LOCAL, State.CONFIRMED}
-)
 #: The posted block of an acceptance that leaves the bed to the volunteer's roles.
 ROLE_BLOCK = "role"
 
@@ -88,7 +74,7 @@ class Refused(Exception):
 
 
 class NeedsConfirm(Exception):
-    """A confirmation that goes over the beds: the LOC confirms it again with ``override`` set
+    """A confirmation that goes over the beds: it is confirmed again with ``override`` set
     to :attr:`text`. ``lines``: one per block (or the total) and night over."""
 
     def __init__(self, lines):
@@ -103,23 +89,13 @@ class NeedsConfirm(Exception):
 # --- who --------------------------------------------------------------------------------------
 
 
-def confirm_side(user, tournament, staff) -> str | None:
-    """The side ``user`` confirms beds for in ``tournament`` (``Side.LOCAL`` is the LOC), None
-    when they confirm none. Those who manage all volunteers are the LOC; an approver group's
-    member takes the group's side while the tournament offers beds (the LOC when in both). In
-    regular approval everyone is the LOC."""
-    if not user.is_authenticated:
-        return None
-    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps():
-        return Side.LOCAL
-    if not tournament.accommodation_enabled:
-        return None
-    sides = group_sides(user, tournament)
-    if not sides:
-        return None
-    if tournament.approval_mode == ApprovalMode.REGULAR or Side.LOCAL in sides:
-        return Side.LOCAL
-    return Side.INTERNATIONAL
+def confirms_beds(user, staff, tournament) -> bool:
+    """Whether ``user`` confirms the beds and reads the proof of travel: those who manage all
+    volunteers and, while the tournament offers beds, its LOC (if it has one) with the same
+    rights."""
+    return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps() or (
+        tournament.accommodation_enabled and on_loc(user, tournament)
+    )
 
 
 def may_ask(person) -> bool:
@@ -222,18 +198,14 @@ def prefilled_nights(person) -> list[str]:
 
 
 def held(request) -> tuple[int | None, list[str]] | None:
-    """The block and the nights ``request`` takes beds on once a side confirmed it: a change
-    waiting for the international side from the moment the LOC saved it, else the confirmed
-    ones. None while it takes no bed."""
-    if request.state not in CONFIRMED_STATES:
+    """The block and the nights ``request`` takes beds on; None while it takes no bed."""
+    if request.state != State.CONFIRMED:
         return None
-    if request.changed_at is not None:
-        return request.change_block_id, request.change_nights
     return request.block_id, request.confirmed_nights
 
 
 def current_nights(request) -> list[str]:
-    """The nights ``request`` is about: those it takes beds on once a side confirmed, else the
+    """The nights ``request`` is about: those it takes beds on once confirmed, else the
     asked."""
     taking = held(request)
     return request.nights if taking is None else taking[1]
@@ -312,8 +284,8 @@ def role_blocks(tournament, *, person=None, rank=None) -> dict[int, int]:
 
 
 def block_of(request, blocks_by_person, default=None) -> int | None:
-    """The block ``request``'s bed is in: frozen once a side confirmed (a waiting change's
-    block), else the one picked for its volunteer, else their role block, else ``default``.
+    """The block ``request``'s bed is in: frozen once confirmed, else the one picked for its
+    volunteer, else their role block, else ``default``.
     None: no block (the tournament has none)."""
     taking = held(request)
     if taking is not None:
@@ -357,8 +329,8 @@ def astray(tournament, picks, seen=None) -> dict[int, list[str]]:
     """Person pk → the names of the blocks their roles name (none: the default block), for each
     of ``picks`` (person pk → the block of their bed) whose block matches none of them: it is
     none of them, and lies inside none and around none. ``seen`` (person pk → the set of block
-    pks their roles named when the LOC confirmed their bed) leaves out those whose roles still
-    name the same blocks: the LOC kept the bed knowing them."""
+    pks their roles named when their bed was confirmed) leaves out those whose roles still
+    name the same blocks: the bed was kept knowing them."""
     picks = {person: block for person, block in picks.items() if block is not None}
     if not picks:
         return {}
@@ -385,10 +357,8 @@ def astray(tournament, picks, seen=None) -> dict[int, list[str]]:
     return found
 
 
-#: The states of a bed the LOC has yet to confirm or decline: its block can still move.
-LOC_OPEN = (State.ASKED, State.REWORK, State.WAITLISTED, State.CONFIRMED_INTERNATIONAL)
-#: The states of a bed the LOC confirmed: its block stays where the LOC left it.
-LOC_CONFIRMED = (State.CONFIRMED_LOCAL, State.CONFIRMED)
+#: The states of a bed nobody confirmed: its block can still move.
+OPEN_STATES = (State.ASKED, State.REWORK, State.WAITLISTED)
 
 
 def role_block_ids(person) -> list[int]:
@@ -403,37 +373,32 @@ def role_block_ids(person) -> list[int]:
 
 
 def _bed_block(bed):
-    """The block ``bed`` is in for :func:`beds_astray`: the frozen one (a waiting change's) once
-    a side confirmed it, else the one picked by hand."""
-    if bed.state not in CONFIRMED_STATES:
-        return bed.person.accommodation_block
-    return bed.change_block if bed.changed_at is not None else bed.block
+    """The block ``bed`` is in for :func:`beds_astray`: the frozen one once it is confirmed, else
+    the one picked by hand."""
+    return bed.block if bed.state == State.CONFIRMED else bed.person.accommodation_block
 
 
 def beds_astray(tournament, people=None) -> list[tuple]:
-    """``(request, block, role block names)`` for each bed whose block is :func:`astray`: one the
-    LOC has yet to decide (:data:`LOC_OPEN`) whose block was picked by hand when its volunteer
-    was accepted (or by the international side's confirmation), and one the LOC confirmed
-    (:data:`LOC_CONFIRMED`) whose roles changed since (``role_blocks_seen``). A role change made
-    by someone who does not handle beds leaves such a block where it was; the LOC checks it
-    (``core.people.todo``). ``people``: only theirs. Empty while the tournament offers no
-    beds."""
+    """``(request, block, role block names)`` for each bed whose block is :func:`astray`: one
+    nobody confirmed yet whose block was picked by hand when its volunteer was accepted, and a
+    confirmed one whose roles changed since (``role_blocks_seen``). An organizer checks it
+    (``core.people.todo``). ``people``: only theirs. Empty while the tournament offers no beds."""
     if not tournament.accommodation_enabled:
         return []
     beds = AccommodationRequest.objects.filter(
-        Q(state__in=LOC_OPEN, person__accommodation_block__isnull=False)
-        | Q(state__in=LOC_CONFIRMED),
+        Q(state__in=OPEN_STATES, person__accommodation_block__isnull=False)
+        | Q(state=State.CONFIRMED),
         person__tournament=tournament,
         person__status=Person.Status.APPROVED,
-    ).select_related("person__accommodation_block", "block", "change_block")
+    ).select_related("person__accommodation_block", "block")
     if people is not None:
         beds = beds.filter(person__in=people)
-    # A bed the LOC confirmed before the tournament had blocks is in none: nothing to check.
+    # A bed confirmed before the tournament had blocks is in none: nothing to check.
     beds = [(bed, block) for bed in beds.order_by("pk") if (block := _bed_block(bed)) is not None]
     seen = {
         bed.person_id: set(bed.role_blocks_seen)
         for bed, _block in beds
-        if bed.state in LOC_CONFIRMED
+        if bed.state == State.CONFIRMED
     }
     found = astray(tournament, {bed.person_id: block.pk for bed, block in beds}, seen)
     return [(bed, block, found[bed.person_id]) for bed, block in beds if bed.person_id in found]
@@ -441,8 +406,8 @@ def beds_astray(tournament, people=None) -> list[tuple]:
 
 def astray_where(bed, block) -> str:
     """Where an astray ``bed`` is (:func:`beds_astray`), for the to-do and the warnings."""
-    if bed.state in LOC_CONFIRMED:
-        return f"{block.name}, where the LOC confirmed it"
+    if bed.state == State.CONFIRMED:
+        return f"{block.name}, where it was confirmed"
     return f"{block.name}, a block picked by hand"
 
 
@@ -456,7 +421,7 @@ def astray_warnings(tournament, people, before) -> list[str]:
     (:func:`beds_astray`): ``before`` holds the person pks astray before it (:func:`astray_pks`)."""
     return [
         f"{bed.person.full_name}'s bed is in {astray_where(bed, block)}, but their roles now "
-        f"name {' and '.join(names)}. The LOC gets a to-do to check it."
+        f"name {' and '.join(names)}. The organizers get a to-do to check it."
         for bed, block, names in beds_astray(tournament, people)
         if bed.person_id not in before
     ]
@@ -479,22 +444,16 @@ def total_beds(tournament, blocks, key) -> int:
 
 @dataclass(frozen=True)
 class Cell:
-    """One block's (or the total's) beds on a night: ``allocated`` (final) of ``beds`` (None:
-    no limit of its own), ``pending`` (asked for, not final yet) and ``taken`` (a side
-    confirmed them, which the checks count)."""
+    """One block's (or the total's) beds on a night: ``allocated`` (confirmed) of ``beds``
+    (None: no limit of its own), and ``pending`` (asked for, to confirm)."""
 
     allocated: int
     beds: int | None
     pending: int
-    taken: int
-
-    @property
-    def over(self) -> bool:
-        return self.beds is not None and self.taken > self.beds
 
     @property
     def full(self) -> bool:
-        """The final beds alone go over the beds."""
+        """More beds are confirmed than there are."""
         return self.beds is not None and self.allocated > self.beds
 
     @property
@@ -512,15 +471,8 @@ class Cell:
 class Ledger:
     """The beds of ``tournament`` and the requests that hold them, read once: for each block
     (depth first; a block counts the beds of the blocks inside it) and in total, on each night:
-
-    - ``taken`` / ``total``: the beds a side confirmed, a waiting change's from the moment the
-      LOC saved it (the checks against the beds count these);
-    - ``allocated`` / ``allocated_total``: the final beds, confirmed by all they need with no
-      change waiting;
-    - ``pending`` / ``pending_total``: the beds asked for that are not final yet: asked, one
-      side's confirmation, and a change waiting out its hold hours (its new nights and block).
-
-    So the beds minus the allocated and the pending ones are those free once all is confirmed.
+    ``taken`` / ``total``, the confirmed beds, and ``pending`` / ``pending_total``, those asked
+    for. So the beds minus both are those free once all is confirmed.
     """
 
     def __init__(self, tournament):
@@ -533,7 +485,7 @@ class Ledger:
         self.rank = role_rank(tournament)
         self.requests = list(
             open_requests(tournament)
-            .select_related("person", "international_by", "decided_by", "changed_by")
+            .select_related("person__group_league", "decided_by")
             .prefetch_related(
                 "files",
                 Prefetch(
@@ -552,18 +504,12 @@ class Ledger:
         }
         self.taken: Counter = Counter()
         self.total: Counter = Counter()
-        self.allocated: Counter = Counter()
-        self.allocated_total: Counter = Counter()
         self.pending: Counter = Counter()
         self.pending_total: Counter = Counter()
         for request in self.requests:
             taking = held(request)
             if taking is not None:
                 self._count(self.taken, self.total, *taking)
-            if request.state == State.CONFIRMED and request.changed_at is None:
-                self._count(self.allocated, self.allocated_total, *taking)
-            elif taking is not None:
-                self._count(self.pending, self.pending_total, *taking)
             elif request.state == State.ASKED:
                 block_id = self.block_of[request.pk]
                 self._count(self.pending, self.pending_total, block_id, request.nights)
@@ -587,41 +533,6 @@ class Ledger:
         """The total beds on the night ``key``."""
         return total_beds(self.tournament, self.blocks, key)
 
-    def loc_alone(self, request, block_id) -> bool:
-        """Whether the LOC's confirmation of ``request`` in ``block_id`` is final: always in
-        the regular approval mode; in the international one when the volunteer's role of that
-        block (the one naming it or the nearest block around it; else their first role) says
-        "LOC confirms beds alone"."""
-        if self.tournament.approval_mode != ApprovalMode.INTERNATIONAL:
-            return True
-        roles = [assignment.role for assignment in request.person.assignments.all()]
-        if not roles:
-            return False
-        chain = self.chain(block_id)
-
-        def nearness(role):
-            block = role.accommodation_block_id
-            return (
-                chain.index(block) if block in chain else len(chain),
-                self.rank.get(role.pk, len(self.rank)),
-            )
-
-        return min(roles, key=nearness).beds_loc_only
-
-    def waits_for(self, request, side) -> bool:
-        """Whether ``request`` waits for ``side``'s confirmation (the international side's of
-        a change the LOC made)."""
-        if request.state == State.ASKED:
-            return True
-        if request.state == State.CONFIRMED:
-            return request.changed_at is not None and side == Side.INTERNATIONAL
-        if request.state == State.CONFIRMED_INTERNATIONAL:
-            return side == Side.LOCAL
-        if request.state == State.CONFIRMED_LOCAL:
-            alone = self.loc_alone(request, request.block_id)
-            return side == (Side.LOCAL if alone else Side.INTERNATIONAL)
-        return False
-
     def rows(self) -> list[dict]:
         """The table "Beds per night": a row per block (depth first), then the total."""
         keys = [night.key for night in self.nights]
@@ -632,10 +543,9 @@ class Ledger:
                 "default": block.is_default,
                 "cells": [
                     Cell(
-                        self.allocated[block.pk, key],
+                        self.taken[block.pk, key],
                         block_beds(block, key),
                         self.pending[block.pk, key],
-                        self.taken[block.pk, key],
                     )
                     for key in keys
                 ],
@@ -648,10 +558,9 @@ class Ledger:
                 "total": True,
                 "cells": [
                     Cell(
-                        self.allocated_total[key],
+                        self.total[key],
                         self.total_on(key),
                         self.pending_total[key],
-                        self.total[key],
                     )
                     for key in keys
                 ],
@@ -681,7 +590,7 @@ class Ledger:
     def full_nights(self, request) -> list[str]:
         """The nights of a request nobody confirmed yet that would go over the beds of its
         block, one around it or the total."""
-        if request.state in CONFIRMED_STATES:
+        if request.state == State.CONFIRMED:
             return []
         nights = []
         for night in request.nights:
@@ -695,9 +604,9 @@ class Ledger:
         said = []
         for row in self.rows():
             over = [
-                f"{night_label(key)} ({cell.taken} of {cell.beds})"
+                f"{night_label(key)} ({cell.allocated} of {cell.beds})"
                 for key, cell in zip(keys, row["cells"], strict=True)
-                if cell.over
+                if cell.full
             ]
             if not over:
                 continue
@@ -742,8 +651,7 @@ def save_request(
         or (nights != request.nights and request.state not in (State.ASKED, State.WAITLISTED))
     )
     if reopened:
-        _clear(request)
-        request.state = State.ASKED
+        undo(request)
     request.nights, request.note = nights, note
     if proof_link is not None:
         request.proof_link = proof_link
@@ -785,36 +693,19 @@ _KEEP = object()
 
 @dataclass(frozen=True)
 class Confirmed:
-    """What :func:`confirm` did: ``final`` when the bed is now confirmed by all it needs,
-    ``mailed`` whether the e-mail went out (None: none was due), ``moved`` when a change of
-    only the block moved the bed (no e-mail goes out for it)."""
+    """What :func:`confirm` did: ``mailed`` whether the e-mail went out (None: none was due),
+    ``moved`` when a change of only the block moved the bed (no e-mail goes out for it)."""
 
-    final: bool
     mailed: bool | None = None
     moved: bool = False
 
 
-def _clear(request):
-    request.international_by = request.international_at = None
-    request.decided_by = request.decided_at = None
-    request.block = None
-    request.confirmed_nights = []
-    request.decision_note = ""
-    _drop_change(request)
-
-
-def _drop_change(request):
-    request.change_nights, request.change_block, request.change_note = [], None, ""
-    request.changed_by = request.changed_at = None
-
-
-def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
+def confirmed_mail(request) -> OutboundEmail:
     """The unsaved "Accommodation confirmed" mail of ``request``, naming its confirmed nights
     (``${nights}``)."""
     return bed_mail(
         request,
         MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
-        dedupe_key=dedupe_key,
         nights=partial(nights_count, request.confirmed_nights),
     )
 
@@ -832,133 +723,58 @@ def bed_mail(request, purpose, **kwargs) -> OutboundEmail:
     )
 
 
-def _guard(request, side):
-    if side != Side.LOCAL and request.state == State.CONFIRMED:
-        raise Refused("The LOC confirmed this bed. Only the LOC can change it now.")
-
-
 def confirm(
-    request, *, side, by, nights=None, block=_KEEP, note="", ledger=None, override=""
+    request, *, by, nights=None, block=_KEEP, note="", ledger=None, override=""
 ) -> Confirmed:
-    """Confirm ``request`` for ``side``, with the ``nights`` and ``block`` (a block pk, None
-    when the tournament has none) a confirmer changed; the nights default to those it is about
-    (the other side's, when it confirmed first). Raises :class:`Refused` when the rules say no,
-    and :class:`NeedsConfirm` when the LOC goes over the beds without ``override`` naming each
-    bed over as the question did."""
-    _guard(request, side)
+    """Confirm ``request`` with the ``nights`` and ``block`` (a block pk, None when the
+    tournament has none) a confirmer changed; the nights default to those it is about.
+    Confirming a confirmed bed again changes it, and mails the volunteer only when the nights
+    change. Raises :class:`NeedsConfirm` when it goes over the beds without ``override`` naming
+    each bed over as the question did."""
     ledger = ledger or Ledger(request.person.tournament)
     nights = current_nights(request) if nights is None else sorted(nights)
     block_id = ledger.block_of.get(request.pk) if block is _KEEP else block
     lines = ledger.over(request, block_id, nights)
-    if lines and side != Side.LOCAL:
-        raise Refused(f"{'; '.join(lines)}. Only the LOC can confirm more beds than there are.")
     if lines and override != "; ".join(lines):
         raise NeedsConfirm(lines)
-    if side == Side.LOCAL:
-        request.role_blocks_seen = role_block_ids(request.person)
-    if request.state == State.CONFIRMED:
-        return _change(request, ledger, by=by, nights=nights, block_id=block_id, note=note)
-    was = request.state
-    same = (nights, block_id) == (request.confirmed_nights, request.block_id)
+    kept = request.state == State.CONFIRMED and nights == request.confirmed_nights
+    moved = kept and block_id != request.block_id
+    request.role_blocks_seen = role_block_ids(request.person)
     request.confirmed_nights, request.block_id, request.decision_note = nights, block_id, note
-    now = timezone.now()
-    if side == Side.LOCAL:
-        request.decided_by, request.decided_at = by, now
-        other = was == State.CONFIRMED_INTERNATIONAL and same
-        final = other or ledger.loc_alone(request, block_id)
-        request.state = State.CONFIRMED if final else State.CONFIRMED_LOCAL
-        if was == State.CONFIRMED_INTERNATIONAL and not same:
-            request.international_by = request.international_at = None
-    else:
-        request.international_by, request.international_at = by, now
-        final = was == State.CONFIRMED_LOCAL and same
-        request.state = State.CONFIRMED if final else State.CONFIRMED_INTERNATIONAL
-        if was == State.CONFIRMED_LOCAL and not same:
-            request.decided_by = request.decided_at = None
+    request.state, request.decided_by, request.decided_at = State.CONFIRMED, by, timezone.now()
     request.save()
-    if not final:
-        return Confirmed(final=False)
-    return Confirmed(final=True, mailed=send_now(confirmed_mail(request)))
+    return Confirmed(moved=moved, mailed=None if kept else send_now(confirmed_mail(request)))
 
 
-def _change(request, ledger, *, by, nights, block_id, note) -> Confirmed:
-    """The LOC changes a bed confirmed by all it needs. The same nights and block as now: any
-    change waiting is dropped. The same nights in another block: final at once, with no
-    e-mail, as no night's yes or no changes (the LOC tells the volunteer itself). Else the
-    change is final at once when the LOC confirms it alone, and otherwise waits for the
-    international side (``core.people.accommodation_change``), taking the beds meanwhile.
-    Saving it again unchanged (a new note) keeps its hold time."""
-    now = timezone.now()
-    if (nights, block_id) == (request.confirmed_nights, request.block_id):
-        _drop_change(request)
-        request.decision_note, request.decided_by, request.decided_at = note, by, now
-        request.save()
-        return Confirmed(final=True)
-    if nights == request.confirmed_nights:
-        _drop_change(request)
-        request.block_id, request.decision_note = block_id, note
-        request.decided_by, request.decided_at = by, now
-        request.save()
-        return Confirmed(final=True, moved=True)
-    again = request.changed_at is not None and (nights, block_id) == (
-        request.change_nights,
-        request.change_block_id,
-    )
-    request.change_nights, request.change_block_id, request.change_note = nights, block_id, note
-    request.changed_by, request.changed_at = by, request.changed_at if again else now
-    if ledger.loc_alone(request, block_id):
-        changed = apply_change(request)
-        return Confirmed(final=True, mailed=send_now(confirmed_mail(request)) if changed else None)
-    request.save()
-    return Confirmed(final=False)
-
-
-def apply_change(request) -> bool:
-    """Make the change waiting on ``request`` final and save it: its nights, block and note are
-    the bed's, decided by the LOC member who made it. Returns whether the nights changed; the
-    caller then tells the volunteer (:func:`confirmed_mail`)."""
-    changed = request.change_nights != request.confirmed_nights
-    request.confirmed_nights, request.block_id = request.change_nights, request.change_block_id
-    request.decision_note = request.change_note
-    request.decided_by, request.decided_at = request.changed_by, request.changed_at
-    _drop_change(request)
-    request.save()
-    return changed
-
-
-def decide(request, state, *, side, by, note=""):
+def decide(request, state, *, by, note=""):
     """Put ``request`` in ``state``, which holds no bed: what was confirmed is cleared."""
-    _guard(request, side)
-    _clear(request)
+    request.block, request.confirmed_nights = None, []
     request.state, request.decision_note = state, note
     request.decided_by, request.decided_at = by, timezone.now()
     request.save()
 
 
-def send_back(request, *, side, by, note):
+def send_back(request, *, by, note):
     """Send ``request`` back to the volunteer with ``note``; their next save asks again."""
-    decide(request, State.REWORK, side=side, by=by, note=note)
+    decide(request, State.REWORK, by=by, note=note)
 
 
-def decline(request, *, side, by, note=""):
+def decline(request, *, by, note=""):
     """Decline ``request``: it holds no bed any more."""
-    decide(request, State.DECLINED, side=side, by=by, note=note)
+    decide(request, State.DECLINED, by=by, note=note)
 
 
-def undo(request, *, side):
-    """Take back the decisions on ``request``: it is asked again. The international side cannot
-    take back the LOC's confirmation; it can decline the bed."""
-    _guard(request, side)
-    if side != Side.LOCAL and request.state == State.CONFIRMED_LOCAL:
-        raise Refused("The LOC confirmed this bed. You can confirm or decline it.")
-    _clear(request)
-    request.state = State.ASKED
+def undo(request):
+    """Take back the decision on ``request``: it is asked again."""
+    request.block, request.confirmed_nights = None, []
+    request.state, request.decision_note = State.ASKED, ""
+    request.decided_by = request.decided_at = None
     request.save()
 
 
-def to_confirm(ledger, side) -> int:
-    """How many of the ledger's requests wait for ``side``'s confirmation."""
-    return sum(1 for request in ledger.requests if ledger.waits_for(request, side))
+def to_confirm(ledger) -> int:
+    """How many of the ledger's requests wait for a decision."""
+    return sum(request.state == State.ASKED for request in ledger.requests)
 
 
 # --- archive ----------------------------------------------------------------------------------

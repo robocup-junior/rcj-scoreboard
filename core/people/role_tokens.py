@@ -16,11 +16,13 @@ from django.db.models import Exists, OuterRef
 from core.models import League
 from core.people.models import Person, Role, RoleAssignment
 from core.people.service import (
+    OWN_ROLES,
     assignable_roles,
     check_referee_role_free,
     give_role,
     held_permissions,
     link_account,
+    own_roles_locked,
     permission_role,
     refused_message,
     take_role,
@@ -257,6 +259,8 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     changes = [*add_custom, *drop_roles, *(permission_role(tournament, k) for k in add_keys)]
     if changes:
         allowed = set(assignable_roles(by, tournament).values_list("pk", flat=True))
+        if own_roles_locked(by, person):
+            raise ValidationError(OWN_ROLES)
         if refused := [role for role in changes if role.pk not in allowed]:
             raise ValidationError(refused_message(r.label for r in refused))
     check_referee_role_free(person, drop_roles)

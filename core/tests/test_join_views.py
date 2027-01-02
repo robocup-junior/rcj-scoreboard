@@ -10,7 +10,6 @@ import django_ratelimit.core
 import pytest
 from django.core.cache import cache
 from django.db import IntegrityError
-from django.test import Client
 from django.urls import reverse
 
 from core.models import JoinLink, PendingToast, TournamentMembership
@@ -31,11 +30,9 @@ from core.views import join as join_views
 from core.views.join import JoinView
 from soccer.models import Referee
 from tests.helpers import (
-    decide_data,
     give_permission,
     held_keys,
     link_keys,
-    make_caller,
     roles,
     switch_off_join_links,
 )
@@ -398,29 +395,6 @@ class TestJoinThroughALink:
         tournament.join_links.get().deactivate()
         assert client.get(_join_url(request_code)).status_code == 404
 
-    def test_an_approving_volunteer_cannot_give_more_than_they_hold(
-        self, client_for, tournament, request_code
-    ):
-        """The approver's grant cap applies, whatever the link presets (Q11a, Ruling AW)."""
-        link = tournament.join_links.get()
-        link.roles.set([*roles(tournament, "rescue.judge"), referee_role(tournament)])
-        joiner = UserFactory()
-        req = make_applicant(
-            tournament=tournament, user=joiner, first_name="G", last_name="H", join_link=link
-        )
-        approver = Client()
-        approver.force_login(make_caller("soccer.inspector", tournament))
-        approver.post(
-            reverse(
-                "tournament:application_decide",
-                kwargs={"slug": tournament.slug, "pk": req.pk},
-            ),
-            decide_data(req, "approve"),
-        )
-        req.refresh_from_db()
-        assert req.status == Person.Status.APPROVED
-        assert not held_keys(tournament, joiner) & {"rescue.judge"}
-
 
 class TestTheLinkOpensTheVolunteerForm:
     """A join link opens the volunteer form: its preset roles stand, so no wish is required."""
@@ -503,10 +477,10 @@ class TestAutoApproveLink:
     def test_an_application_waiting_by_the_time_of_the_lock_stays_waiting(
         self, client, joiner, tournament, code, monkeypatch
     ):
-        """The page checked before the application was sent or held: under the lock the link
-        still leaves it to its deciders."""
+        """The page checked before the application was sent or put on the waiting list: under
+        the lock the link still leaves it to its deciders."""
         lock = join_views.lock_tournament
-        for status in (Person.Status.APPLIED, Person.Status.HELD):
+        for status in (Person.Status.APPLIED, Person.Status.WAITLISTED):
             user = UserFactory(first_name="Grace", last_name="Hopper")
             client.force_login(user)
 

@@ -28,7 +28,6 @@ from django.utils.translation import pgettext_lazy
 from django_countries.fields import CountryField
 
 from core.people import past_tournaments as past
-from core.people.approval_models import Side
 from core.people.spoken import language_names
 from core.regions import region_choices
 from core.roles import ROLES, Sport
@@ -117,14 +116,6 @@ class Role(models.Model):
     )
     # db_default: code that doesn't know this column (the previous release) can still add roles
     # (docs/deploy.md).
-    beds_loc_only = models.BooleanField(
-        "LOC confirms beds alone",
-        default=False,
-        db_default=False,
-        help_text="International approval mode only. Off: a bed of this role's volunteers needs "
-        "the LOC and the international side, in either order. On: the LOC's confirmation alone "
-        "is final.",
-    )
     on_volunteer_form = models.BooleanField(
         "Offered on the volunteer form", default=True, db_default=True
     )
@@ -228,10 +219,10 @@ class Person(models.Model):
 
     class Status(models.TextChoices):
         APPLIED = "applied", "Waiting"
-        HELD = "held", "Held"
         WAITLISTED = "waitlist", "Waiting list"
         APPROVED = "approved", "Accepted"
-        DECLINED = "declined", "Declined"
+        DECLINED = "declined", "Not accepted"
+        WITHDRAWN = "withdrawn", "Withdrawn"
 
     class TShirt(models.TextChoices):
         XS = "xs", "XS"
@@ -480,6 +471,19 @@ class Person(models.Model):
         help_text="The block picked for their bed when they were accepted; empty: their roles' "
         "block.",
     )
+    #: Their group (``core.people.groups``): a league, a whole sport whose committee has yet to
+    #: pick the league (``group_sport``), or General Volunteers; none of the three: none yet.
+    group_league = models.ForeignKey(
+        "core.League", on_delete=models.SET_NULL, null=True, blank=True, related_name="volunteers"
+    )
+    group_sport = models.CharField(
+        max_length=10,
+        choices=[(s.value, s.label) for s in Sport],
+        blank=True,
+        default="",
+        db_default="",
+    )
+    general_volunteer = models.BooleanField(default=False, db_default=False)
     applied_at = models.DateTimeField(null=True, blank=True)
     retraction_requested_at = models.DateTimeField(
         null=True,
@@ -583,24 +587,20 @@ class Person(models.Model):
         db_default=False,
         help_text="Applied after the tournament's application close date.",
     )
-    held_side = models.CharField(
-        max_length=13,
+    # What an open application waits for beside a decision; each is cleared by the next step.
+    handed_back_at = models.DateTimeField(
+        null=True,
         blank=True,
-        default="",
-        db_default="",
-        choices=Side.choices,
-        help_text="The side that approved this person, while they are Held.",
+        help_text="When a league committee or the LOC handed the application back to the organizers.",
     )
-    hold_until = models.DateTimeField(
-        null=True, blank=True, help_text="When a Held application is accepted if no one confirms."
+    info_asked_at = models.DateTimeField(
+        null=True, blank=True, help_text="When the volunteer was asked for more information."
     )
-    vetoed_side = models.CharField(
-        max_length=13,
+    chosen_at = models.DateTimeField(
+        null=True,
         blank=True,
-        default="",
-        db_default="",
-        choices=Side.choices,
-        help_text="The side that vetoed this person; empty for a regular-mode veto.",
+        help_text="With the acceptance email step: when someone accepted the application. The "
+        "volunteer is told once the acceptance email is sent.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -610,6 +610,14 @@ class Person(models.Model):
             models.CheckConstraint(
                 condition=models.Q(league_type__in=["", "soccer", "rescue", "onstage"]),
                 name="core_person_league_type_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(group_league=None, group_sport="")
+                    | models.Q(group_league=None, general_volunteer=False)
+                    | models.Q(group_sport="", general_volunteer=False)
+                ),
+                name="core_person_one_group",
             ),
             models.UniqueConstraint(
                 fields=["tournament", "user"],
@@ -680,6 +688,11 @@ class Person(models.Model):
     def leagues_by_name(self) -> dict:
         """The tournament's leagues by case-folded name (``share_leagues`` fills it for a list)."""
         return {league.name.casefold(): league for league in self.tournament.leagues.all()}
+
+    @property
+    def wishes_general_only(self) -> bool:
+        """With no :meth:`wished_sports`: no league committee decides (Ruling AM)."""
+        return bool(self.preferred_roles)
 
     def wish_leagues(self, role_name: str | None = None, *, wishes=None) -> list:
         """The tournament's leagues their wishes name, best ranked first (only the wishes for

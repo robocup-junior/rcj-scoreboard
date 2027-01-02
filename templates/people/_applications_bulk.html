@@ -1,0 +1,31 @@
+{% load picklist_tags %}
+{# What to do with the ticked applications (core.views.application_decide.ApplicationsDecideView). Needs bulk (the decision), bulk_leagues, tournament; on Acceptance emails sample and sample_mail. The ticks are in people/_application_row.html. #}
+<noscript><style>[data-bulk-bar][hidden] { display: flex !important; }</style></noscript>
+<form id="applications-bulk" method="post" action="{% url 'tournament:applications_decide' slug=tournament.slug %}" class="bulk-bar bulk-bar-page" role="region" aria-label="Actions for the ticked volunteers" data-bulk-bar="people" hidden>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
+  <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+  {% if bulk == "league" %}
+    {% picklist "group" bulk_leagues single=True submit=False label="League" empty="Their first choice" id="bulk-league" %}
+    <button type="submit" name="decision" value="league" class="btn btn-field btn-primary" data-submit-once>{% if tab == "committee" %}Send to league{% else %}Accept &amp; send to league{% endif %}</button>
+  {% elif tab == "emails" %}
+    <button type="button" class="btn btn-field btn-primary" data-open-dialog="acceptance-emails">Check and send the emails</button>
+    <dialog class="wizard-dialog application-dialog text-start" id="acceptance-emails" aria-labelledby="acceptance-emails-title">
+      <h2 class="h5" id="acceptance-emails-title">Send the acceptance emails</h2>
+      <p>Everyone you ticked gets this email and is then accepted. This is the one for {{ sample.full_name }}:</p>
+      <div class="email-sample"><p><strong>{{ sample_mail.subject }}</strong></p>{{ sample_mail.html_body|safe }}</div>
+      <label class="form-label mt-3" for="acceptance-message">Your own message (optional)</label>
+      <textarea class="form-control" id="acceptance-message" name="message" rows="4" maxlength="2000" aria-describedby="acceptance-message-help"></textarea>
+      <p class="form-text" id="acceptance-message-help">It goes to everyone you ticked, before the lines about what comes next.</p>
+      <div class="wizard-dialog-actions">
+        <button type="button" class="btn" data-close-dialog>Cancel</button>
+        <button type="submit" name="decision" value="approve" class="btn btn-primary" data-submit-once>Send acceptance emails</button>
+      </div>
+    </dialog>
+  {% elif bulk == "unlist" %}
+    <button type="submit" name="decision" value="unlist" class="btn btn-field btn-primary" data-submit-once>Move off the waiting list</button>
+  {% else %}
+    <button type="submit" name="decision" value="{{ bulk }}" class="btn btn-field btn-primary" data-submit-once>Accept</button>
+  {% endif %}
+</form>

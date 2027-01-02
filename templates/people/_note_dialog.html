@@ -1,0 +1,17 @@
+{% load form_extras %}
+{# A decision that carries a note. Needs person, tournament, decide_action, value, title, text, label, submit; danger for a red button. #}
+<dialog class="wizard-dialog text-start" id="{{ value }}-{{ person.pk }}" aria-labelledby="{{ value }}-{{ person.pk }}-title">
+  <form method="post" action="{{ decide_action }}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
+    <h2 class="h6" id="{{ value }}-{{ person.pk }}-title">{{ title }}: {{ person.full_name }}</h2>
+    <p class="form-text">{{ text }}</p>
+    <label class="form-label" for="{{ value }}-{{ person.pk }}-note">{{ label }}</label>
+    <textarea class="form-control" id="{{ value }}-{{ person.pk }}-note" name="note" rows="3" maxlength="2000" required></textarea>
+    <div class="wizard-dialog-actions">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="submit" name="decision" value="{{ value }}" class="btn btn-{% if danger %}danger{% else %}primary{% endif %}" data-submit-once>{{ submit }}</button>
+    </div>
+  </form>
+</dialog>

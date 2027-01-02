@@ -20,7 +20,7 @@ from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
 
-NOTICE = "the organizers of this tournament keep your name, e-mail, the date and the reason"
+NOTICE = "the organizers of this tournament keep your name, email, the date and the reason"
 
 
 @pytest.fixture

@@ -106,7 +106,7 @@ def keep_decided(person) -> None:
 def may_see_answers(staff) -> bool:
     """Only organizers and the Soccer committee read a referee's answers (the card says so):
     another sport's committee or a fellow volunteer who decides the application does not."""
-    return Cap.TOURNAMENT_SETTINGS in staff.caps() or (
+    return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps() or (
         Cap.REFEREES_MANAGE in staff.caps(None, Sport.SOCCER)
     )
 

@@ -1,49 +1,38 @@
 {% load form_extras %}
-{# The steps open to the viewer on one application: approve, waiting list, back to Waiting, veto and lift the veto. Needs person (can_approve, can_waitlist, can_unlist, can_veto and can_lift of core.views.application_panels.mark_steps; an approval also needs the role picker and step of core.people.applications.add_role_picks) and tournament; actions_class adds classes to the buttons' row. An approval opens the role dialog, drawn after the row: .row-actions draws its forms inline. An approval that would start a hold with no role to give (person.cannot_hold) is no button but a note. Every form posts next, so the decision ends on the page it was made on, and seen, the application the page shows: the view refuses the step if the application changed since. #}
+{# The steps open to the viewer on one application. Needs person (can_approve and the others of core.views.application_panels.mark_steps; an approval also needs the group picks of core.people.applications.add_group_picks) and tournament. Accept, Send to a league, Ask, Hand back, More and Withdraw open a dialog; dialogs_elsewhere: the page has them already; short: the shorter labels of a list. At an international tournament accepting (can_choose) comes before the acceptance email (can_send). #}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
-{% if person.can_approve or person.can_veto or person.can_lift or person.can_waitlist or person.can_unlist %}
+{% if person.has_steps %}
+  {% with sends=person.league_picks accepts=person.can_choose|default:person.can_approve %}
   <span class="row-actions{% if actions_class %} {{ actions_class }}{% endif %}">
-    {% if person.can_approve and person.cannot_hold %}
-      <span class="form-text">You give no role, so you cannot start the hold. Once the other side approves it, you can confirm or veto it.</span>
-    {% elif person.can_approve %}
-      <button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">{% if person.step == "confirm" %}Confirm now{% elif person.step == "approve" %}Approve{% else %}Approve and start hold{% endif %}</button>
-    {% endif %}
-    {% if person.can_waitlist %}
-      <form method="post" action="{{ decide_action }}" class="d-inline"
-            data-confirm-label="Put on the list" data-confirm="Put {{ person.full_name }} on the waiting list? They get the e-mail &ldquo;You are on the waiting list&rdquo;. You can still approve or veto them later.{% if person.status == "held" %} The hold ends.{% endif %}">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
-        <button type="submit" name="decision" value="waitlist" class="btn btn-sm btn-outline-secondary">Waiting list</button>
-      </form>
-    {% endif %}
-    {% if person.can_unlist %}
-      <form method="post" action="{{ decide_action }}" class="d-inline"
-            data-confirm-label="Back to Waiting" data-confirm="Put {{ person.full_name }} back to Waiting? No e-mail is sent. Their volunteer page says &ldquo;Waiting for a decision&rdquo; again.">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
-        <button type="submit" name="decision" value="unlist" class="btn btn-sm btn-outline-secondary">Back to Waiting</button>
-      </form>
-    {% endif %}
-    {% if person.can_veto %}
-      <form method="post" action="{{ decide_action }}" class="d-inline"
-            data-confirm-label="Veto the application" data-confirm="Veto the application from {{ person.full_name }}? They cannot apply again unless the veto is lifted. Nothing is sent yet: next you read the rejection e-mail, then send or skip it.">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
-        <button type="submit" name="decision" value="decline" class="btn btn-sm btn-outline-danger">Veto</button>
-      </form>
-    {% endif %}
-    {% if person.can_lift %}
-      <form method="post" action="{{ decide_action }}" class="d-inline"
-            data-confirm-label="Lift the veto" data-confirm="Lift the veto on the application from {{ person.full_name }}?">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
-        <button type="submit" name="decision" value="lift" class="btn btn-sm btn-outline-secondary">Lift veto</button>
-      </form>
-    {% endif %}
+    {% if person.can_send %}{% include "people/_decide_button.html" with value="approve" label="Send the acceptance email" short_label="Send email" tone="primary" confirm="They get the acceptance email and are accepted." %}
+    {% elif accepts and person.can_league and person.league_pick and not person.with_committee %}<button type="button" class="btn btn-sm btn-primary" data-open-dialog="league-{{ person.pk }}">Accept &amp; send to league</button>
+    {% elif accepts and person.can_league and person.with_committee %}
+    {% elif accepts %}<button type="button" class="btn btn-sm btn-primary" data-open-dialog="accept-{{ person.pk }}">Accept</button>{% endif %}
+    {% if person.can_league and sends %}{% if person.with_committee or not person.league_pick %}<button type="button" class="btn btn-sm btn-outline-primary" data-open-dialog="league-{{ person.pk }}">{% if person.can_send %}{% if short %}Back to league{% else %}Back to a league committee{% endif %}{% elif person.with_committee %}Send to another league{% else %}{% if short %}Send to league{% else %}Send to a league{% endif %}{% endif %}</button>{% endif %}{% endif %}
+    {% if person.can_unlist %}{% include "people/_decide_button.html" with value="unlist" label="Move off the waiting list" tone="primary" confirm="Their application goes to “To vet” and takes every step like any other. No email is sent." %}{% endif %}
+    {% if person.can_ask %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="ask-{{ person.pk }}"{% if short %} title="Ask for more information" aria-label="Ask for more information">Ask{% else %}>Ask for more information{% endif %}</button>{% endif %}
+    {% if person.can_back %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="back-{{ person.pk }}">Hand back</button>{% endif %}
+    {% if person.can_veto %}{% include "people/_decide_button.html" with value="decline" label="Deny" tone="outline-danger" confirm="Nothing is sent yet: next you read the email, then send or skip it." %}{% endif %}
+    {% if person.can_lift %}{% include "people/_decide_button.html" with value="lift" label="Reopen" tone="outline-secondary" confirm="The application goes back to where it was." %}{% endif %}
+    {% if person.has_more %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="more-{{ person.pk }}">More</button>
+    {% elif person.can_withdraw and not hide_withdraw %}<button type="button" class="btn btn-sm btn-outline-danger" data-open-dialog="withdraw-{{ person.pk }}">Withdraw</button>{% endif %}
   </span>
-  {% if person.can_approve and not person.cannot_hold %}{% include "people/_accept_dialog.html" %}{% endif %}
+  {% if not dialogs_elsewhere %}
+  {% if person.has_more %}
+  <dialog class="wizard-dialog text-start" id="more-{{ person.pk }}" aria-labelledby="more-{{ person.pk }}-title">
+    <h2 class="h6" id="more-{{ person.pk }}-title">More for {{ person.full_name }}</h2>
+    <div class="dialog-menu">
+      {% if accepts and person.can_league and person.league_pick %}<button type="button" class="btn btn-outline-secondary" data-open-dialog="accept-{{ person.pk }}" data-replaces-dialog>Accept without a league committee</button>{% endif %}
+      {% if person.can_withdraw and not hide_withdraw %}<button type="button" class="btn btn-outline-danger" data-open-dialog="withdraw-{{ person.pk }}" data-replaces-dialog>Withdraw</button>{% endif %}
+    </div>
+    <div class="wizard-dialog-actions mt-3"><button type="button" class="btn" data-close-dialog>Cancel</button></div>
+  </dialog>
+  {% endif %}
+  {% if accepts and not person.can_send %}{% include "people/_accept_dialog.html" %}{% endif %}
+  {% if person.can_league and sends %}{% include "people/_league_dialog.html" %}{% endif %}
+  {% if person.can_ask %}{% include "people/_note_dialog.html" with value="ask" title="Ask for more information" text="They get your question by email and answer on their volunteer page. The application stays open, and comes back to you with the answer." label="What do you need to know?" submit="Send the question" %}{% endif %}
+  {% if person.can_back %}{% include "people/_note_dialog.html" with value="back" title="Hand back" text="Whoever sent you the application, or the organizers, decides what happens next. The volunteer isn't told." label="Why?" submit="Hand back" %}{% endif %}
+  {% if person.can_withdraw and not hide_withdraw %}{% include "people/_note_dialog.html" with value="withdraw" title="Withdraw this volunteer" text="Their roles, shifts still to come and accommodation are cancelled. They can apply again." label="Reason (they read it in the email)" submit="Withdraw" danger=1 %}{% endif %}
+  {% endif %}
+  {% endwith %}
 {% endif %}

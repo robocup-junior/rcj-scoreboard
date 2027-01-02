@@ -1,76 +1,27 @@
-{# One application on Volunteer applications. Needs tab, tournament and person (core.people.applications.decidable_applications: updated, awaits_decision, step, role_picks, role_warnings, role_idp, cannot_hold; the view adds change_line, ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown; core.views.application_panels.mark_rows adds comment_list, comment_choices, rejection_notice, can_approve, can_veto, can_lift, hold). The steps are people/_approval_actions.html. An accepted person has no button here: their updates are settled on their page, behind the name. #}
-{% load tz %}
+{# One application on Volunteer applications: two short lines, the same columns on every tab. What needs reading is in the pop-up (people/_application_dialog.html). Needs tab, tournament and person (core.people.applications.decidable_applications; the view adds change_line, preferred_leagues, availability_lines, bed_nights, referee_card, review_offers_shown; core.views.application_panels.mark_rows adds comment_list, may_note, rejection_notice, state, day_strip, said and the steps). The steps are people/_approval_actions.html. #}
+{% load form_extras role_marks %}
 <tr id="person-{{ person.pk }}">
+  <td class="row-tick">{% if bulk and person.tickable %}<input type="checkbox" name="people" value="{{ person.pk }}" form="applications-bulk"{% if tab == "emails" %} checked{% endif %} aria-label="Select {{ person.full_name }}"><input type="hidden" name="seen-{{ person.pk }}" value="{{ person|seen:tournament }}" form="applications-bulk">{% endif %}</td>
   <td class="stack-title">
-    {% include "people/_person_link.html" %}
-    {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
-    {% if person.region %}<div><small class="text-muted">Region: {{ person.get_region_display }}</small></div>{% endif %}
-    {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
-    {% if person.applied_late %}<div data-late><span class="pill mute">late</span> <small class="text-muted">Sent {{ person.applied_at|date:"j M" }}.{% if tournament.volunteer_applications_close_on %} Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M" }}.{% endif %}</small></div>{% endif %}
-    {% if person.application_changed_at %}<div data-changed><small class="text-muted">Changed on {% timezone tournament.timezone %}{{ person.application_changed_at|date:"j M, H:i T" }}{% endtimezone %}{% if person.change_line %}: {{ person.change_line }}{% endif %}</small></div>{% endif %}
-    {% if person.status == "held" and tab != "held" %}<div data-held><span class="pill warn">Held</span> <small class="text-muted">until {{ person.hold_until|date:"j M, H:i T" }}</small></div>{% endif %}
-    {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
-    {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
+    <button type="button" class="btn-link-name" data-open-dialog="full-application-{{ person.pk }}">{{ person.full_name }}</button>{% role_mark person %}
+    {% if person.region %}<div class="text-truncate" title="{{ person.get_region_display }}"><small class="text-muted">{{ person.get_region_display }}</small></div>{% endif %}
   </td>
-  <td data-label="Wishes"><div class="stack-cell">
-    {% if person.ranked_wishes %}
-      <ol class="mb-0 ps-3">
-        {% for wish in person.ranked_wishes %}<li>{{ wish.label }}{% if wish.league %} <span class="text-muted">· {{ wish.league }}</span>{% endif %}</li>{% endfor %}
-      </ol>
-    {% else %}<span class="text-muted">—</span>{% endif %}
-    {% if person.requested_roles %}<div><small>Asked for {{ person.requested_roles|join:", " }} ({{ person.join_link.label }})</small></div>{% endif %}
-    {% if person.review_offers_shown %}<div><small>Can review: {{ person.review_offers_shown|join:", " }}</small></div>{% endif %}
-    {% if person.referee_card %}
-      <dl class="small mb-0 mt-1 referee-card-answers">
-        {% for label, text in person.referee_card %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text }}</dd>{% endfor %}
-      </dl>
-    {% endif %}
-    {% if person.past_tournaments %}
-      <details class="mt-1" data-past-tournament-lines>
-        <summary><small>Been to {{ person.past_tournaments|length }} RoboCup tournament{{ person.past_tournaments|length|pluralize }}, helped at {{ person.tournaments_worked }}</small></summary>
-        <ul class="small mb-0 ps-3">{% for line in person.past_tournament_lines %}<li>{{ line }}</li>{% endfor %}</ul>
-      </details>
-    {% endif %}
-    {% if person.travelling_with_team %}<div class="mt-1"><small class="text-muted">Travels with team:</small> <small>{{ person.team_name|default:"—" }}{% if person.staying_with_team %}, stays with them{% elif person.staying_with_team is False %}, stays elsewhere{% endif %}</small></div>{% endif %}
-    {% if person.bed_nights %}<div class="mt-1"><small class="text-muted">Asks for a bed:</small> <small>{{ person.bed_nights }}</small></div>{% endif %}
-    {% if person.arrival_at or person.arrival_unknown or person.departure_at or person.departure_unknown %}<div class="mt-1"><small>{% include "people/_travel_answer.html" %}</small></div>{% endif %}
-    {% if person.visa_letter %}<div class="mt-1"><small>Needs a visa invitation letter</small></div>{% endif %}
-    {% if person.application_note %}<div class="mt-1"><small class="text-muted">Note:</small> <small>{{ person.application_note|linebreaksbr }}</small></div>{% endif %}
-  </div></td>
+  <td data-label="Preferred league"><div class="stack-cell">{% include "people/_preferred_league.html" %}</div></td>
   <td data-label="Days available">
-    <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}{% if person.availability_note %}<div class="mt-1"><small class="text-muted">About the days:</small> <small>{{ person.availability_note|linebreaksbr }}</small></div>{% endif %}</div>
+    {% include "people/_day_strip.html" %}
   </td>
-  <td data-label="Languages">{{ person.language_names|default:"—" }}</td>
-  <td data-label="Warnings"><div class="stack-cell" data-role-warnings>
-    {% for text in person.role_warnings %}<div><span class="pill warn">{{ text }}</span></div>{% empty %}<span class="text-muted">—</span>{% endfor %}
+  <td data-label="Application"><div class="stack-cell">
+    <div class="application-open"><button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="full-application-{{ person.pk }}">Full application</button></div>
+    <div class="application-icons">{% if person.bed_nights %}<span class="pill mute support-icon" role="img" title="Asks for a bed" aria-label="Asks for a bed"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 3.5v9M1.5 10.5h13v2M14.5 10.5V8.5a2 2 0 0 0-2-2H7v4"/><circle cx="4.2" cy="7.8" r="1.3"/></svg></span> {% endif %}{% if person.visa_letter %}<span class="pill mute support-icon" role="img" title="Needs a visa invitation letter" aria-label="Needs a visa invitation letter"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="1.5" width="10" height="13" rx="1.5"/><circle cx="8" cy="6.5" r="2.5"/><path d="M5.5 6.5h5M8 4c-1.3 1.4-1.3 3.6 0 5M8 4c1.3 1.4 1.3 3.6 0 5M6 12h4"/></svg></span>{% endif %}{% if person.comment_list %}<span class="pill mute" title="Notes on this application">{{ person.comment_list|length }} note{{ person.comment_list|length|pluralize }}</span>{% endif %}</div>
   </div></td>
-  <td data-label="Comments">
-    {% if person.comment_list or person.comment_choices %}
-      <details data-application-comments>
-        <summary><small>{% if person.comment_list %}{{ person.comment_list|length }} comment{{ person.comment_list|length|pluralize }}{% else %}Add comment{% endif %}</small></summary>
-        {% include "people/_application_comments.html" with comments=person.comment_list choices=person.comment_choices idp=person.pk %}
-      </details>
-    {% else %}<span class="text-muted">—</span>{% endif %}
-  </td>
-  {% if tab == "held" %}
-    <td data-label="Approved by">{{ person.hold.side|default:"—" }}{% if person.hold.step %}<div><small class="text-muted">{% firstof person.hold.step.actor.email "—" %}, {{ person.hold.step.created_at|date:"j M, H:i T" }}</small></div>{% endif %}</td>
-    <td data-label="Hold ends">{{ person.hold.until|date:"j M, H:i T" }}<div><small class="text-muted">{% if person.hold.soon %}runs out soon{% else %}in {{ person.hold.until|timeuntil }}{% endif %}</small></div></td>
-  {% endif %}
-  {% if tab == "waitlist" %}<td data-label="On the list since">{{ person.decided_at|date:"j M Y" }}{% if person.decided_by %}<div><small class="text-muted">{{ person.decided_by.email }}</small></div>{% endif %}</td>{% endif %}
+  <td data-label="Status"><div class="stack-cell">
+    {% with label=person.state.0 tone=person.state.1 %}{% if label %}<span class="pill {{ tone }}" data-state>{{ label }}</span>{% endif %}{% endwith %}
+    {% if tab == "waitlist" %}<div><small class="text-muted">since {{ person.decided_at|date:"j M Y" }}</small></div>{% elif person.shows_late and not person.join_link.approves_at_once %}<span class="pill warn from-waiting-list" title="Applied after the closing date and came off the waiting list" data-late>!{% if person.said_link %}<span class="visually-hidden"> Waiting list</span>{% else %} Waiting list{% endif %}</span>{% endif %}
+    {% if person.said_link %}<button type="button" class="btn-link-name small" data-open-dialog="full-application-{{ person.pk }}" aria-label="{{ person.said_link }}: {{ person.full_name }}">{{ person.said_link }}</button>{% endif %}
+  </div></td>
   <td class="text-end stack-actions" data-label="">
-    {% if not person.can_approve and not person.can_veto %}
-      {% if person.hold %}
-        <small class="text-muted">Waits for {{ person.hold.waits_for }}</small>
-      {% elif person.decided_at and person.status != "waitlist" %}
-        <small class="text-muted">{% if person.status == "approved" %}Accepted{% else %}Declined{% endif %}{% if person.decided_by %} by {{ person.decided_by.email }}{% endif %}</small>
-      {% endif %}
-    {% endif %}
-    {% if person.rejection_notice %}
-      <div data-rejection-notice>
-        <span class="pill {% if person.rejection_notice.notice_state == 'skipped' %}mute{% else %}warn{% endif %}">E-mail {% if person.rejection_notice.notice_state == "skipped" %}skipped{% else %}not sent{% endif %}</span>
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
-      </div>
-    {% endif %}
-    {% include "people/_approval_actions.html" %}
+    {% if person.rejection_notice %}<div data-rejection-notice><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the email</a></div>{% endif %}
+    {% include "people/_approval_actions.html" with short=1 %}
+    {% include "people/_application_dialog.html" %}
   </td>
 </tr>

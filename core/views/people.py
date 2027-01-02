@@ -38,6 +38,9 @@ from core.models import (
 )
 from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import wishes_changed
+from core.people.appointing import may_appoint
+from core.people.approval_models import ApprovalMode
+from core.people.approvers import leave_loc
 from core.people.models import in_discipline, in_leagues
 from core.people.onsite import onsite_delete_refusal
 from core.people.referee_loss import (
@@ -138,7 +141,7 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
 
     @cached_property
     def is_host(self) -> bool:
-        # Only organizers hold the tournament-wide capabilities.
+        # Who manages all volunteers: the organizers and the junior execs.
         return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
 
     @cached_property
@@ -153,7 +156,7 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
 
     @cached_property
     def options(self):
-        return editable_options(self.tournament, self.sport, organizer=self.is_host)
+        return editable_options(self.tournament, self.sport, organizer=self.staff.everything)
 
     @cached_property
     def guarded_tokens(self) -> set[str]:
@@ -196,7 +199,7 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
     """Everyone: the organizers, then every approved person with their roles (table or grid,
     saved as they are ticked), :data:`PAGE_SIZE` to a page; organizers also get the On site layout,
     check-ins and food vouchers (``core.views.onsite``). Its POST adds and removes organizers
-    (organizers only)."""
+    (``core.people.appointing``) and says what an exec looks after."""
 
     required_caps = {"GET": Cap.VOLUNTEERS_MANAGE, "POST": Cap.TOURNAMENT_HOSTS_MANAGE}
     template_name = "people/list.html"
@@ -301,7 +304,11 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
             default=Value(99),
             output_field=IntegerField(),
         )
-        return qs.distinct().order_by(not_set, by_type, "last_name", "first_name", "id")
+        return (
+            qs.distinct()
+            .select_related("group_league")
+            .order_by(not_set, by_type, "last_name", "first_name", "id")
+        )
 
     def get(self, request, *args, **kwargs):
         """Next names the person it starts from (``from``): a role saved on the open page can take
@@ -334,7 +341,10 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
         ctx["page"], ctx["people"] = page, people
         ctx["next_from"] = pks[end] if page.has_next() else None
         ctx["is_host"] = self.is_host
-        ctx["may_manage_organizers"] = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
+        ctx["sets_areas"] = self.staff.everything
+        ctx["may_manage_organizers"] = may_appoint(self.request.user, self.tournament)
+        ctx["areas"] = [("", "Exec, all areas"), *TournamentMembership.Area.choices]
+        ctx["international"] = self.tournament.approval_mode == ApprovalMode.INTERNATIONAL
         if ctx["may_manage_organizers"]:
             ctx["known_accounts"] = known_accounts(self.tournament)
         ctx["sport"] = self.sport
@@ -387,9 +397,9 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
                 total=self.in_scope().count(),
                 noun="person",
                 plural="people",
-                q_label="Name or e-mail",
+                q_label="Name or email",
                 choices=(
-                    ("league_type", "Sport", dict(discipline_pick)),
+                    ("league_type", "League committee", dict(discipline_pick)),
                     ("role", "Role", role_flat),
                     ("unassigned", "Without roles", {"1": "yes"}),
                 ),
@@ -431,6 +441,11 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
+        if action == "set_area":
+            return self._set_area(request)
+        if not may_appoint(request.user, self.tournament):
+            messages.error(request, "The region admins appoint the organizers.")
+            return redirect(self.url("tournament:people"))
         if action == "add_organizer":
             return self._add_organizer(request)
         if action == "remove_organizer":
@@ -449,10 +464,10 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
             if not user.is_active:
                 messages.error(request, f"{user.email} is deactivated. Pick an active account.")
                 return back
-            _, created = TournamentMembership.objects.update_or_create(
+            _, created = TournamentMembership.objects.get_or_create(
                 user=user,
                 tournament=self.tournament,
-                defaults={"role": TournamentMembership.Role.HOST},
+                defaults={"role": TournamentMembership.Role.HOST, "area": self._area(request)},
             )
         if created:
             messages.success(request, f"{user.email} is now an organizer.")
@@ -460,6 +475,23 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
         else:
             messages.info(request, f"{user.email} already is an organizer.")
         return back
+
+    def _area(self, request) -> str:
+        area = request.POST.get("area", "")
+        return area if area in TournamentMembership.Area.values else ""
+
+    def _set_area(self, request):
+        """What an exec looks after: any of them may say so."""
+        membership = get_object_or_404(
+            TournamentMembership,
+            pk=parse_pk(request.POST.get("pk")),
+            tournament=self.tournament,
+        )
+        membership.area = self._area(request)
+        membership.save(update_fields=["area"])
+        name = membership.user.get_full_name() or membership.user.email
+        messages.success(request, f"{name}: {membership.get_area_display() or 'all areas'}.")
+        return redirect(self.url("tournament:people"))
 
     def _remove_organizer(self, request):
         pk = parse_pk(request.POST.get("pk"))
@@ -774,13 +806,13 @@ class PersonCreateView(_PersonFormMixin, _PeopleAccessMixin, CreateView):
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
-        if self.is_host:
+        if self.staff.everything:
             form.fields["email"].widget.attrs["list"] = "known-accounts"
         return form
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["known_accounts"] = known_accounts(self.tournament) if self.is_host else []
+        ctx["known_accounts"] = known_accounts(self.tournament) if self.staff.everything else []
         return ctx
 
 
@@ -843,6 +875,7 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
 
         Referee.objects.filter(person=self.object).delete()
         detach_letter(self.object)
+        leave_loc(self.object)
         return super().form_valid(form)
 
     def get_confirm_warning(self):

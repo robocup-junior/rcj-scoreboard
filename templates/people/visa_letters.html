@@ -13,28 +13,30 @@
 {% if rows %}
 {% timezone tournament.timezone %}
 <div class="table-wrap">
-  <table class="table table-sm align-middle stack">
+  <table class="table table-sm align-middle stack volunteer-table">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Country</th>
-        <th scope="col">Applied</th>
-        <th scope="col">State</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col" class="col-name">Name</th>
+        <th scope="col" class="col-league">Country</th>
+        <th scope="col">Email</th>
+        <th scope="col" class="col-short">Applied</th>
+        <th scope="col" class="col-status">Status</th>
+        <th scope="col" class="col-decision text-end">Actions</th>
       </tr>
     </thead>
     <tbody>
       {% for row in rows %}
       <tr id="visa-letter-{{ row.person.pk }}">
-        <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+        <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}</td>
         <td data-label="Country">{{ row.person.country.name|default:"—" }}</td>
+        <td data-label="Email"><div class="text-truncate" title="{{ row.person.email }}">{{ row.person.email|default:"—" }}</div></td>
         <td data-label="Applied" class="text-nowrap">{{ row.person.applied_at|date:"j M Y"|default:"—" }}</td>
-        <td data-label="State" class="text-nowrap">
+        <td data-label="Status">
           {% if not row.letter %}<span class="pill warn">To send</span>
           {% elif not row.opens %}<span class="pill warn">{% if sends and row.to_send %}Upload again{% else %}Cannot open it{% endif %}</span><div><small class="text-muted">Their account changed</small></div>
-          {% elif row.mail_failed %}<span class="pill warn">E-mail not sent</span>
+          {% elif row.mail_failed %}<span class="pill warn">Email not sent</span>
           {% elif row.mail.sent_at %}<span class="pill ok">Sent {{ row.mail.sent_at|date:"j M" }}</span>
-          {% else %}<span class="pill mute">Sending e-mail</span>{% endif %}
+          {% else %}<span class="pill mute">Sending email</span>{% endif %}
           {% if not row.accepted %}<div><small class="text-muted">Not accepted any more</small></div>{% elif not row.person.visa_letter %}<div><small class="text-muted">No longer asks for one</small></div>{% endif %}
         </td>
         <td class="text-end stack-actions" data-label="">
@@ -60,7 +62,7 @@
               <h2 class="h6" id="visa-upload-{{ row.person.pk }}-title">Visa letter for {{ row.person.full_name }}</h2>
               <label class="form-label" for="visa-file-{{ row.person.pk }}">Letter (PDF)</label>
               <input class="form-control" type="file" name="letter" id="visa-file-{{ row.person.pk }}" accept="application/pdf" required aria-describedby="visa-help-{{ row.person.pk }}">
-              <p class="form-text" id="visa-help-{{ row.person.pk }}">Up to {{ max_mb }} MB. {% if row.address %}{{ row.address }} gets an e-mail at once. Only the account with this address can download the letter, on their volunteer page.{% else %}They have no e-mail address: add one on their page before you upload.{% endif %} Check the name in the letter first.</p>
+              <p class="form-text" id="visa-help-{{ row.person.pk }}">Up to {{ max_mb }} MB. {% if row.address %}{{ row.address }} gets an email at once. Only the account with this address can download the letter, on their volunteer page.{% else %}They have no email address: add one on their page before you upload.{% endif %} Check the name in the letter first.</p>
               <div class="wizard-dialog-actions">
                 <button type="button" class="btn" data-close-dialog>Cancel</button>
                 <button type="submit" name="action" value="upload" class="btn btn-primary">Upload and send</button>
@@ -83,12 +85,12 @@
 <p class="small mb-2">These volunteers' applications are deleted. Their letters stay in the tournament's records, and only the people who manage all volunteers can open them.</p>
 {% timezone tournament.timezone %}
 <div class="table-wrap">
-  <table class="table table-sm align-middle stack">
+  <table class="table table-sm align-middle stack volunteer-table">
     <thead>
       <tr>
-        <th scope="col">Name</th>
+        <th scope="col" class="col-name">Name</th>
         <th scope="col">Uploaded</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col" class="col-decision text-end">Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -111,5 +113,5 @@
 </div>
 {% endtimezone %}
 {% endif %}
-{% if sends %}<p class="small text-muted mt-2">The scoreboard does not ask for passport details. If the letter needs them, ask the volunteer. The text of the e-mail is under Messages, Templates: Visa letter.</p>{% endif %}
+{% if sends %}<p class="small text-muted mt-2">The scoreboard does not ask for passport details. If the letter needs them, ask the volunteer. The text of the email is under Messages, Templates: Visa letter.</p>{% endif %}
 {% endblock %}

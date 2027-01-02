@@ -2,11 +2,10 @@
 (``core.people.todo``).
 
 Each kind of to-do has two settings on the tournament, both optional: a number of days after
-what started the wait (the application, the veto, the asker's last message, the request, the
+what started the wait (the application, the decision, the asker's last message, the request, the
 change), and a date. When both are set, the sooner one is the due time. When neither is set, the
 kind has no due time. A wait that starts on a day of the tournament is due at once, so it shows
-as Overdue to everyone who may act on it. A held application is due when its hold ends, whatever
-these settings say.
+as Overdue to everyone who may act on it.
 
 A new kind is one entry in :data:`KINDS` plus its two fields on ``Tournament``
 (``todo_<key>_days`` and ``todo_<key>_by``) and their migration; the settings form, the Settings
@@ -41,7 +40,7 @@ class Kind:
 
 KINDS = (
     Kind("applications", "Applications waiting for a decision", "it was sent", 3),
-    Kind("notices", "Rejection notices not sent", "the veto", 2),
+    Kind("notices", "“Not accepted” emails not sent", "the decision", 2),
     Kind("enquiries", "Questions waiting for a reply", "the asker's last message", 2),
     Kind("retractions", "Requests to retract an application", "the request", 7),
     Kind("changes", "Accepted volunteers who changed their application", "the change", 7),

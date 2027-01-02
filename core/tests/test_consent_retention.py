@@ -92,6 +92,7 @@ def _decide(person):
         person=person,
         action=ApplicationDecision.Action.APPROVE,
         warnings=["Referee asks for age 16 or more; this person has 15."],
+        note="Can your mother drive you?",
     )
 
 
@@ -133,7 +134,7 @@ def _assert_blanked(person):
     assert not person.availability.exists()
     assert not person.qualification_values.exists()
     decision = person.application_decisions.get()  # the decision stays, what it quoted goes
-    assert decision.warnings == []
+    assert (decision.warnings, decision.note) == ([], "")
     # The tournament's records stay: the name, and the referee on their match.
     assert (person.first_name, person.last_name) == ("Ada", "Lovelace")
     assert person.referee.match_assignments.exists()
@@ -186,6 +187,32 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     # Nothing is left to blank: archiving again says nothing about volunteers.
     assert host_client.get(url).context["blank_count"] == 0
     _assert_log_has_no_values(plain)
+
+
+#: What stays on a person when their tournament is archived: the record of who did what.
+STAYS = {
+    *("id", "tournament", "user", "first_name", "last_name", "status", "created_at"),
+    *(
+        "league_type",
+        "disciplines",
+        "group_league",
+        "group_sport",
+        "general_volunteer",
+        "accommodation_block",
+    ),
+    "registration_support",
+    *("applied_at", "applied_late", "join_link", "decided_by", "decided_at", "answered_at"),
+    *("handed_back_at", "info_asked_at", "chosen_at", "retraction_requested_at"),
+    *("note_changed_at", "referee_answers_changed_at", "wishes_changed_at"),
+    *("privacy_notice", "privacy_notice_language", "privacy_notice_at"),
+    *("retain_data_at", "other_events_at"),
+}
+
+
+def test_every_field_of_a_person_is_blanked_or_named_as_kept():
+    """A new field says here, or in ``retention.BLANK``, what archiving does with it."""
+    fields = {field.name for field in Person._meta.fields}
+    assert fields - set(retention.BLANK) == STAYS
 
 
 def _assert_log_has_no_values(plain):

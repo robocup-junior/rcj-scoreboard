@@ -97,6 +97,9 @@
             {% if "tournament.settings" in nav_caps %}<a class="side-item nested{% if view_name == 'tournament:notification_settings' %} active{% endif %}" href="{% url 'tournament:notification_settings' slug=tournament.slug %}"><span>Notification settings</span></a>{% endif %}
           </div>
         </div>
+      {% elif "tournament.volunteers.manage" in nav_caps %}{# A junior exec: writes to volunteers and answers them, and sees no other message. #}
+        <a class="side-item{% if view_name == 'tournament:mail_compose' %} active{% endif %}" href="{% url 'tournament:mail_compose' slug=tournament.slug %}"><span class="icon">&#9993;</span><span>Send a message</span></a>
+        <a class="side-item{% if 'mail_enquir' in view_name %} active{% endif %}" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}"><span class="icon">&#9993;</span><span>Enquiries{% if nav_enquiry_count %} ({{ nav_enquiry_count }}){% endif %}</span></a>
       {% endif %}
     </div>
   </div>

@@ -1,0 +1,2 @@
+{# What a list shows of a person's wishes: the league they prefer, then the others they named. Needs person (preferred_leagues: core.people.wish_groups). The roles are on the full application. #}
+{% for name in person.preferred_leagues %}{% if forloop.first %}<div>{{ name }}</div>{% else %}{% if forloop.counter == 2 %}<div><small class="text-muted">also {% endif %}{{ name }}{% if forloop.last %}</small></div>{% else %}, {% endif %}{% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}

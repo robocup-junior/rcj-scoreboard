@@ -2,12 +2,11 @@
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose, volunteer_mail_log
-from core.people.approval import plan, record
-from core.people.approval_models import ApplicationDecision, Side
+from core.people.approval import EXEC, plan, record
+from core.people.approval_models import ApplicationDecision
 from core.people.rejection_notice import open_rejection_notices, send_rejection_notice
 from core.tests.factories import make_applicant
 
@@ -19,10 +18,7 @@ def _decide(person, action, actor):
     move = plan(
         person,
         action,
-        mode=person.tournament.approval_mode,
-        sides=frozenset({Side.LOCAL.value}),
-        now=timezone.now(),
-        hold_hours=48,
+        seat=EXEC,
     )
     return record(person, move, actor=actor)
 

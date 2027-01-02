@@ -1,0 +1,48 @@
+{% load picklist_tags %}
+{# One group of the volunteer settings (core.people.approval_models.ApprovalGroup) with its members. Needs group, tournament; for an LOC group regions and no_region. #}
+<div class="mb-3" data-approval-group>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+    <strong>{{ group.name }}</strong>
+    {% if regions %}
+    <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex gap-2 me-auto ms-3">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="region">
+      <input type="hidden" name="group" value="{{ group.pk }}">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      {% with pk=group.pk|stringformat:"s" %}{% picklist "region" regions selected=group.region single=True submit=False label="Host region of "|add:group.name empty=no_region id="group-region-"|add:pk %}{% endwith %}
+      <button class="btn btn-sm btn-outline-secondary" type="submit">Save</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="delete">
+      <input type="hidden" name="group" value="{{ group.pk }}">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="btn btn-sm btn-outline-danger" type="submit">Delete group</button>
+    </form>
+  </div>
+  <ul class="list-unstyled small mb-2">
+    {% for member in group.members.all %}
+      <li class="d-flex justify-content-between align-items-center">
+        <span>{{ member.user.email }}</span>
+        <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="remove">
+          <input type="hidden" name="member" value="{{ member.pk }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="btn btn-sm btn-link text-danger p-0" type="submit">Remove</button>
+        </form>
+      </li>
+    {% empty %}
+      <li class="text-muted">No members yet.</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex gap-2">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="add">
+    <input type="hidden" name="group" value="{{ group.pk }}">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <input class="form-control form-control-sm" type="email" name="email" placeholder="Member's email" aria-label="Member's email" required>
+    <button class="btn btn-sm btn-outline-secondary" type="submit">Add member</button>
+  </form>
+</div>

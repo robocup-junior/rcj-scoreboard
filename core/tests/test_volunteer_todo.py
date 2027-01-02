@@ -17,7 +17,6 @@ from core.enquiries.overdue import REASON, release_overdue_assignments
 from core.management.commands.generate_regular_notifications import run_timed_work
 from core.models import RoleRequirement
 from core.people import response_times
-from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person
 from core.people.service import assign_role
 from core.people.updates import keep_application, referee_rows, settle_application, shown_state
@@ -28,7 +27,7 @@ from core.tests.factories import (
     PersonFactory,
     RoleFactory,
     UserFactory,
-    group_member,
+    loc_member,
     make_applicant,
 )
 from core.tests.person_updates_helpers import _apply
@@ -36,7 +35,7 @@ from core.tests.person_updates_helpers import tour as tour
 from core.tests.person_updates_helpers import volunteer as volunteer
 from soccer.tests.factories import RefereeFactory
 from tests.facets import run_facets
-from tests.helpers import decide_data, make_caller
+from tests.helpers import decide_data, make_caller, make_international
 
 pytestmark = pytest.mark.django_db
 
@@ -139,22 +138,36 @@ def facet_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change(tour
 
 
 def facet_each_application_is_an_item_for_those_who_decide_it(tournament, host):
+    make_international(tournament)
     soccer = make_caller("soccer.committee", tournament)
     rescue = make_caller("rescue.committee", tournament)
-    member = group_member(tournament, Side.LOCAL.value)
-    # Two offer to referee (soccer); one wishes only a role of no sport, which organizers and
-    # groups decide but no committee.
-    referees = [make_applicant(tournament=tournament, last_name=n) for n in ("Byron", "King")]
+    member = loc_member(tournament)
+    # The LOC vets the volunteer from its own region and the organizers the others, until one of
+    # them sends an application to the soccer committee.
+    referees = [
+        make_applicant(tournament=tournament, last_name=name, region=region)
+        for name, region in (("Byron", "australia"), ("King", "japan"))
+    ]
     photographer = make_applicant(
         tournament=tournament,
         referee=False,
         preferred_roles=[{"role_name": "Photographer", "league": None, "rank": 1}],
     )
-    make_applicant(tournament=tournament, status=Person.Status.APPROVED)  # decided already
+    make_applicant(tournament=tournament, status=Person.Status.DECLINED)  # decided already
 
-    everyone = {_key("applications", person) for person in [*referees, photographer]}
-    assert set(_volunteer_items(tournament, host)) == everyone
-    assert set(_volunteer_items(tournament, member)) == everyone
+    assert set(_volunteer_items(tournament, host)) == {
+        _key("applications", referees[1]),
+        _key("applications", photographer),
+    }
+    members = _volunteer_items(tournament, member)
+    assert set(members) == {_key("applications", referees[0])}
+    # An LOC member decides on the dashboard: no Volunteer applications page.
+    assert all(item.url.endswith("#decide") for item in members.values())
+    assert not _volunteer_items(tournament, soccer)
+    vision = LeagueFactory(tournament=tournament, league_type="soccer")
+    for person in referees:
+        person.group_league = vision
+        person.save(update_fields=["group_league"])
     soccers = _volunteer_items(tournament, soccer)
     assert set(soccers) == {_key("applications", person) for person in referees}
     assert not _volunteer_items(tournament, rescue)  # not their sport
@@ -162,28 +175,13 @@ def facet_each_application_is_an_item_for_those_who_decide_it(tournament, host):
     item = soccers[_key("applications", referees[0])]
     assert item.title == "Application from Ada Byron waits for your decision"
     assert item.url == _row("applications", tournament, referees[0])
-    # An approval group member decides on the dashboard: no Volunteer applications page.
-    assert all(i.url.endswith("#decide") for i in _volunteer_items(tournament, member).values())
-
-
-def facet_a_held_application_waits_only_for_the_side_that_confirms_it(
-    tournament, host, host_client
-):
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
-    committee = make_caller("soccer.committee", tournament)
-    held, waiting = make_applicant(tournament=tournament), make_applicant(tournament=tournament)
-
-    _decide(host_client, tournament, held, "hold")
-
-    held.refresh_from_db()
-    assert held.status == Person.Status.HELD
-    assert set(_volunteer_items(tournament, host)) == {_key("applications", waiting)}
-    items = _volunteer_items(tournament, committee)
-    assert set(items) == {_key("held", held), _key("applications", waiting)}
-    assert items[_key("held", held)].url == _row("applications_held", tournament, held)
-    # Its hold ends when the other side has not answered: that is when it is due.
-    assert items[_key("held", held)].due == held.hold_until
+    # Accepted by the committee, both wait for one thing: their acceptance emails.
+    for person in referees:
+        person.chosen_at = timezone.now()
+        person.save(update_fields=["chosen_at"])
+    assert not _volunteer_items(tournament, soccer)
+    emails = f"volunteers:applications:emails-{referees[1].pk}"
+    assert _volunteer_items(tournament, host)[emails].title == "1 acceptance email to send"
 
 
 def facet_an_application_link_shows_the_row_through_the_saved_filter(tournament, host, host_client):
@@ -252,22 +250,27 @@ def facet_setup_items_keep_their_order_between_the_volunteer_items():
 
 
 def facet_a_dismissal_hides_only_that_item_and_only_from_the_viewer(tournament, host, host_client):
-    soccer = make_caller("soccer.committee", tournament)
-    member = group_member(tournament, Side.LOCAL.value)
-    dismissed, other = make_applicant(tournament=tournament), make_applicant(tournament=tournament)
+    other_host = make_caller("host", tournament)
+    dismissed, other = (
+        make_applicant(
+            tournament=tournament,
+            referee=False,
+            preferred_roles=[{"role_name": "Photographer", "league": None, "rank": 1}],
+        )
+        for _ in range(2)
+    )
 
     _dismiss(host_client, tournament, _key("applications", dismissed))
 
     mine = _volunteer_items(tournament, host)
     assert mine[_key("applications", dismissed)].dismissed
     assert not mine[_key("applications", other)].dismissed
-    assert not _volunteer_items(tournament, soccer)[_key("applications", dismissed)].dismissed
-    assert not _volunteer_items(tournament, member)[_key("applications", dismissed)].dismissed
+    assert not _volunteer_items(tournament, other_host)[_key("applications", dismissed)].dismissed
 
 
 def facet_enquiries_are_items_for_those_who_answer_them_while_they_wait(tournament, host):
     soccer = make_caller("soccer.committee", tournament)
-    member = group_member(tournament, Side.LOCAL.value)
+    member = loc_member(tournament)
     league_soccer = _question(tournament, category=Enquiry.Category.LEAGUE, sport="soccer")
     league_rescue = _question(tournament, category=Enquiry.Category.LEAGUE, sport="rescue")
     general = _question(tournament, from_name="Ada Lovelace", subject="Parking")
@@ -313,7 +316,7 @@ def facet_a_rejection_notice_is_a_to_do_until_it_is_sent(tournament, host, host_
     notice = vetoed.application_decisions.get(notice_state="pending")
 
     item = _volunteer_items(tournament, host)[_key("notices", notice)]
-    assert item.title == "Rejection notice to Bob Smith not sent"
+    assert item.title == "“Not accepted” email to Bob Smith not sent"
     assert item.url == _url("application_rejection", tournament, pk=vetoed.pk)
     assert not _volunteer_items(tournament, rescue)  # not an approver of a soccer referee
 
@@ -402,8 +405,8 @@ def facet_the_organizers_set_the_response_times_on_the_settings_tab(tournament, 
 
 
 def facet_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, host, host_client):
+    other = make_caller("host", tournament)
     soccer = make_caller("soccer.committee", tournament)
-    rescue = make_caller("rescue.committee", tournament)
     vetoed = make_applicant(tournament=tournament)
     _decide(host_client, tournament, vetoed, "decline")
     notice = vetoed.application_decisions.get(notice_state="pending")
@@ -412,8 +415,8 @@ def facet_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, h
     due = _volunteer_items(tournament, host)[_key("notices", notice)].due
     editor = _url("application_rejection", tournament, pk=vetoed.pk)
 
-    # The Rescue committee handles no notice to a Soccer referee: it can't be asked.
-    host_client.post(editor, {"action": "skip", "skip_note": "Wait", "skip_asked": rescue.pk})
+    # A league committee does not send this e-mail: it can't be asked.
+    host_client.post(editor, {"action": "skip", "skip_note": "Wait", "skip_asked": soccer.pk})
     notice.refresh_from_db()
     assert notice.notice_state == "pending"
 
@@ -422,7 +425,7 @@ def facet_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, h
         {
             "action": "skip",
             "skip_note": "Ask the venue first",
-            "skip_asked": soccer.pk,
+            "skip_asked": other.pk,
             "notice": notice.pk,
         },
     )
@@ -433,11 +436,11 @@ def facet_a_skipped_notice_stays_due_and_says_why_and_whom_it_asks(tournament, h
     assert any("notice_state" in entry.changes for entry in entries)
     assert all("skip_note" not in entry.changes for entry in entries)
     mine = _volunteer_items(tournament, host)[_key("notices", notice)]
-    theirs = _volunteer_items(tournament, soccer)[_key("notices", notice)]
+    theirs = _volunteer_items(tournament, other)[_key("notices", notice)]
     assert mine.due == theirs.due == due
     assert mine.urgency(timezone.now()) == Urgency.OVERDUE
     assert mine.hint.endswith(
-        f"Skipped by {_name(host)}: Ask the venue first. Asked {_name(soccer)} to look."
+        f"Skipped by {_name(host)}: Ask the venue first. Asked {_name(other)} to look."
     )
     assert theirs.hint.endswith("Asked you to look.")
 
@@ -542,7 +545,7 @@ def facet_a_request_to_retract_is_an_item_for_those_who_may_delete_the_applicati
 def facet_an_accepted_volunteer_who_changes_their_note_is_an_item_for_the_approvers(
     tour, host, volunteer
 ):
-    member = group_member(tour, Side.LOCAL.value)
+    member = loc_member(tour)
     assert not _volunteer_items(tour, host)
 
     _apply(volunteer, details={"application_note": "Second note"})
@@ -690,7 +693,10 @@ def facet_a_committee_member_dismisses_and_restores_their_own_requirements_item(
     person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
     judge = _role_asking_age(tournament, "IR Judge", "16", sport="soccer")
     assign_role(person, judge, by=host)
-    applicant = make_applicant(tournament=tournament)  # Referee: the soccer committee decides
+    applicant = make_applicant(  # sent to the soccer committee, which decides
+        tournament=tournament,
+        group_league=LeagueFactory(tournament=tournament, league_type="soccer"),
+    )
     committee = make_caller("soccer.committee", tournament)
     client.force_login(committee)
     key = _key("requirements", person)
@@ -715,6 +721,26 @@ def facet_a_committee_member_dismisses_and_restores_their_own_requirements_item(
     assert client.post(_url("todo_dismiss", tournament), {"key": key}).status_code == 400
 
 
+@pytest.mark.parametrize(
+    ("international", "switch", "on"),
+    [(True, "committees_accept", False), (False, "loc_decides", True)],
+    ids=["committee step off", "LOC step on at a standard tournament"],
+)
+def test_the_hint_offers_passing_on_only_with_committees(
+    tournament, host, international, switch, on
+):
+    if international:
+        make_international(tournament)
+    setattr(tournament, switch, on)
+    tournament.save()
+    viewer = loc_member(tournament) if tournament.loc_decides and not international else host
+    person = make_applicant(tournament=tournament, region="australia")
+
+    hint = _volunteer_items(tournament, viewer)[_key("applications", person)].hint
+
+    assert "pass it on" not in hint
+
+
 def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
     tournament, host, host_client, monkeypatch, client
 ):
@@ -723,7 +749,6 @@ def test_the_volunteer_to_dos_of_applications_enquiries_and_notices(
         locals(),
         facet_a_volunteer_item_is_tagged_with_the_leagues_it_counts_for,
         facet_each_application_is_an_item_for_those_who_decide_it,
-        facet_a_held_application_waits_only_for_the_side_that_confirms_it,
         facet_an_application_link_shows_the_row_through_the_saved_filter,
         facet_volunteer_items_sort_by_due_time_inside_their_urgency_group,
         facet_setup_items_keep_their_order_between_the_volunteer_items,

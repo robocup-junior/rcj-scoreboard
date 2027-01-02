@@ -526,7 +526,7 @@ def facet_an_organizer_renames_a_built_in_role_but_not_what_it_carries(
     mail.outbox.clear()
     _grid_save(host_client, tournament, person, ["soccer.inspector"], shown=[])
     [message] = mail.outbox  # the mail names the role as this tournament calls it
-    assert "You have a role at" in message.subject and "Score desk" in message.body
+    assert "Your role at" in message.subject and "Score desk" in message.body
 
     for taken in ("RESCUE JUDGE", "Soccer committee", "soccer: referee"):
         response = host_client.post(url, {"name": taken, "position": 0})

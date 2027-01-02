@@ -1,86 +1,169 @@
-"""What an approver sees of an application beside its answers: the rejection notice, the
-comments, the decision log, the hold and the steps still open to them. Shared by the tabs of
-Volunteer applications and by the person's page."""
+"""What a decider sees of an application beside its answers: the "Not accepted" mail, the notes,
+the decision log, where the application is and the steps open to them. Shared by the tabs of
+Volunteer applications, the dashboard and the person's page."""
 
-from datetime import timedelta
 from functools import cache, partial
 
-from django.utils import timezone
+from django.db.models import prefetch_related_objects
 
-from core.people.applications import add_role_picks, decider_kind
-from core.people.approval import A, hold_steps
-from core.people.approval_models import Side
-from core.people.approvers import group_sides, may_move, viewer_rights
-from core.people.comments import comment_choices, load_comments, visible_comments
+from core.enquiries.conversation import load_conversations
+from core.people.applications import add_group_picks
+from core.people.approval import EXEC, LEAGUE, LOC, SEAT_NAMES, VOLUNTEER, A
+from core.people.approvers import (
+    committee_decides,
+    committee_reads,
+    deciding_regions,
+    loc_regions,
+    may_move,
+    viewer_rights,
+    with_loc,
+)
+from core.people.availability import availability_lines, day_picks, whole_day_hours
+from core.people.comments import load_comments, visible_comments
+from core.people.group_sport import routed_sport
 from core.people.models import Person
 from core.people.rejection_notice import OPEN_NOTICES, NoticeState, open_rejection_notices
+from core.people.wish_groups import preferred_leagues
+from core.roles import Sport
 
-# Keyed by the stored value: a TextChoices member does not hash as its value.
-SIDE_NAMES = {Side.LOCAL.value: "LOC", Side.INTERNATIONAL.value: "International committees"}
-_CONFIRMS = {
-    Side.LOCAL.value: "the international committees",
-    Side.INTERNATIONAL.value: "the LOC",
-}
 _NOTICE_NOTES = {
-    NoticeState.PENDING: "Rejection e-mail not sent yet.",
-    NoticeState.SKIPPED: "Rejection e-mail skipped, kept as a to-do.",
-    NoticeState.SENT: "Rejection e-mail sent.",
-    NoticeState.CANCELLED: "Rejection e-mail not sent: the veto was lifted.",
+    NoticeState.PENDING: "Email not sent yet.",
+    NoticeState.SKIPPED: "Email skipped, kept as a to-do.",
+    NoticeState.SENT: "Email sent.",
+    NoticeState.CANCELLED: "Email not sent: the application was reopened.",
 }
-_STEP_NOTES = {A.APPROVE: "Hold started.", A.HOLD_EXPIRED: "Accepted."}
+#: The steps ``mark_steps`` offers, by the name the templates ask for (``person.can_...``).
+STEPS = {
+    "approve": A.APPROVE,
+    "choose": A.CHOOSE,
+    "league": A.LEAGUE,
+    "back": A.HAND_BACK,
+    "ask": A.ASK,
+    "unlist": A.UNLIST,
+    "veto": A.VETO,
+    "lift": A.LIFT_VETO,
+    "withdraw": A.WITHDRAW,
+}
+#: The steps whose note is a reason. Questions and answers are in the conversation
+#: (``core.enquiries.conversation``).
+_SAID = {
+    A.HAND_BACK: "Handed back",
+    A.WITHDRAW: "Withdrawn",
+}
+#: Who did it, in "Handed back by the ...".
+_BY_SEAT = {
+    EXEC: "organizers",
+    LEAGUE: "league committee",
+    LOC: "LOC",
+    VOLUNTEER: "volunteer",
+}
 
 
-def hold_facts(person, step, now) -> dict:
-    """Who holds ``person``'s application (``step``: the approve step that holds it), until when,
-    and who has to confirm it. ``soon``: under a minute is left, or the hold ran out and waits for
-    the hold check, where ``timeuntil`` would say "0 minutes"."""
-    until = person.hold_until
-    return {
-        "side": SIDE_NAMES.get(person.held_side, ""),
-        "step": step,
-        "until": until,
-        "soon": until is not None and until - now < timedelta(minutes=1),
-        "waits_for": _CONFIRMS.get(person.held_side, "the other side"),
-    }
+def mark_application(people: list, tournament) -> None:
+    """Set on each of ``people`` what a list shows of their application: ``preferred_leagues``,
+    and for ``templates/people/_full_application.html`` ``ranked_wishes`` and
+    ``availability_lines``; ``day_strip`` for ``templates/people/_day_strip.html``."""
+    from core.calendar.hours import availability_days
+    from core.people.applications import shown_wishes
+
+    prefetch_related_objects(people, "availability")
+    days, whole = availability_days(tournament), whole_day_hours(tournament)
+    for person in people:
+        person.preferred_leagues = preferred_leagues(person)
+        person.ranked_wishes = shown_wishes(person)
+        person.availability_lines = availability_lines(day_picks(person, whole=whole))
+        person.day_strip = _day_strip(person, days, whole)
 
 
-def mark_steps(user, tournament, staff, person, *, viewer, step, now, groups=None) -> None:
-    """Set on ``person`` the steps open to ``user`` and the hold: ``can_approve``, ``can_veto``,
-    ``can_lift``, ``can_waitlist``, ``can_unlist`` and ``hold`` (``templates/people/_approval_actions.html`` draws the steps).
-    ``viewer`` is the caller's ``core.people.approvers.viewer_rights``: an approver takes a step
-    when :func:`core.people.approval.plan` lets them, and a viewer of no side is a fellow
-    volunteer (``core.people.applications.decider_kind`` ``PEER``), who only approves a waiting
-    application. ``step`` is the approve step that holds a Held application, ``groups``
-    ``core.people.approvers.group_sides`` for a caller marking many (a callable)."""
-    status = person.status
-    held = status == Person.Status.HELD
-    if viewer.sides:
-        can = partial(
-            may_move,
-            user,
-            tournament,
-            staff,
-            person,
-            now=now,
-            groups=groups,
-            holder=step.actor_id if step else None,
-        )
-        listed = status == Person.Status.WAITLISTED
-        waiting = held or status == Person.Status.APPLIED
-        person.can_approve = (waiting or listed) and can(A.APPROVE)
-        person.can_veto = (waiting or listed) and can(A.VETO)
-        person.can_waitlist = waiting and can(A.WAITLIST)
-        person.can_unlist = listed and can(A.UNLIST)
-        person.can_lift = status == Person.Status.DECLINED and can(A.LIFT_VETO)
-    else:
-        person.can_approve = status == Person.Status.APPLIED
-        person.can_veto = person.can_lift = False
-        person.can_waitlist = person.can_unlist = False
-    person.hold = hold_facts(person, step, now) if held else None
+def where_is(person, local=frozenset()) -> str:
+    """Who a waiting application is with, for the row: "Rescue league committee". ``local``: the
+    regions the LOC decides (``core.people.approvers.deciding_regions``)."""
+    if person.status != Person.Status.APPLIED:
+        return ""
+    if person.info_asked_at:
+        return "Waits for the volunteer's answer"
+    if person.chosen_at:
+        return "Email not sent yet"
+    if sport := routed_sport(person):
+        return f"With the {Sport(sport).label} league committee"
+    return "With the LOC" if with_loc(person, local) else "With the organizers"
+
+
+def _said_link(person) -> str:
+    """The link under the status, which opens the pop-up where the last message is."""
+    if person.open_enquiry:
+        return "Read and reply"
+    if person.handed_back_at and person.said and not person.info_asked_at:
+        return "See reason"
+    if person.conversation:
+        return "See answer" if person.conversation[-1].get("answer") else "See messages"
+    return "See reason" if person.said else ""
+
+
+def _state(person, local) -> tuple[str, str]:
+    """The one status a list shows of an application, with its colour. The rest is in the
+    pop-up."""
+    if person.retraction_requested_at:
+        return "Asked to retract", "danger"
+    if notice := getattr(person, "rejection_notice", None):
+        skipped = notice.notice_state == NoticeState.SKIPPED
+        return ("Email skipped", "mute") if skipped else ("Email not sent", "warn")
+    if person.open_enquiry:
+        return "Has a question", "warn"
+    if getattr(person, "updated", False):
+        return "Updated", "warn"
+    if person.status != Person.Status.APPLIED:
+        return str(person.get_status_display()), "mute"
+    if person.info_asked_at:
+        return "Question sent", "warn"
+    if person.chosen_at:
+        return "Email not sent", "warn"
+    if routed_sport(person):  # the pop-up says which committee
+        return "League approval", "mute"
+    if person.handed_back_at:
+        return "Handed back", "warn"
+    if person.conversation and person.conversation[-1].get("answer"):
+        return "Answered", "warn"
+    return ("LOC to vet" if with_loc(person, local) else "To vet"), "mute"
+
+
+def _day_strip(person, days, whole) -> list[tuple]:
+    """Each of ``days`` with "on", "part" (some hours) or "off" for ``person``."""
+    picks = day_picks(person, whole=whole)
+    return [(day, "off" if day not in picks else "part" if picks[day] else "on") for day in days]
+
+
+def mark_steps(user, tournament, staff, person, *, regions=None, local=None) -> None:
+    """Set on ``person`` the steps open to ``user``: ``can_approve`` and the others of
+    :data:`STEPS` (``templates/people/_approval_actions.html`` draws them), ``has_steps`` when
+    there is any, ``can_send`` (the acceptance email), ``with_whom`` (:func:`where_is`) and
+    ``said``, the reasons given for handing back and withdrawing."""
+    can = partial(may_move, user, tournament, staff, person, regions=regions)
+    person.has_steps = False
+    for name, action in STEPS.items():
+        allowed = can(action)
+        setattr(person, f"can_{name}", allowed)
+        person.has_steps = person.has_steps or allowed
+    # The dialog of the steps an organizer takes rarely, on an open application.
+    person.has_more = person.can_veto and person.can_ask
+    person.can_send = person.can_approve and person.chosen_at is not None
+    person.with_whom = where_is(person, deciding_regions(tournament) if local is None else local)
+    person.said = [
+        {
+            "back": step.action == A.HAND_BACK,
+            "title": _SAID[step.action],
+            "who": (step.actor.get_full_name() or step.actor.email) if step.actor else "",
+            "seat": _BY_SEAT.get(step.side, ""),
+            "at": step.created_at,
+            "text": step.note,
+        }
+        for step in sorted(person.application_decisions.all(), key=lambda step: step.pk)
+        if step.action in _SAID and step.note
+    ]
 
 
 def _notice_rank(person) -> int:
-    """Open rejection notices first, the skipped ones before the rest."""
+    """Open notices first, the skipped ones before the rest."""
     notice = person.rejection_notice
     if notice is None:
         return 2
@@ -89,81 +172,79 @@ def _notice_rank(person) -> int:
 
 def mark_rows(view, people: list, tab: str) -> None:
     """Set on each of ``people`` (rows of ``core.people.applications.decidable_applications``)
-    what the caller reads and does as an approver: ``rejection_notice`` (the open one, on the
-    Declined tab), ``comment_list``, ``comment_choices`` and the steps open to them
-    (:func:`mark_steps`). A peer reads no comment and no notice. On the Declined tab the open
-    notices come first. The notices, comments and hold steps load in one query each."""
+    what the caller reads and does: ``rejection_notice`` (the open one, on the Not accepted tab,
+    for the organizers), ``comment_list``, ``may_note`` and the steps open to them
+    (:func:`mark_steps`), ``state`` (:func:`_state`), ``said_link`` and
+    ``day_strip``, and ``opens_page`` for who may open the person's page. On that tab the open notices come first."""
+    from core.calendar.hours import availability_days
+    from core.people.applications import shown_wishes
+
     user, tournament, staff = view.request.user, view.tournament, view.staff
-    groups = cache(partial(group_sides, user, tournament))
+    regions = cache(partial(loc_regions, user, tournament))
+    local = deciding_regions(tournament)
     notices = {}
     if tab == "declined":
         for decision in open_rejection_notices(tournament):
             notices.setdefault(decision.person_id, decision)
-    viewers = {
-        person.pk: viewer_rights(user, tournament, staff, person, groups=groups)
-        for person in people
-    }
-    load_comments([person for person in people if viewers[person.pk].sides])
-    steps = hold_steps(people)
-    now = timezone.now()
+    load_comments(people)
+    load_conversations(people, tournament, staff)
+    days, whole = availability_days(tournament), whole_day_hours(tournament)
     for person in people:
-        viewer = viewers[person.pk]
-        person.rejection_notice = notices.get(person.pk) if viewer.sides else None
+        person.ranked_wishes = shown_wishes(person)
+        viewer = person.viewer
+        person.rejection_notice = notices.get(person.pk) if viewer.organizer else None
         person.comment_list = visible_comments(person, viewer)
-        person.comment_choices = comment_choices(viewer, tournament)
-        mark_steps(
-            user,
-            tournament,
-            staff,
-            person,
-            viewer=viewer,
-            step=steps.get(person.pk),
-            now=now,
-            groups=groups,
+        person.may_note = viewer.reads
+        # The LOC reads every application, and opens nobody's page.
+        person.opens_page = (
+            viewer.organizer or committee_decides(staff, person) or committee_reads(staff, person)
         )
+        mark_steps(user, tournament, staff, person, regions=regions, local=local)
+        person.state = _state(person, local)
+        person.said_link = _said_link(person)
+        # Who came off the waiting list is settled before a committee sees them.
+        person.shows_late = person.applied_late and (viewer.organizer or regions() is not None)
+        person.day_strip = _day_strip(person, days, whole)
     if tab == "declined":
         people.sort(key=_notice_rank)
 
 
 def _describe(decision) -> str:
-    """One line of the decision log: what was done and what became of its rejection e-mail."""
+    """One line of the decision log: what was done and what became of its e-mail."""
     notes = [f"{decision.get_action_display()}."]
-    if decision.action in _STEP_NOTES and decision.side:
-        notes.append(_STEP_NOTES[decision.action])
+    if decision.note:
+        notes.append(decision.note)
     if decision.notice_state:
         notes.append(_NOTICE_NOTES[decision.notice_state])
     return " ".join(notes)
 
 
 def person_panels(view, person) -> dict:
-    """The approver's panels of ``person``'s page: ``approval`` with the decision log, the
-    comments the viewer may read, the visibilities they may post as and whether a rejection
-    e-mail is still open. ``person`` gets the steps open to the viewer (:func:`mark_steps`) and,
-    with an approval among them, the role picker (``core.people.applications.add_role_picks``).
-    Empty for someone who does not approve this application, and for a person who never
-    applied."""
+    """The decider's panels of ``person``'s page: ``approval`` with the decision log, the
+    notes the viewer may read and whether a "Not accepted" mail is still open. ``person`` gets
+    the steps open to the viewer (:func:`mark_steps`) and what the Accept dialog needs
+    (``core.people.applications.add_group_picks``). Empty for someone who does not read this
+    application, and for a person who never applied."""
     user, tournament, staff = view.request.user, view.tournament, view.staff
     if person.applied_at is None and person.status == Person.Status.APPROVED:
         return {}
     viewer = viewer_rights(user, tournament, staff, person)
-    if not viewer.sides:
+    if not viewer.reads:
         return {}
-    held = person.status == Person.Status.HELD
     decisions = list(person.application_decisions.select_related("actor"))
     for decision in decisions:
-        decision.side_name = SIDE_NAMES.get(decision.side, "")
+        decision.side_name = SEAT_NAMES.get(decision.side, "")
         decision.what = _describe(decision)
-    # The last approve step holds a Held application (core.people.approval.held_by).
-    step = next((d for d in reversed(decisions) if d.action == A.APPROVE), None) if held else None
-    mark_steps(user, tournament, staff, person, viewer=viewer, step=step, now=timezone.now())
-    if person.can_approve:
-        kind = decider_kind(user, tournament, staff, person)
-        add_role_picks(user, tournament, [person], {person.pk: kind})
+    person.viewer = viewer
+    person.may_note = True
+    mark_steps(user, tournament, staff, person)
+    if person.can_approve or person.can_choose or person.can_league:
+        add_group_picks(tournament, staff, [person])
     return {
         "approval": {
             "decisions": decisions,
             "comments": visible_comments(person, viewer),
-            "comment_choices": comment_choices(viewer, tournament),
-            "open_notice": any(d.notice_state in OPEN_NOTICES for d in decisions),
+            "open_notice": viewer.organizer
+            and any(d.notice_state in OPEN_NOTICES for d in decisions),
         }
     }

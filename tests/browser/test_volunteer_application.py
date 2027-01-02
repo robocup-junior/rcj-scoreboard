@@ -49,7 +49,7 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
     expect(page.locator("#referee-card-title")).to_be_focused()
 
     # Stage 2: a failed send lists the referee card's error in a summary it focuses.
-    page.get_by_role("button", name="Send request", exact=True).click()
+    page.get_by_role("button", name="Send application", exact=True).click()
     summary = page.locator("[data-error-summary]")
     expect(summary).to_be_focused()
     expect(summary).to_contain_text("Not sent")
@@ -94,7 +94,7 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
     second.locator('input[type="time"]').nth(1).fill("12:30")
     page.get_by_role("button", name="Add Runner", exact=True).click()
     page.get_by_label("I have read and accept the privacy notice", exact=True).check()
-    page.get_by_role("button", name="Send request", exact=True).click()
+    page.get_by_role("button", name="Send application", exact=True).click()
     expect(page.locator("[data-waiting]")).to_be_visible()
     person = Person.objects.get(user=page.user)
     start = smoke.tournament.start_date

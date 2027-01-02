@@ -25,8 +25,7 @@ from django.test import Client
 
 from core.mixins import PublicOrMemberMixin, RoleRequiredMixin
 from core.models import Tournament
-from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
-from core.people.models import Person
+from core.people.approval_models import ApprovalMode
 from core.tests.access_matrix_declarations import Outcome
 from core.tests.access_matrix_helpers import (
     CALLERS,
@@ -49,7 +48,7 @@ from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits
     set_archived,
     unsafe_methods,
 )
-from core.tests.factories import PersonFactory, TeamFactory, UserFactory
+from core.tests.factories import TeamFactory
 from documents.portal import TeamPortalMixin
 from tests.audit_guard import unlogged_writes
 
@@ -154,8 +153,10 @@ READ_ONLY = frozenset(
         "tournament:applications",
         "tournament:applications_approved",
         "tournament:applications_declined",
-        "tournament:applications_held",
+        "tournament:applications_withdrawn",
         "tournament:applications_waitlist",
+        "tournament:applications_committee",
+        "tournament:applications_emails",
         "tournament:applications_drafts",
         "tournament:applications_mail",
         "tournament:applications_mail_detail",
@@ -222,6 +223,8 @@ LOCKED = frozenset(
         "tournament:screen_config_edit",
         "tournament:screen_config_delete",
         "tournament:volunteer_retract",
+        "tournament:volunteer_answer",
+        "tournament:volunteer_withdraw",
         "tournament:onsite",  # check-ins and vouchers on the desk
         "tournament:onsite_points",
         "tournament:applications_notice",
@@ -282,8 +285,6 @@ LOCKED = frozenset(
         "tournament:stage_standings_pdf",
         "tournament:stage_series",
         "tournament:join_link_settings",
-        "tournament:join_warning_done",
-        "tournament:people_peer_roles",
         "tournament:setup_breaks_add",
         "inspection:setup",
         "tournament:notification_reminders",
@@ -292,6 +293,8 @@ LOCKED = frozenset(
         "tournament:join_link_create",
         "tournament:setup_reminders",
         "tournament:application_decide",
+        "tournament:applications_decide",
+        "tournament:volunteer_groups",
         "tournament:application_comment",
         "tournament:application_rejection",
         "tournament:applications_rules",
@@ -754,26 +757,9 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
 _WRITERS = ("host", "superuser", "assigned_referee", "reviewer_row", *CALLERS)
 
 
-def _international_approver(world) -> Client:
-    """The Cvent registration page's writer: an international approver of an international
-    tournament (``core.people.registration.works_cases``), which no world caller is. An approved
-    volunteer, so the private tournament is theirs to see."""
-    tournament = world.tournament
-    with unlogged_writes("test data: the Cvent page opens only in an international tournament"):
-        Tournament.objects.filter(pk=tournament.pk).update(approval_mode=ApprovalMode.INTERNATIONAL)
-        group = ApprovalGroup.objects.create(
-            tournament=tournament, name="International", side=Side.INTERNATIONAL
-        )
-        user = UserFactory()
-        PersonFactory(tournament=tournament, user=user, status=Person.Status.APPROVED)
-        ApprovalGroupMember.objects.create(group=group, user=user)
-    client = Client(raise_request_exception=False)
-    client.force_login(user)
-    return client
-
-
 def _international_host(world) -> Client:
-    """The visa letters page's writer: an organizer of an international tournament."""
+    """The registration and visa letters pages' writer: an organizer of an international
+    tournament."""
     with unlogged_writes("test data: visa letters are only in an international tournament"):
         Tournament.objects.filter(pk=world.tournament.pk).update(
             approval_mode=ApprovalMode.INTERNATIONAL
@@ -783,7 +769,7 @@ def _international_host(world) -> Client:
 
 # Routes no world caller may write to, with the writer the sanity checks use instead.
 OWN_WRITERS = {
-    "tournament:registration": _international_approver,
+    "tournament:registration": _international_host,
     "tournament:visa_letters": _international_host,
 }
 

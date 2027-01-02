@@ -107,6 +107,12 @@ def test_an_applicant_sees_their_state_instead_of_apply(client):
     assert "Accepted" in row(added) and f'href="{_page(added)}"' in row(added)
     assert "was not accepted" in row(declined)
     assert "already have a role" in row(hosted)
+    gone = Person.objects.get(tournament=waiting, user=user)
+    gone.status = Person.Status.WITHDRAWN
+    gone.save()
+    assert "Withdrawn" in _list(client)[1](waiting)
+    html = client.get(_dashboard(waiting)).content.decode()
+    assert "Your application: Withdrawn" in html
     for tournament in (waiting, accepted, declined, hosted):
         assert ">Apply<" not in row(tournament)
 

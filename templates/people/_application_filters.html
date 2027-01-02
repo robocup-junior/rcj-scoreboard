@@ -1,13 +1,13 @@
 {# The Volunteer applications filters, inside templates/_saved_filter_bar.html. Needs state, sport_choices, role_choices, day_choices, travel_choices, region_choices and age_choices ((value, label) pairs). #}
 {% load picklist_tags %}
 <div>
-  <label for="fbar-q">Name or e-mail</label>
+  <label for="fbar-q">Name or email</label>
   <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
-         placeholder="Search name or e-mail" value="{{ state.values.q|default:'' }}" autocomplete="off">
+         placeholder="Search name or email" value="{{ state.values.q|default:'' }}" autocomplete="off">
 </div>
 <div>
-  <label>Wished sport</label>
-  {% picklist "sport" sport_choices selected=state.values.sport popover="Sports" id="fbar-sport" %}
+  <label>Wished league</label>
+  {% picklist "sport" sport_choices selected=state.values.sport popover="Leagues" id="fbar-sport" %}
 </div>
 <div>
   <label>Wished role</label>

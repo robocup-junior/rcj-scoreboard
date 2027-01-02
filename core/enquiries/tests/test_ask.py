@@ -77,7 +77,7 @@ def test_the_contact_page_opens_an_enquiry_for_staff(host_client, public_tournam
     assert enquiry.unknown_sender
     assert enquiry.awaits_staff
     assert enquiry.messages.get().body == "Where do I park?"
-    assert "Sent. The answer comes by e-mail to ada@example.org." in response.content.decode()
+    assert "Sent. The answer comes by email to ada@example.org." in response.content.decode()
     assert mail.outbox == []
 
     spam = client.post(url, message | {"website": "https://spam.example"})

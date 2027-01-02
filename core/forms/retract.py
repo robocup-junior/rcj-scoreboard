@@ -35,5 +35,5 @@ class ApplicationDeleteForm(forms.Form):
     )
     reason = _reason_field(
         "Reason",
-        "Kept with their name, e-mail and the date; only this tournament's organizers see it.",
+        "Kept with their name, email and the date; only this tournament's organizers see it.",
     )

@@ -2,7 +2,6 @@
 who need a RoboCup registration, the Cvent file for the slot manager, and the buttons that move
 a case along. The rules are in ``core.people.registration``."""
 
-from functools import cached_property
 from uuid import uuid4
 
 from django.contrib import messages
@@ -47,22 +46,12 @@ def _report(request, sent: str, failed: str):
 
 
 class CventCasesGate(RoleRequiredMixin):
-    """The international side of an international tournament: the junior execs and the
-    international approvers (``core.people.registration.works_cases``). The LOC does not."""
+    """The organizers of an international tournament (``core.people.registration.works_cases``)."""
 
-    required_role = "the junior execs and the international approvers"
-
-    @cached_property
-    def _works_cases(self) -> bool:
-        return self.request.user.is_active and works_cases(self.request.user, self.tournament)
-
-    def ensure_visible(self, request):
-        # Group membership opens these two views, not the rest of a private tournament.
-        if not self._works_cases:
-            super().ensure_visible(request)
+    required_role = "the organizers of an international tournament"
 
     def has_required_role(self, user, tournament) -> bool:
-        return self._works_cases
+        return works_cases(self.staff, tournament)
 
     @property
     def file_key(self) -> str:
@@ -85,6 +74,7 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
     """``people/registration/``: the cases with their state, the accepted volunteers to add, the
     Cvent file to download and the button that records it went to the slot manager."""
 
+    rechecks_rights = True
     template_name = "people/registration.html"
 
     def get_context_data(self, **kwargs):
@@ -164,17 +154,17 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
                 return back
             report = _report(
                 request,
-                f"{name} is registered and got the e-mail.",
-                f"{name} is registered, but the e-mail could not be sent. Use Send again.",
+                f"{name} is registered and got the email.",
+                f"{name} is registered, but the email could not be sent. Use Send again.",
             )
             if not mark_registered(person, request.user, report):
                 messages.info(request, f"{name} is registered already.")
         elif action == "resend":
             report = _report(
-                request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."
+                request, f"{name} got the email.", f"The email to {name} could not be sent."
             )
             if not resend_registered(person, report):
-                messages.info(request, f"{name} is not registered, or the e-mail went out.")
+                messages.info(request, f"{name} is not registered, or the email went out.")
         else:
             messages.error(request, "Nothing to record.")
         return back

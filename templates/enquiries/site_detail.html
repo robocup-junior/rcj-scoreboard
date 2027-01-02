@@ -19,7 +19,7 @@
     {% if message.kind == "in" %}{% firstof "Question" as message_title %}{% else %}{% firstof "Answer" as message_title %}{% endif %}
     {% card title=message_title heading=2 %}
       <p class="small mb-1"><strong>{% if message.kind == "in" %}{{ message.from_email }}{% elif message.author %}{{ message.author.get_full_name|default:message.author.email }}{% else %}Site admin{% endif %}</strong>
-        {% if message.kind == "out" %}<span class="pill ok">reply by e-mail</span>{% endif %}
+        {% if message.kind == "out" %}<span class="pill ok">reply by email</span>{% endif %}
         <span class="muted">{{ message.created_at|date:"j M Y, H:i T" }}</span></p>
       <p class="mb-0">{{ message.body|linebreaksbr }}</p>
     {% endcard %}

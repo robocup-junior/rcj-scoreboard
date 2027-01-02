@@ -1,0 +1,19 @@
+{% load form_extras picklist_tags %}
+{# An organizer or the LOC sends an application to the committee of a league or of a whole sport. Needs person (league_picks, with_committee, league_pick, role_idp), tournament and decide_action. #}
+<dialog class="wizard-dialog text-start" id="league-{{ person.pk }}" aria-labelledby="league-{{ person.pk }}-title">
+  <form method="post" action="{{ decide_action }}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <input type="hidden" name="seen" value="{{ person|seen:tournament }}">
+    <input type="hidden" name="group_shown" value="1">
+    <h2 class="h6" id="league-{{ person.pk }}-title">Send to a league committee: {{ person.full_name }}</h2>
+    {% if person.preferred_leagues %}<p class="form-text">They chose {{ person.preferred_leagues|join:", " }}.</p>{% endif %}
+    <div class="form-label mb-1">League or whole sport</div>
+    {% picklist "group" person.league_picks selected=person.league_pick single=True submit=False label="League" empty="Pick a league" id=person.role_idp|add:"-league" %}
+    <p class="form-text">Its committee accepts them, asks for more information or hands them back. For a whole sport, the committee picks the league.</p>
+    <div class="wizard-dialog-actions">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="submit" name="decision" value="league" class="btn btn-primary" data-submit-once>{% if not person.can_send and not person.with_committee %}Accept &amp; send{% else %}Send{% endif %}</button>
+    </div>
+  </form>
+</dialog>

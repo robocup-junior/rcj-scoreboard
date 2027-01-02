@@ -1,20 +1,15 @@
-{# The table of one group on Volunteer applications (templates/people/applications.html). Needs people, tab and what templates/people/_application_row.html needs. #}
+{# The table of one group on Volunteer applications (templates/people/applications.html). Every table has the same column widths (.volunteer-table, rcj-components.css). Needs people, tab and what templates/people/_application_row.html needs. #}
 <div class="table-wrap">
-  <table class="table table-sm align-middle stack">
+  <table class="table table-sm align-middle stack volunteer-table">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Wishes <span class="muted">(best first)</span></th>
-        <th scope="col">Days available</th>
-        <th scope="col">Languages</th>
-        <th scope="col">Warnings</th>
-        <th scope="col">Comments</th>
-        {% if tab == "held" %}
-          <th scope="col">Approved by</th>
-          <th scope="col">Hold ends</th>
-        {% endif %}
-        {% if tab == "waitlist" %}<th scope="col">On the list since</th>{% endif %}
-        <th scope="col" class="text-end">Decision</th>
+        <th scope="col" class="row-tick">{% if bulk %}<input type="checkbox" data-select-rows="people" aria-label="Select everyone in this list">{% else %}<span class="visually-hidden">Selection</span>{% endif %}</th>
+        <th scope="col" class="col-name">Name</th>
+        <th scope="col" class="col-league">Preferred league</th>
+        <th scope="col" class="col-days">Days available</th>
+        <th scope="col" class="col-application">Application</th>
+        <th scope="col" class="col-status">Status</th>
+        <th scope="col" class="col-decision text-end">Decision</th>
       </tr>
     </thead>
     <tbody>

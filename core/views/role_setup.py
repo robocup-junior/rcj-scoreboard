@@ -10,7 +10,6 @@ from django.views.generic.edit import FormView, UpdateView
 
 from core.forms.role_requirements import RequirementFormSet
 from core.forms.volunteer import (
-    RoleDescriptionForm,
     RoleRulesForm,
     VolunteerRoleCreateForm,
     VolunteerRoleForm,
@@ -20,7 +19,6 @@ from core.models import Person, Role
 from core.people.applications import rename_role_wishes
 from core.people.role_edit import (
     editable_role_ids,
-    is_junior_exec,
     may_edit_requirements,
     may_edit_role,
     opens_roles_page,
@@ -42,21 +40,18 @@ ROLES_TABS = (
 
 
 class RoleEditGate:
-    """Creating and deleting roles: organizers only (``core.people.service.may_edit_roles``)."""
+    """Creating and deleting roles, and the qualifications: organizers only, like ``core.people.service.may_edit_roles``."""
 
-    def has_required_role(self, user, tournament) -> bool:
-        return super().has_required_role(user, tournament) and may_edit_roles(user, tournament)
+    required_caps = Cap.TOURNAMENT_SETTINGS
 
 
 class RolesPageGate(RoleRequiredMixin):
-    """The Roles page: organizers, the committee of any sport, and the junior execs."""
+    """The Roles page: organizers and the league committees."""
 
-    required_role = "organizers, a sport's committee and the junior execs"
+    required_role = "organizers and the league committees"
 
     def has_required_role(self, user, tournament) -> bool:
-        return opens_roles_page(staff_snapshot(user, tournament)) or is_junior_exec(
-            user, tournament
-        )
+        return opens_roles_page(staff_snapshot(user, tournament))
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -66,10 +61,10 @@ class RolesPageGate(RoleRequiredMixin):
 
 
 class RoleRulesGate(TournamentLockedPostMixin, RoleRequiredMixin):
-    """One role's edit form: organizers, the committee of the role's sport, and the junior
-    execs. Its POST runs under the tournament lock (``TournamentLockedPostMixin``)."""
+    """One role's edit form: organizers and the committee of the role's sport. Its POST
+    runs under the tournament lock (``TournamentLockedPostMixin``)."""
 
-    required_role = "organizers, the role's sport committee and the junior execs"
+    required_role = "organizers and the role's league committee"
 
     def has_required_role(self, user, tournament) -> bool:
         role = (
@@ -88,7 +83,7 @@ class RoleRulesGate(TournamentLockedPostMixin, RoleRequiredMixin):
     def get_form_class(self):
         if may_edit_roles(self.request.user, self.tournament):
             return VolunteerRoleForm
-        return RoleRulesForm if self.edits_requirements else RoleDescriptionForm
+        return RoleRulesForm
 
 
 class RoleRequirementsMixin:

@@ -1,15 +1,16 @@
-{# One application the viewer may decide, on the dashboard. Needs req (core.views.application_panels.mark_rows) and tournament. #}
+{# One application the viewer may decide, on the dashboard. Needs req (core.views.application_panels.mark_rows, mark_application) and tournament. #}
 <div class="dash-request">
   <div class="dash-request-who">
     <strong>{{ req.full_name }}</strong>
-    <span class="muted">{% if req.offers_to_referee %}referee{% endif %}{% for league in req.wish_leagues %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.application_note %} · {{ req.application_note|truncatechars:80 }}{% endif %}</span>
+    <div>{% include "people/_preferred_league.html" with person=req %}</div>
   </div>
-  {% if req.hold and not req.can_approve %}<small class="text-muted">Waits for {{ req.hold.waits_for }}</small>{% endif %}
+  {% if req.with_whom %}<small class="text-muted">{{ req.with_whom }}</small>{% endif %}
   {% include "people/_approval_actions.html" with person=req %}
-  {% if req.comment_list or req.comment_choices %}
+  <div class="w-100">{% include "people/_full_application.html" with person=req %}</div>
+  {% if req.comment_list or req.may_note %}
     <details class="w-100" data-application-comments>
-      <summary><small>{% if req.comment_list %}{{ req.comment_list|length }} comment{{ req.comment_list|length|pluralize }}{% else %}Add comment{% endif %}</small></summary>
-      {% include "people/_application_comments.html" with person=req comments=req.comment_list choices=req.comment_choices idp=req.pk %}
+      <summary><small>{% if req.comment_list %}{{ req.comment_list|length }} note{{ req.comment_list|length|pluralize }}{% else %}Add note{% endif %}</small></summary>
+      {% include "people/_application_comments.html" with person=req comments=req.comment_list idp=req.pk %}
     </details>
   {% endif %}
 </div>

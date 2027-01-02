@@ -1,38 +1,41 @@
-"""Volunteer application flow: the approval sides, decision records, comments, drafts and the
-approver groups (issue #686, shapes 1 and 8)."""
+"""Volunteer application flow: decision records, notes, drafts and the LOC (issue #686)."""
 
 from django.conf import settings
 from django.db import models
 
-
-class Side(models.TextChoices):
-    """The side of an international approval: the local organizers or the international ones."""
-
-    LOCAL = "local", "Local"
-    INTERNATIONAL = "international", "International"
+from core.regions import region_choices
 
 
 class ApprovalMode(models.TextChoices):
-    """Regular: one approval accepts. International: an approval holds until the other side
-    confirms or vetoes, or the hold runs out into that approval."""
+    """What kind of event it is. Standard: the organizers run it. International: the execs run
+    it (organizers by another name), with an LOC for the host region, Cvent and visa letters.
+    One approval accepts someone in both."""
 
-    REGULAR = "regular", "Regular"
-    INTERNATIONAL = "international", "International"
+    REGULAR = "regular", "Standard tournament"
+    INTERNATIONAL = "international", "International tournament"
 
 
 class ApplicationDecision(models.Model):
-    """One step of an application's approval: who did what, and the roles' warnings then.
-    ``roles``: the ids of the roles picked with an approval that starts a hold, given if the
-    hold runs out (``core.people.approval.expire_holds``); empty on every other step."""
+    """One step of an application: who did what, in which seat (``side``: exec, league or loc),
+    with the roles' warnings then and the ``note`` that went with it (a question, an answer, why
+    it was handed back or withdrawn). ``roles``: kept from the two-side approval, no longer
+    written."""
 
     class Action(models.TextChoices):
-        APPROVE = "approve", "Approved"
+        APPROVE = "approve", "Accepted"
+        CHOOSE = "choose", "Accepted, before the acceptance email"
+        LEAGUE = "league", "Sent to the league committee"
+        HAND_BACK = "hand_back", "Handed back"
+        ASK = "ask", "Asked for more information"
+        ANSWER = "answer", "Answered"
+        WAITLIST = "waitlist", "Put on the waiting list"
+        UNLIST = "unlist", "Moved off the waiting list"
+        VETO = "veto", "Not accepted"
+        LIFT_VETO = "lift_veto", "Reopened"
+        WITHDRAW = "withdraw", "Withdrawn"
+        # Steps of the two-side approval, in the log of older applications.
         CONFIRM = "confirm", "Confirmed"
         PEER_APPROVE = "peer_approve", "Approved by a volunteer"
-        VETO = "veto", "Vetoed"
-        LIFT_VETO = "lift_veto", "Veto lifted"
-        WAITLIST = "waitlist", "Put on the waiting list"
-        UNLIST = "unlist", "Put back to Waiting"
         HOLD_EXPIRED = "hold_expired", "Hold expired"
         CHANGED = "changed", "Changed by the volunteer, the hold ended"
 
@@ -49,7 +52,8 @@ class ApplicationDecision(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     action = models.CharField(max_length=12, choices=Action.choices)
-    side = models.CharField(max_length=13, blank=True, default="", choices=Side.choices)
+    side = models.CharField(max_length=13, blank=True, default="")
+    note = models.TextField(blank=True, default="", db_default="", max_length=2000)
     created_at = models.DateTimeField(auto_now_add=True)
     warnings = models.JSONField(default=list, blank=True)
     roles = models.JSONField(default=list, blank=True)
@@ -76,12 +80,13 @@ class ApplicationDecision(models.Model):
 
 
 class PersonComment(models.Model):
-    """A comment on an application, seen by the approvers of its visibility."""
+    """A note on an application, read by everyone who can decide it. Older notes that were for
+    one side only stay with the organizers."""
 
     class Visibility(models.TextChoices):
-        SHARED = "shared", "All approvers"
-        LOCAL = "local", "Local approvers"
-        INTERNATIONAL = "international", "International approvers"
+        SHARED = "shared", "Everyone who can decide"
+        LOCAL = "local", "Organizers only (was: local approvers)"
+        INTERNATIONAL = "international", "Organizers only (was: international approvers)"
 
     person = models.ForeignKey("core.Person", on_delete=models.CASCADE, related_name="comments")
     author = models.ForeignKey(
@@ -148,24 +153,43 @@ class UnconfirmedApplication(models.Model):
         return f"Unconfirmed application {self.pk} in tournament {self.tournament_id}"
 
 
+#: The approval steps a tournament switches on one by one, as fields of ``Tournament``. An organizer
+#: may decide any application, whatever is on.
+APPROVAL_STEPS = ("committees_accept", "loc_decides", "acceptance_email_step")
+#: What each preset of the settings page sets them to.
+STEP_PRESETS = {
+    "international": dict.fromkeys(APPROVAL_STEPS, True),
+    "basic": dict.fromkeys(APPROVAL_STEPS, False),
+}
+
+
 class ApprovalGroup(models.Model):
-    """A named group of volunteers, by ``kind``: approvers of the applications of one side, or
-    junior execs, who approve for the international side and edit every role's description
-    while the tournament's approval mode is international (``core.people.approvers.group_sides``,
-    ``core.people.role_edit``). Organizers add the members by hand."""
+    """A group the execs choose, by ``kind``: the junior execs of an international event, who hold
+    the volunteer permissions there (``core.scopes.junior_execs``), or its LOC (local organizing
+    committee). The members of the LOC decide the applications from their ``region`` and may write notes on the others
+    (``core.people.approvers``). Without a region they decide nobody and give no roles, but still
+    read and note the applications, confirm the beds with their proofs of travel and write to the
+    volunteers (``core.people.accommodation.confirms_beds``); so does every group while
+    ``Tournament.loc_decides`` is off. In a standard event without that step it grants nothing."""
 
     class Kind(models.TextChoices):
-        APPROVERS = "approvers", "Approvers"
+        LOC = "approvers", "LOC"
         JUNIOR_EXECS = "junior_execs", "Junior execs"
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="approval_groups"
     )
     name = models.CharField(max_length=60)
-    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.APPROVERS)
-    # The side an approvers group approves for. A junior execs group's is unused: it approves
-    # for the international side.
-    side = models.CharField(max_length=13, choices=Side.choices, default=Side.LOCAL)
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.LOC)
+    region = models.CharField(
+        "Region",
+        max_length=50,
+        choices=region_choices,
+        blank=True,
+        default="",
+        help_text="The host region: the LOC decides its volunteers. Empty: they decide nobody and "
+        "give no roles, but write notes, confirm beds and write to volunteers.",
+    )
 
     class Meta:
         ordering = ["name", "id"]

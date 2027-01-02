@@ -2,24 +2,21 @@
 links, Roles and the standalone / slot manager setting; plus the W3-E1 checks."""
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from core.models import JoinLink, Role
 from core.people.join_links import ensure_default_join_links
 from core.people.join_summary import SENTENCES
 from core.people.models import Person
 from core.people.service import give_role, permission_role, referee_role
 from core.tests.factories import (
+    LeagueFactory,
     PersonFactory,
     RoleFactory,
     UserFactory,
-    make_applicant,
 )
 from soccer.tests.factories import RefereeFactory
 from tests.browser.conftest import open_picklist, sign_in
-from tests.helpers import decide_data
 
 
 def _sign_in(context, live_server, user):
@@ -48,17 +45,15 @@ def _confirm_dialog(page):
 
 
 @pytest.mark.ledger("VA-02", "WORD-1", "FU2-Q1", "FU2-Q2")
-def test_ck_vol_52_apply_ranked_then_approve_drops_the_count_and_gives_the_roles(
-    page, context, live_server, smoke
-):
-    """The JS of the flow: ranking wishes, the closed pick lists of the referee card and of the
-    accept dialog. What the server decides (pre-ticked roles, tabs, sidebar) is in
-    core/tests/test_applications.py::test_approve_assigns_picked_roles_in_one_step and
-    core/tests/test_volunteer_accounts_e1.py."""
+def test_ck_vol_52_apply_ranked_then_accept_and_send_to_a_league(page, context, live_server, smoke):
+    """The JS of the flow: ranking wishes, the closed pick
+    lists of the referee card and of the league dialog. What the server decides is in
+    core/tests/test_volunteer_approval.py and core/tests/test_volunteer_groups.py."""
     tournament = smoke.tournament
+    tournament.committees_accept = True
+    tournament.save(update_fields=["committees_accept"])
     _open_for_applications(tournament)
     RoleFactory(tournament=tournament, league=None, name="Runner")
-    referee = referee_role(tournament)
     applicant = UserFactory()
 
     _sign_in(context, live_server, applicant)
@@ -77,34 +72,44 @@ def test_ck_vol_52_apply_ranked_then_approve_drops_the_count_and_gives_the_roles
     page.get_by_label("German", exact=True).check()
     page.keyboard.press("Escape")  # close the list: it covers the Send button
     page.get_by_label("I have read and accept the privacy notice", exact=True).check()
-    page.get_by_role("button", name="Send request", exact=True).click()
+    page.get_by_role("button", name="Send application", exact=True).click()
     expect(page.locator("[data-waiting]")).to_be_visible()
 
+    LeagueFactory(tournament=tournament, name="Second League", league_type="rescue")
     _sign_in(context, live_server, smoke.host)
     page.goto(_url("applications", tournament))
-    badge = (
+    expect(
         _sidebar(page)
         .get_by_role("link", name="Volunteer applications")
         .locator('[title="Waiting for approval (1)"]')
-    )
-    expect(badge).to_be_visible()
+    ).to_be_visible()
     row = page.get_by_role("row").filter(has_text="Vera Newcomer")
-    expect(row.locator("ol li")).to_have_text(["Soccer: Referee", "Runner"])  # the ranking sent
-    row.get_by_role("button", name="Approve", exact=True).click()
-    dialog = page.get_by_role("dialog", name="Accept Vera Newcomer")
-    open_picklist(dialog, 'input[name="roles"]')
-    dialog.get_by_label("Runner", exact=True).check()
-    # Escape closes the pick list, not the dialog, and keeps the tick.
+    # The steps of the application's pop-up open over it.
+    row.get_by_role("button", name="Full application", exact=True).click()
+    popup = page.get_by_role("dialog", name="Vera Newcomer", exact=True)
+    popup.get_by_role("button", name="Accept & send to league", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Send to a league committee: Vera Newcomer")
+    open_picklist(dialog, 'input[name="group"]')
+    # Escape closes the pick list, not the dialog.
     page.keyboard.press("Escape")
     expect(dialog.locator("[data-pl-pop-panel]")).to_be_hidden()
-    expect(dialog.get_by_label("Runner", exact=True)).to_be_checked()
-    dialog.get_by_role("button", name="Accept", exact=True).click()
-    expect(page.get_by_text("Nobody is waiting for approval.")).to_be_visible()
-    expect(badge).to_have_count(0)
-    given = set(
-        Role.objects.filter(assignments__person__user=applicant).values_list("pk", flat=True)
-    )
-    assert referee.pk in given and Role.objects.filter(pk__in=given, name="Runner").exists()
+    expect(dialog.get_by_label("Smoke League", exact=True)).to_be_checked()  # their first league
+    # A click on a league's name picks it, in a dialog too.
+    for name in ("Second League", "Smoke League"):
+        open_picklist(dialog, 'input[name="group"]')
+        dialog.locator("label.form-check-label", has_text=name).click()
+        expect(dialog.get_by_label(name, exact=True)).to_be_checked()
+        expect(dialog.locator("[data-pl-pop-panel]")).to_be_hidden()  # it closes a tick later
+    dialog.get_by_role("button", name="Accept & send", exact=True).click()
+    expect(page.get_by_role("link", name="With a league committee (1)")).to_be_visible()
+    person = Person.objects.get(user=applicant)
+    assert (person.status, person.group_league) == (Person.Status.APPLIED, smoke.league)
+
+    # A step that asks first sends its decision after the confirmation.
+    page.get_by_role("link", name="With a league committee (1)").click()
+    row.get_by_role("button", name="Deny", exact=True).click()
+    page.locator('.rcj-dialog [data-rcj="action"]').click()
+    expect(page.get_by_role("heading", name="Send the rejection email")).to_be_visible()
 
 
 @pytest.mark.console_errors_ok("each refused save answers 400, which the browser logs")
@@ -175,103 +180,18 @@ def test_everyone_refuses_the_last_referee_role_and_saves_a_tick_in_both_layouts
     expect(page.get_by_label(f"{inspector.label} for Ada Lovelace", exact=True)).to_be_checked()
 
 
-def test_the_live_warning_distinguishes_limited_and_hidden_join_links(host_page, smoke):
-    """Show who can share a multi-sport link in the saved and live warning."""
+def test_who_sees_the_join_links_follows_the_switch_before_it_is_saved(host_page, smoke):
+    """The line after a switch is changed is the script's own text, not the server's."""
     tournament = smoke.tournament
-    tournament.accept_volunteer_requests = False
-    tournament.volunteers_may_decide_requests = True
-    tournament.save()
     ensure_default_join_links(tournament)
-    for link in tournament.join_links.all():  # only the link below is live
-        link.deactivate()
-    JoinLink.create_for(
-        tournament,
-        label="Both sports",
-        auto_approve=True,
-        roles=[
-            permission_role(tournament, "soccer.inspector"),
-            permission_role(tournament, "rescue.judge"),
-        ],
-    )
     page = host_page
     page.goto(_url("join_links", tournament))
-    warning = page.locator("[data-join-warning]")
-    expect(warning).to_be_visible()
-    warning_text = warning.locator("[data-join-warning-text]")
-    expect(warning_text).to_contain_text(
-        "these links (Both sports) only if they belong to every sport"
-    )
-    expect(warning.get_by_role("button", name="Mark as done")).to_be_visible()
-    limited = warning_text.inner_text()
-
-    show = page.get_by_label("Show the join links to members", exact=True)
-    show.uncheck()
-    expect(warning_text).to_contain_text("Both sports) but is not shown to members")
-    show.check()
-    expect(warning_text).to_have_text(limited)
-
-    # Stage 2 (the live summary): with volunteers not deciding applications, the line "who sees
-    # the links" after a switch is changed is the script's own text, not the server's.
-    tournament.volunteers_may_decide_requests = False
-    tournament.save()
-    page.reload()
     shown = page.locator("[data-join-lines] li").last
     expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the server's, before any change
     page.get_by_label("Show the join links to members", exact=True).uncheck()
     expect(shown).to_have_text(SENTENCES["shown_off"])
     page.get_by_label("Show the join links to members", exact=True).check()
     expect(shown).to_have_text(SENTENCES["shown_on_staff"])  # the script's, after a change
-
-
-def test_confirm_now_on_a_held_card_sits_beside_the_name_and_opens_the_hold_s_roles(
-    page, context, live_server, smoke
-):
-    """On the dashboard, an approval group member's "Confirm now" on a held application sits
-    beside the name on a wide screen, and its dialog offers the roles the hold started with,
-    ticked, and the block picker."""
-    from core.people.accommodation_models import AccommodationBlock
-    from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
-
-    tournament = smoke.tournament
-    tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.accommodation_enabled = True
-    tournament.save(update_fields=["approval_mode", "accommodation_enabled"])
-    AccommodationBlock.objects.create(
-        tournament=tournament, name="Everyone else", beds=3, is_default=True
-    )
-    person = make_applicant(
-        tournament=tournament, first_name="Clara", last_name="Jensen", referee=False
-    )
-    host = Client()
-    host.force_login(smoke.host)
-    host.post(_url("application_decide", tournament, pk=person.pk), decide_data(person, "hold"))
-    person.refresh_from_db()
-    assert person.status == Person.Status.HELD
-    approver = UserFactory()
-    group = ApprovalGroup.objects.create(
-        tournament=tournament,
-        name="RCJ International",
-        kind=ApprovalGroup.Kind.APPROVERS,
-        side="international",
-    )
-    ApprovalGroupMember.objects.create(group=group, user=approver)
-    # The tournament is private: the approver reaches it as one of its people.
-    PersonFactory(tournament=tournament, status=Person.Status.APPROVED, user=approver)
-    _sign_in(context, live_server, approver)
-    page.set_viewport_size({"width": 1600, "height": 900})
-    page.goto(_url("dashboard", tournament))
-
-    card = page.locator(".dash-request").filter(has_text="Clara Jensen")
-    confirm = card.get_by_role("button", name="Confirm now", exact=True)
-    who = card.locator(".dash-request-who").bounding_box()
-    box = confirm.bounding_box()
-    assert box["y"] < who["y"] + who["height"] and who["y"] < box["y"] + box["height"]
-    confirm.click()
-    dialog = page.get_by_role("dialog", name="Accept Clara Jensen")
-    open_picklist(dialog, 'input[name="roles"]')
-    expect(dialog.get_by_label("Rescue judge", exact=True)).to_be_checked()
-    page.keyboard.press("Escape")
-    expect(dialog.locator(".form-label", has_text="Accommodation block")).to_be_visible()
 
 
 def test_the_new_wish_pill_sits_inside_its_line_and_clear_of_the_text_below(host_page, smoke):

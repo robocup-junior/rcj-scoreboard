@@ -1,0 +1,76 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load ui picklist_tags role_marks %}
+{# The Groups page (core.views.volunteer_groups.VolunteerGroupsView): the accepted volunteers of one group and their roles. Needs tabs, group, group_name, rows, without_role, places (the viewer fills every group), moves (the viewer picks the group of these people), gives (the viewer gives roles here), league_tab (a league's group), group_choices, role_choices (what the ticked volunteers can be given), ticked_people and give_role (kept from a refused save); a row with own is the viewer's, only shown; stale when a save was refused because a row changed. #}
+
+{% block title %}Volunteer groups · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Volunteer groups</h2>
+{% page_tabs tabs label="Volunteer groups" %}
+
+{% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
+
+{% if group == "none" %}
+<p class="small mb-2">These accepted volunteers are in no group yet. Pick one for each; the group they asked for is filled in where their application says it.</p>
+{% elif league_tab %}
+<p class="small mb-2">Competition roles let people judge, referee, inspect, interview or review. General roles only say what someone does.</p>
+{% endif %}
+
+{% if places or gives %}<form method="post" action="{{ latest_url }}" id="volunteer-groups">{% csrf_token %}{% endif %}
+{% card title=group_name count=rows|length id="volunteer-group" flush=True %}
+  {% card_pills %}{% if without_role and group != "none" %}<span class="pill warn">{{ without_role }} without a {% if league_tab %}competition {% endif %}role</span>{% endif %}{% endcard_pills %}
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle stack volunteer-table mb-0">
+      <thead>
+        <tr>
+          <th scope="col" class="row-tick">{% if role_choices %}<input type="checkbox" data-select-rows="volunteers" aria-label="Tick every volunteer in this group">{% else %}<span class="visually-hidden">Selection</span>{% endif %}</th>
+          <th scope="col" class="col-name">Name</th>
+          <th scope="col" class="col-league">Preferred league</th>
+          <th scope="col" class="col-days">Days available</th>
+          <th scope="col">Roles</th>
+          {% if moves %}<th scope="col" class="col-group">Group</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}{% with person=row.person %}
+        <tr id="volunteer-{{ person.pk }}">
+          <td class="row-tick">{% if role_choices and not row.own %}<input type="checkbox" name="volunteers" value="{{ person.pk }}"{% if row.key in ticked_people %} checked{% endif %} aria-label="Tick {{ person.full_name }}">{% endif %}</td>
+          <td class="stack-title">{% if places or gives %}{% if not row.own %}<input type="hidden" name="token-{{ person.pk }}" value="{{ row.token }}"><input type="hidden" name="shown-{{ person.pk }}" value="{{ row.shown }}">{% endif %}{% endif %}{{ person.full_name }}{% role_mark person %}{% if places or league_tab %}<div>{% include "people/_full_application.html" %}</div>{% endif %}</td>
+          <td data-label="Preferred league"><div class="stack-cell">{% include "people/_preferred_league.html" %}</div></td>
+          <td data-label="Days available"><div class="stack-cell">{% include "people/_day_strip.html" %}</div></td>
+          <td data-label="Roles"><div class="stack-cell">
+            {% if person.ranked_wishes or row.fixed or row.without_role %}<div class="text-truncate" data-asked-for>{% if row.without_role %}<span class="pill warn" title="No {% if league_tab %}competition {% endif %}role yet">No role yet</span> {% endif %}{% for role in row.fixed %}<span class="pill mute">{{ role.label }}</span> {% endfor %}{% if person.ranked_wishes %}<small class="text-muted" title="{% for wish in person.ranked_wishes %}{{ wish.label }}{% if not forloop.last %}, {% endif %}{% endfor %}">Asked for: {% for wish in person.ranked_wishes %}{{ wish.label }}{% if wish.league and wish.league not in wish.label %} ({{ wish.league }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</small>{% endif %}</div>{% endif %}
+            <div class="role-picks">
+            {% if row.seats %}{% picklist "roles-"|add:row.key row.seats selected=row.ticked popover="Committee" empty="none" noun="seats" submit=False label="League committee" id="volunteer-"|add:row.key|add:"-seats" %}{% endif %}
+            {% if row.roles %}{% picklist "roles-"|add:row.key row.roles selected=row.ticked popover="Competition" empty="none" noun="roles" submit=False label="Competition roles" id="volunteer-"|add:row.key|add:"-roles" %}{% endif %}
+            {% if row.general %}{% with label=league_tab|yesno:"General roles,Roles" shown=league_tab|yesno:"General,Roles" %}{% picklist "roles-"|add:row.key row.general selected=row.ticked popover=shown empty="none" noun="roles" submit=False label=label id="volunteer-"|add:row.key|add:"-general" %}{% endwith %}{% endif %}
+            </div>
+          </div></td>
+          {% if moves %}<td data-label="Group">{% if row.own %}{{ row.group_name|default:"None yet" }}{% else %}{% picklist "group-"|add:row.key group_choices selected=row.group single=True submit=False label="Group" empty="Pick a group" id="volunteer-"|add:row.key|add:"-group" %}{% endif %}</td>{% endif %}
+        </tr>
+        {% endwith %}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if role_choices %}
+  <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
+  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="volunteers">Tick volunteers to give them all the same role.</p>
+  <div class="bulk-bar" role="region" aria-label="Actions for the ticked volunteers" data-bulk-bar="volunteers" hidden>
+    <div class="bulk-sel">
+      <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
+      <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+    </div>
+    <div class="bulk-pair">
+      <div class="bulk-field">{% picklist "give_role" role_choices selected=give_role single=True submit=False empty="Pick a role" label="Role for the ticked volunteers" id="give-role" %}</div>
+      <button type="submit" class="btn btn-field btn-primary" name="action" value="give">Give role and save</button>
+    </div>
+  </div>
+  {% endif %}
+  {% else %}
+  {% card_empty "Nobody is in this group yet." %}
+  {% endif %}
+{% endcard %}
+{% if places or gives %}{% if rows %}<div class="form-actions mb-2"><button type="submit" class="btn btn-primary">Save</button></div>{% endif %}</form>{% endif %}
+{% if rows and gives %}<p class="form-text">Everyone who gets a new role gets a message about it when you save. Referee and reviewer roles are taken away on Everyone.</p>{% endif %}
+{% endblock %}

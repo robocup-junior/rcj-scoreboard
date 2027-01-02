@@ -22,6 +22,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.people.checklist import step_label
 from core.roles import Cap
 from core.scopes import tournaments_visible_to
+from core.web.nav import safe_next_url
 from core.web.ui import tab_list
 
 #: The most enquiries one tab lists.
@@ -116,7 +117,7 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
 
     def _reply_form(self, enquiry, data=None):
         form = MessageForm(data, prefix="reply")
-        form.fields["body"].label = f"Reply by e-mail to {enquiry.from_email}"
+        form.fields["body"].label = f"Reply by email to {enquiry.from_email}"
         return form
 
     @staticmethod
@@ -183,6 +184,8 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
                     "The reply was not sent. It is kept here, "
                     "marked as not sent. To try again, write the reply again.",
                 )
+        if back := safe_next_url(request, post_only=True):
+            return redirect(back)  # replied from the volunteer's application
         if not access.visible(self.tournament, self.staff).filter(pk=enquiry.pk).exists():
             return redirect(self.url("tournament:mail_enquiries"))  # handed to another league
         return redirect(self.url("tournament:mail_enquiry_detail", pk=enquiry.pk))
@@ -269,6 +272,6 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
                 messages.success(
                     request,
                     f"The mailbox {mailbox.address} answers. It holds {unread} unread "
-                    f"e-mail{'' if unread == 1 else 's'}.",
+                    f"email{'' if unread == 1 else 's'}.",
                 )
         return redirect(self.url("tournament:mail_enquiry_mailbox"))

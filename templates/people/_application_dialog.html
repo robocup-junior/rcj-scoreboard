@@ -1,0 +1,35 @@
+{# The whole application in a pop-up, with the notes, the steps and the way to the next one in the list. Needs what people/_application_row.html needs, and person.previous_shown and next_shown. #}
+{% load nav_extras tz %}
+<dialog class="wizard-dialog application-dialog text-start" id="full-application-{{ person.pk }}" aria-labelledby="full-application-{{ person.pk }}-title" data-full-application>
+  <div class="application-dialog-head">
+    <div>
+      <h2 class="h5 mb-0" id="full-application-{{ person.pk }}-title">{{ person.full_name }}</h2>
+      {% if person.email %}<small class="text-muted">{{ person.email }}</small>{% endif %}
+    </div>
+    <span class="application-dialog-step">
+      {% if person.opens_page %}<a class="btn btn-sm" href="{% url_back_here 'tournament:person_edit' slug=tournament.slug pk=person.pk %}{% if person.updated %}#updates{% endif %}">Open their page</a>{% endif %}
+      <button type="button" class="btn btn-sm" data-close-dialog>Close</button>
+    </span>
+  </div>
+  <div class="application-dialog-body">
+    {% include "people/_application_facts.html" %}
+    <h3 class="application-section">This application</h3>
+    <dl class="application-facts">
+      <dt>Sent</dt><dd>{{ person.applied_at|date:"j M Y"|default:"—" }}{% if person.shows_late %}, after the closing date{% if tournament.volunteer_applications_close_on %} ({{ tournament.volunteer_applications_close_on|date:"j M Y" }}){% endif %}{% endif %}{% if person.join_link %}, via {{ person.join_link.label }}{% endif %}</dd>
+      {% if person.with_whom %}<dt>Now</dt><dd data-with-whom>{{ person.with_whom }}</dd>{% endif %}
+      {% if person.decided_at and person.status != "applied" %}<dt>Decision</dt><dd>{{ person.get_status_display }}{% if person.decided_by %} by {{ person.decided_by.email }}{% endif %}, {{ person.decided_at|date:"j M Y" }}</dd>{% endif %}
+      {% if person.application_changed_at %}<dt>Changed</dt><dd data-changed>{% timezone tournament.timezone %}{{ person.application_changed_at|date:"j M, H:i T" }}{% endtimezone %}{% if person.change_line %}: {{ person.change_line }}{% endif %}</dd>{% endif %}
+      {% if person.retraction_requested_at %}<dt>Asked to retract</dt><dd data-retraction-request>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</dd>{% endif %}
+      {% for marker in person.application_markers %}<dt>Before</dt><dd data-application-marker>{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</dd>{% endfor %}
+    </dl>
+    <h3 class="application-section">Notes</h3>
+    {% include "people/_application_comments.html" with comments=person.comment_list idp=person.pk|stringformat:"s-full" %}
+  </div>
+  <div class="application-dialog-foot">
+    {% include "people/_approval_actions.html" with dialogs_elsewhere=1 %}
+    <span class="application-dialog-step">
+      {% if person.previous_shown %}<button type="button" class="btn btn-sm" data-open-dialog="full-application-{{ person.previous_shown.pk }}" data-replaces-dialog>Previous</button>{% endif %}
+      {% if person.next_shown %}<button type="button" class="btn btn-sm" data-open-dialog="full-application-{{ person.next_shown.pk }}" data-replaces-dialog>Next</button>{% endif %}
+    </span>
+  </div>
+</dialog>

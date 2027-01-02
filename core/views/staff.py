@@ -12,7 +12,7 @@ from django.views.generic import TemplateView, View
 from core.archive import lock_tournament
 from core.forms.join import JoinLinkForm, JoinSettingsForm
 from core.mixins import CapabilityRequiredMixin
-from core.models import JoinLink, TodoDismissal
+from core.models import JoinLink
 from core.people.applications import WAITING, link_sports
 from core.people.join_links import ensure_default_join_links
 from core.people.join_summary import SENTENCES, join_summary, role_names
@@ -46,20 +46,11 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
         links = join_links(self.request, tournament)
         raw_links = list(tournament.join_links.prefetch_related("roles__league"))
         summary = join_summary(tournament, raw_links)
-        dismissed = (
-            bool(summary["warning"])
-            and TodoDismissal.objects.filter(
-                tournament=tournament, key=summary["dismissed_key"]
-            ).exists()
-        )
         model = {
             "sentences": SENTENCES,
+            "who_decides": summary["lines"][0],  # no switch on this page changes it
             "is_public": tournament.is_public,
             "is_archived": tournament.is_archived,
-            # Switches set on Volunteer applications, Settings, not on this page.
-            "saved": {
-                "volunteers_may_decide_requests": tournament.volunteers_may_decide_requests,
-            },
             "links": [
                 {
                     "label": lk.label,
@@ -80,7 +71,6 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
                 instance=tournament, fields=["show_join_link_to_members"]
             ),
             "summary": summary,
-            "summary_dismissed": dismissed,
             "join_model": model,
             "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
@@ -116,8 +106,8 @@ class JoinLinkEditView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
 
 class JoinSettingsView(CapabilityRequiredMixin, View):
     """POST of the switches on Join links and Volunteer applications, Settings: who sees the
-    join links, whether volunteer requests are taken, and who may decide them. A form names the
-    boxes it shows in ``fields``; without it all three were sent. Every shown box is sent, so an
+    join links, and whether volunteer requests are taken. A form names the
+    boxes it shows in ``fields``; without it both were sent. Every shown box is sent, so an
     unticked one means off. A form posts the ``token`` of the boxes it showed
     (``JoinSettingsForm``): one opened before someone else changed those boxes saves nothing, as
     its unticked boxes would turn off what they turned on, and gets the conflict page."""
@@ -145,33 +135,4 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
                 setattr(tournament, name, name in request.POST)
             tournament.save(update_fields=[*names, "updated_at"])
         messages.success(request, "Saved how people join.")
-        return redirect(safe_next_url(request) or self.url("tournament:join_links"))
-
-
-class JoinWarningDoneView(CapabilityRequiredMixin, View):
-    """POST: mark the "volunteers cannot pass the link on" warning as done, like a to-do.
-
-    The key names the exact state (switches and links), so the warning comes back when any of
-    them changes.
-    """
-
-    required_caps = Cap.TOURNAMENT_SETTINGS
-    http_method_names = ["post"]
-
-    def post(self, request, *args, **kwargs):
-        tournament = self.tournament
-        summary = join_summary(
-            tournament, list(tournament.join_links.prefetch_related("roles__league"))
-        )
-        if request.POST.get("key") != summary["dismissed_key"] or not summary["warning"]:
-            messages.info(request, "That warning has changed. Check it again.")
-        else:
-            TodoDismissal.objects.get_or_create(
-                tournament=tournament,
-                key=summary["dismissed_key"],
-                defaults={"dismissed_by": request.user},
-            )
-            messages.success(
-                request, "Marked as done. It comes back if the switches or links change."
-            )
         return redirect(safe_next_url(request) or self.url("tournament:join_links"))

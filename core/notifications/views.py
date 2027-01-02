@@ -78,7 +78,7 @@ class NotificationSettingsForm(ModelForm):
         ]
         labels = {
             "reminders_enabled": "Reminders",
-            "changes_enabled": "Schedule change e-mails",
+            "changes_enabled": "Schedule change emails",
         }
 
     def clean_batch_minutes(self):
@@ -521,7 +521,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
 # --- public follow ----------------------------------------------------------------------------
 
 FOLLOW_NEUTRAL = gettext_lazy(
-    "If this address can receive e-mail, we have sent it a confirmation link. "
+    "If this address can receive email, we have sent it a confirmation link. "
     "Following starts once you open it."
 )
 

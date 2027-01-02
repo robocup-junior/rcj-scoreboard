@@ -85,16 +85,17 @@ def _limit_reviews(view, rule):
 
 class _LocMailMixin:
     """The LOC writes to volunteers, one or many, with or without ``mail.send``: those who
-    confirm beds for the local side (``core.people.accommodation.confirm_side``), so the one who
-    moves a bed may tell its volunteer. Teams, referees and other accounts stay with
+    manage all volunteers and the LOC of an international event, with or without beds
+    (``core.people.approvers.on_loc``). Teams, referees and other accounts stay with
     ``mail.send``."""
 
     @cached_property
     def loc(self) -> bool:
-        from core.people.accommodation import confirm_side
-        from core.people.approval_models import Side
+        from core.people.approvers import on_loc
 
-        return confirm_side(self.request.user, self.tournament, self.staff) == Side.LOCAL
+        return self.holds(Cap.TOURNAMENT_VOLUNTEERS_MANAGE) or on_loc(
+            self.request.user, self.tournament
+        )
 
     @cached_property
     def mails_teams(self) -> bool:
@@ -245,7 +246,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         }
 
     def _bed_moved_initial(self, request):
-        """``?bed_moved=<bed request pk>&was=<block pk>``: after the LOC moved a bed to another
+        """``?bed_moved=<bed request pk>&was=<block pk>``: after a bed was moved to another
         block with the same nights (no e-mail goes out for it), a message to that volunteer
         saying where it was and is now. Only those who may mail volunteers get it."""
         from core import audience as aud

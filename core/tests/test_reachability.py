@@ -86,7 +86,7 @@ UNLINKED: dict[str, str] = {
         "(templates/screens/list.html)"
     ),
     "tournament:applications_form_preview": "shown in the frame on the Form tab, not a page of its own",
-    "tournament:contact": "redirect to the contact page, for links in e-mails already sent",
+    "tournament:contact": "redirect to the contact page, for links in emails already sent",
     "tournament:volunteer_ask": "redirect to the contact page, for bookmarks",
     "tournament:saved_screen": (
         "a TV's own address: the Displays page lists it with Copy link, for the TV, and Open, "
@@ -216,7 +216,7 @@ _PUBLIC_LEAGUE_CALLERS = (
     "inactive_superuser-public",
     "foreign_admin-public",
     "viewer-public",
-    "junior_exec-public",
+    "loc_member-public",
     "referee-public",
     "referee-private",
     "assigned_referee-public",

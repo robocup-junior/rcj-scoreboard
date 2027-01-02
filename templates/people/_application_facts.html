@@ -1,0 +1,33 @@
+{# What an application says, for the pop-ups, in sections. Needs person (core.views.application_panels.mark_application; the rows of Volunteer applications also have the referee card, notes, past tournaments and nights asked for). #}
+{% for step in person.said %}
+<section class="staff-box">
+  <h3 class="h6">{{ step.title }}{% if step.seat %} by the {{ step.seat }}{% endif %}</h3>
+  <div class="staff-box-who">{% if step.who %}{{ step.who }}, {% endif %}{{ step.at|date:"j M Y" }}{% if step.back %} · The volunteer does not see this{% endif %}</div>
+  <blockquote class="mb-0">{{ step.text|linebreaksbr }}</blockquote>
+</section>
+{% endfor %}
+{% if person.conversation %}{% include "people/_conversation.html" %}{% endif %}
+<h3 class="application-section">Where and when</h3>
+<dl class="application-facts">
+  <dt>Preferred league</dt><dd>{% include "people/_preferred_league.html" %}</dd>
+  <dt>Roles they would like <span class="fw-normal text-muted">(best first)</span></dt><dd>{% if person.ranked_wishes %}<ol class="mb-0 ps-3">{% for wish in person.ranked_wishes %}<li>{{ wish.label }}{% if wish.league %} <span class="text-muted">· {{ wish.league }}</span>{% endif %}</li>{% endfor %}</ol>{% else %}None{% endif %}</dd>
+  {% if person.review_offers_shown %}<dt>Can review</dt><dd>{{ person.review_offers_shown|join:", " }}</dd>{% endif %}
+  {% for label, text in person.referee_card %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
+  <dt>Days available</dt><dd>{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}None given{% endfor %}{% if person.availability_note %}<div>{{ person.availability_note|linebreaksbr }}</div>{% endif %}</dd>
+  {% if person.role_warnings %}<dt>To check</dt><dd>{% for text in person.role_warnings %}<div data-role-warnings><span class="pill warn">{{ text }}</span></div>{% endfor %}</dd>{% endif %}
+</dl>
+<h3 class="application-section">About them</h3>
+<dl class="application-facts">
+  {% if person.past_tournaments %}<dt>RoboCup tournaments</dt><dd data-past-tournament-lines>Been to {{ person.past_tournaments|length }}, helped at {{ person.tournaments_worked }}{% if person.past_tournament_lines %}<ul class="mb-0 ps-3">{% for line in person.past_tournament_lines %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}</dd>{% endif %}
+  {% if person.region %}<dt>Region</dt><dd>{{ person.get_region_display }}</dd>{% endif %}
+  {% if person.age is not None %}<dt>Age</dt><dd>{{ person.age }}</dd>{% endif %}
+  <dt>Languages</dt><dd>{{ person.language_names|default:"—" }}</dd>
+</dl>
+<h3 class="application-section">Practical</h3>
+<dl class="application-facts">
+  {% if person.bed_nights %}<dt>Asks for a bed</dt><dd>{{ person.bed_nights }}</dd>{% endif %}
+  {% if person.visa_letter %}<dt>Support</dt><dd>Visa invitation letter</dd>{% endif %}
+  {% if person.arrival_at or person.arrival_unknown or person.departure_at or person.departure_unknown %}<dt>Travel plans</dt><dd>{% include "people/_travel_answer.html" %}</dd>{% endif %}
+  {% if person.travelling_with_team %}<dt>Travels with team</dt><dd>{{ person.team_name|default:"—" }}{% if person.staying_with_team %}, stays with them{% elif person.staying_with_team is False %}, stays elsewhere{% endif %}</dd>{% endif %}
+  <dt>Note from the volunteer</dt><dd>{{ person.application_note|default:"—"|linebreaksbr }}</dd>
+</dl>

@@ -52,7 +52,8 @@
           {% include "tournament/_form_field.html" with field=form.html_body %}
           <p class="muted mb-2">Variables: <code>${team_name}</code> <code>${league_name}</code> <code>${tournament_name}</code> <code>${deadline}</code> <code>${portal_url}</code></p>
           {% include "_translations.html" %}
-          <div class="d-flex flex-wrap gap-2 align-items-center">
+          {# Hidden, not left out: mail_compose.js needs the buttons. #}
+          <div class="{% if "mail.templates.manage" in nav_caps %}d-flex{% else %}d-none{% endif %} flex-wrap gap-2 align-items-center">
             <button type="button" class="btn btn-sm btn-outline-secondary" id="save-as-template">Save as template…</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="save-as-text" hidden>Save to</button>
             <a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Manage templates &rarr;</a>

@@ -63,21 +63,11 @@ class AccommodationBlock(models.Model):
 class AccommodationRequest(models.Model):
     """One volunteer's request for a bed: the nights, the proof of travel and the decision.
 
-    In the regular approval mode the LOC's confirmation is final. In the international one a bed
-    needs both sides, in either order: the first is ``CONFIRMED_INTERNATIONAL`` or
-    ``CONFIRMED_LOCAL``, the last ``CONFIRMED`` (a role can let the LOC confirm alone). ``block``
-    is set once a side confirmed (or a confirmer moves it); before that the block picked for the
-    volunteer, else their roles name it.
-
-    A change the LOC makes to a ``CONFIRMED`` bed that needs both sides waits for the
-    international side in ``change_*`` (``changed_at`` set): it holds the beds at once, while the
-    volunteer still sees ``confirmed_nights`` and ``block``. It is final once the international
-    side confirms it or the tournament's hold hours pass (``core.people.accommodation_change``)."""
+    ``block`` is set once the bed is confirmed; before that the block picked for the volunteer, else
+    their roles, name it."""
 
     class State(models.TextChoices):
         ASKED = "asked", "Asked"
-        CONFIRMED_INTERNATIONAL = "international", "Confirmed by the international side"
-        CONFIRMED_LOCAL = "loc", "Confirmed by the LOC"
         CONFIRMED = "confirmed", "Confirmed"
         WAITLISTED = "waitlist", "Waiting list"
         REWORK = "rework", "Sent back"
@@ -108,36 +98,17 @@ class AccommodationRequest(models.Model):
         blank=True,
         related_name="requests",
     )
-    international_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    international_at = models.DateTimeField(null=True, blank=True)
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="+",
-        help_text="Who confirmed for the LOC, declined, sent the request back or put it on the "
-        "waiting list.",
+        help_text="Who confirmed, declined, sent the request back or put it on the waiting list.",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
-    change_nights = models.JSONField(default=list, blank=True)
-    change_block = models.ForeignKey(
-        "core.AccommodationBlock",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="+",
-    )
-    change_note = models.TextField(blank=True, default="")
-    changed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
-    )
-    #: When the LOC saved the change still waiting; None: no change waits.
-    changed_at = models.DateTimeField(null=True, blank=True)
-    #: The pks of the blocks the volunteer's roles named when the LOC last confirmed the bed:
-    #: once they name others, the LOC checks the block (``accommodation.beds_astray``).
+    #: The pks of the blocks the volunteer's roles named when the bed was last confirmed:
+    #: once they name others, someone checks the block (``accommodation.beds_astray``).
     role_blocks_seen = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

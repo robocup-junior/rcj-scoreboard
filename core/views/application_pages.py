@@ -1,5 +1,6 @@
-"""Pages of Volunteer applications for those who manage volunteers: the applications started
-and not sent, and the record of the mail sent to volunteers."""
+"""Pages of Volunteer applications for the organizers: the applications started and not sent, and
+the record of the mail sent to volunteers. A league committee sees neither: both name people no
+organizer has vetted yet."""
 
 from django.shortcuts import get_object_or_404
 from django.views.generic import TemplateView
@@ -29,7 +30,7 @@ class ApplicationDraftsView(CapabilityRequiredMixin, TemplateView):
     when. Nobody reads a draft, so the page shows none of its answers."""
 
     template_name = "people/applications_drafts.html"
-    required_caps = Cap.VOLUNTEERS_MANAGE
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
 
     def get_context_data(self, **kwargs):
         drafts = list(
@@ -53,7 +54,7 @@ class VolunteerMailLogView(CapabilityRequiredMixin, TemplateView):
     is the organizers' (``core.mail``)."""
 
     template_name = "people/volunteer_mail_log.html"
-    required_caps = Cap.VOLUNTEERS_MANAGE
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
     SHOWN = 200
 
     def get_context_data(self, **kwargs):
@@ -70,7 +71,7 @@ class VolunteerMailDetailView(CapabilityRequiredMixin, TemplateView):
     """One mail sent to a volunteer: to whom, its kind, its state and what it said."""
 
     template_name = "people/volunteer_mail_detail.html"
-    required_caps = Cap.VOLUNTEERS_MANAGE
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
 
     def get_context_data(self, **kwargs):
         email = get_object_or_404(volunteer_mail_log(self.tournament), pk=self.kwargs["pk"])

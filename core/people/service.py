@@ -79,21 +79,20 @@ def _sync_interview_assignments_of(person, old_user_id=None) -> None:
     drop_lost_interview_assignments(person)
 
 
-def set_status(
-    person, status: str, *, by, held_side="", vetoed_side="", hold_until=None, decided_at=None
-) -> None:
+def set_status(person, status: str, *, by, decided_at=None) -> None:
     """Move ``person`` to ``status``, recording who decided and when (now, unless ``decided_at``
-    is given); their reviewer rows follow.
-    The hold and the veto of their application go with it: none unless given, so an approval by
-    any path leaves neither. Leaving Declined cancels the rejection notice still owed. Setting
-    the status they have changes nothing."""
+    is given); their reviewer rows follow. What the application waited for (a question, an offered
+    place, having been handed back) goes with it. Leaving Declined cancels the rejection notice
+    still owed. Setting the status they have changes nothing."""
     if person.status == status:
         return
     was_declined = person.status == Person.Status.DECLINED
     person.status, person.decided_by = status, by
     person.decided_at = decided_at or timezone.now()
-    person.held_side, person.vetoed_side, person.hold_until = held_side, vetoed_side, hold_until
-    fields = ["status", "decided_by", "decided_at", "held_side", "vetoed_side", "hold_until"]
+    marks = ["handed_back_at", "info_asked_at", "chosen_at"]
+    for name in marks:
+        setattr(person, name, None)
+    fields = ["status", "decided_by", "decided_at", *marks]
     person.save(update_fields=[*fields, *clear_retraction_on_decline(person)])
     if was_declined:
         # Circular: the mail code imports this module through core.scopes.
@@ -306,6 +305,12 @@ def link_account(person):
 # -- the built-in roles -------------------------------------------------------------
 
 
+def is_competition_role(role) -> bool:
+    """Whether ``role`` lets its holder do something in the competition, signed in (judge, referee,
+    inspect, interview, review); any other role is a job that only names what they do."""
+    return bool(role.permission) or role.is_referee
+
+
 def permission_role(tournament, key: str) -> Role:
     """The tournament's role carrying the permission set ``key``, created when there is none
     (a general role named after the set: ``display_label``, unique across sports)."""
@@ -466,6 +471,10 @@ def _snapshot(user, tournament):
 
 
 def _committee_sports(snapshot) -> set[str]:
+    """The sports whose roles the holder of ``snapshot`` gives like that sport's committee: a
+    junior exec those of every sport."""
+    if snapshot.junior_exec:
+        return {sport.value for sport in Sport}
     return {ROLES[key].sport for key in snapshot.grants if key in ROLES and ROLES[key].committee}
 
 
@@ -479,7 +488,8 @@ def assignable_roles(user, tournament):
 
     Organizers (hosts, region admins, site admins): every role. A sport committee member: the
     roles of their committee's sports without a permission or with a non-committee one, and
-    the general roles (no sport) without a permission. Anybody else: none."""
+    the general roles (no sport) without a permission; a junior exec, the same of every sport.
+    Anybody else: none."""
     roles = Role.objects.filter(tournament=tournament)
     snapshot = _snapshot(user, tournament)
     if snapshot.everything:
@@ -504,6 +514,19 @@ def may_edit_roles(user, tournament) -> bool:
     """Whether ``user`` may create, rename and delete the tournament's roles and set what they
     carry (``permission``, ``is_referee``): organizers only."""
     return _snapshot(user, tournament).everything
+
+
+def own_roles_locked(user, person) -> bool:
+    """Whether ``person`` is ``user``, who may not change their own roles: a junior exec gives the
+    roles of every sport, so their own would bring them rights they do not have."""
+    return (
+        user is not None
+        and person.user_id == user.pk
+        and _snapshot(user, person.tournament).junior_exec
+    )
+
+
+OWN_ROLES = "You cannot change your own roles: ask an organizer."
 
 
 def refused_message(labels) -> str:
@@ -581,6 +604,8 @@ def give_referee_role(referee, *, by) -> list[Role]:
 
 
 def _gate(person, role: Role, by) -> None:
+    if own_roles_locked(by, person):
+        raise PermissionDenied(OWN_ROLES)
     if not assignable_roles(by, person.tournament).filter(pk=role.pk).exists():
         raise PermissionDenied(f"You cannot give or take away {role.label}.")
 

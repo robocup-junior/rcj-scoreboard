@@ -5,15 +5,11 @@ from core.mail.language import reader_language
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import compose, editable_text, send_now
 from core.people.accommodation import State, decline
-from core.people.approval_models import Side
 
 PURPOSE = MailTemplate.Purpose.BED_DECLINED
 
 
-def can_decline(request, side) -> bool:
-    """A bed the LOC confirmed for good is the LOC's alone to decline."""
-    if side != Side.LOCAL and request.state == State.CONFIRMED:
-        return False
+def can_decline(request) -> bool:
     return request.state != State.DECLINED
 
 
@@ -22,10 +18,10 @@ def declined_text(request) -> tuple[str, str, str]:
     return editable_text(request.person, PURPOSE)
 
 
-def decline_and_tell(request, *, side, by, subject, html) -> bool:
+def decline_and_tell(request, *, by, subject, html) -> bool:
     """Decline ``request`` and send the volunteer ``subject`` and ``html``. Returns whether the
     e-mail went out; the bed is declined either way."""
-    decline(request, side=side, by=by)
+    decline(request, by=by)
     person = request.person
     return send_now(
         compose(

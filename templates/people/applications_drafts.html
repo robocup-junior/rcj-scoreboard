@@ -24,23 +24,25 @@
 {% endcard %}
 {% endif %}
 <div class="table-wrap">
-  <table class="table table-sm align-middle stack">
+  <table class="table table-sm align-middle stack volunteer-table">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Started</th>
-        <th scope="col">Last saved</th>
-        <th scope="col">Reminded</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col" class="col-name">Name</th>
+        <th scope="col">Email</th>
+        <th scope="col" class="col-league">Started</th>
+        <th scope="col" class="col-league">Last saved</th>
+        <th scope="col" class="col-days">Reminded</th>
+        <th scope="col" class="col-action text-end">Actions</th>
       </tr>
     </thead>
     <tbody>
       {% for draft in drafts %}
         <tr id="draft-{{ draft.pk }}">
-          <td class="stack-title">{{ draft.user.email }}{% if draft.user.first_name %}<div><small class="text-muted">{{ draft.user.first_name }} {{ draft.user.last_name }}</small></div>{% endif %}</td>
+          <td class="stack-title">{{ draft.user.get_full_name|default:"—" }}</td>
+          <td data-label="Email"><div class="text-truncate" title="{{ draft.user.email }}">{{ draft.user.email }}</div></td>
           <td data-label="Started">{{ draft.created_at|date:"j M, H:i T" }}</td>
           <td data-label="Last saved">{{ draft.updated_at|date:"j M, H:i T" }}</td>
-          <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i T" }}<div><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i T" }}<div class="text-truncate" title="{% if draft.last_reminded_by %}{{ draft.last_reminded_by.email }}{% else %}The timer{% endif %}"><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
             {% if not closed %}
             <form method="post" action="{{ remind_action }}" class="d-inline">

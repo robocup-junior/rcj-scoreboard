@@ -579,7 +579,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
             if relink and account is None and review_drop_warning(person):
                 raise _ImportAborted(
                     f"{person.full_name} reviews documents with their sign-in account, "
-                    "which this row would remove. Change their e-mail on the referee "
+                    "which this row would remove. Change their email on the referee "
                     "form instead."
                 )
             if relink:

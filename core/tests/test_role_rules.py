@@ -39,7 +39,6 @@ from core.tests.factories import (
     PersonFactory,
     RoleFactory,
     UserFactory,
-    make_applicant,
 )
 from core.tests.people_views_helpers import _url
 from core.tests.qualification_helpers import level_rows
@@ -226,31 +225,6 @@ def facet_a_committee_member_sets_the_requirements_of_their_sports_role(client, 
     assert LogEntry.objects.get_for_object(requirement).filter(action=LogEntry.Action.CREATE)
 
 
-def facet_a_junior_exec_edits_a_description_only_in_international_mode(client, tournament):
-    scorer = RoleFactory(tournament=tournament, sport="soccer", name="Scorer", description="Old")
-    user = UserFactory()
-    PersonFactory(tournament=tournament, user=user, status=Person.Status.APPROVED)
-    group = tournament.approval_groups.create(name="Junior execs", kind="junior_execs")
-    group.members.create(user=user)
-    client.force_login(user)
-    url = _url("role_edit", tournament, pk=scorer.pk)
-    data = {"description": "Keeps the score sheet.", **_rows(tournament, Age="16")}
-
-    tournament.approval_mode = "regular"
-    tournament.save(update_fields=["approval_mode"])
-    assert client.post(url, data).status_code == 403
-    scorer.refresh_from_db()
-    assert scorer.description == "Old"
-
-    tournament.approval_mode = "international"
-    tournament.save(update_fields=["approval_mode"])
-    assert client.post(url, data).status_code == 302
-    scorer.refresh_from_db()
-    assert scorer.description == "Keeps the score sheet."
-    assert not scorer.requirements.exists()  # a junior exec changes only the description
-    assert LogEntry.objects.get_for_object(scorer).filter(action=LogEntry.Action.UPDATE)
-
-
 def facet_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_error(
     client, chair, tournament
 ):
@@ -322,27 +296,6 @@ def facet_a_number_too_long_to_store_is_refused(client, chair, tournament):
     assert response.status_code == 400
     assert not scorer.requirements.exists()
     assert f"qualification_{seasons.pk}" in form.errors
-
-
-def facet_a_fellow_volunteer_who_approves_sees_no_warning(client, tournament):
-    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
-    applicant = make_applicant(tournament=tournament, leagues=[soccer], age=14)
-    peer = UserFactory()
-    inspector = give_permission(peer, tournament, "soccer.inspector").role
-    RoleRequirement.objects.create(
-        role=inspector, qualification=tournament.qualifications.get(name="Age"), minimum="16"
-    )
-    client.force_login(peer)
-
-    response = client.post(
-        _url("application_decide", tournament, pk=applicant.pk),
-        decide_data(applicant, "approve", roles=[inspector.pk], roles_shown="1"),
-    )
-
-    assert response.status_code == 302
-    assert RoleAssignment.objects.filter(person=applicant, role=inspector).exists()
-    levels = [message.level for message in get_messages(response.wsgi_request)]
-    assert messages.WARNING not in levels
 
 
 def facet_a_new_role_in_several_leagues_asks_the_same_of_each(host_client, tournament):
@@ -714,11 +667,9 @@ def test_a_role_form_sets_what_a_role_asks_and_approving_warns(
         locals(),
         facet_approving_with_a_warning_still_approves_and_gives_the_role,
         facet_a_committee_member_sets_the_requirements_of_their_sports_role,
-        facet_a_junior_exec_edits_a_description_only_in_international_mode,
         facet_a_role_editor_can_clear_a_minimum_and_untick_a_requirement_after_an_error,
         facet_a_role_edit_keeps_requirements_added_or_changed_while_the_page_was_open,
         facet_a_number_too_long_to_store_is_refused,
-        facet_a_fellow_volunteer_who_approves_sees_no_warning,
         facet_creating_a_person_warns_about_the_roles_it_gives,
         facet_editing_a_person_warns_about_the_roles_it_newly_gives,
         facet_a_new_role_in_several_leagues_asks_the_same_of_each,

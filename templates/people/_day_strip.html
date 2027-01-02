@@ -1,0 +1,2 @@
+{# The days of the tournament a person can come, one small square each. Needs person (availability_lines and day_strip: core.views.application_panels). #}
+{% if person.availability_lines %}<span class="day-strip" role="img" title="{{ person.availability_lines|join:"; " }}" aria-label="{{ person.availability_lines|join:"; " }}">{% for day, state in person.day_strip %}<span class="day-{{ state }}">{{ day|date:"D"|slice:":1" }}<br>{{ day|date:"j" }}</span>{% endfor %}</span>{% else %}<small class="text-muted">None given</small>{% endif %}
