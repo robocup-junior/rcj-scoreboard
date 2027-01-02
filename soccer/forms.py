@@ -100,6 +100,8 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         self.typed_score_unanswered = False
         #: The goals the form filled in for a forfeit saved with both goal boxes empty.
         self.forfeit_goals_filled = None
+        #: A saved forfeit score was turned round for the other forfeiting team.
+        self.forfeit_goals_swapped = False
 
     def _name_sides(self, instance):
         """Say which team each goal box and forfeit choice is about."""
@@ -125,21 +127,28 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         )
 
     def _fill_forfeit_goals(self, cleaned):
-        """A forfeit saved with both goal boxes empty gets the league's forfeit score: its
-        goals for the team that did not forfeit, 0 for the other. A league without the setting
-        fills nothing, and neither does a forfeit with a goal typed."""
+        """A forfeit gets the league's forfeit score (its goals for the team that did not
+        forfeit, 0 for the other) when both goal boxes are empty, or when a saved forfeit still
+        shows that score the other way round. A league without the setting fills nothing, and
+        goals typed differently are kept."""
         side = cleaned.get("forfeit_side")
         goals = self.instance.stage.league.scoring().forfeit_goals
-        if (
-            goals is None
-            or not side
-            or "home_goals" in self.errors
-            or "away_goals" in self.errors
-            or (cleaned.get("home_goals"), cleaned.get("away_goals")) != (None, None)
-        ):
+        if goals is None or not side or "home_goals" in self.errors or "away_goals" in self.errors:
             return
-        cleaned["home_goals"], cleaned["away_goals"] = (0, goals) if side == "home" else (goals, 0)
-        self.forfeit_goals_filled = goals
+        score = (0, goals) if side == "home" else (goals, 0)
+        typed = (cleaned.get("home_goals"), cleaned.get("away_goals"))
+        stored = (self.instance.home_goals, self.instance.away_goals)
+        if typed == (None, None):
+            self.forfeit_goals_filled = goals
+        elif (
+            self.instance.status == Match.Status.FORFEITED
+            and typed == stored == score[::-1]
+            and typed != score
+        ):
+            self.forfeit_goals_swapped = True
+        else:
+            return
+        cleaned["home_goals"], cleaned["away_goals"] = score
 
     def _seed_awarded_points(self, instance):
         """Show points that were awarded by hand, so a later edit does not reset them (#433)."""

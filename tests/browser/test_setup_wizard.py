@@ -146,3 +146,32 @@ def _assert_days_between_are_a_faded_accent(page):
     assert colours["inside"] != colours["page"] and colours["inside"] != colours["edge"]
     r, g, b = colours["inside"][:3]
     assert r > g > b  # the orange accent faded toward the page, not grey and not white
+
+
+def test_a_league_page_the_wizard_opens_after_a_save_starts_at_its_message(host_page, smoke):
+    """The scroll kept for a save belongs to the page that save opens: a league's page that an
+    earlier save left scrolled down opens at its top when the wizard goes on to it."""
+    page, tournament = host_page, smoke.tournament
+    LeagueFactory(tournament=tournament, abbrev="SV", league_type="soccer")
+    wizard.enable(tournament, steps={"basics": wizard.DONE})
+    first, second = [p.league for p in wizard.positions(tournament) if p.step == "lset"]
+    wizard.go(tournament, wizard.Position("lset", first))
+    page.set_viewport_size({"width": 1200, "height": 520})
+    page.emulate_media(reduced_motion="reduce")  # a scroll lands at once
+
+    def save(abbrev):
+        page.goto(f"/t/{tournament.slug}/leagues/{abbrev}/edit/")
+        page.keyboard.press("Control+End")
+        page.wait_for_function("window.scrollY > 300")
+        page.locator("main form").get_by_role("button", name="Save", exact=True).last.click()
+
+    save(second)  # not the wizard's league: the save leaves for the league's own page
+    page.wait_for_url(f"**/leagues/{second}/")
+    save(first)
+    page.wait_for_url(f"**/leagues/{second}/edit/")
+    # Scroll restoration runs after the load and a frame: wait for those, then look.
+    page.wait_for_load_state("load")
+    page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    expect(
+        page.locator(".messages-wrap").get_by_text("The setup wizard went on to")
+    ).to_be_in_viewport()

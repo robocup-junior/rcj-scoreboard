@@ -17,6 +17,7 @@
       <p class="text-muted">The scheduler sends the queued messages every minute, and every five minutes it queues the timed volunteer messages.</p>
     </div>
     <div class="main-head-actions">
+      <a class="btn btn-outline-secondary" href="{% url 'core:todo_settings' %}">To-do settings</a>
       <form method="post">
         {% csrf_token %}
         <button class="btn btn-primary" type="submit">Run now</button>

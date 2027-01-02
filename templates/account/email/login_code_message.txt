@@ -1,0 +1,10 @@
+{% load i18n %}{% autoescape off %}{% translate "Click the link below to sign in. The link works only in the browser where you asked for this e-mail, and expires in 1 hour." %}
+
+{{ link }}
+
+{% translate "Is that browser on another device? Then type this code there, on the page that waits for it. It expires in 15 minutes." %}
+
+{{ code }}
+
+{% translate "Do not give the code to anyone. If you did not ask for this e-mail, ignore it." %}
+{% endautoescape %}

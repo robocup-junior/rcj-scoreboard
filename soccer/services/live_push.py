@@ -18,8 +18,9 @@ from soccer.models import LiveState, Match
 from soccer.publish.snapshot import (
     another_team_played,
     cancelled_in_public,
+    public_teams,
     published_view,
-    swapped,
+    turned,
 )
 from soccer.results.scoring import result_text
 
@@ -43,35 +44,50 @@ def _state(live) -> dict | None:
     match = live.match
     if not match.is_published or cancelled_in_public(match):
         return None
-    if another_team_played(match) or swapped(match, live.home_team_id, live.away_team_id):
+    has_result = match.status in Match.REPORTED_STATUSES
+    if has_result and another_team_played(match):
         return None
+    shown = public_teams(match)
+    others_play = set(live.teams) != set(shown)
+    if others_play and set(live.teams) == {match.home_team_id, match.away_team_id}:
+        return None  # the change of teams waits for Publish
+    names = [team.name if team else "?" for team in (live.home_team, live.away_team)]
+    goals = [live.home, live.away]
+    if turned(live.teams, shown):
+        names.reverse()
+        goals.reverse()
     return {
         "id": match.pk,
-        "home": live.home,
-        "away": live.away,
+        "home": goals[0],
+        "away": goals[1],
+        # Who plays, if they are not the teams that the page has in this match.
+        "teams": names if others_play and not has_result else None,
         "stage": live.game_stage,
         "ms": live.game_ms,
         "left": live.remaining_ms,
+        # Game controllers count down; some send only the time left.
+        "down": live.source == LiveState.Source.CONTROLLER and live.remaining_ms is not None,
         "running": live.running,
         "as_of": _ms(live.as_of),
         "seen": _ms(live.last_seen),
         "final": (
             # A forfeit may have no goals: its status says it is over.
             result_text(match, match.stage.league.goal_diff_cap) or match.get_status_display()
-            if match.status in Match.REPORTED_STATUSES
+            if has_result
             else None
         ),
     }
 
 
-def _followed():
+def followed():
+    """The live scores that somebody has reported lately."""
     return LiveState.objects.filter(last_seen__gt=timezone.now() - FOLLOWED_FOR).select_related(
-        "match__stage__league"
+        "match__stage__league", "home_team", "away_team"
     )
 
 
 def states_of(tournament) -> list[dict]:
-    rows = _followed().filter(match__stage__league__tournament=tournament)
+    rows = followed().filter(match__stage__league__tournament=tournament)
     return [state for live in rows if (state := _state(live))]
 
 
@@ -84,7 +100,7 @@ def playing_now(tournament) -> dict[int, int | None]:
         for state in states_of(tournament)
         if state["final"] is None
         and state["seen"] > heard_after
-        and (state["running"] or state["ms"] > 0)
+        and (state["running"] or state["ms"] > 0 or (state["down"] and state["stage"] != "pre"))
     ]
     return {
         match.pk: match.field_id for match in published_view(Match.objects.filter(pk__in=started))
@@ -94,7 +110,7 @@ def playing_now(tournament) -> dict[int, int | None]:
 def all_states() -> dict[int, dict[int, dict]]:
     """``{tournament pk: {match pk: state}}``."""
     found = {}
-    for live in _followed():
+    for live in followed():
         if state := _state(live):
             found.setdefault(live.match.stage.league.tournament_id, {})[state["id"]] = state
     return found

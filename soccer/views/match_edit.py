@@ -33,7 +33,7 @@ from core.roles import Cap, Sport
 from core.views.join import draw_qr_svg
 from inspection.checklists import notices_for_league
 from inspection.occasions import confirm_conditions_post
-from inspection.rules import block_message
+from inspection.rules import played_message
 from soccer.forms import MatchResultForm, MatchTeamsForm
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
@@ -56,6 +56,7 @@ from soccer.referees.assignments import (
 from soccer.results.scoring import result_warnings, unconfirmed
 from soccer.results.team_notes import referee_notes
 from soccer.schedule import warnings as registry
+from soccer.services import live_push, live_teams
 from soccer.services.live_timeline import timeline
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_teams import (
@@ -412,18 +413,19 @@ class MatchEditView(MatchEditAccessMixin, View):
             status = match.get_status_display()
             messages.success(request, f"Saved {match.code} without a result (status {status}).")
         else:
-            filled = (
-                " The goal boxes were empty, so the league's forfeit score was filled in."
-                if form.forfeit_goals_filled is not None
-                else ""
-            )
+            note = ""
+            if form.forfeit_goals_filled is not None:
+                note = " The goal boxes were empty, so the league's forfeit score was filled in."
+            elif form.forfeit_goals_swapped:
+                note = " The other team forfeited, so the goals were swapped."
             messages.success(
                 request,
                 f"Saved: {match.home_label} {match.home_goals}:{match.away_goals} "
-                f"{match.away_label} ({match.code}).{filled}",
+                f"{match.away_label} ({match.code}).{note}",
             )
         if blocks:
-            messages.warning(request, f"Inspection: {block_message(blocks)}")
+            # The match is over: say what was missing, not that the teams cannot play (#949).
+            messages.warning(request, f"Inspection: {played_message(blocks)}")
         paired = auto_pair_next_round(match, actor=request.user)
         # A cancel stays a working change until published (P-4): the dialog reminds the host, on
         # every cancel path (this form, the automatic pairing that cancels surplus rows).
@@ -639,8 +641,16 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
                 match, home, away, version=version, confirmed=request.POST.get("confirm") == "1"
             )
         except TeamChangeNeedsConfirmation as exc:
+            live = live_push.followed().filter(match=match).first()
             context = self.get_context_data(
-                match=match, warnings=exc.warnings, home=home, away=away, version=version
+                match=match,
+                warnings=exc.warnings,
+                home=home,
+                away=away,
+                version=version,
+                # Somebody reports the match now, with other teams than it is about to have.
+                asks_live=live is not None
+                and set(live.teams) != {home and home.pk, away and away.pk},
             )
             return render(request, "soccer/match_teams_confirm.html", context)
         except TeamChangeError as exc:
@@ -649,6 +659,9 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
         if removed is None:
             messages.info(request, f"{match.code} already has these teams.")
             return redirect(self.edit_url(match))
+        if "show_live" in request.POST:
+            match.refresh_from_db()
+            live_teams.follow_plan(match, host=request.user)
         wait = " Publish it to tell the teams." if match.is_published else ""
         messages.success(request, f"Teams of {match.code} changed.{wait}")
         if removed:

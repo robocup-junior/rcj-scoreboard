@@ -437,10 +437,13 @@ class OccasionKind:
         return self.heading(obj)
 
     def occasion_error(self, robot, setup, key: str, *, correcting: bool = False) -> str | None:
-        """Why an inspection cannot be recorded for the occasion ``key`` (None when it can)."""
+        """Why an inspection cannot be recorded for the occasion ``key`` (None when it can).
+
+        The key may name any row of the site: one that is gone and one of other teams (another
+        tournament's too) get the same words, so the answer does not tell which ids exist."""
         obj = self.get(key)
-        if obj is None:
-            return f"That {self.noun} does not exist."
+        if obj is None or robot.team_id not in self.team_ids(obj):
+            return f"That is not a {self.noun} of this team."
         return self.error(robot, setup, obj, correcting=correcting)
 
     def occasion_starts(self, keys) -> dict[str, datetime.datetime | None]:

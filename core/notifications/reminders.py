@@ -66,10 +66,12 @@ class Target:
 
 
 def load_rules(tournament, *, include_seed=False) -> list:
-    """Every rule of the tournament, in one query."""
+    """Every reminder rule of the tournament, in one query; not the settings of its to-dos."""
     from core.notifications.models import ReminderRule
 
-    rules = list(ReminderRule.objects.filter(tournament=tournament))
+    rules = list(
+        ReminderRule.objects.filter(tournament=tournament).exclude(category__startswith="todo.")
+    )
     if include_seed:
         existing = {
             rule.category

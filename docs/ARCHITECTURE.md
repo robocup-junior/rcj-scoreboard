@@ -54,7 +54,7 @@ that many domains build on sits at the top level.
 | `mail/` | Composed mail: models, recipients, saved texts, views. |
 | `notifications/` | Automatic notices and reminders: rules, planner, outbox, opt-in. |
 | `publish/` | Working and published values, the publish bar and the publish pop-up. |
-| `setup/` | The setup wizard, setup templates, copying and exporting tournaments, the to-do list. |
+| `setup/` | The setup wizard, setup templates, copying and exporting tournaments, the to-do list. Every kind of to-do (`TodoItem.step`) declares a `TodoKind` with its area and defaults next to its code (`todo_rules.py`); a test finds a step without one. Hosts and site admins change them on the To-do settings page. Never write a time or a count into a to-do. |
 | `people/` | People and their roles: the one path to give and take roles, volunteer applications, join links, CSV import. |
 | `referees/` | Referee import, the referee calendar, a referee's schedule. |
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
@@ -79,6 +79,8 @@ At the top level:
   event's audience) build on it.
 - `sports.py`, `league_catalog.py`, `regions.py`: the fixed tables of sports,
   standard leagues and RCJ regions.
+- `visitor_limits.py`: whose request for a page comes next, and how many one visitor may send
+  (used in `rcj_scoreboard/asgi.py`, before Django).
 - `urls.py`, `tournament_urls.py`, `auth_urls.py`: URL routes.
 
 ## Inside `soccer`
@@ -96,8 +98,8 @@ The same rule as in `core`.
 | `fixtures/` | Generating fixtures: round robin, Swiss, single elimination. |
 | `refplan/` | The referee planner and its solver. |
 | `catigoal/` | Importing a tournament from Catigoal. |
-| `services/` | Writes several pages share: match writes, advancing, auto-seeding, Swiss pairing. Live scores too: `live_events` (what the phones send), `live_timeline` (its goals and periods on the match page), `live_push` (what the public may see of it), `live_socket` (the pages' WebSocket). |
-| `api/` | The token-authenticated referee app API, over HTTP and WebSocket. |
+| `services/` | Writes several pages share: match writes, advancing, auto-seeding, Swiss pairing. Live scores too: `live_events` (what the phones send), `live_feed` (what the game controllers send, and its confirmation by an organizer), `live_timeline` (the goals and periods of a match on its page), `live_push` (what the public may see of it), `live_socket` (the pages' WebSocket). |
+| `api/` | The token-authenticated APIs: the referee app's, over HTTP and WebSocket, and the game controllers' (`/api/v1/live/`). |
 | `models/`, `views/`, `templatetags/` | Django models, views and template tags. |
 
 At the top level: `importance.py` (how important a match is, read by the

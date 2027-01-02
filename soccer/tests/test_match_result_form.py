@@ -101,6 +101,33 @@ def facet_a_forfeit_without_goals_takes_the_league_forfeit_score(match):
     assert set(empty.errors) == {"home_goals", "away_goals"}
 
 
+@pytest.mark.parametrize(
+    "stored, side, typed, expected, swapped",
+    [
+        # The stored forfeit score, and now the winner is said to have forfeited.
+        ((10, 0), "home", (10, 0), (0, 10), True),
+        ((0, 10), "away", (0, 10), (10, 0), True),
+        # The same side again.
+        ((10, 0), "away", (10, 0), (10, 0), False),
+        # Stored goals that are not the league's score, and goals changed now, are kept.
+        ((3, 0), "home", (3, 0), (3, 0), False),
+        ((10, 0), "home", (2, 0), (2, 0), False),
+    ],
+)
+def test_the_other_side_of_a_saved_forfeit_swaps_the_league_score(
+    match, stored, side, typed, expected, swapped
+):
+    match.stage.league.forfeit_goals = 10
+    match.status = Match.Status.FORFEITED
+    match.home_goals, match.away_goals = stored
+    form = _bound(
+        match, status="forfeited", forfeit_side=side, home_goals=typed[0], away_goals=typed[1]
+    )
+    assert form.is_valid(), form.errors
+    assert (form.cleaned_data["home_goals"], form.cleaned_data["away_goals"]) == expected
+    assert form.forfeit_goals_swapped is swapped
+
+
 @pytest.mark.django_db
 def test_scenarios(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""

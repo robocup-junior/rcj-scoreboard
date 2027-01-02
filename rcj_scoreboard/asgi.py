@@ -10,12 +10,13 @@ import os
 
 from a2wsgi import WSGIMiddleware
 
+from core.visitor_limits import limited
 from rcj_scoreboard.wsgi import application as django_app
 from soccer.api import phone_socket
 from soccer.services import live_socket
 
-#: Requests from the referees' phones never wait behind page views.
-PHONES = "/api/v1/soccer/"
+#: Requests from the referees' phones and from game controllers never wait behind page views.
+PHONES = ("/api/v1/soccer/", "/api/v1/live/")
 PHONE_THREADS = 2
 
 #: Seconds a request may stall while its body arrives, or its answer leaves. A phone that leaves
@@ -28,7 +29,8 @@ MIN_RATE = 10_000
 
 live_socket.served = True
 phones = WSGIMiddleware(django_app, workers=PHONE_THREADS)
-pages = WSGIMiddleware(django_app, workers=int(os.environ.get("WEB_THREADS") or 4))
+page_threads = int(os.environ.get("WEB_THREADS") or 4)
+pages = limited(WSGIMiddleware(django_app, workers=page_threads), page_threads)
 
 
 def _in_time(receive):
@@ -36,14 +38,18 @@ def _in_time(receive):
     (``UnreadablePostError``)."""
     clock = asyncio.get_running_loop().time
     deadline = None
+    complete = False
 
     async def receive_in_time():
-        nonlocal deadline
+        nonlocal deadline, complete
+        if complete:  # only the end of the connection is left to wait for
+            return await receive()
         now = clock()
         deadline = deadline or now + SILENCE
         async with asyncio.timeout_at(min(deadline, now + SILENCE)):
             message = await receive()
         deadline += len(message.get("body", b"")) / MIN_RATE
+        complete = not message.get("more_body")
         return message
 
     return receive_in_time

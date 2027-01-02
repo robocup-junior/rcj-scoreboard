@@ -69,12 +69,12 @@ def fill_forfeit_goals(apps, schema_editor):
                 "Set the goals awarded for a forfeit from the league catalogue: 10 for the "
                 "standard soccer leagues, 3 for the SuperTeam leagues."
             ),
-            migration="core.0032_league_forfeit_goals",
+            migration="core.0033_league_forfeit_goals",
         )
 
 
 class Migration(migrations.Migration):
-    dependencies = [("core", "0031_screen_last_seen_at")]
+    dependencies = [("core", "0032_todo_settings")]
 
     operations = [
         migrations.AddField(

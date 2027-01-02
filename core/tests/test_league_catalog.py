@@ -57,7 +57,7 @@ def test_superteam_is_a_vision_and_an_infrared_row_with_a_three_goal_bye(tournam
 
 @pytest.mark.sweep
 def test_the_migration_gives_existing_catalogue_leagues_their_forfeit_goals(tournament):
-    migration = importlib.import_module("core.migrations.0032_league_forfeit_goals")
+    migration = importlib.import_module("core.migrations.0033_league_forfeit_goals")
     leagues = {
         name: LeagueFactory(tournament=tournament, name=name, **fields)
         for name, fields in {
@@ -79,6 +79,6 @@ def test_the_migration_gives_existing_catalogue_leagues_their_forfeit_goals(tour
         "Sample Cup": None,
         "Soccer Vision": None,
     }
-    written = {"additional_data__migration": "core.0032_league_forfeit_goals"}
+    written = {"additional_data__migration": "core.0033_league_forfeit_goals"}
     assert tournament_entries(tournament).filter(**written).count() == 1
     assert not tournament_entries(other.tournament).filter(**written).exists()
