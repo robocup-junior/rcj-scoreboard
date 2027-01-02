@@ -102,3 +102,9 @@ def test_copying_the_setup_carries_the_edited_rules_and_leaves_no_second_default
     assert copied.definition == rule_set_for(stage).definition
     assert copied.source == rule_set_for(stage).source
     assert RescueRuleSet.objects.filter(tournament=target).count() == 1
+
+
+@pytest.mark.sweep
+def test_a_new_stage_takes_the_rule_set_of_its_leagues_first_stage(small):
+    second = _run_stage(league=small.league)
+    assert rule_set_for(second) == rule_set_for(small)

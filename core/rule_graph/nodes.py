@@ -153,7 +153,13 @@ def _field_bound(bound):
     return _clamp(bound) if whole(bound) is not None else None
 
 
+#: A row key naming the fields that hold nothing in this row: they read 0, below their Lowest too.
+VOID = "_void"
+
+
 def _field_value(f, row):
+    if f["key"] in row.get(VOID, ()):
+        return Fraction(0)
     raw = row.get(f["key"])
     if f["kind"] == "tick":
         return bool(raw)

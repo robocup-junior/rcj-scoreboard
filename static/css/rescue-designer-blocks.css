@@ -1,0 +1,35 @@
+/* The judge screen designer's Blocks and Flow tabs (static/js/judge/designer_blocks.js,
+   designer_flow.js). The graph's nodes, ports and lines are rule_graph.css (`rg-*`), loaded
+   with this file; the panels and fields are the designer's (rescue-designer.css). */
+/* Blocks: the Blocks and Groups lists, the Checks card under them. A row is a button head; the open row shows its settings under it. */
+.bk { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.bk-main { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.bk-main .panel, .bk-foot .panel { margin: 0; }
+
+.bk-row { border-top: 1px solid var(--line); }
+.bk-row.is-open { background: var(--surface-2); }
+.bk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: 100%; min-height: 40px; padding: 6px 16px 6px 34px; position: relative; border: 0; background: none; text-align: left; font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+.bk-head:hover { background: var(--surface-2); }
+.bk-head::before { content: ""; position: absolute; left: 16px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(-45deg); transition: transform .12s; }
+.bk-head[aria-expanded="true"]::before { transform: rotate(45deg); margin-top: -7px; }
+.bk-name { flex: 1 1 14rem; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.bk-part { flex: none; color: var(--ink-2); }
+.bk-body { max-width: 44rem; padding: 4px 16px 16px 34px; }
+.bk-empty { padding: 10px 16px; margin: 0; }
+.bk-head:focus-visible, .bk-main :focus-visible, .fw :focus-visible { outline: 3px solid #1d4ed8; outline-offset: -3px; }
+.bk-chip { display: inline-block; margin: 1px 4px 1px 0; padding: 1px 8px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface-2); font-size: 12px; }
+.bk-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); font-size: 13px; }
+.bk-member-btns { display: inline-flex; gap: 4px; flex: none; }
+.bk .jd-field legend { float: none; width: auto; padding: 0; }
+
+/* Flow: the 'Flow of' bar, the editor in one card (palette, toolbar, canvas; the canvas clips its nodes to the card), what the flow says, its Checks. */
+.fw { display: grid; gap: 10px; min-width: 0; }
+.fw .panel { margin: 0; }
+.fw-sub-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.fw-canvas { height: max(360px, calc(100vh - 430px)); min-height: 12rem; }
+.fw-rules summary { padding: 10px 16px; cursor: pointer; font-weight: 600; }
+.fw-rules .panel-body { padding-top: 0; }
+.fw-rules .jd-check { width: 100%; text-align: left; }
+.fw-empty { position: absolute; z-index: 1; left: 20px; top: 20px; width: 320px; font-size: 13px; color: var(--ink-2); pointer-events: none; }
+.fw-palnote { margin: 0 0 8px; }
+@media (max-width: 1100px) { .fw-canvas { height: 420px; } }

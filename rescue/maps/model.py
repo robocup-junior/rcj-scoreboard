@@ -1,10 +1,12 @@
 """One small accessor layer over a map document (:mod:`rescue.maps.format`) for the judge code.
 
-The judge's rows (:mod:`rescue.judge.rows`) and the old judge adapters read a map only through
-these functions, so the document's shape lives in one place.
+The judge's rows (:mod:`rescue.judge.rows`) read a map only through these functions, so the
+document's shape lives in one place.
 """
 
 from __future__ import annotations
+
+import copy
 
 from rescue.elements.schema import floor_links  # noqa: F401
 from rescue.maps import format as map_format
@@ -31,6 +33,19 @@ def load(map_row) -> dict:
             length=map_row.length,
             floors=map_row.height,
         )
+
+
+def with_routes(doc: dict) -> dict:
+    """The document for the page: a Line design also carries the ``routes`` the browser walks (the
+    ways through the tile), always taken from its shapes, never from the file."""
+    from rescue.maps.tile_library import palette
+
+    if doc["league"] != "line":
+        return doc
+    out = copy.deepcopy(doc)
+    for design in out["tile_set"]["designs"].values():
+        design["routes"] = palette.routes_of(design)
+    return out
 
 
 def key(x: int, y: int, z: int) -> str:

@@ -1,0 +1,40 @@
+{% load tz %}{# The Rescue runs tab of My schedule: the runs the signed-in judge sits on, by time. Needs rescue_rows (rescue.judge.schedule.RunRow) and the filter bar's context. #}
+{% include "_saved_filter_bar.html" with controls="referee/_rescue_filter_controls.html" live=1 %}
+{% if rescue_rows %}
+<div class="table-responsive">
+<table class="table table-sm align-middle" aria-label="Rescue runs">
+  <thead>
+    <tr>
+      <th scope="col">When</th>
+      <th scope="col">Field</th>
+      <th scope="col">Round</th>
+      <th scope="col">Team</th>
+      <th scope="col">Map</th>
+      <th scope="col">Status</th>
+      <th scope="col"><span class="visually-hidden">Action</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% timezone tournament.timezone %}
+    {% for r in rescue_rows %}
+      <tr data-run="{{ r.run.pk }}">
+        <td class="mono">{% if r.run.start_time %}{{ r.run.start_time|date:"D j M H:i T" }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+        <td>{{ r.run.field.short_name|default:r.run.field.name }}</td>
+        <td>{{ r.run.round.name|default:"—" }}</td>
+        <td>{{ r.run.team.name|default:"No team" }} <span class="mono text-muted" style="margin-left:6px">{{ r.run.reference }}</span></td>
+        <td>{{ r.run.map.name|default:"—" }}</td>
+        <td>
+          <span class="pill {{ r.tone }}">{{ r.pill }}</span>
+          {% if r.disputed %}<span class="pill danger">Disputed</span>{% endif %}
+          {% if r.locked %}<span class="text-muted small">Submitted · locked</span>{% endif %}
+        </td>
+        <td class="text-end"><a class="btn btn-sm {% if r.action == 'View' %}btn-outline-secondary{% else %}btn-primary{% endif %}" href="{{ r.url }}">{{ r.action }}<span class="visually-hidden"> run {{ r.run.reference }}</span></a></td>
+      </tr>
+    {% endfor %}
+    {% endtimezone %}
+  </tbody>
+</table>
+</div>
+{% else %}
+  <p class="text-muted" data-empty-reason>{% if state.values.show == "done" %}None of your runs is finished yet.{% elif state.values.show == "all" or rescue_total == 0 %}No runs are assigned to you yet. The organizers choose the judge of each run; yours will show up here.{% else %}Nothing is left to judge: all your runs are finished. Choose "Done" or "All" to see them.{% endif %}</p>
+{% endif %}

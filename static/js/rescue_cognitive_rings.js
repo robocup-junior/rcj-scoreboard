@@ -44,7 +44,7 @@
   const DEFAULT_COUNT = 5;
 
   function count(rule) {
-    return Number(rule.count || DEFAULT_COUNT);
+    return Math.min(64, Math.max(0, Math.floor(rule.count) || DEFAULT_COUNT)); // a map file's number must not stall the page
   }
 
   // The sum of the ring values, or null when `rings` is not a full pattern of the rule's colours.

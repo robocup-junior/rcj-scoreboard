@@ -272,6 +272,7 @@ SCRIPTS = (
     "static/js/rescue_editor_keys.js",
     "static/js/rescue_editor_line.js",
     "static/js/rescue_editor_palette.js",
+    "static/js/rescue_editor_picture.js",
     "static/js/rescue_editor_place.js",
     "static/js/rescue_editor_public.js",
     "static/js/rescue_editor_route.js",

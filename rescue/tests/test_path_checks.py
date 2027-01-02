@@ -133,7 +133,7 @@ def test_a_problem_names_the_tiles_to_highlight():
 MAZE = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    if e["name"] == "Rescue Maze 2026"
+    if e["name"] == "Rescue Maze 2027"
 )
 
 

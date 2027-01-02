@@ -43,10 +43,11 @@ def test_a_rule_set_in_an_old_format_never_500s(client):
             run = RescueRunFactory(
                 stage=stage, map=RescueMapFactory(stage=stage), status=RescueRun.Status.PENDING
             )
-            data = {"judge_log_json": "{}"}
+            data = {}
         url = _judge_url(stage, run)
         assert client.get(url).status_code == 200
-        assert b"no scoring rules yet" in client.post(url, data, follow=True).content
+        if stage.stage_type == RESCUE_STAGE_TYPE_SIMULATION:
+            assert b"no scoring rules yet" in client.post(url, data, follow=True).content
         run.refresh_from_db()
         assert run.status == RescueRun.Status.PENDING
 

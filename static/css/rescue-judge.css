@@ -1,0 +1,347 @@
+/*
+ * The Rescue judge screens (Start, Scoring, Review) and the designer's live preview of them, drawn by
+ * static/js/judge/renderer.js. Judge sizing: 16 px text, targets of at least 44 px (40 px for a
+ * secondary control marked rj-secondary), map tiles of at least 44 px on a phone. Colours come from the app's tokens (rcj-theme.css) except the filled orange #c24814
+ * (5.0:1 with white). A page is tiles placed freely on a device screen (renderer.js); what depends on
+ * the device (land, port, phone) keys on the grid's data-device, so the designer's device frames and a real
+ * tablet or phone use the same rules. The judge's page draws that screen as wide as the window (at most 1.25 times its
+ * reference width) with the tiles as proportions of it. A tablet's page is one window, and a tile whose content needs
+ * more room shows it smaller (renderer.js fitTile); a phone's tile grows instead (flowGrid) and the page scrolls.
+ */
+
+.rj { font-size: 16px; line-height: 1.45; color: var(--ink); --rj-fill: #c24814; --rj-ring: var(--ink); }
+.rj *, .rj *::before, .rj *::after { box-sizing: border-box; }
+.rj h1, .rj h2, .rj h3 { margin: 0; color: var(--ink); letter-spacing: -0.01em; }
+.rj h1 { font-size: 24px; line-height: 1.2; }
+.rj h2 { font-size: 18px; line-height: 1.3; }
+.rj h3 { font-size: 16px; margin-bottom: 4px; }
+.rj p { margin: 0 0 6px; }
+.rj :is(button, a, input, textarea, select, [tabindex]):focus-visible { outline: 3px solid var(--rj-ring); outline-offset: 2px; }
+.rj-scr { min-width: 0; padding: 4px 0 24px; }
+/* the judge's screen: as wide as the window up to --rj-max-w (renderer.js: 1.25 times the reference width), centred; the signing section and Next: sign line up with it */
+:is(.rj-judge, .rj-try) .rj-scr { width: 100%; padding: 14px var(--rj-screen-side) 16px; max-width: var(--rj-max-w); margin-inline: auto; }
+/* one banner's height is kept above the tiles of the Scoring page, so the screen does not change size when a banner comes or goes */
+.rj-slot { height: 44px; margin-bottom: 8px; }
+.rj-slot > .rj-banner, .rj-slot > .rj-strip { height: 44px; margin: 0; padding-block: 0; line-height: 1.25; display: flex; align-items: center; }
+.rj-slot > .rj-strip { justify-content: space-between; }
+.rj-k { color: var(--ink-2); font-size: 16px; }
+.rj-note { color: var(--ink-2); font-size: 16px; margin-top: 4px; }
+.rj-text { margin: 0; }
+
+/* buttons and pills */
+.rj-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
+  font: inherit; font-size: 16px; font-weight: 600; line-height: 1.2; text-align: center; color: var(--ink);
+  background: var(--surface); border: 1.5px solid var(--line-2); border-radius: 10px; cursor: pointer; text-decoration: none;
+}
+.rj-btn:hover { background: var(--surface-2); border-color: var(--ink-2); color: var(--ink); text-decoration: none; }
+/* a disabled button stays readable: dashed and flat, not faded */
+.rj-btn:disabled { opacity: 1; background: var(--surface-2); border: 1.5px dashed var(--line-2); color: var(--ink-2); cursor: not-allowed; }
+.rj-main { min-height: 44px; font-size: 16px; }
+.rj-secondary, .rj-link { min-height: 40px; }
+.rj-fill { background: var(--rj-fill); border-color: var(--rj-fill); color: #fff; }
+.rj-fill:hover { background: #a93c10; border-color: #a93c10; color: #fff; }
+.rj-ok { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.rj-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.rj-danger:hover { background: var(--emphasis-h); color: #fff; }
+.rj-danger-o { border-color: var(--danger); color: var(--danger); }
+.rj-link { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0 8px; }
+.rj-sq, .rj-icon { width: 44px; min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; }
+.rj-icon { font-weight: 800; }
+.rj-wide { width: 100%; justify-content: center; }
+.rj-grow { flex: 1; }
+.rj-btn[aria-pressed="true"] { border-width: 2px; }
+.rj-btn.is-yes[aria-pressed="true"], .rj-dot.is-yes { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.rj-btn.is-no[aria-pressed="true"], .rj-dot.is-no { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+/* a pressed Yes or No is filled, not only coloured */
+.rj-icon.is-yes[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.rj-icon.is-no[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: #fff; }
+.rj-pill {
+  display: inline-flex; align-items: center; gap: 6px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px;
+  padding: 3px 10px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--ink-2); background: var(--surface); white-space: nowrap;
+}
+.rj-pill.ok { color: var(--ok); border-color: rgba(21, 128, 61, 0.35); background: var(--ok-soft); }
+.rj-pill.warn { color: var(--warn); border-color: rgba(138, 90, 0, 0.35); background: var(--warn-soft); }
+.rj-pill.danger { color: var(--danger); border-color: rgba(77, 11, 24, 0.35); background: var(--danger-soft); }
+.rj-pill.accent { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.4); background: var(--accent-soft); }
+
+/* layout */
+.rj-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 8px; }
+.rj-head-main { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.rj-head-side { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.rj-sub { color: var(--ink-2); }
+
+/* the tile area: a box in reference px, every tile placed in it by left / top / width / height (renderer.js) */
+.rj-grid { position: relative; }
+.rj-tile { position: absolute; min-width: 0; display: flex; }
+.rj-tile-body { flex: 1; min-width: 0; min-height: 0; }
+.rj-tile-card > .rj-tile-body { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: var(--rj-tile-pad); display: flex; flex-direction: column; justify-content: safe center; }
+/* a group: the heading, then its blocks from the top left in a wrapping row, each at its natural size */
+.rj-tile-card > .rj-tile-body:has(> .rj-flow) { justify-content: flex-start; }
+.rj-flow { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: 8px; }
+.rj-flow > .rj-el { margin: 0; max-width: 100%; }
+.rj-flow > .rj-el-list { min-width: min(16rem, 100%); }
+.rj-flow > .rj-el-text { min-width: min(12rem, 100%); }
+.rj-flow > .rj-el > .rj-note { max-width: 26rem; }
+.rj-tile-body > .rj-card:only-child { margin-bottom: 0; min-height: 100%; padding: var(--rj-card-pad); }
+.rj-gh { margin: 0 0 4px; font-size: 16px; }
+.rj-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: var(--rj-card-pad) 10px; margin-bottom: var(--rj-card-gap); }
+.rj-card.is-bad { background: var(--danger-soft); border-color: var(--danger); }
+.rj-card.is-good { border-color: rgba(21, 128, 61, 0.45); }
+.rj-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rj-between { justify-content: space-between; }
+.rj-col { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.rj-col > .rj-btn[aria-pressed="true"] { background: var(--surface-2); border-color: var(--ink); }
+.rj-gap { margin-top: 12px; }
+.rj-banner { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--warn); background: var(--warn-soft); color: var(--warn); font-weight: 600; margin-bottom: 8px; }
+.rj-banner.is-bad { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+.rj-kv { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border-bottom: 1px solid var(--line); }
+
+/* start */
+.rj-photo { display: block; width: 100%; height: 160px; object-fit: contain; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); margin: 0 0 8px; }
+/* A photo's tile: the picture takes the room the tile leaves, its shape kept, centred (as the map, D147). */
+.rj-t-st_team_photo .rj-tile-body > .rj-card, .rj-t-st_robot_photo .rj-tile-body > .rj-card { display: flex; flex-direction: column; min-height: 100%; }
+.rj-t-st_team_photo .rj-photo, .rj-t-st_robot_photo .rj-photo { flex: 1 1 0; height: auto; min-height: 80px; }
+.rj-photo-none { display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 14px; }
+.rj-bigname { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 8px; overflow-wrap: anywhere; }
+.rj-clock { padding: 0; }
+/* the clock tile hugs its content: a thin border and 4 px of padding all round (its least size is what it measures) */
+.rj-t-sc_clock > .rj-tile-body > .rj-card:only-child { padding: 4px; }
+.rj-clock-row { display: flex; align-items: flex-end; gap: 12px 22px; flex-wrap: nowrap; }
+.rj-clock-state { align-self: center; min-width: 0; margin-left: auto; }
+.rj-clock-state .rj-pill { white-space: normal; }
+/* the digits keep their width: tabular figures, room for mm:ss */
+.rj-time { font-family: 'Geist Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 34px; font-weight: 600; line-height: 1.3; letter-spacing: -0.02em; min-width: 5ch; white-space: nowrap; }
+.rj-actions { margin-top: 0; justify-content: center; height: 100%; }
+
+/* controls on a block tile */
+.rj-el { margin-bottom: 8px; }
+.rj-el:last-child { margin-bottom: 0; }
+.rj-label { font-weight: 600; margin-bottom: 4px; }
+.rj-stepper { display: flex; align-items: center; gap: 4px; }
+.rj-n { min-width: 40px; text-align: center; font-size: 24px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; font-family: 'Geist Mono', ui-monospace, monospace; }
+.rj-yn { display: flex; gap: 10px; }
+.rj-yn > .rj-btn { flex: 1; justify-content: flex-start; }
+.rj-yn > .rj-main:not(.rj-toggle) { justify-content: center; }
+.rj-ask { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rj-ask .rj-label { margin: 0; }
+.rj-yn.rj-yn-icons { flex: none; gap: 8px; }
+.rj-yn.rj-yn-icons > .rj-btn { flex: none; justify-content: center; }
+.rj-toggle { gap: 12px; }
+.rj-box { flex: none; width: 28px; height: 28px; border: 2px solid var(--ink); border-radius: 6px; background: var(--surface); display: inline-flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800; line-height: 1; color: #fff; }
+.is-on > .rj-box, .rj-toggle.is-on .rj-box { background: var(--ok); border-color: var(--ok); }
+.rj-toggle.is-on { background: var(--ok-soft); border-color: var(--ok); }
+.rj-plus { display: flex; gap: 8px; flex-wrap: wrap; }
+/* an add button keeps its label on one line; the row wraps between buttons instead */
+.rj-plus > .rj-btn, .rj-ask .rj-btn { white-space: nowrap; min-height: 44px; }
+.rj-list { list-style: none; margin: 4px 0 0; padding: 0; font-variant-numeric: tabular-nums; }
+.rj-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; border-bottom: 1px solid var(--line); }
+/* Remove is a small plain ✕ (like the app's close buttons); its target is the row's right edge, 44 px wide and as high as the row, so it neither grows the row nor reaches the next one */
+.rj-x { align-self: stretch; flex: none; width: 44px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font-size: 18px; line-height: 1; }
+.rj-x:hover { background: var(--surface-2); color: var(--ink); }
+.rj-x:disabled { background: none; border: 0; color: var(--ink-2); opacity: 0.5; }
+/* the stretch heading of a group: a row of the stretches */
+.rj-navrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rj-navrow .rj-sq { flex: none; }
+.rj-rounds { flex: 1; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.rj-dot { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; font-size: 18px; font-weight: 700; }
+.rj-dot.is-cur { border-color: var(--rj-fill); box-shadow: 0 0 0 2px var(--rj-fill); }
+.rj-dot.is-view { border-style: dashed; border-color: var(--ink); }
+.rj-tile-row { padding: 4px 0; border-top: 1px solid var(--line); }
+.rj-tile-row:first-of-type { border-top: 0; }
+
+/* the map */
+.rj-floors { display: flex; gap: 8px; margin-bottom: 8px; }
+.rj-floor.is-cur { background: var(--ink); border-color: var(--ink); color: #fff; }
+/* the map tile: the floor buttons, the map and the legend one under the other; the map is as large as fits the tile, in its own proportions and centred (a phone's tile grows instead) */
+.rj-t-sc_map > .rj-tile-body, .rj-t-rv_map > .rj-tile-body { display: flex; flex-direction: column; }
+.rj-mapwrap { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
+.rj-mapscroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+.rj-map { position: relative; width: 100%; margin: 0 auto; background: var(--surface); }
+/* shortcut: with floor buttons a tile under about 90 px leaves the edit view's map no room; scale the tile there if it matters.
+   The edit view keeps the stored height, so the map is fitted into it: no taller than the tile less the frame of the map (8 px padding, 1 px border) and the floor buttons */
+.rj-design .rj-map { max-width: calc((var(--th, 9999px) - 18px - var(--rj-floors, 0px)) * var(--ar, 1.6)); }
+.rj-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; }
+.rj-maplines { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(to bottom, var(--line) 1px, transparent 1px); background-size: calc(100% / var(--w)) calc(100% / var(--h)); }
+.rj-frame-tile { position: absolute; box-sizing: border-box; pointer-events: none; background: rgba(var(--accent-rgb), 0.12); border: 0 solid var(--rj-fill); }
+.rj-legend { display: flex; gap: 6px 16px; flex-wrap: wrap; color: var(--ink-2); font-size: 15px; padding: 6px 4px 0; }
+.rj-legend-frame { border-bottom: 4px solid var(--rj-fill); }
+/* a tile with something to score is one button over the picture: a check box, or ticked/total and the count, in its
+   top right corner so the tile's line and elements stay visible */
+.rj-maptile {
+  position: absolute; min-width: 44px; min-height: 44px; padding: 2px; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-start; gap: 2px;
+  border: 2px dashed var(--ink); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; z-index: 2;
+}
+.rj-maptile:hover:not(:disabled) { background: rgba(255, 255, 255, 0.4); }
+.rj-maptile:disabled { cursor: default; }
+.rj-maptile .rj-box { width: 22px; height: 22px; font-size: 15px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+.rj-maptile.is-on { background: rgba(21, 128, 61, 0.22); border: 2px solid var(--ok); }
+.rj-maptile.is-on .rj-box { background: var(--ok); border-color: var(--ok); }
+.rj-maptile.is-on .rj-badge { background: var(--ok); border-color: var(--ok); color: #fff; }
+.rj-maptile.is-other { opacity: 0.8; }
+.rj-maptile.is-seltile { outline: 3px solid var(--rj-fill); outline-offset: 2px; }
+.rj-badge { font-variant-numeric: tabular-nums; max-width: 96%; padding: 2px 8px; border: 2px solid var(--ink); border-radius: 999px; background: var(--surface); font-size: 15px; line-height: 1.2; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+/* the list of a tile: anchored under it (map_view.js places it) */
+.rj-tilepop { position: absolute; left: 0; top: 0; z-index: 30; width: min(340px, calc(100% - 8px)); max-height: 480px; overflow: auto; background: var(--surface); border: 2px solid var(--ink); border-radius: 12px; padding: 8px; box-shadow: 0 8px 28px rgba(44, 26, 16, 0.3); }
+.rj-tilepop h3 { margin: 0; }
+.rj-dir { display: inline-block; min-width: 1.2em; font-size: 20px; font-weight: 800; }
+
+/* the run controls */
+.rj-tile-body > .rj-runctl:only-child { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 0; border: 0; background: none; }
+.rj-foot-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.rj-foot-row .rj-score { margin-left: auto; text-align: right; }
+.rj-score { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rj-score b { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 26px; }
+.rj-then { color: var(--ink-2); font-size: 16px; }
+.rj-notes { max-height: 20vh; overflow: auto; overflow-wrap: anywhere; }
+.rj-notes ul { margin: 4px 0 0; padding-left: 20px; white-space: pre-line; }
+
+/* review and signing */
+.rj-grp h3 { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rj-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 18px; }
+.rj-item { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-height: var(--rj-list-row); padding: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.rj-item-t { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rj-corr { font-size: 12px; color: var(--warn); background: var(--warn-soft); border: 1px solid rgba(138, 90, 0, 0.3); border-radius: 4px; padding: 1px 6px; font-weight: 600; }
+.rj-big { font-size: 64px; font-weight: 700; font-family: 'Geist Mono', ui-monospace, monospace; letter-spacing: -0.03em; line-height: 1; }
+.rj-big.is-pending { opacity: 0.35; }
+.rj-input, .rj-area { width: 100%; font: inherit; padding: 10px 12px; border: 1.5px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--ink); min-height: 48px; }
+.rj-area { min-height: 90px; resize: vertical; }
+.rj-time-in { width: 140px; }
+.rj-pad { display: block; width: 100%; height: 230px; border: 2px dashed var(--line-2); border-radius: 10px; background: var(--surface); touch-action: none; cursor: crosshair; }
+.rj-pad.is-big { height: 260px; }
+.rj-pad-none { display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.rj-typed { font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 40px; padding: 14px; border: 2px dashed var(--line-2); border-radius: 10px; min-height: 90px; background: var(--surface); overflow-wrap: anywhere; }
+.rj-sigimg { display: block; max-width: 100%; max-height: 140px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.rj-req { color: var(--danger); font-weight: 600; font-size: 14px; }
+.rj-check { display: flex; align-items: center; gap: 10px; min-height: 48px; font-weight: 600; }
+.rj-check input { width: 24px; height: 24px; }
+.rj-cap { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow: auto; padding: 24px 16px 120px; }
+.rj-cap-in { max-width: 760px; margin: 0 auto; }
+.rj-cap ol { font-size: 20px; line-height: 1.5; margin: 12px 0; padding-left: 22px; }
+.rj-cap .rj-big { font-size: 80px; }
+.rj-lines { width: 100%; border-collapse: collapse; font-size: 15px; }
+.rj-lines td { padding: 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.rj-lines td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* dialogs and toast (app.js) */
+.rj-dialog { border: 0; border-radius: 14px; padding: 20px; width: min(520px, calc(100vw - 24px)); max-height: 86vh; color: var(--ink); font-size: 16px; }
+.rj-dialog::backdrop { background: rgba(44, 26, 16, 0.5); }
+.rj-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.rj-dialog-btns { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.rj-dialog ul { padding-left: 18px; }
+.rj-toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2000; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 10px; max-width: 92vw; font-weight: 500; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
+
+/* by device: what the grid's width asks for */
+.rj-grid[data-device="phone"] .rj-yn { flex-wrap: wrap; }
+.rj-grid[data-device="phone"] .rj-then { display: none; }
+.rj-grid[data-device="phone"] .rj-time { font-size: 30px; }
+.rj-grid[data-device="phone"] .rj-big { font-size: 52px; }
+/* the run controls: Undo, Redo and the score, then End of run; Undo and Redo are compact */
+.rj-undo, .rj-redo { min-height: 44px; padding: 0 10px; }
+.rj-foot-row .rj-btn.rj-undo, .rj-foot-row .rj-btn.rj-redo { font-size: 15px; }
+/* on a phone: the score, Undo and Redo on one row, End of run under them */
+.rj-grid[data-device="phone"] .rj-runctl { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: min-content; align-content: space-between; gap: 6px; }
+.rj-grid[data-device="phone"] .rj-foot-row { display: contents; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-score { grid-column: span 6; order: 1; margin: 0; text-align: left; font-size: 13px; align-self: center; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-score b { font-size: 22px; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-undo, .rj-grid[data-device="phone"] .rj-foot-row .rj-redo { grid-column: span 3; order: 2; min-width: 0; padding: 0 4px; }
+.rj-grid[data-device="phone"] .rj-foot-row .rj-btn:not(.rj-undo):not(.rj-redo), .rj-grid[data-device="phone"] .rj-foot-row .rj-pill { grid-column: span 12; order: 3; min-width: 0; }
+@media (max-width: 599px) { .rj h1 { font-size: 21px; } }
+
+/* the designer's preview and try-it: the page inside a device frame */
+.rj-stage { position: relative; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
+.rj-dev { position: absolute; top: 14px; left: 50%; transform-origin: top center; background: #1d1410; border-radius: 24px; padding: var(--rj-frame-pad); box-shadow: 0 6px 24px rgba(44, 26, 16, 0.22); }
+.rj-dev-land { width: calc(var(--rj-screen-land) + 2 * var(--rj-frame-pad)); }
+.rj-dev-port { width: calc(var(--rj-screen-port) + 2 * var(--rj-frame-pad)); }
+.rj-dev-phone { width: calc(var(--rj-screen-phone) + 2 * var(--rj-frame-pad)); border-radius: 34px; }
+/* the edit view's frame is one fixed size per device and page (--gh, the tile area's height, plus the head and padding) */
+.rj-design .rj-dev .rj-scr { background: var(--bg); border-radius: 14px; padding: 14px var(--rj-screen-side) 16px; overflow: hidden; height: calc(var(--gh) + var(--rj-chrome)); }
+/* Try it: a window of its own size (renderer.js sets it inline) */
+.rj-viewport { position: relative; display: flex; flex-direction: column; overflow: clip; background: var(--bg); border-radius: 14px; }
+.rj-viewport > * { flex-shrink: 0; }
+.rj-try .rj-zone-score { flex: 1 0 auto; }
+.rj-try .rj-zone-sign { display: none; }
+.rj-try .rj-mapscroll { overflow: hidden; }
+.rj-try:not([data-fit]) .rj-viewport { overflow-y: auto; scrollbar-width: none; } /* a phone scrolls; no bar in the preview */
+
+/* a tablet's page is one window (renderer.js puts data-fit): the grid takes what the head and banners leave, and each
+   tile keeps its share of it */
+.rj[data-fit] .rj-scr { display: flex; flex-direction: column; box-sizing: border-box; }
+.rj[data-fit] .rj-scr > .rj-grid { flex: 1 1 0; min-height: 0; }
+.rj-judge[data-fit] .rj-scr:is(.rj-page-start, .rj-page-scoring) { height: calc(100dvh - var(--rj-top) - var(--rj-bottom)); }
+.rj-judge[data-fit] .rj-zone-score { height: calc(100dvh - var(--rj-top)); min-height: 0; }
+.rj[data-fit] .rj-zone-score > .rj-scr { flex: 1 1 0; min-height: 0; }
+.rj-try[data-fit] .rj-viewport > :is(.rj-scr, .rj-zone-score) { flex: 1 1 0; min-height: 0; }
+/* the map is fitted into its tile: it takes the room the floor buttons and the legend leave */
+.rj-grid[data-fit] .rj-mapwrap { flex: 1 1 0; min-height: 160px; container-type: size; }
+.rj-grid[data-fit] .rj-map { max-width: calc((100cqh - 18px) * var(--ar, 1.6)); }
+.rj-grid[data-fit] .rj-mapscroll { overflow: visible; }
+.rj-grid[data-fit] .rj-tilepop { max-height: min(480px, 100cqh); }
+/* a map's buttons are its cells: a minimum would lay them over each other on a small map */
+.rj-grid[data-fit] .rj-maptile, .rj-cap .rj-maptile { min-width: 0; min-height: 0; }
+/* a tile shown smaller keeps its controls at touch size while it can (fitTile) */
+.rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-btn, .rj-icon, .rj-sq, .rj-dot, .rj-x) { min-height: var(--rj-target); }
+.rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-icon, .rj-sq, .rj-dot, .rj-x) { min-width: var(--rj-target); }
+/* design: the bodies are inert (the designer's overlay takes the pointer) */
+.rj-design .rj-tile-body { pointer-events: none; overflow: hidden; user-select: none; }
+.rj-design .rj-tile-card > .rj-tile-body { justify-content: flex-start; }
+.rj-design .rj-img { pointer-events: none; }
+.rj-design .rj-maptile { pointer-events: none; }
+.rj-el.is-unlinked { outline: 2px dotted var(--warn); outline-offset: 2px; border-radius: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rj *, .rj *::before, .rj *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* The judge works on a tablet: the whole width is the screen's, so the sidebar goes. */
+.app:has(.judge-app) { grid-template-columns: minmax(0, 1fr); } /* a wide top bar does not widen the screen */
+.app:has(.judge-app) .sidebar { display: none; }
+.app:has(.judge-app) .main { grid-column: 1; }
+.app:has(.judge-app) .site-footer { display: none; }
+/* a staff account's "changes not published" bar takes room judging needs (!important: the bar is a d-flex) */
+.app:has(.judge-app) .main > [data-publish-bar] { display: none !important; }
+.app:has(.judge-app) .page { padding: 8px 0; max-width: none; } /* the screen is fitted to what is left of the window */
+
+/* flows: the stretch dots only show where the judge is; a closed stretch is told in a strip; a switched tile has its way back */
+span.rj-dot { display: inline-flex; align-items: center; justify-content: center; height: 44px; border: 1.5px solid var(--line-2); background: var(--surface); color: var(--ink); }
+.rj-strip { position: sticky; top: 0; z-index: 16; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; margin: 0 0 8px; border: 1.5px solid var(--ok); border-radius: 10px; background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.rj-switched { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.rj-ghost { opacity: 0.55; border: 1px dashed var(--line-2); border-radius: 8px; padding: 6px; }
+.rj-tilegroup { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* review zones (D134): the scoring zone is one device screen and ends in Next: sign (a phone's taller tiles make the page scroll); the signing section is under its fold and is not a tile */
+.rj-zone-score { display: flex; flex-direction: column; outline: none; }
+.rj-judge .rj-zone-score { min-height: calc(100dvh - var(--rj-top)); } /* --rj-top is measured by renderer.js; until it is, the zone is as tall as its content */
+.rj .rj-zone-score:focus-visible { outline: none; }
+.rj-next { position: sticky; bottom: 0; z-index: 15; margin-top: auto; padding: 8px 0; display: flex; justify-content: flex-end; background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
+:is(.rj-judge, .rj-try) .rj-next { padding-inline: max(var(--rj-screen-side), calc((100% - var(--rj-max-w)) / 2 + var(--rj-screen-side))); }
+.rj-next .rj-btn { min-width: 220px; }
+.rj-zone-sign { padding-top: 8px; scroll-margin-top: 56px; }
+.rj-judge .rj-zone-sign { max-width: var(--rj-max-w); margin-inline: auto; padding-inline: var(--rj-screen-side); }
+.rj .rj-zone-sign:focus-visible { outline: none; } /* focus lands in the section so a keyboard user starts there; the section is not a control */
+.rj-zone-sign.is-locked { opacity: 0.6; }
+.rj-sign-up { display: flex; justify-content: flex-end; }
+.rj-fold { margin: 6px 0 14px; border-top: 2px dashed var(--rj-fill); text-align: center; }
+.rj-fold span { position: relative; top: -0.8em; padding: 0 10px; background: var(--bg); color: var(--ink-2); font-size: 13px; }
+/* the list: as many columns as fit, a card of one line is one line */
+.rj-cols { column-width: var(--rj-col-min); column-gap: var(--rj-col-gap); }
+.rj-cols > .rj-card { break-inside: auto; -webkit-box-decoration-break: clone; box-decoration-break: clone; } /* a card that goes on in the next column is a card there too */
+.rj-cols .rj-item { break-inside: avoid; } /* a row is not split across two columns */
+.rj-cols .rj-items { display: block; } /* Safari splits the rows of a grid across columns whatever they ask */
+.rj-cols .rj-grp > h3 { break-after: avoid-column; -webkit-column-break-after: avoid; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) { display: flex; align-items: center; gap: 8px; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) > h3 { display: contents; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) > h3 > span { order: 1; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) > .rj-items { order: 2; flex: 1; min-width: 0; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) > h3 > .rj-btn { order: 3; }
+.rj-grp:has(> .rj-items > .rj-item:only-child) .rj-item { border-bottom: 0; justify-content: flex-end; }
+.rj-grp.rj-blk:has(> .rj-items > .rj-item:only-child) .rj-nm { display: none; }
+.rj-grp > h3 { margin-bottom: 4px; }
+.rj-grp > h3 .rj-btn { min-height: var(--rj-list-head); }
+.rj-scorehead { display: flex; align-items: center; gap: 12px; }
+.rj-scorecard .rj-big { font-size: 48px; }
+.rj-scorecard .rj-k { font-size: 15px; line-height: 1.3; }
+/* the Stretches tile (Line): the numbers of the route's stretches under the clock */
+.rj-stretches .rj-navrow { flex-wrap: nowrap; }
+.rj-stretches .rj-rounds { justify-content: flex-start; }
+.rj-stretches .rj-note { margin-top: 2px; }

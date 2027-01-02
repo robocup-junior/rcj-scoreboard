@@ -1,14 +1,10 @@
-"""Shared plumbing of the Rescue judge views.
+"""Plumbing of the Rescue Simulation judge page (typed score and time, spec D50).
 
-:class:`JudgeRunViewBase` is the common base of
-:class:`rescue.judging_line.RescueRunJudgeLineView`,
-:class:`rescue.judging_maze.RescueRunJudgeMazeView` and
-:class:`rescue.judging_simulation.RescueSimulationJudgeView`.
+:class:`JudgeRunViewBase` is the base of :class:`RescueSimulationJudgeView`.
+Line and Maze runs are judged on the pages of :mod:`rescue.judge`.
 """
 
 from __future__ import annotations
-
-import json
 
 from django import forms
 from django.contrib import messages
@@ -22,13 +18,9 @@ from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.people.seats import JUDGE
 from core.roles import Cap
 from inspection.rules import block_message
-from rescue.constants import (
-    RESCUE_STAGE_TYPE_LINE,
-    RESCUE_STAGE_TYPE_MAZE,
-    RESCUE_STAGE_TYPE_SIMULATION,
-)
+from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.inspection_gate import KIND
-from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
+from rescue.models import RescueRun, RunPerson
 from rescue.rules.service import NoRuleSet, RulesCannotScore, score_run
 from rescue.run_writes import (
     LOCKED_JUDGE_RUN_STATUSES,
@@ -43,7 +35,7 @@ from rescue.views.guards import _require_rescue_stage
 
 
 class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Shared GET/POST plumbing of the Line, Maze and Simulation judge views.
+    """GET/POST plumbing of the Simulation judge view.
 
     Result staff (``Cap.RESULTS_ENTER``) and the judge seated on the run get in (``StageScopedMixin``,
     run looked up scoped to the resolved stage), with the ``LOCKED_JUDGE_RUN_STATUSES`` guard of
@@ -89,24 +81,9 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             run_pk=run.pk,
         )
 
-    def _lacks_map(self, run):
-        """A Line or Maze run with no map yet: there is nothing to judge it on."""
-        return self.stage_type in MAP_STAGE_TYPES and run.map_id is None
-
     def get(self, request, *args, **kwargs):
         stage = self._get_stage()
         run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-        if self._lacks_map(run):
-            return render(
-                request,
-                "rescue/judge_no_map.html",
-                self._run_context(
-                    stage,
-                    run,
-                    can_assign_map=self.holds(Cap.SCHEDULE_EDIT),
-                    stage_has_maps=stage.rescue_maps.exists(),
-                ),
-            )
         return render(request, self.template_name, self._context(stage, run))
 
     def post(self, request, *args, **kwargs):
@@ -122,9 +99,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
                     return self._judge_redirect(stage, run)
                 if request.POST.get("no_show") == "1":
                     return self._save_no_show(request, stage, run)
-                if self._lacks_map(run):
-                    messages.error(request, "This run has no map yet, so it cannot be scored.")
-                    return self._judge_redirect(stage, run)
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
             if not posted_token_matches(token_for(locked.run), request.POST, "version"):
@@ -137,8 +111,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         draft = request.POST
         if "no_show" in draft:
             values = {"Status": "No show"}
-        elif "judge_log_json" in draft:
-            values = {"Judge log": draft["judge_log_json"]}
         else:
             values = {key.title(): draft.get(key) for key in ("score", "minutes", "seconds")}
         return render(
@@ -151,14 +123,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     def _locked_response(self, request, stage, run):
         messages.error(request, "This run is locked and can no longer be judged.")
         return self._judge_redirect(stage, run)
-
-    def _load_payload(self, request):
-        """The posted judge log as a dict, or ``None`` if it is not a JSON object."""
-        try:
-            payload = json.loads(request.POST.get("judge_log_json") or "{}")
-        except TypeError, ValueError:
-            return None
-        return payload if isinstance(payload, dict) else None
 
     def _score_with_rules(self, request, stage, run, payload):
         """Score ``run`` with its stage's rule set and save it; a refused payload or a stage
@@ -200,7 +164,7 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         )
 
     def _save_no_show(self, request, stage, run):
-        """The judge's "No show": score 0, no time, the run locked like a signed one. Only a run
+        """The judge's "No show": score 0, the run limit as time, the run locked like a signed one. Only a run
         not yet started (``run_writes.plan_status``, the rule of the staff paths): a run with a
         result is never wiped from this button, however stale the judge's screen."""
         refusal, _wipes = plan_status(run, RescueRun.Status.NO_SHOW)
@@ -210,14 +174,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         set_no_show(run)
         messages.success(request, "Run marked as a no show.")
         return self._after_judging(stage, run)
-
-    def _score(self, request, stage, run):
-        """Score ``run`` (row-locked by the caller) from the posted JSON judge log."""
-        payload = self._load_payload(request)
-        if payload is None:
-            messages.error(request, "Judge log was not valid JSON.")
-            return self._judge_redirect(stage, run)
-        return self._score_with_rules(request, stage, run, payload)
 
     def _run_context(self, stage, run, **extra):
         """Template context shared by every judge page, plus ``extra``."""
@@ -236,56 +192,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
             **extra,
         }
-
-
-class RescueRunJudgeLineView(JudgeRunViewBase):
-    """Tile-by-tile judge scoring for one Rescue Line run."""
-
-    template_name = "rescue/judge_line.html"
-    stage_type = RESCUE_STAGE_TYPE_LINE
-    judge_url_name = "rescue:stage_run_judge_line"
-
-    def _context(self, stage, run):
-        from rescue.maps import model as map_model
-        from rescue.rules.adapters.line import build_line_path_tiles, checkpoint_count
-        from rescue.rules.service import wanted_variant
-
-        doc = map_model.load(run.map)
-        path = build_line_path_tiles(doc, entry_rules=wanted_variant(stage) == "entry")
-        victims = map_model.victim_counts(doc)
-        return self._run_context(
-            stage,
-            run,
-            path_tiles=path,
-            judge_log=run.judge_log or {},
-            checkpoint_count=checkpoint_count(path),
-            max_live_victims=victims["live"],
-            max_dead_victims=victims["dead"],
-            victim_choices=[("LIVE", "Live"), ("DEAD", "Dead")],
-            zone_choices=[("GREEN", "Green zone"), ("RED", "Red zone")],
-        )
-
-
-class RescueRunJudgeMazeView(JudgeRunViewBase):
-    """Tile-by-tile judge scoring for one Rescue Maze run."""
-
-    template_name = "rescue/judge_maze.html"
-    stage_type = RESCUE_STAGE_TYPE_MAZE
-    judge_url_name = "rescue:stage_run_judge_maze"
-
-    def _context(self, stage, run):
-        from rescue.maps.legacy_editor import editor_definition
-        from rescue.rules.adapters.maze import ordered_scoring_tiles
-
-        definition = editor_definition(run.map)
-        ordered_cells = ordered_scoring_tiles(definition)
-        return self._run_context(
-            stage,
-            run,
-            map_definition=definition,
-            ordered_tile_keys=[key for key, _tile in ordered_cells],
-            judge_log=run.judge_log or {},
-        )
 
 
 class SimulationJudgeForm(forms.Form):

@@ -36,7 +36,7 @@ def line_stretches(doc: dict, *, entry: bool = False) -> list[dict]:
                     }
                 )
                 last = position
-    rows.append({"id": "last", "tiles": len(path) - last - 1, "checkpoint": None})
+    rows.append({"id": "last", "tiles": max(0, len(path) - last - 1), "checkpoint": None})
     return rows
 
 
@@ -133,10 +133,15 @@ class Placed:
         }
 
     def _of_line(self, input_id: str) -> list[dict]:
-        rows = []
+        rows, marked = [], set()
         for step in self._path:
             for item in step["items"]:
                 if item["input"] == input_id:
+                    kind = self.types.get(item["type"] or "")
+                    if kind and line_zone.is_mark(kind):  # a door counts once, not per direction
+                        if (mark := (item["type"], step["key"])) in marked:
+                            continue
+                        marked.add(mark)
                     name = item["type"] or input_id
                     rows.append(
                         {

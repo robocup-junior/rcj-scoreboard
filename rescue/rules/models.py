@@ -15,13 +15,20 @@ from rescue.rules.layout import model as layout_model
 
 
 def version_hash(definition, layout) -> str:
-    """Hash of what makes a rule version: the graph, plus the score-affecting part of a stored
-    layout (how inputs are entered, and control rules). A rule set with no stored layout hashes as its graph."""
-    if not layout:
+    """Hash of what makes a rule version: the graph, plus the score-affecting part of the layout in
+    force (how inputs are entered, the rules of controls and the score rules). Rules with no stored layout, or one
+    whose score-affecting part is the starter's, and no control that scores (a Maze graph) hash as
+    their graph: that is the version rows written before layouts existed. A Line graph's starter has
+    a score rule (Checkpoint reached, No), so it is a version of its own."""
+    from rescue.rules.layout.starter import starter
+
+    initial = layout_model.scoring_part(starter(definition))
+    part = layout_model.scoring_part(layout) if layout else initial
+    if not part["controls"] and not part.get("score_rules") and part == initial:
         return content_hash(definition)
     canonical = {
         "graph": content_hash(definition),
-        "layout": layout_model.scoring_part(layout),
+        "layout": part,
     }
     text = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()

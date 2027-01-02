@@ -91,8 +91,8 @@ def _interview_change(row):
 
 
 def _rules_make():
-    rescue_library.load_bundled(only="Rescue Simulation 2026")
-    return RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Simulation 2026")
+    rescue_library.load_bundled(only="Rescue Simulation 2027")
+    return RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Simulation 2027")
 
 
 def _rules_snapshot(row):

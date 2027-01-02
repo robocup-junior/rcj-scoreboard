@@ -542,6 +542,21 @@ and the app then fails on the missing columns and table. Such a database (the Po
 stack, local demos) is wiped (`down -v`) and migrated fresh; the days and referee availability
 entered in it before are not carried over.
 
+## Notes for the judge screens release (#762)
+
+The bundled Rescue rule sets are now the 2027 ones. Rule sets, judge screen templates and tournament
+copies already stored stay as they are. `migrate` updates the site library's "Rescue Maze 2027"
+limit, the zone exit's link and the Maze checkpoint, and labels the library Line tiles for 2027.
+
+The judge's clock stops at the rule set's time limit. `migrate` raises it from 5 to 8 minutes in
+"Rescue Line 2026" and "Rescue Maze 2026", in the library and in tournament copies, and in
+tournament copies of "Rescue Maze 2027", where it still is 5 minutes (other values stay; archived tournaments are not touched). It also gives every No show
+run its stage's time limit, and updates the library's "Rescue Line Entry 2026" (the last stretch no
+longer needs the exit). Tournament copies of "Rescue Line Entry 2026" stay as they are: press
+"Update from library" on each to take the change. A new stage takes the rule set of its league's first stage, so a league on 2026 rules stays on them; a
+league without a stage starts on 2027. A stage switched to the 2027 rules on its Rules page needs its
+element types, then the types in its maps, updated from the site library, or Evac Exit is not offered.
+
 ## Notes for the map builder release (#666)
 
 Rescue `0002_map_builder_tiles_element_types_layouts` drops `RescueMap.duration_seconds` (unused: a

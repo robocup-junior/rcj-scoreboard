@@ -28,7 +28,7 @@ from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
-LINE = "Rescue Line 2026"
+LINE = "Rescue Line 2027"
 
 
 def build_world():
@@ -67,13 +67,13 @@ def test_a_new_rule_set_from_a_stage_is_for_its_league_and_use_and_copy_act_on_t
     row = RescueRuleSet.objects.get(tournament=tournament, name="Club cup")
     assert (row.league_type, row.kind, row.variant) == ("line", "standard", "")  # the stage's own
     assert model.read(row.definition)["league"] == "line"  # an empty graph to build on
-    client.post(url, {"action": "create", "name": "Rescue Maze 2026"})  # a bundled name is free
-    assert RescueRuleSet.objects.filter(tournament=tournament, name="Rescue Maze 2026").exists()
+    client.post(url, {"action": "create", "name": "Rescue Maze 2027"})  # a bundled name is free
+    assert RescueRuleSet.objects.filter(tournament=tournament, name="Rescue Maze 2027").exists()
     site = library.library_rows().get(name=LINE)
     resp = client.post(url, {"action": "copy_library", "rule_set": site.pk})
     assert resp.url == url
     assert RescueRuleSet.objects.filter(tournament=tournament, source=site).exists()
-    wrong = library.library_rows().get(name="Rescue Maze 2026")
+    wrong = library.library_rows().get(name="Rescue Maze 2027")
     assert client.post(url, {"action": "copy_library", "rule_set": wrong.pk}).status_code == 404
 
     other = library.copy_to_tournament([site], tournament)[0]
@@ -122,6 +122,7 @@ def test_a_rule_set_that_scored_runs_is_refused_with_a_message_and_found_in_one_
             client.get(url)
         return len(ctx)
 
+    client.get(url)  # the first read makes the stage's judge screen
     before = count()
     for i in range(3):
         library.copy_one(other, other.tournament, name=f"Extra {i}")

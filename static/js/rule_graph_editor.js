@@ -14,7 +14,12 @@
 //   RuleGraph.open(kind, id, field, mode)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
 //   RuleGraph.findNode(graph, id)  the node with that id, or null;  RuleGraph.plural(n, word)  "3 nodes";  RuleGraph.DRAG_AFTER
-//   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
+//   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used; a page may set
+//                              RuleGraph.makeId(prefix) to choose the id (it is used unless taken)
+//   RuleGraph.load(graph)      show another graph on the same editor (a page that edits several): it is no edit,
+//                              the selection is cleared, ports show at once from the palette and the server checks it;
+//                              emits "load" (graph). RuleGraph.extra(), when set, returns more values
+//                              (an object) that every RuleGraph.post sends
 // DOM it finds: #rule-editor-form[data-rg-editor], #rg-graph, #rg-data, [data-rg-problems],
 // #rg-problem-count, [data-rg-changes], and canvas elements #rg-node-<id> / #rg-link-<id>.
 (function () {
@@ -27,7 +32,7 @@
   var CHECK_DELAY = 200;
   var CHANGE_LINES = 12;
   var data = JSON.parse(dataEl.textContent);
-  var listeners = { change: [], problems: [], select: [], open: [] };
+  var listeners = { change: [], problems: [], select: [], open: [], load: [] };
   var used = {};
   var timer = null;
   var sequence = 0;
@@ -51,6 +56,7 @@
       typeLines: data.typeLines || {},
     },
     palette: data.palette || { groups: [], types: {}, linkTypes: {} },
+    hint: data.hint || "", // the line under the canvas until something is said: a page that has no Connect pop-up says so
     DRAG_AFTER: 4, // px a pointer moves before a press becomes a drag
     findNode: function (graph, id) {
       for (var i = 0; i < graph.nodes.length; i += 1) if (graph.nodes[i].id === id) return graph.nodes[i];
@@ -85,6 +91,11 @@
   remember(RG.state.graph);
 
   RG.newId = function (prefix) {
+    var made = RG.makeId && RG.makeId(prefix);
+    if (made && !used[made]) {
+      used[made] = true;
+      return made;
+    }
     var n = 1;
     while (used[prefix + n]) n += 1;
     used[prefix + n] = true;
@@ -106,11 +117,32 @@
     timer = setTimeout(check, CHECK_DELAY);
   };
 
+  RG.load = function (graph) {
+    var types = RG.palette.types || {};
+    RG.state.graph = graph;
+    remember(graph);
+    writeField();
+    RG.state.problems = [];
+    RG.state.summaries = {};
+    RG.state.typeLines = {};
+    RG.state.ports = {};
+    graph.nodes.forEach(function (n) {
+      if (types[n.type] && types[n.type].ports) RG.state.ports[n.id] = JSON.parse(JSON.stringify(types[n.type].ports));
+    });
+    RG.state.selected = [];
+    RG.state.selection = { kind: null, id: "" };
+    emit("load", graph);
+    emit("select", RG.state.selection);
+    clearTimeout(timer);
+    timer = setTimeout(check, 0);
+  };
+
   RG.post = function (action, values) {
     var body = new URLSearchParams();
     body.set("action", action);
     body.set("graph", field.value);
-    Object.keys(values || {}).forEach(function (key) {
+    values = Object.assign({}, RG.extra ? RG.extra() : {}, values);
+    Object.keys(values).forEach(function (key) {
       var value = values[key];
       body.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
     });
@@ -297,7 +329,8 @@
   // ---- leaving with unsaved changes --------------------------------------------------------
   form.addEventListener("submit", function () { submitting = true; });
   window.addEventListener("beforeunload", function (event) {
-    if (submitting || !("unsaved" in form.dataset)) return;
+    // a page that keeps its own draft and Save ([data-rg-host-undo]) guards leaving itself
+    if (submitting || !("unsaved" in form.dataset) || form.querySelector("[data-rg-host-undo]")) return;
     event.preventDefault();
     event.returnValue = "";
   });

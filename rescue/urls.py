@@ -17,6 +17,10 @@ from rescue import (
     technical_challenge,
 )
 from rescue.elements import views as element_views
+from rescue.judge import api as judge_api
+from rescue.judge import designer_views
+from rescue.judge import pages as judge_pages
+from rescue.judge.reopen import RescueRunReopenView
 from rescue.maps.tile_library import stage_views as tile_views
 from rescue.rules import views as rules_views
 from rescue.views import map_check
@@ -195,8 +199,8 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/",
-        judging_views.RescueRunJudgeLineView.as_view(),
-        name="stage_run_judge_line",
+        judge_pages.JudgeEntryView.as_view(),
+        name="stage_run_judge",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-sim/",
@@ -205,8 +209,73 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-maze/",
-        judging_views.RescueRunJudgeMazeView.as_view(),
+        judge_pages.JudgeEntryView.as_view(),
         name="stage_run_judge_maze",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/start/",
+        judge_pages.JudgeStartView.as_view(),
+        name="stage_run_judge_start",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/scoring/",
+        judge_pages.JudgeScoringView.as_view(),
+        name="stage_run_judge_scoring",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/review/",
+        judge_pages.JudgeReviewView.as_view(),
+        name="stage_run_judge_review",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/team-photo/",
+        judge_pages.JudgePhotoView.as_view(),
+        name="stage_run_judge_team_photo",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/robot-photo/",
+        judge_pages.JudgeRobotPhotoView.as_view(),
+        name="stage_run_judge_robot_photo",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/draft/",
+        judge_api.JudgeDraftView.as_view(),
+        name="stage_run_judge_draft",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/preview/",
+        judge_api.JudgePreviewView.as_view(),
+        name="stage_run_judge_preview",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/advance/",
+        judge_api.JudgeAdvanceView.as_view(),
+        name="stage_run_judge_advance",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/no-show/",
+        judge_api.JudgeNoShowView.as_view(),
+        name="stage_run_judge_no_show",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/sign/",
+        judge_api.JudgeSignView.as_view(),
+        name="stage_run_judge_sign",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/unsign-captain/",
+        judge_api.JudgeUnsignCaptainView.as_view(),
+        name="stage_run_judge_unsign_captain",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/submit/",
+        judge_api.JudgeSubmitView.as_view(),
+        name="stage_run_judge_submit",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/runs/<int:run_pk>/reopen/",
+        RescueRunReopenView.as_view(),
+        name="stage_run_reopen",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/<int:rule_set>/",
@@ -222,6 +291,16 @@ urlpatterns = [
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/rules/rescore/",
         rules_views.StageRescoreView.as_view(),
         name="stage_rescore",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/judge-screen/",
+        designer_views.StageJudgeScreenView.as_view(),
+        name="stage_judge_screen",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/stages/<int:pk>/judge-screen/data/",
+        designer_views.StageJudgeScreenDataView.as_view(),
+        name="stage_judge_screen_data",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/element-types/",

@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import translation
 
+from rescue.maps import model as map_model
 from rescue.maps.tile_library import (
     connections,
     drawing,
@@ -23,7 +24,8 @@ from rescue.tests import fixture_io
 
 pytestmark = pytest.mark.django_db
 
-LINE, ENTRY = "Rescue Line 2026", "Rescue Line Entry 2026"
+LINE, ENTRY = "Rescue Line 2027", "Rescue Line Entry 2026"
+OLD = "Rescue Line 2026"  # leagues that started before the 2027 rules
 
 
 def shape(kind="line", points=((10, 10), (100, 10)), width=15, colour="#000000"):
@@ -137,7 +139,7 @@ def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule
     rule_library.load_bundled()
     assert {r.name for r in rule_library.library_rows()} >= {LINE, ENTRY}
     for design in rows:
-        assert design.builtin and design.labels == [LINE, ENTRY] and design.kind == "drawing"
+        assert design.builtin and design.labels == [OLD, LINE, ENTRY] and design.kind == "drawing"
     assert (rows.filter(role="start").count(), rows.filter(role="end").count()) == (1, 1)
     assert rows.get(name="tile-11").bundled_version == 2
 
@@ -322,7 +324,9 @@ def test_an_unchanged_bundled_drawing_is_worked_out_once_and_an_edited_one_every
     first["routes"][0]["enter"]["at"] = -1
     first["edges"].clear()
     first["paths"].clear()
-    palette.routes_of(shipped)[0]["exit"]["at"] = -1  # a map's own copy of the design
+    doc = {"league": "line", "tile_set": {"designs": {"tile": shipped}}}
+    page = map_model.with_routes(doc)
+    page["tile_set"]["designs"]["tile"]["routes"][0]["exit"]["at"] = -1
     row.refresh_from_db()  # the drawing as the database gives it back
     assert (json.dumps(palette.entry(row)), worked_out) == (kept, [])
     assert palette.routes_of(shipped) == json.loads(kept)["routes"]
@@ -400,7 +404,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
         "role": "normal",
         "shapes": json.dumps(plain.shapes),
         "labels": [LINE],
-        "new_labels": "Mine,  Rescue  Line 2027 ,Mine",
+        "new_labels": "Mine,  Rescue  Line 2028 ,Mine",
         "link_inputs": ["in_gap", "in_intersection"],
         "count_in_gap": "1",
         "count_in_intersection": "3",
@@ -413,7 +417,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
         {"input": "in_gap", "count": 1},
         {"input": "in_intersection", "count": 3},
     ]
-    assert plain.labels == [LINE, "Mine", "Rescue Line 2027"]  # typed ones are cleaned, not doubled
+    assert plain.labels == [LINE, "Mine", "Rescue Line 2028"]  # typed ones are cleaned, not doubled
     assert admin_client.post(url(plain), {**data, "count_in_gap": "1.5"}).status_code == 200
     plain.refresh_from_db()
     assert plain.links[0] == {"input": "in_gap", "count": 1}
@@ -453,15 +457,15 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
     for row in (a, b, bystander):
         row.refresh_from_db()
     assert (a.labels, b.labels, bystander.labels) == (
-        [LINE, ENTRY, "Mine"],
+        [OLD, LINE, ENTRY, "Mine"],
         ["Mine"],
-        [LINE, ENTRY],
+        [OLD, LINE, ENTRY],
     )
     response = bulk(admin_client, [a, b, bystander], "label_remove", LINE)
     assert said(response)[-1:] == [f"Removed the label {LINE} from 2 tiles."]
     for row in (a, b, bystander):
         row.refresh_from_db()
-    assert (a.labels, b.labels, bystander.labels) == ([ENTRY, "Mine"], ["Mine"], [ENTRY])
+    assert (a.labels, b.labels, bystander.labels) == ([OLD, ENTRY, "Mine"], ["Mine"], [OLD, ENTRY])
     assert "Tick the tiles" in said(bulk(admin_client, [], "label_add", "Mine"))[-1]
     assert "Type the label first" in said(bulk(admin_client, [a], "label_add", "  "))[-1]
 

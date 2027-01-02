@@ -1,0 +1,5 @@
+{% load picklist_tags %}{# The filter of the Rescue runs tab of My schedule, inside templates/_saved_filter_bar.html. #}
+<div>
+  <label>Show</label>
+  {% picklist "show" show_choices selected=show single=True popover="Show" label="Show" id="fbar-show" %}
+</div>

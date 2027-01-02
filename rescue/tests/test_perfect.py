@@ -32,10 +32,21 @@ def rule_set(name, definition=None):
     )
 
 
+REACHED = {"reached": {"cp:1": True, "cp:2": True}}
+
+
 def score_of(rules, doc, inputs):
-    """What a judge entering ``inputs`` by hand earns: ``build_values`` and the graph."""
+    """What a judge entering ``inputs`` by hand, and Yes at every checkpoint, earns: ``build_values``
+    and the graph."""
     entry = rules.variant == "entry"
-    values = build_values(rules.effective_layout(), rules.definition, doc, inputs, entry=entry)
+    values = build_values(
+        rules.effective_layout(),
+        rules.definition,
+        doc,
+        inputs,
+        entry=entry,
+        controls=REACHED if rules.definition["league"] == "line" else None,
+    )
     return evaluate(rules.definition, values).score
 
 
@@ -89,7 +100,7 @@ def test_a_perfect_run_scores_a_stretch_again_when_the_route_drives_it_back_the_
         "dead_n": design({"north": "north"}, links=hazard),
     }
     rows = [". es ws", "h* x dead_n", ". goal ."]
-    rules = rule_set("Rescue Line 2026")
+    rules = rule_set("Rescue Line 2027")
     plain = line_doc(rows, extra_designs=designs)
     with_it = line_doc(rows, {(1, 0): {"obstacle": 1}}, extra_designs=designs)
     assert len(plain["route"]["passages"]) == 9  # the loop is listed twice, once each way
@@ -110,15 +121,15 @@ def test_a_perfect_line_entry_run_also_reaches_every_checkpoint_and_shows_up():
 
 def test_no_rule_set_or_a_league_without_a_map_has_no_maximum():
     assert maximum_score(None, line_map()) is None
-    assert maximum_score(rule_set("Rescue Line 2026"), None) is None
-    assert maximum_score(rule_set("Rescue Simulation 2026"), None) is None
-    assert maximum_score(rule_set("Rescue Maze 2026"), line_map()) is None  # another league's map
+    assert maximum_score(rule_set("Rescue Line 2027"), None) is None
+    assert maximum_score(rule_set("Rescue Simulation 2027"), None) is None
+    assert maximum_score(rule_set("Rescue Maze 2027"), line_map()) is None  # another league's map
 
 
 def test_rules_that_cannot_score_raise_a_named_error():
-    graph = copy.deepcopy(ENTRIES["Rescue Line 2026"]["definition"])
+    graph = copy.deepcopy(ENTRIES["Rescue Line 2027"]["definition"])
     next(n for n in graph["nodes"] if n["id"] == "pp_obstacle.each")["settings"]["value"] = (
         "99999999999"  # a score no run can hold
     )
     with pytest.raises(MaximumScoreError):
-        maximum_score(rule_set("Rescue Line 2026", graph), line_map())
+        maximum_score(rule_set("Rescue Line 2027", graph), line_map())
