@@ -219,6 +219,17 @@ def refusal(kept: KeptResult, match) -> str:
     result.status = Match.Status.COMPLETED
     result.home_goals, result.away_goals = kept.home_goals, kept.away_goals
     if closed := closed_dependents(result):
+        if stuck := [dep for dep in closed if not dep.is_reopenable]:
+            states = " and ".join(
+                f"{dep.code} is {dep.get_status_display().lower()}" for dep in stuck
+            )
+            codes = " and ".join(dep.code for dep in stuck)
+            return (
+                f"This result sends another team on to {codes}, but {states} and cannot be "
+                "reopened, so the sent result cannot be used. If the committee wants this result "
+                "anyway, enter it by hand: the score is then saved, but the site moves no team on "
+                "from it. Set the teams of any other later match on its match page."
+            )
         codes = " and ".join(dep.code for dep in closed)
         one = len(closed) == 1
         return (

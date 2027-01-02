@@ -212,3 +212,19 @@ def test_a_deleted_team_does_not_hand_its_goals_to_the_replacement(refused, deci
     page = decide(kept, "use").content.decode()
     assert "cannot tell which team has which goals" in page and "Use the sent result" not in page
     assert (kept.state, kept.match.status) == ("waiting", "scheduled")
+
+
+def test_a_cancelled_later_match_is_not_to_be_reopened(refused, decide, semi, final, client_for):
+    final.status = Match.Status.CANCELLED
+    final.save()
+    kept = refused(semi)
+    page = decide(kept, "use").content.decode()
+    assert f"{final.code} is cancelled and cannot be reopened" in page
+    assert "Reopen it first" not in page and "Use the sent result" not in page
+    # What the page advises works: the score is saved, and the cancelled match stays.
+    url = reverse("soccer:match_edit", args=[semi.stage.league.tournament.slug, semi.number])
+    data = {"version": semi.version, "status": "completed", "home_goals": 3, "away_goals": 1}
+    client_for("soccer.committee").post(url, data)
+    kept.refresh_from_db()
+    final.refresh_from_db()
+    assert (kept.state, final.status, final.home_team_id) == ("same", "cancelled", None)
