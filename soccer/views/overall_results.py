@@ -43,10 +43,16 @@ class FinalRankingPublishView(_PublishView):
         publish = self._wants_published()
         league = League.objects.select_for_update().get(pk=self.league.pk)
         if overall_results.set_final_ranking_published(league, publish):
+            private = (
+                ""
+                if self.tournament.is_public
+                else " The tournament is still private, so visitors do not see the ranking until "
+                "the tournament is made public."
+            )
             messages.success(
                 request,
-                f"The final ranking of {league.name} is now public (with the places you set by "
-                "hand, if any)."
+                f"The final ranking of {league.name} is published (with the places you set by "
+                f"hand, if any): everyone who can see this tournament sees it.{private}"
                 if publish
                 else f"The final ranking of {league.name} is unpublished: others see only the "
                 "live points tables; knockout rankings stay hidden.",

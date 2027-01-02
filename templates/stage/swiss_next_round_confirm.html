@@ -3,7 +3,7 @@
 {% block before_preconditions %}
   {% if plan.bye_recipient_name %}
     <div class="alert alert-info" role="status">
-      Odd team count: <strong>{{ plan.bye_recipient_name }}</strong>
+      Odd team count: <strong data-bye-recipient>{{ plan.bye_recipient_name }}</strong>
       will receive an auto-bye (created and auto-completed for this round).
     </div>
   {% endif %}

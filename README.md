@@ -43,8 +43,9 @@ referees, inspectors, reviewers) who run the event day-to-day:
   Assignments autosave from a table or grid, with staffing statistics; manual
   entry or CSV import (template, preview-then-confirm, an `id` column updates
   instead of duplicating).
-- **Auth & audit** — passwordless magic-link login
-  ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
+- **Auth & audit** — sign-in without a password, by an e-mail with a link
+  ([django-sesame](https://github.com/aaugustin/django-sesame)) and a code
+  ([django-allauth](https://allauth.org)), site/region
   admins and tournament hosts, plus six hardcoded staff roles granted per
   tournament (Rescue committee, judge and document reviewer; Soccer committee,
   referee and robot inspector), and

@@ -33,7 +33,7 @@ from core.forms.roles import (
 from core.forms.spoken import SpokenLanguagesField
 from core.models import League, Person
 from core.people.accommodation import astray_pks, astray_warnings
-from core.people.applications import HOST_OR_COMMITTEE, offered_roles
+from core.people.applications import HOST_OR_COMMITTEE, offered_roles, person_in_scope
 from core.people.availability import availability_problems, save_days, uncovered_assignments
 from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.qualification_service import save_values
@@ -52,6 +52,7 @@ from core.people.service import (
     review_drop_warning,
     set_account,
 )
+from core.scopes import staff_snapshot
 from core.web.widgets import PickList
 from documents.review_offers import (
     ReviewCountsMixin,
@@ -347,14 +348,21 @@ class VolunteerForm(
     def _clean_same_name(self, cleaned) -> None:
         """A new person named as one already in this tournament (case and outer spaces
         aside) is most often the same person entered twice: only with ``confirm_same_name``
-        ticked. Editing a person never asks."""
+        ticked. Editing a person never asks. Only a person whose page the actor may open
+        counts (``person_in_scope``): a committee is not told that another sport has someone
+        of that name, and the link it gets opens."""
         if self.errors or self.instance.pk is not None or cleaned.get("confirm_same_name"):
             return
-        twin = Person.objects.filter(
+        twins = Person.objects.filter(
             tournament=self.instance.tournament,
             first_name__iexact=cleaned["first_name"].strip(),
             last_name__iexact=cleaned["last_name"].strip(),
-        ).first()
+        ).order_by("pk")
+        if self.organizer:
+            twin = twins.first()
+        else:
+            staff = staff_snapshot(self.actor, self.instance.tournament)
+            twin = next((person for person in twins if person_in_scope(staff, person)), None)
         if twin is not None:
             url = reverse(
                 "tournament:person_edit",

@@ -58,14 +58,22 @@ def suggested_region_timezones(region_field):
     return timezone_regions(slug for slug, _ in region_field.choices if slug)
 
 
+#: What a region pick list says while nothing is picked: the region is required, so not "None".
+REGION_PROMPT = "Choose a region"
+
+
 class RegionPickerMixin:
-    """Scope the ``region`` field to regions ``user`` administers; ``clean_region`` re-checks."""
+    """Scope the ``region`` field to regions ``user`` administers; ``clean_region`` re-checks.
+    Someone with one region on offer starts with it picked."""
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._user = user
         region = self.fields["region"]
         region.choices = admin_region_choices(user)
+        offered = [slug for slug, _ in region.choices if slug]
+        if len(offered) == 1 and not self.initial.get("region"):
+            self.initial["region"] = offered[0]
         self.region_timezones = suggested_region_timezones(region)
 
     def clean_region(self):
