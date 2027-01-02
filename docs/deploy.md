@@ -42,6 +42,11 @@ House style matches `rcj-slot-manager`.
    environment (*Settings → Environments*), which only `main` may deploy to.
    `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
    Portainer then pulls and redeploys.
+   The job then waits up to 10 minutes until the footer of the public site names the pushed
+   commit or a newer one, and fails if it does not. The address of the site is in that file. If
+   the job fails, compare the footer with `main`. When it names an older commit, look at the
+   stack's log in Portainer, then "Pull and redeploy". The footer names a commit only with
+   `PORTAINER_URL`, `PORTAINER_API_KEY` and `PORTAINER_STACK_ID` set.
    The repository is public, and the self-hosted runner only runs code on
    `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
    runs. No workflow has a "Run workflow" button, and none runs on that
@@ -61,7 +66,8 @@ House style matches `rcj-slot-manager`.
    - `PORTAINER_WEBHOOK_URL` is a secret of the `production` environment,
      which only `main` may deploy to.
 4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
-   - Forward to the stack's `APP_PORT` (default 8000).
+   - Forward to the stack's `APP_PORT` (default 8000). This port should be
+     reachable only through the proxy.
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
      stack sets `USE_X_FORWARDED_PROTO=1` so Django trusts it for
      `request.is_secure()` and the CSRF origin check.
@@ -94,6 +100,9 @@ House style matches `rcj-slot-manager`.
      visitor that new addresses cannot be served right now. Existing accounts
      are never blocked by it, and invite mails sent when an organizer adds a person
      do not count. Raise it for a very large event.
+   - One client address can ask for 200 sign-in e-mails and type 600 codes an hour, enough for
+     a hall behind one address. Applications sent without signing in have the same limit of 200.
+     One mailbox gets 5 e-mails an hour.
    - **Cap the request body size.** Django enforces the per-file limits
      only after the body has been parsed to temp storage, so the proxy
      cap is the real guard against oversized uploads. Keep a small
@@ -731,6 +740,19 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
   and `decided_at`, and writes the audit entries.
 
+## Notes for the sign-in libraries release (migrations account 0001 to 0009, from django-allauth)
+
+- The migrations belong to django-allauth and add its tables `account_emailaddress` and
+  `account_emailconfirmation`. Both stay empty: the address of an account is on the account.
+- Migration `account` 0006 also changes accounts: it writes every `core_user.email` in small
+  letters. The scoreboard has saved addresses that way all along, so this touches only addresses
+  that came into the database another way. The activity log gets no entry for it.
+- People who are signed in stay signed in. A sign-in e-mail sent before the deploy no longer
+  works; ask for a new one.
+- **Going back:** the old code ignores the two tables. Addresses that 0006 changed stay in small
+  letters: nothing keeps the old spelling. The old code finds the accounts all the same, as it
+  ignores case.
+
 ## Notes for applying without signing in (#849, migration core 0027_unconfirmed_application)
 
 - **Going back:** the migration that reverts this one deletes the applications whose address is not
@@ -1117,3 +1139,69 @@ In addition to Django request counts and latencies, use these PromQL queries.
 
 ## Camera
 Camera features (robot photos, the module QR scanner) use the browser's HTML5 camera access, which browsers allow only on HTTPS pages (or localhost). Without HTTPS the pages fall back to the file field and say why.
+
+## Limits per visitor
+
+Each web process has `WEB_THREADS` threads (default 4) that build pages. So that one visitor who
+sends very many requests does not keep the others waiting, visitors take turns for these threads,
+and there are two limits (`core/visitor_limits.py`). The app counts in the memory of each process,
+so with two processes a visitor can get twice the numbers below. A request costs no database query
+for this.
+
+**Turns** only make a request wait. One internet address can use all threads but one at the same
+time (3 of 4), and one session cookie half of them, rounded down (2 of 4). That also holds while
+nobody else is waiting, so a thread is free when somebody else comes. Requests above that wait in
+a queue. A free thread takes the next request from the address that has waited longest since its
+last turn. Within an address, three groups alternate: requests with a session cookie (one cookie
+after the other), requests without one, and the requests that are never refused (below). The app
+does not check whether a session cookie is real, so a made-up one gets a turn too, but only among
+those of its own address. With `WEB_THREADS=1`, every request can use the only thread. When
+somebody leaves or reloads a page that is still waiting, the old request leaves the queue; a save
+stays in it.
+
+**Limits.** A request above one of them gets a page with the status 429 that says when to try
+again, or JSON if the request does not ask for HTML.
+
+| Setting | Default, for each process | Counts |
+|---|---|---|
+| `PAGES_PER_MINUTE_PER_SESSION` | 600 | requests with the same session cookie in a clock minute |
+| `PAGES_AT_ONCE_PER_ADDRESS` | 3000 | requests of one address that run or wait at the same moment |
+
+Requests that save (every POST and PUT) count in the same totals, but they are refused only above
+twice these numbers. The page after a refused save has a button that sends the form again with
+everything that was entered.
+
+`0` switches a limit off. `VISITOR_LIMITS=0` switches off both limits and the turns.
+
+These requests are never refused and do not count for the limits, but they take turns: everything
+under `/api/`, the live scores that a page asks for, the health check, metrics and static files.
+The referee app and the game controllers have threads of their own and do not wait in this queue.
+Sign-in, calendar feeds and the public forms have stricter limits of their own in addition.
+
+**Why the people at a tournament venue do not reach the limits**
+
+- *A session cookie belongs to one browser.* A page view is one request that counts, on some pages
+  two, so someone who opens a page every second sends up to 120 a minute. Some pages check the
+  input while somebody types, after a pause of 0.15 to 0.4 seconds; at three keys a second that is
+  180 a minute at most. A team's document with 100 uploaded pictures adds 100. One person who does
+  all of this in the same minute sends 400. Other browsers send far fewer: a TV 2 a minute, a
+  livestream overlay 6, and the import of a team list takes 2 or 3 in all.
+- *Everybody at a venue can have the same address.* 1,000 people who open a page in the same
+  second, with two requests each, are 2,000 at the same moment, even if one process gets them all.
+- There is no limit on how many requests an address may send in a minute. At the start of a round,
+  a venue sends more than the server can answer at once, and so does one visitor who sends very
+  many, so a limit on requests per minute cannot tell them apart. The turns leave a thread for the
+  visitors at other addresses in both cases.
+
+**The proxy has to send `X-Forwarded-For`**, and `TRUSTED_PROXY_HOPS` has to be the number of
+proxies that add to it (1 in this stack; step 4 at the top of this page). Otherwise every visitor
+seems to come from the proxy's address. The app notices this when the header has fewer addresses
+than `TRUSTED_PROXY_HOPS`, or when there is a header although `TRUSTED_PROXY_HOPS` is 0. It then
+does not apply `PAGES_AT_ONCE_PER_ADDRESS`, so that the site does not refuse everybody. The turns
+and the limit for a session cookie stay, but the turns cannot tell these visitors apart by
+address. The app cannot notice a proxy that sends no header while `TRUSTED_PROXY_HOPS` is 0. Then
+the whole site shares the limit of one address.
+
+The app logs a warning for each kind of refusal and for a missing or unexpected header, at most
+once a minute in each process. The warning does not name the visitor's address. For a refusal,
+look for the status 429 in the proxy's access log.

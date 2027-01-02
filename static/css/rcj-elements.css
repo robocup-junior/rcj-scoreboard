@@ -477,7 +477,8 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 .progress-table th:nth-child(4), .progress-table td:nth-child(4) { width: 176px; }
 .progress-table th:nth-child(5), .progress-table td:nth-child(5) { width: 88px; }
 .progress-table th:nth-child(6), .progress-table td:nth-child(6) { width: 102px; }
-.progress-table th:nth-child(7), .progress-table td:nth-child(7) { width: 70px; }
+/* Action fits its widest button, "Schedule" (72px), between the cell's paddings. */
+.progress-table th:nth-child(7), .progress-table td:nth-child(7) { width: 92px; }
 .progress-table tbody tr:last-child > td { border-bottom: 0; }
 .progress-table tbody tr:hover > td { background: #fffaf7; }
 .progress-table tbody tr.progress-status-scheduled > td { box-shadow: inset 3px 0 0 var(--warn); }

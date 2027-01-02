@@ -25,6 +25,7 @@ from core.views import (
     volunteer_list,
 )
 from core.views.profile import DeviceSignOutView, ProfileView
+from core.views.todo_settings import SiteTodoSettingsView
 
 app_name = "core"
 
@@ -128,6 +129,7 @@ urlpatterns = [
         name="question_detail",
     ),
     # The scheduler's last run, the sending switch and "Run now" (site admins).
+    path("to-do-settings/", SiteTodoSettingsView.as_view(), name="todo_settings"),
     path("mail-sending/", MailSendingView.as_view(), name="mail_sending"),
     # --- Short URL redirect service (superuser-only admin, public redirect) ---
     path("shortlinks/", shorturl.ShortLinkListView.as_view(), name="shortlink_list"),

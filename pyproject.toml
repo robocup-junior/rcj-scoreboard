@@ -12,7 +12,8 @@ dependencies = [
     "django-environ",
     "django-countries~=8.2",
     "whitenoise",
-    "django-sesame>=3.2.3",
+    "django-sesame~=3.2.5",
+    "django-allauth~=65.23.4",  # fixes only: core/views/auth.py uses parts of it that are not public
     "django-ratelimit>=4.1.0",
     "pillow>=12.2.0",
     "gunicorn>=26.0.0",

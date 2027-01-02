@@ -1,3 +1,4 @@
+from allauth.account.models import EmailAddress
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
@@ -45,6 +46,9 @@ from core.web.widgets import PickList
 from soccer.match_codes import MatchCodeTaken, renaming_matches
 
 User = get_user_model()
+
+# allauth's own list of addresses stays empty: an account has the address it signs in with.
+admin.site.unregister(EmailAddress)
 
 
 @admin.register(User)

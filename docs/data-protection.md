@@ -56,7 +56,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   first. The regular notifications command deletes what was not confirmed. No page says
   whether an address has an account. The log masks the address and leaves the answers out.
 - **Open sign-up stays.** Anyone can request a sign-in link and gets an account; permissions
-  are granted separately.
+  are granted separately. While a browser waits for the e-mail, its session on the server
+  holds the typed address, the code and the link's token. Sessions end after 14 days.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or

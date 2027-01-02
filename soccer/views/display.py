@@ -1,13 +1,10 @@
-"""Public big-screen "next matches" display, tournament-wide or for one league, and the livestream
-overlay of a field."""
+"""Public big-screen "next matches" display, tournament-wide or for one league."""
 
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.generic import TemplateView
 
 from core.i18n import choice
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin
-from core.models import Field
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
 from soccer.schedule.timing import effective_match_duration
@@ -104,20 +101,3 @@ class NextMatchesView(PublicOrMemberMixin, TemplateView):
 class LeagueNextMatchesView(LeagueScopedMixin, NextMatchesView):
     def display_league(self):
         return self.league
-
-
-class FieldOverlayView(PublicOrMemberMixin, TemplateView):
-    """The match being played on a field, by the field display's rules, on a transparent page
-    for the livestream (an OBS browser source); empty while there is none."""
-
-    template_name = "soccer/overlay.html"
-
-    def get_context_data(self, **kwargs):
-        fields = self.tournament.fields.filter(group=Field.Group.SOCCER)
-        field = get_object_or_404(fields, pk=self.kwargs["pk"])
-        now_playing, _ = partition_now_playing(
-            upcoming_matches(self.tournament), timezone.now(), playing_now(self.tournament)
-        )
-        here = [match for match in now_playing if match.field_id == field.pk]
-        match = max(here, key=lambda m: m.scheduled_start, default=None)
-        return super().get_context_data(field=field, match=match, **kwargs)
