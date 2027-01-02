@@ -15,6 +15,7 @@ from prometheus_client import Histogram
 
 from core.activity.audit import created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
+from core.calendar.availability import covers
 from core.models import PersonAvailability, Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.importance import ImportanceContext, match_importance
@@ -253,12 +254,21 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match, *
     return sorted(assignments, key=lambda assignment: assignment[1] != MatchReferee.Role.MAIN)
 
 
-def _place_match(placement: PlannedPlacement) -> None:
+def _place_match(placement: PlannedPlacement, state: SchedulingState) -> list[MatchReferee]:
+    """Write the placement. Returns the rows of the referees who were on the match already whose
+    ``hours_covered`` changed with the slot, for the caller to save together."""
     match = placement.match
     match.scheduled_start = placement.start
     match.field = placement.field
     match.save(update_fields=["scheduled_start", "field"])
-    existing = set(match.match_referees.values_list("referee_id", flat=True))
+    end = placement.start + effective_match_duration(match)
+    changed, existing = [], set()
+    for row in match.match_referees.all():  # prefetched
+        existing.add(row.referee_id)
+        covered = covers(state.ref_availability.get(row.referee_id, ()), placement.start, end)
+        if row.hours_covered is not covered:
+            row.hours_covered = covered
+            changed.append(row)
     rows = MatchReferee.objects.bulk_create(
         [
             # A new pick has hours for the slot (``_pick_referees``).
@@ -268,6 +278,7 @@ def _place_match(placement: PlannedPlacement) -> None:
         ]
     )
     log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
+    return changed
 
 
 def _event_names_at(match, state, start, pitch) -> list[str]:
@@ -470,6 +481,8 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
     unscheduled = [m for m in pending if not m.is_bye] if ordered else []
     source_unscheduled = _unscheduled_source_matches(stage) if ordered else []
 
+    rehoured = []
+
     def run_pass(batch, *, allow_soft):
         nonlocal unscheduled
         for match in batch:
@@ -518,7 +531,7 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
             if short_notice(outcome):
                 report.short_notice.append(outcome)
             if persist:
-                _place_match(outcome)
+                rehoured.extend(_place_match(outcome, state))
             state.add_placement(outcome)
             unscheduled = [m for m in unscheduled if m.pk != match.pk]
             if ordered:
@@ -533,6 +546,8 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
         if retry:
             report.unplaced = [u for u in report.unplaced if u.match.pk not in retry]
             run_pass([m for m in pending if m.pk in retry], allow_soft=True)
+    if rehoured:
+        MatchReferee.objects.bulk_update(rehoured, ["hours_covered"])
     report.lunch_missed = _lunch_missed(report, state)
     used = {ref.pk: ref for placed in report.placed for ref, _ in placed.assignments}
     report.referee_loads = sorted(

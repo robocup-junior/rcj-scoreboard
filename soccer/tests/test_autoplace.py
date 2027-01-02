@@ -52,6 +52,7 @@ def test_pending_swiss_rows_keep_preassigned_referees_and_reserve_their_time(tou
     assert report.referee_loads == [(str(ref), 2)]
     kept.refresh_from_db()
     assert kept.role == MatchReferee.Role.ASSISTANT and kept.pinned
+    assert kept.hours_covered is True  # so a later cut of their hours raises a to-do
     assert MatchReferee.objects.filter(match=matches[0]).count() == 1
     assert audit.count() == before + 1  # only the new second-row assignment is created
     assert MatchReferee.objects.get(match=matches[1]).role == MatchReferee.Role.MAIN

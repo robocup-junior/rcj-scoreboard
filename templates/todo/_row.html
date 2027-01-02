@@ -27,6 +27,7 @@
         {% csrf_token %}
         <input type="hidden" name="key" value="{{ item.key }}">
         <input type="hidden" name="next" value="{{ next_url }}">
+        {% if item.clearance %}<input type="hidden" name="covers" value="{{ item.covers_digest }}">{% endif %}
         <button type="submit" class="btn btn-sm btn-link" title="{% if item.own_dismissal %}Hide it from your list{% else %}Fine as it is, for everybody who sees this list{% endif %}">{% if item.clearance %}Clear{% else %}Dismiss{% endif %}</button>
       </form>
     {% elif item.state == "dismissed" %}

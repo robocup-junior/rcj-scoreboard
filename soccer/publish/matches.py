@@ -11,7 +11,7 @@ Rules, all in this module:
 * A match without a start time may be published: teams see it under "to be scheduled", a
   planned round reads "not yet scheduled" (the host decides, nothing is refused).
 * A match that starts before the one that decides its teams has ended is published only with the
-  committee's clearance (``soccer.schedule.clearance``).
+  committee's clearance (``soccer.schedule.clearance``), judged on what the public would see.
 * One ``UPDATE`` per action under the tournament lock; ``Match.version`` is not bumped
   (visibility is not result data, a bump would make live scoring see false conflicts). One
   audit entry per match is written with ``log_bulk``.
@@ -127,16 +127,8 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
         rows = list(
             rows.select_related("stage__league").prefetch_related("match_referees").order_by("pk")
         )
-        early = clearance.uncleared(tournament, rows) if action != UNPUBLISH else {}
         todo = []
         for match in rows:
-            if match.pk in early and match.publish_state != PUBLISHED:
-                waiting, feeder = map(_label, early[match.pk])
-                result.skipped.append(
-                    f"{_label(match)}: {waiting} starts before {feeder} has ended, and nobody "
-                    "cleared that in the to-dos"
-                )
-                continue
             if action == UNPUBLISH:
                 if match.is_published:
                     todo.append(match)
@@ -153,6 +145,8 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
                 result.skipped.append(f"{_label(match)}: {reason}")
             else:
                 todo.append(match)
+        if todo and action != UNPUBLISH:
+            todo = _hold_early(tournament, todo, result)
         if todo:
             publishing = action != UNPUBLISH
             if publishing:
@@ -177,6 +171,27 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
             if publishing:
                 _after_publish(tournament)
     return result
+
+
+def _hold_early(tournament, matches, result: PublishResult) -> list[Match]:
+    """``matches`` without those that may not be published for an early start
+    (``clearance.uncleared``), each of these named in ``result.skipped``."""
+    # Publishing one without changes again changes nothing for the public.
+    early = clearance.uncleared(tournament, [m for m in matches if m.publish_state != PUBLISHED])
+    for match in matches:
+        if match.pk not in early:
+            continue
+        waiting, feeder, together = early[match.pk]
+        waiting, feeder = _label(waiting), _label(feeder)
+        reason = (
+            f"the public would see {waiting} start before {feeder} has ended. Publish "
+            f"{waiting} and {feeder} together"
+            if together
+            else f"{waiting} starts before {feeder} has ended, and nobody cleared that in the "
+            "to-dos"
+        )
+        result.skipped.append(f"{_label(match)}: {reason}")
+    return [m for m in matches if m.pk not in early]
 
 
 def _seed_legacy_notice_ends(tournament, matches) -> None:
@@ -321,13 +336,16 @@ def pending_prompts(stage) -> list[Match]:
 
 
 def answer_prompt(tournament, stage, publish: bool, *, actor=None) -> PublishResult:
-    """Yes publishes the waiting matches; no keeps them internal. Either way it is settled."""
+    """Yes publishes the waiting matches, and one held for a clearance keeps waiting. No keeps
+    them all internal and settles them."""
     ids = [m.pk for m in pending_prompts(stage)]
     result = PublishResult(action=PUBLISH)
-    if ids and publish:
-        result = set_visibility(tournament, ids, PUBLISH, actor=actor, stage=stage)
     with transaction.atomic():
         lock_tournament(tournament.pk)
+        if publish:
+            result = set_visibility(tournament, ids, PUBLISH, actor=actor, stage=stage)
+            # A bye or a cancelled match is never published, so nothing is left to ask about it.
+            ids = [m.pk for m in pending_prompts(stage) if m.pk in ids and _skip_reason(m)]
         waiting = Match.objects.filter(pk__in=ids, stage=stage, publish_prompt_pending=True)
         _update(list(waiting), {"publish_prompt_pending": False}, actor)
     return result
