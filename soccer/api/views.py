@@ -129,6 +129,15 @@ def _legacy_request_hash(home, away, comment):
     return _sha256_json({"home_goals": home, "away_goals": away, "comment": comment})
 
 
+def _storable(text: str) -> bool:
+    """Whether the database takes ``text``: no NUL and no lone surrogate, which JSON allows."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return "\x00" not in text
+
+
 @dataclass
 class _Submission:
     """A validated result body plus every hash shape a stored replay may carry."""
@@ -168,6 +177,10 @@ class _Submission:
             isinstance(pk, bool) or not isinstance(pk, int) for pk in teams
         ):
             errors["comment_teams"] = ["must be a list of ids"]
+        # The database takes neither. The app retries a 500 for ever, but stops on a refusal.
+        for name, text in (("idempotency_key", idem), ("comment", comment)):
+            if isinstance(text, str) and not _storable(text):
+                errors[name] = ["must not contain NUL or unpaired surrogate characters"]
         present = "actual_modules" in body
         modules = (
             parse_actual_modules(body["actual_modules"]) if present else {"home": [], "away": []}

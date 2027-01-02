@@ -317,7 +317,8 @@ A `401` never says anything about the match. For an expired link it is
 `{"ok": false, "reason": "unauthorized", "kept": true}`.
 
 Without `kept`, nothing was kept, and a `422` has no `current`: a revoked link, a person who lost
-the right to enter the result, an archived tournament, a malformed body, or a key that was used
+the right to enter the result, an archived tournament, a malformed body (which includes a NUL
+character or a lone surrogate in `idempotency_key` or `comment`), or a key that was used
 with other scores or for a saved result. The server keeps the newest 20 undecided results of a
 link; the oldest makes room. After the link has expired it takes 5 more in the same way, and cuts
 their comments to 500 characters. A retry with the same key adds no second row and gets the same answer. A corrected result needs a

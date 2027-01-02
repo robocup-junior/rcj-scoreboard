@@ -577,6 +577,19 @@ def test_late_bookkeeping_leaves_what_came_after_the_saved_result(
     assert KeptResult.objects.get().state == state
 
 
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [("idempotency_key", "k\x00"), ("idempotency_key", "k\ud800"), ("comment", "a \udfff")],
+)
+def test_text_that_cannot_be_stored_is_malformed(submit, match, token, field, text):
+    resp = submit(**{field: text})
+    assert resp.status_code == 422 and list(resp.json()["errors"]) == [field]
+    _expire(token)
+    resp = submit(**{field: text})
+    assert (resp.status_code, resp.json()) == (401, {"ok": False, "reason": "unauthorized"})
+    assert not KeptResult.objects.exists()
+
+
 # -- actual_modules reconciliation ---------------------------------------------------
 
 
