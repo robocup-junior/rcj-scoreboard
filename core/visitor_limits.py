@@ -45,7 +45,7 @@ READS = ("GET", "HEAD", "OPTIONS")
 
 #: Never refused: these have limits of their own, or are cheap, or nobody is there to try again.
 SERVICES = ("/api/", "/healthz/", "/metrics/", "/favicon.ico", "/.well-known/")
-LIVE_SCORES = re.compile(r"/t/[^/]+/live\.json")  # for pages without a WebSocket
+LIVE_SCORES = re.compile(r"/t/[^/]+/live\.json")  # where a page gets a new pass for them
 
 #: Stands for the session cookie of requests to ``SERVICES``.
 SERVICE = 0

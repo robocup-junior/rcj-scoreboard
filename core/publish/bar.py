@@ -186,12 +186,41 @@ def ago(delta: dt.timedelta) -> str:
     return f"{hours // 24} days ago"
 
 
+def publishable_events(tournament, editable_league_ids, *, host, between=None):
+    """``[(EventState, leagues that draw it)]`` of the unpublished and changed events someone may
+    publish who edits the schedule of ``editable_league_ids``: a ``host`` every event, anyone else
+    those that touch one of their leagues, as on the calendar. ``between``: see
+    ``publish_state.event_states``."""
+    from core.team_events.service import calendar_league_ids, event_league_ids
+
+    rows = [
+        row
+        for row in publish_state.event_states(tournament, between=between)
+        if row.state in (publish_state.DRAFT, publish_state.CHANGED)
+    ]
+    if not rows:
+        return []
+    # What the scope checks below read, in two queries.
+    prefetch_related_objects([row.event for row in rows], "leagues", "teams")
+    leagues, mine = list(tournament.leagues.all()), set(editable_league_ids)
+    out = []
+    for row in rows:
+        event = row.event
+        team_league_ids = {team.league_id for team in event.teams.all()}
+        if not host and (
+            event.is_competition_wide
+            or not event_league_ids(event, leagues=leagues, team_league_ids=team_league_ids) & mine
+        ):
+            continue  # the calendar does not let them publish it (TeamEventsFeed)
+        out.append((row, calendar_league_ids(event, leagues, team_league_ids)))
+    return out
+
+
 def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=None) -> PublishBar:
     """The bar for someone who may edit the schedule of ``editable_league_ids`` (and, with
     ``events_ok``, the events they may publish: a ``host`` every event, anyone else those that
     touch one of their leagues, as on the calendar); empty for everyone else."""
     from core.models import tournament_tz
-    from core.team_events.service import calendar_league_ids, event_league_ids
 
     if not editable_league_ids:
         return PublishBar()
@@ -199,28 +228,12 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
     by_stage, waiting = match_changes(tournament, list(editable_league_ids))
     bar = PublishBar(changes=sum(by_stage.values()), changes_by_stage=by_stage)
     if events_ok:
-        rows = [
-            row
-            for row in publish_state.event_states(tournament)
-            if row.state in (publish_state.DRAFT, publish_state.CHANGED)
-        ]
-        if rows:  # what the scope checks below read, in two queries
-            prefetch_related_objects([row.event for row in rows], "leagues", "teams")
-            leagues, mine = list(tournament.leagues.all()), set(editable_league_ids)
-        for row in rows:
+        for row, drawn in publishable_events(tournament, editable_league_ids, host=host):
             event = row.event
-            team_league_ids = {team.league_id for team in event.teams.all()}
-            if not host and (
-                event.is_competition_wide
-                or not event_league_ids(event, leagues=leagues, team_league_ids=team_league_ids)
-                & mine
-            ):
-                continue  # the calendar does not let them publish it (TeamEventsFeed)
             if row.state == publish_state.DRAFT:
                 bar.draft_events += 1
             else:
                 bar.changed_events += 1
-            drawn = calendar_league_ids(event, leagues, team_league_ids)
             waiting.append(
                 Waiting(
                     f"event:{event.pk}",

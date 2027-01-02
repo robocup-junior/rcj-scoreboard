@@ -79,21 +79,40 @@ House style matches `rcj-slot-manager`.
      `USE_X_FORWARDED_PROTO` on, settings refuse to boot when
      `TRUSTED_PROXY_HOPS` is 0, because every client would then share the
      proxy's one rate-limit bucket.
-   - Pass WebSockets through on `/live/`, for the live scores on public
-     pages. Traefik and Caddy do it by default; nginx needs the block
-     below. Without it the scores still arrive, but only about every
-     20 s, and each open page costs a request each time.
-   - Set `X-Forwarded-For` on both WebSockets too. Each web process keeps
-     at most 5,000 pages and 200 phones connected, and of these at most
-     1,000 pages and 50 phones from one address, so that one address
-     cannot take every place. Without the header every visitor counts as
-     the proxy's address. A page or phone that gets no place still works:
-     the page asks for the scores about every 20 s, and the app sends
-     its events over HTTPS.
-   - Pass WebSockets through on `/api/v1/soccer/match/live/` too, for the
-     live events from referees' phones. nginx needs the second block below,
-     with the forwarded headers: rate limits and the HTTPS check apply to
-     these messages as well. Without it the app sends the events over HTTPS.
+   - Pass WebSockets through on `/live/` (live scores on public pages) and
+     `/api/v1/soccer/match/live/` (live events from referees' phones), with
+     the same forwarded headers as everything else. Traefik and Caddy do it
+     by default; nginx needs the block below. **Without it everything still
+     works:** pages get the scores as an event stream, or ask for them every
+     3 s, and phones send over HTTPS. The web log then says once per process
+     that the proxy does not pass WebSockets on.
+   - Places for live scores, for each web process and so that one address
+     cannot take them all:
+
+     | | in total | from one address | who gets no place |
+     |---|---|---|---|
+     | pages on the WebSocket | 5,000 | 1,000 | gets a stream |
+     | pages on a stream | 150 | 100 | asks every 3 s |
+     | answers to pages that ask | no limit | 4,000 in 10 s | shows how old its scores are |
+     | phones on the WebSocket | 200 | 50 | sends over HTTPS |
+
+     Without `X-Forwarded-For` every visitor counts as the proxy's address.
+   - **nginx has a limit of its own.** An open page with live scores takes two
+     connections there, one to the browser and one to the app, and nginx
+     allows only 768 (Debian, Ubuntu) or 1,024 for each of its worker
+     processes. When they are used up, nginx refuses most new connections, for
+     every page of the site (in a test with 768: 360 open pages, and then 3 of
+     4 connections). That is why the app keeps so few streams: they are for a
+     proxy that nobody has set up. With the WebSocket block below, raise the
+     limit in `/etc/nginx/nginx.conf`. This is enough for 4,000 open pages in
+     each worker process:
+
+     ```nginx
+     worker_rlimit_nofile 16384;
+     events {
+         worker_connections 8192;
+     }
+     ```
    - Accounts created by login requests are capped site-wide:
      `LOGIN_EMAILS_PER_HOUR` (default 500). Past it, an address with no
      account gets no account and no mail, and the "link sent" page tells every
@@ -129,46 +148,55 @@ House style matches `rcj-slot-manager`.
      uploads that size get a 413 from the proxy. The document portal uploads each file question in its own request, so a single file is the most `520m` has to hold. nginx example:
 
      ```nginx
-     client_max_body_size 12m;
+     server {
+         listen 443 ssl;
+         server_name scoreboard.example.org;
+         ssl_certificate     /etc/ssl/scoreboard.pem;
+         ssl_certificate_key /etc/ssl/scoreboard.key;
 
-     location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
-         client_max_body_size 520m;
-         proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
-     }
-     location ~ ^/t/[^/]+/volunteer/accommodation/$ {
-         client_max_body_size 520m;       # proof of travel: 10 files of 50 MB
-         proxy_pass http://127.0.0.1:8000;
-     }
-     location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
-         client_max_body_size 105m;
-         proxy_pass http://127.0.0.1:8000;
-     }
-     location ~ ^/t/[^/]+/leagues/[^/]+/documents/\d+/files/$ {
-         client_max_body_size 105m;       # Cabinet picker upload
-         proxy_pass http://127.0.0.1:8000;
-     }
-     location ~ ^/t/[^/]+/inspection/teams/\d+/photos/$ {
-         client_max_body_size 25m;       # robot and team photos: 20 MB limit in the app
-         proxy_pass http://127.0.0.1:8000;
-     }
-     location = /live/ {                  # live scores
-         proxy_pass http://127.0.0.1:8000;
-         proxy_http_version 1.1;
-         proxy_set_header Upgrade $http_upgrade;
-         proxy_set_header Connection "upgrade";
-         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-     }
-     location = /api/v1/soccer/match/live/ {   # referees' phones
-         proxy_pass http://127.0.0.1:8000;
-         proxy_http_version 1.1;
-         proxy_set_header Upgrade $http_upgrade;
-         proxy_set_header Connection "upgrade";
+         # For every location without a proxy_set_header of its own.
          proxy_set_header Host $host;
          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
          proxy_set_header X-Forwarded-Proto $scheme;
-     }
-     location / {
-         proxy_pass http://127.0.0.1:8000;
+         client_max_body_size 12m;
+
+         location / {
+             proxy_pass http://127.0.0.1:8000;
+         }
+
+         # WebSockets: live scores on pages, live events from referees' phones.
+         location ~ ^/(live|api/v1/soccer/match/live)/$ {
+             proxy_pass http://127.0.0.1:8000;
+             proxy_http_version 1.1;
+             proxy_set_header Upgrade $http_upgrade;
+             proxy_set_header Connection "upgrade";
+             # Again, as this location has headers of its own.
+             proxy_set_header Host $host;
+             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+             proxy_set_header X-Forwarded-Proto $scheme;
+         }
+
+         # Large uploads.
+         location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
+             client_max_body_size 520m;
+             proxy_pass http://127.0.0.1:8000;
+         }
+         location ~ ^/t/[^/]+/volunteer/accommodation/$ {
+             client_max_body_size 520m;   # proof of travel: 10 files of 50 MB
+             proxy_pass http://127.0.0.1:8000;
+         }
+         location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
+             client_max_body_size 105m;
+             proxy_pass http://127.0.0.1:8000;
+         }
+         location ~ ^/t/[^/]+/leagues/[^/]+/documents/\d+/files/$ {
+             client_max_body_size 105m;   # Cabinet picker upload
+             proxy_pass http://127.0.0.1:8000;
+         }
+         location ~ ^/t/[^/]+/inspection/teams/\d+/photos/$ {
+             client_max_body_size 25m;    # robot and team photos: 20 MB limit in the app
+             proxy_pass http://127.0.0.1:8000;
+         }
      }
      ```
 
@@ -1106,8 +1134,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   second. Raise the workers on a machine with more cores. PostgreSQL needs up
   to 8 connections per worker with the defaults.
 - **Web server**: gunicorn runs `rcj_scoreboard.asgi` with uvicorn workers.
-  Only the WebSockets at `/live/` and `/api/v1/soccer/match/live/` are async;
-  every other request, and each message from a phone, runs the same Django as
+  Only the WebSockets at `/live/` and `/api/v1/soccer/match/live/`, and the live
+  scores at `/live/stream/` and `/live/now/`, are async; every other request, and
+  each message from a phone, runs the same Django as
   `rcj_scoreboard.wsgi`, in a thread. gunicorn's `timeout` therefore
   does not end a request that takes too long. A request whose body stops
   arriving for 60 seconds, or arrives slower than 10 kB a second, is given up.
@@ -1162,7 +1191,9 @@ everything that was entered.
 `0` switches a limit off. `VISITOR_LIMITS=0` switches off both limits and the turns.
 
 These requests are never refused and do not count for the limits, but they take turns: everything
-under `/api/`, the live scores that a page asks for, the health check, metrics and static files.
+under `/api/`, `live.json` (where a page with live scores gets a new pass), the health check,
+metrics and static files. The live scores under `/live/` never reach this queue and have limits of
+their own (see "Places for live scores" above).
 The referee app and the game controllers have threads of their own and do not wait in this queue.
 Sign-in, calendar feeds and the public forms have stricter limits of their own in addition.
 

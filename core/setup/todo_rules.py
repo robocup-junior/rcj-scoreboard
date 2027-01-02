@@ -37,6 +37,7 @@ MODULES = (
     "interviews.todo",
     "inspection.todo",
     "core.people.todo",
+    "core.setup.team_and_publish_todo",
     "core.calendar.screen_todo",
 )
 
@@ -186,8 +187,7 @@ KINDS = (
         always="Every to-do list has a part called Now.",
         help="A kind of to-do can have a time of its own below.",
     ),
-    # Steps of more than one sport.
-    TodoKind("teams", "Add the teams of a league", TEAMS, due="the first day"),
+    # A step of more than one sport.
     TodoKind(
         "enter_results",
         "Enter results",
