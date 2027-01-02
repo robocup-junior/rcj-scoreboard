@@ -50,6 +50,10 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
     """
 
     token_field = "version"
+    NO_TEAMS = (
+        "The match does not have both teams yet. A Swiss round gets them when it is "
+        "generated, a knockout match when the matches before it are finished."
+    )
 
     forfeit_side = forms.ChoiceField(required=False, widget=forms.RadioSelect)
     # Only for a result awarded by hand; empty means "from the score" (#433).
@@ -98,6 +102,10 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         self._name_sides(instance)
         #: A score came with status Scheduled and nobody has said yet what to do with it.
         self.typed_score_unanswered = False
+        #: No result can be saved: a side is still open (a bye has only one side).
+        self.lacks_teams = not instance.is_bye and not (
+            instance.home_team_id and instance.away_team_id
+        )
 
     def _name_sides(self, instance):
         """Say which team each goal box and forfeit choice is about."""
@@ -159,7 +167,12 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             and Match.Status.COMPLETED in offered
         ):
             # A scheduled match keeps no score: never drop a typed one without asking.
-            self.typed_score_unanswered = True
+            if self.lacks_teams:
+                self.add_error("status", self.NO_TEAMS)  # "Completed" would be refused
+            else:
+                self.typed_score_unanswered = True
+        if self.lacks_teams and status in Match.REPORTED_STATUSES:
+            self.add_error("status", self.NO_TEAMS)
         if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):
             for field in ("home_goals", "away_goals"):
                 if cleaned.get(field) is None:

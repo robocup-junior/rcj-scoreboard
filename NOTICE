@@ -7,6 +7,9 @@ This product includes third-party software and assets, each under its own licens
 
 - Bootstrap 5.3.3, MIT: static/vendor/bootstrap/ (license: static/vendor/bootstrap/LICENSE)
 - SortableJS 1.15.2, MIT: static/vendor/sortablejs/ (license: static/vendor/sortablejs/LICENSE)
+- Inter 4.001, SIL Open Font License 1.1: static/fonts/inter/ (license: static/fonts/inter/OFL.txt)
+- Geist Mono 1.701, SIL Open Font License 1.1: static/fonts/geist-mono/
+  (license: static/fonts/geist-mono/OFL.txt)
 - jsQR 1.4.0, Apache-2.0: static/js/jsqr.min.js (license: static/js/jsqr.min.js.LICENSE.txt)
 - Quill 2.0.3, BSD-3-Clause: static/js/quill.min.js, static/css/quill.snow.min.css
   (license: static/js/quill.min.js.LICENSE.txt)

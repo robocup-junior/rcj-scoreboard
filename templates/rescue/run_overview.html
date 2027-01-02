@@ -70,6 +70,7 @@
         <div class="col">{% include "tournament/_form_field.html" with field=generator_form.schedule_mode %}</div>
       </div>
       <button type="submit" class="btn btn-primary">Preview</button>
+      <div class="form-text">The order of the teams is drawn at random. Each Preview draws it again; Save keeps the one you see.</div>
     </form>
     {% if has_maps or can_set_status %}<script src="{% static 'js/rescue_runs.js' %}" defer></script>{% endif %}
   </div>

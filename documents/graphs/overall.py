@@ -7,16 +7,22 @@ lacks, which flags it incomplete; the graph does not know "incomplete".
 """
 
 import copy
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
+from graphlib import CycleError, TopologicalSorter
 
 from core.rule_graph import model
-from core.rule_graph.catalogue import form_questions, weighted_entries
+from core.rule_graph.catalogue import (
+    COMBINE_TYPES,
+    NODE_TYPES,
+    form_questions,
+    weighted_entries,
+)
 from core.rule_graph.check import Problem
 from core.rule_graph.evaluate import NodeError, evaluate_scores
-from core.rule_graph.nodes import RuleError
+from core.rule_graph.nodes import ELEMENTWISE, RuleError
 from documents.graphs import adopt as adopting
 from documents.graphs import bundled
 from documents.graphs.adopt import (
@@ -392,9 +398,9 @@ def _removed_label(nodes) -> str:
 
 
 def part_problems(graph, parts) -> list[Problem]:
-    """What is wrong with the graph's parts, as notes: a league part that does not count or has no
+    """What is wrong with the graph's parts. Notes: a league part that does not count or has no
     node, a node of a part the league no longer has, a rubric question the form lacks and one the
-    rubric no longer has."""
+    rubric no longer has. Errors: per-question values of different length combined."""
     counted = counted_keys(graph, parts)
     problems = []
     for part in parts:
@@ -424,7 +430,68 @@ def part_problems(graph, parts) -> list[Problem]:
                 nodes=[n["id"] for n in nodes],
             )
         )
+    return problems + _length_problems(graph, parts)
+
+
+def _length_problems(graph, parts) -> list[Problem]:
+    """An error for each node that combines per-question columns of different length, which the
+    engine refuses (``evaluate._lift``). The Average, Trimmed mean or Median of a document or
+    interview has one row per question of its current rubric, and none when it is no part of the
+    league; of a single question's port it has one row."""
+    by_key = {p.key: p for p in parts if p.judged}
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    into = defaultdict(list)
+    for link in graph["links"]:
+        if link["from"]["node"] in nodes and link["to"]["node"] in nodes:
+            into[link["to"]["node"]].append(link["from"])
+    try:
+        order = list(
+            TopologicalSorter(
+                {i: [end["node"] for end in into.get(i, ())] for i in nodes}
+            ).static_order()
+        )
+    except CycleError:
+        return []  # the check reports the loop
+    columns: dict[str, tuple[int, str]] = {}  # node id: (rows, whose questions)
+    problems = []
+    for node_id in order:
+        kind, sources = nodes[node_id]["type"], into.get(node_id, [])
+        if kind in COMBINE_TYPES and sources:
+            source = nodes[sources[0]["node"]]
+            if source["type"] != "assessed":
+                continue
+            key = source["settings"].get("part")
+            part = by_key.get(key) if isinstance(key, str) else None  # a forged list is no key
+            if sources[0]["port"] != "scores":
+                rows = 1
+            else:
+                rows = len(question_rows(part.item)) if part else 0
+            name = part.label if part else source.get("label") or source["id"]
+            columns[node_id] = (rows, name)
+        elif kind in ELEMENTWISE or kind in ("running_count", "running_sum"):
+            found = {}
+            for end in sources:
+                if column := columns.get(end["node"]):
+                    found.setdefault(column[0], column[1])
+            if len(found) == 1:
+                columns[node_id] = next(iter(found.items()))
+            elif found:
+                (rows, name), (other, other_name) = list(found.items())[:2]
+                label = nodes[node_id].get("label") or NODE_TYPES[kind].label
+                problems.append(
+                    Problem(
+                        "error",
+                        "question-count",
+                        f"“{label}” combines “{name}” with {_questions(rows)} and "
+                        f"“{other_name}” with {other}; they must have the same questions.",
+                        nodes=[node_id],
+                    )
+                )
     return problems
+
+
+def _questions(count: int) -> str:
+    return f"{count} question{'' if count == 1 else 's'}"
 
 
 def _question_problems(graph, part) -> list[Problem]:

@@ -6,7 +6,13 @@
 - **To-dos** New to-dos: a team has no contact with an e-mail address, a soccer team has no match although matches are planned, the tournament starts soon and is still private or has no go-live date, and calendar items start soon that are not published. OnStage leagues are asked for their teams, too. Choose which ones show, and how early, on To-do settings, linked from Notification settings.
 - **Dashboard** When the live score of a running match stops coming in for a minute, hosts and the soccer committee get a to-do at the top of Needs you. It appears without a reload. Hosts can set after how long it appears, or switch it off, in the To-do settings.
 
+### Changed
+- **Privacy** The site serves its two typefaces itself. A visitor's browser no longer asks Google for them, so Google does not get the visitor's IP address, and the pages look the same at a venue without internet.
+- **Rescue runs** Schedule runs says at the Preview button that the order of the teams is drawn at random, that each Preview draws it again and that Save keeps the one you see.
+
 ### Fixed
+- **Match page** A result can no longer be saved on a match that does not have both teams yet, such as a knockout final before its semi-finals or a Swiss round that is not generated. The page says so.
+- **Ranking** A scoring graph that combines the questions of two documents one by one, such as the better of a draft and a final, now shows an error and cannot be saved once the two have a different number of questions. Before, teams could lose their overall score or questions were left out without a message.
 - **Rescue Maze maps** A click on a cognitive target in the map builder opens its card again, where you choose the rings or draw a pattern.
 
 ## 2027-01-01

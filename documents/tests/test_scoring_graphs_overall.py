@@ -194,6 +194,56 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
         overall.evaluate(league)
 
 
+def test_the_check_refuses_documents_combined_per_question_once_their_lengths_differ(league):
+    from core.rule_graph.check import check, errors
+
+    team = TeamFactory(league=league)
+    draft = _scored_document(league, "TDP draft", {team: 8})
+    final = _scored_document(league, "TDP final", {team: 6})
+    graph = bundled.new_graph("Best")
+    for n, document in enumerate((draft, final)):
+        graph["nodes"] += [
+            bundled.node_of(
+                f"d{n}", "assessed", 0, n, document.name, part=f"document:{document.pk}"
+            ),
+            bundled.node_of(f"avg{n}", "avg", 1, n),
+        ]
+        bundled.connect(graph, f"d{n}.scores", f"avg{n}.scores")
+    graph["nodes"] += [
+        bundled.node_of("best", "max", 2, 0),
+        bundled.node_of("sum", "sum", 3, 0),
+        bundled.node_of("result", "result", 4, 0),
+    ]
+    bundled.connect(graph, "avg0.value", "best.values")
+    bundled.connect(graph, "avg1.value", "best.values")
+    bundled.connect(graph, "best.out", "sum.in")
+    bundled.connect(graph, "sum.out", "result.score")
+
+    def found():
+        return [
+            (p.message, p.nodes) for p in errors(overall.part_problems(graph, parts_of(league)))
+        ]
+
+    assert errors(check(graph)) == []
+    assert found() == []  # one question each
+    forged = copy.deepcopy(graph)
+    forged["nodes"][-7]["settings"]["part"] = ["x"]
+    assert forged["nodes"][-7]["type"] == "assessed"
+    # No TypeError: a part that is no text is no part of the league, so it has no rows.
+    assert [p.code for p in errors(overall.part_problems(forged, parts_of(league)))] == [
+        "question-count"
+    ]
+    draft.counts_toward_ranking = False
+    draft.save()
+    assert found() == [
+        (
+            "“Highest” combines “TDP draft” with 0 questions and “TDP final” with 1; "
+            "they must have the same questions.",
+            ["best"],
+        )
+    ]
+
+
 # --- "All run stages": the main competition's run stages only ----------------------------------
 
 

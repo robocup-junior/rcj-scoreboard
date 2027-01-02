@@ -9,7 +9,7 @@ import pytest
 
 from core.rule_graph import catalogue, dryrun, fields, summary, upgrade
 from core.rule_graph.check import analyse, check, port_kinds
-from core.rule_graph.evaluate import evaluate_scores
+from core.rule_graph.evaluate import NodeError, evaluate_scores
 from core.rule_graph.model import FORMAT, VERSION
 from core.web.widgets import PickGroup
 
@@ -71,6 +71,51 @@ def questions_item(*keys):
         "assessed",
         {"part": "document:1", "questions": [{"key": k, "top": "10"} for k in keys]},
     )
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_per_question_columns_of_different_length_are_refused_in_either_order(order):
+    g = make(
+        "ranking",
+        [("a", "assessed", None), ("b", "assessed", None), ("ca", "avg", None),
+         ("cb", "avg", None), ("best", "max", None), ("s", "sum", None), ("r", "result", None)],
+        "a.scores > ca.scores",
+        "b.scores > cb.scores",
+        *(f"c{side}.value > best.values" for side in order),
+        "best.out > s.in",
+        "s.out > r.score",
+    )  # fmt: skip
+    rows = {"a": 3, "b": 0}
+    run = {"a": form([6], [7], [5]), "b": form()}
+    first, second = (rows[side] for side in order)
+    with pytest.raises(NodeError) as refused:
+        evaluate_scores(g, {"t": run})
+    assert (refused.value.node_id, str(refused.value)) == (
+        "best",
+        f"“Highest” combines columns with {first} and {second} questions; "
+        "they must have the same questions.",
+    )
+
+
+@pytest.mark.parametrize("second", ["b.scores > cb.scores", "b.q.1 > cb.scores"])
+def test_the_trial_scoring_leaves_the_number_of_questions_to_the_real_scoring(second):
+    """A node keeps the questions its rubric dropped, so the stored number can differ from it."""
+
+    def item(node_id, *keys):
+        return (node_id, *questions_item(*keys)[1:])
+
+    g = make(
+        "ranking",
+        [item("a", "1"), item("b", "1", "2", "3"), ("ca", "avg", None),
+         ("cb", "avg", None), ("best", "max", None), ("s", "sum", None), ("r", "result", None)],
+        "a.scores > ca.scores",
+        second,
+        "ca.value > best.values",
+        "cb.value > best.values",
+        "best.out > s.in",
+        "s.out > r.score",
+    )  # fmt: skip
+    assert dryrun.problems(g) == []
 
 
 def test_nothing_can_be_wired_into_a_typed_in_score():

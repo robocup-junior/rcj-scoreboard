@@ -598,6 +598,76 @@ def test_a_question_after_completing_a_typed_score_shows_the_status_completed(ho
     assert (match.status, match.home_goals) == (Match.Status.COMPLETED, cap + 1)
 
 
+def _open_sides(match, *sides):
+    with unlogged_writes("test data: sides not decided yet"):
+        Match.objects.filter(pk=match.pk).update(
+            **{f"{side}_team": None for side in sides},
+            **{f"{side}_placeholder": "TBD" for side in sides},
+        )
+
+
+def _refused(response):
+    errors = response.context["form"].errors.get("status", [])
+    return any("does not have both teams yet" in error for error in errors)
+
+
+@pytest.mark.parametrize(
+    "sides, posted",
+    [
+        (("home", "away"), {}),
+        (("away",), {}),
+        (("home",), {"status": "forfeited", "forfeit_side": "home"}),
+        (("home", "away"), {"status": "scheduled", "typed_score": "complete"}),
+        (("away",), {"resolution": "keep_mine"}),
+        (("home", "away"), {"status": "scheduled"}),  # typed goals: no "Completed" offer
+    ],
+)
+def test_no_result_is_saved_without_both_teams(host_client, match, sides, posted):
+    _open_sides(match, *sides)
+    response = _post(host_client, match, **posted)
+    assert response.status_code == 400
+    assert _refused(response)
+    assert response.context["form"]["home_goals"].value() == "2"  # what was typed stays
+    match.refresh_from_db()
+    assert (match.status, match.home_goals, match.version) == (Match.Status.SCHEDULED, None, 0)
+
+
+def test_a_knockout_final_takes_no_result_before_its_semi_finals(host_client, league):
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(stage=stage)
+    for seed in range(1, 5):
+        StageEntryFactory(stage=stage, seed=seed)
+    generate_single_elim(stage)
+    final = Match.objects.filter(stage=stage, home_team=None, away_team=None).first()
+    assert _refused(_post(host_client, final))
+
+
+def test_teams_taken_out_while_saving_stop_the_write(host_client, match):
+    def take_out(*args):
+        _open_sides(match, "away")
+        return {}
+
+    with patch("soccer.views.match_edit.shadow_validate_match_payload", take_out):
+        assert _post(host_client, match).status_code == 409
+    match.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
+
+
+def test_a_bad_row_can_still_be_reopened_and_edited(host_client, scorer, match):
+    _write_elsewhere(match, scorer)
+    _open_sides(match, "home", "away")
+    match.refresh_from_db()
+    slug = match.stage.league.tournament.slug
+    url = reverse("soccer:match_reopen", kwargs={"slug": slug, "number": match.number})
+    assert host_client.post(url, {"version": match.version}).status_code == 302
+    match.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
+    response = _post(host_client, match, status="cancelled", home_goals="", away_goals="")
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.status == Match.Status.CANCELLED
+
+
 def test_a_referee_who_cannot_open_progress_lands_on_the_dashboard(client, tournament, stage):
     match = MatchFactory(stage=stage, scheduled_start=timezone.now())  # referees need a time
     client.force_login(make_caller("assigned_referee", tournament, match=match))

@@ -81,7 +81,7 @@ def _order(nodes: list[dict], links: list[dict]) -> list[dict]:
     return ordered
 
 
-def _lift(fn, check, settings, ins):
+def _lift(fn, check, settings, ins, strict: bool):
     """Run an elementwise ``fn`` on scalars; over columns (a scalar broadcasts) once per row."""
     columns = [v for values in ins.values() for v in values if isinstance(v, Column)]
     if not columns:
@@ -90,8 +90,17 @@ def _lift(fn, check, settings, ins):
         return fn(settings, ins)
     if len({c.list_id for c in columns}) > 1:
         raise RuleError("combines rows of two different lists.")
+    # Columns of per-question values share one list id whatever their rubric's length.
+    lengths = list(dict.fromkeys(len(c.values) for c in columns))
+    # The dry run (``strict``) fills the rows from what a node stores, which keeps questions its
+    # rubric dropped, so only a real scoring refuses the lengths.
+    if len(lengths) > 1 and not strict:
+        raise RuleError(
+            f"combines columns with {lengths[0]} and {lengths[1]} questions; "
+            "they must have the same questions."
+        )
     out = []
-    for i in range(len(columns[0].values)):
+    for i in range(min(lengths)):
         row = {
             port: [v.values[i] if isinstance(v, Column) else v for v in values]
             for port, values in ins.items()
@@ -156,7 +165,11 @@ def apply_node(node: dict, ins: dict, run_value, strict: bool) -> dict:
         return list_columns(node, run_value)
     if node_type in ELEMENTWISE:
         result = _lift(
-            ELEMENTWISE[node_type], STRICT.get(node_type) if strict else None, settings, ins
+            ELEMENTWISE[node_type],
+            STRICT.get(node_type) if strict else None,
+            settings,
+            ins,
+            strict,
         )
         return {next(p.id for p in catalogue.ports_of(node) if p.dir == "out"): result}
     return NODE_FUNCS[node_type](settings, ins, run_value)
