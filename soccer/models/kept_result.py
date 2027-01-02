@@ -3,6 +3,19 @@
 from django.conf import settings
 from django.db import models
 
+from soccer.models.match import Match
+
+
+def _clear_link(collector, field, sub_objs, using):
+    """``SET_NULL``, except on the results that the same delete removes with their match: the
+    link of such a row would be cleared just before the row goes, and nothing would log it."""
+    going = [match.pk for match in collector.data.get(Match, ())]
+    models.SET_NULL(collector, field, list(sub_objs.exclude(match_id__in=going)), using)
+
+
+#: ``core.activity.audit`` logs what this clears, as it does for ``SET_NULL``.
+_clear_link.clears_link = True
+
 
 class KeptResult(models.Model):
     """One submission of a match's referee app link that did not become the official result.
@@ -34,7 +47,7 @@ class KeptResult(models.Model):
     token = models.ForeignKey(
         "soccer.MatchCapabilityToken",
         null=True,
-        on_delete=models.SET_NULL,
+        on_delete=_clear_link,
         related_name="kept_results",
     )
     idempotency_key = models.CharField(max_length=128)

@@ -442,7 +442,11 @@ def connect_set_null_logging() -> None:
     targets must be loaded)."""
     for model in auditlog.get_models():
         for field in audited_fields(model):
-            if field.many_to_one and field.remote_field.on_delete is SET_NULL:
+            if not field.many_to_one:
+                continue
+            on_delete = field.remote_field.on_delete
+            # ``clears_link``: a model's own kind of ``SET_NULL``.
+            if on_delete is SET_NULL or getattr(on_delete, "clears_link", False):
                 _SET_NULL.setdefault(field.related_model, []).append(field)
     for target in _SET_NULL:
         pre_delete.connect(_find_set_null, sender=target, dispatch_uid="audit_set_null")
