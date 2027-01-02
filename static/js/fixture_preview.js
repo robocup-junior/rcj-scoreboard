@@ -14,6 +14,8 @@
   if (!root) return;
   var status = document.getElementById("fixture-preview-status");
   var update = document.getElementById("update-preview");
+  // Swiss with an odd team count: the sentence above the pairings names the team in the bye row.
+  var byeName = document.querySelector("[data-bye-recipient]");
   var selected = null;
   var dragged = null;
   var chips = [];
@@ -62,6 +64,7 @@
       if (chip._select.name !== name) return;
       chip._select.value = value;
       refresh(chip);
+      if (byeName && name === "seat-bye") byeName.textContent = label(chip._select);
     });
   }
 

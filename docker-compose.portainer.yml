@@ -63,6 +63,9 @@ services:
       LOG_JSON: "${LOG_JSON:-1}"
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
       WEB_THREADS: "${WEB_THREADS:-4}"
+      VISITOR_LIMITS: "${VISITOR_LIMITS:-1}"
+      PAGES_PER_MINUTE_PER_SESSION: "${PAGES_PER_MINUTE_PER_SESSION:-600}"
+      PAGES_AT_ONCE_PER_ADDRESS: "${PAGES_AT_ONCE_PER_ADDRESS:-3000}"
       # Safe only because the TLS proxy sets (and strips inbound) X-Forwarded-Proto.
       USE_X_FORWARDED_PROTO: "1"
       # Rate-limit counters live in the stack's Postgres (start-web.sh creates the table).

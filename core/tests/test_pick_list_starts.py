@@ -8,7 +8,7 @@ import pytest
 
 from core.forms.stage import StageEntryForm
 from core.forms.tournament import TournamentCreateForm
-from core.tests.factories import TeamFactory, UserFactory
+from core.tests.factories import RegionAdminFactory, TeamFactory, UserFactory
 from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db
@@ -16,6 +16,16 @@ pytestmark = pytest.mark.django_db
 
 def _ticked(form, name):
     return [row for row in pick_rows(str(form[name]), name) if row[2]]
+
+
+def test_the_only_region_on_offer_starts_picked():
+    """#943: a region admin of one region got "None" and then "This field is required."."""
+    grant = RegionAdminFactory()
+    form = TournamentCreateForm(user=grant.user)
+    assert [value for value, _, _ in _ticked(form, "region")] == [grant.region]
+    # With a second region there is a choice to make, so nothing is guessed.
+    RegionAdminFactory(user=grant.user)
+    assert _ticked(TournamentCreateForm(user=grant.user), "region") == []
 
 
 def test_a_placeholder_or_a_list_of_model_objects_starts_empty_and_asks(stage):

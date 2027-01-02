@@ -42,6 +42,7 @@ from core.roles import Cap
 from core.scopes import ScreenScope, leagues_for
 from core.views.venue_screen import ScreenVisibleMixin, screen_context
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from soccer.services import overlay_key
 
 # How often a screen with nothing to show looks again.
 EMPTY_REFRESH_SECONDS = 60
@@ -181,14 +182,16 @@ class ScreensView(_ScopedMixin, TemplateView):
             )
             row.can_tick = row.league_pks <= managed
         overlays = sorted(tournament.fields.filter(group=Field.Group.SOCCER), key=natural_name_key)
+        key = overlay_key.key_for(tournament)
         for field in overlays:
             field.overlay_path = self.url("soccer:field_overlay", pk=field.pk)
-            field.overlay_link = self.request.build_absolute_uri(field.overlay_path)
+            field.overlay_link = overlay_key.link_to(self, "soccer:field_overlay", key, pk=field.pk)
         return super().get_context_data(
             configs=configs,
             screens=screens,
             groups=scope.groups.prefetch_related("screens", "configs"),
             overlays=overlays,
+            overlay_guide=overlay_key.link_to(self, "soccer:overlays", key),
             ready=ready,
             ready_groups=[
                 (

@@ -1,9 +1,11 @@
 {% load picklist_tags %}
 {% comment %}
   The Teams card of the match page (soccer.views.match_edit.MatchTeamsView). The red warning
-  is shown by static/js/match_teams.js once a pick differs from the seat's data-original;
-  the server asks the same before it saves (match_teams_confirm.html).
+  is shown by static/js/match_teams.js once a pick differs from the seat's data-original,
+  and all the time without the script; the server asks the same before it saves
+  (match_teams_confirm.html).
 {% endcomment %}
+<noscript><style>[data-teams-warning] > [hidden] { display: block !important; }</style></noscript>
 <section class="card mb-3" id="match-teams">
   <div class="card-header">Teams</div>
   <div class="card-body">
