@@ -231,12 +231,12 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
     view = MatchResultAPIView()
     request_hash = _request_hash(2, 1, "")
 
-    first, replayed = view._record(token, "k1", request_hash, 200, {"n": 1})
+    first, replayed = view._record(token, "k1", request_hash, 200, {"n": 1}, saved_at=None)
     assert not replayed and first.idempotency_key == "k1"
-    replay, replayed = view._record(token, "k1", request_hash, 200, {"n": 2})
+    replay, replayed = view._record(token, "k1", request_hash, 200, {"n": 2}, saved_at=None)
     assert replayed and replay == first
     assert (replay.response_status, replay.response_body) == (200, {"n": 1})
-    assert view._record(token, "k2", request_hash, 200, {"n": 3}) is None
+    assert view._record(token, "k2", request_hash, 200, {"n": 3}, saved_at=None) is None
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
@@ -558,6 +558,25 @@ def test_an_expired_link_leaves_little(submit, match, token, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    ("refused", "state"), [("before_the_save", "earlier"), ("after_the_save", "waiting")]
+)
+def test_late_bookkeeping_leaves_what_came_after_the_saved_result(
+    submit, match, scorer, refused, state
+):
+    # The result was saved, but the request ended before it was recorded; the retry records it.
+    def send_refused():
+        assert submit(home_goals=3, version=99, idempotency_key="k2").json()["kept"]
+
+    if refused == "before_the_save":
+        send_refused()
+    _complete(match, scorer, reported_at=timezone.now())
+    if refused == "after_the_save":
+        send_refused()
+    assert submit().status_code == 200
+    assert KeptResult.objects.get().state == state
+
+
 # -- actual_modules reconciliation ---------------------------------------------------
 
 
@@ -686,7 +705,7 @@ class TestActualModules:
         assert "skipped_stale_report" in reasons()
 
     def test_record_race_rechecks_the_hash_before_reconciling(self, submit, modules, monkeypatch):
-        def record_other_payload(self, token, idem, req_hash, status, out):
+        def record_other_payload(self, token, idem, req_hash, status, out, *, saved_at):
             other_hash = _request_hash(
                 2,
                 1,

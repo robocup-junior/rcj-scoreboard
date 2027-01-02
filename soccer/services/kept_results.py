@@ -126,10 +126,13 @@ def _make_room(link, *, expired: bool) -> None:
         row.delete()
 
 
-def settle_earlier(token) -> None:
+def settle_earlier(token, *, before=None) -> None:
     """The link sent something newer, kept or accepted: what waited of it is no longer asked.
-    The caller holds the link's row lock."""
+    For an accepted result, ``before`` is when it was reported: its bookkeeping can finish late,
+    and what came in since is newer than it. The caller holds the link's row lock."""
     waiting = KeptResult.objects.select_for_update().filter(token=token, state=State.WAITING)
+    if before is not None:
+        waiting = waiting.filter(received_at__lt=before)
     for row in waiting:
         row.state = State.EARLIER
         row.save(update_fields=["state"])

@@ -322,7 +322,9 @@ with other scores or for a saved result. The server keeps the newest 20 undecide
 link; the oldest makes room. After the link has expired it takes 5 more in the same way, and cuts
 their comments to 500 characters. A retry with the same key adds no second row and gets the same answer. A corrected result needs a
 new key. It then replaces the earlier one of the same link as the one the committee is asked
-about; if it is accepted, nobody is asked.
+about; if it is accepted, nobody is asked. Accepting it settles only what the server had received
+before the accepted result was reported (`reported_at`): a result that came in after it stays
+waiting, also when a crash or a slow request records the accepted one late.
 
 ### 4.2a Live events: `POST /api/v1/soccer/match/events/`, WebSocket `/api/v1/soccer/match/live/`
 

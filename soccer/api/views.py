@@ -632,7 +632,9 @@ class MatchResultAPIView(View):
             match.home_points,
             match.away_points,
         )
-        recorded = self._record(token, sub.idem, sub.request_hash, 200, out)
+        recorded = self._record(
+            token, sub.idem, sub.request_hash, 200, out, saved_at=match.reported_at
+        )
         if recorded is None:
             return None
         submission, replayed = recorded
@@ -682,7 +684,7 @@ class MatchResultAPIView(View):
             )
         return self._refuse(token, sub, why.CHANGED, 409, reason="conflict", current=state)
 
-    def _record(self, token, idem, req_hash, status, out):
+    def _record(self, token, idem, req_hash, status, out, *, saved_at):
         """Consume the token at most once and store the reply, under a token row lock.
 
         ``(submission, replayed)`` for a new result or same-key replay, or None
@@ -710,7 +712,7 @@ class MatchResultAPIView(View):
                     response_status=status,
                     response_body=out,
                 )
-                kept_results.settle_earlier(token)
+                kept_results.settle_earlier(token, before=saved_at)
             return submission, False
         except IntegrityError:
             # Same-key race the lock did not serialise (SQLite): return the winner's
