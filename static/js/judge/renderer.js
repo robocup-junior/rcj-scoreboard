@@ -275,15 +275,15 @@
       nextFocus = null;
       const caret = active && "selectionStart" in active && active.tagName !== "BUTTON" ? [active.selectionStart, active.selectionEnd] : null;
       const y = window.scrollY;
-      // A tile's list scrolls by itself and is drawn anew: keep its place.
-      const scrolled = [...rootEl.querySelectorAll(".rj-tilepop")].map((n) => [`.rj-tilepop[data-tile="${n.dataset.tile}"]`, n.scrollTop]);
+      // A tile's list and Try it's window scroll by themselves and are drawn anew: keep their place.
+      const scrolled = [...rootEl.querySelectorAll(".rj-tilepop, .rj-viewport")].map((n) => [n.dataset.tile ? `.rj-tilepop[data-tile="${n.dataset.tile}"]` : `.rj-viewport[data-page="${n.dataset.page}"]`, n.scrollTop]);
       const c = ctx();
       const draw = J.pages[page];
       const html = draw ? draw(c) : "";
       if (mode === "try") {
         const v = viewport();
         const cap = Math.round(MAX_SCALE * bundle.tiles.grid.width[v.device] + 2 * metric(bundle, "screen-side"));
-        rootEl.innerHTML = `<div class="rj rj-try"${v.device === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px"><div class="rj-stage"><div class="rj-dev rj-dev-${v.device}" style="width:${v.w + 2 * metric(bundle, "frame-pad")}px"><div class="rj-viewport" style="width:${v.w}px;height:${v.h}px">${html}</div></div></div></div>`;
+        rootEl.innerHTML = `<div class="rj rj-try"${v.device === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px"><div class="rj-stage"><div class="rj-dev rj-dev-${v.device}" style="width:${v.w + 2 * metric(bundle, "frame-pad")}px"><div class="rj-viewport" data-page="${page}" style="width:${v.w}px;height:${v.h}px">${html}</div></div></div></div>`;
         fit();
       } else if (framed()) {
         const height = (page === "review" ? bundle.tiles.grid.review_height : bundle.tiles.grid.height)[device];

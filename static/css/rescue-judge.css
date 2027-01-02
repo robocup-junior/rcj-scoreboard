@@ -259,7 +259,9 @@
 .rj-viewport { position: relative; display: flex; flex-direction: column; overflow: clip; background: var(--bg); border-radius: 14px; }
 .rj-viewport > * { flex-shrink: 0; }
 .rj-try .rj-zone-score { flex: 1 0 auto; }
-.rj-try .rj-zone-sign { display: none; }
+/* Review is longer than its window: the signing cards are under the fold, as on the judge's page */
+.rj-try .rj-viewport:has(> .rj-zone-sign) { overflow-y: auto; scrollbar-width: none; }
+.rj-try .rj-zone-sign { padding-inline: var(--rj-screen-side); }
 .rj-try .rj-mapscroll { overflow: hidden; }
 .rj-try:not([data-fit]) .rj-viewport { overflow-y: auto; scrollbar-width: none; } /* a phone scrolls; no bar in the preview */
 
@@ -270,7 +272,8 @@
 .rj-judge[data-fit] .rj-scr:is(.rj-page-start, .rj-page-scoring) { height: calc(100dvh - var(--rj-top) - var(--rj-bottom)); }
 .rj-judge[data-fit] .rj-zone-score { height: calc(100dvh - var(--rj-top)); min-height: 0; }
 .rj[data-fit] .rj-zone-score > .rj-scr { flex: 1 1 0; min-height: 0; }
-.rj-try[data-fit] .rj-viewport > :is(.rj-scr, .rj-zone-score) { flex: 1 1 0; min-height: 0; }
+.rj-try[data-fit] .rj-viewport > .rj-scr { flex: 1 1 0; min-height: 0; }
+.rj-try[data-fit] .rj-viewport > .rj-zone-score { flex: 0 0 100%; min-height: 0; }
 /* the map is fitted into its tile: it takes the room the floor buttons and the legend leave */
 .rj-grid[data-fit] .rj-mapwrap { flex: 1 1 0; min-height: 160px; container-type: size; }
 .rj-grid[data-fit] .rj-map { max-width: calc((100cqh - 18px) * var(--ar, 1.6)); }

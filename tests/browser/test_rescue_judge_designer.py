@@ -438,6 +438,20 @@ def _try_it_opens_the_page_full_screen_closes_with_escape_and_a_tap_works(design
     expect(page.get_by_role("button", name="Try it")).to_be_focused()
     expect(page.locator("#jd-preview .jd-ot").first).to_be_visible()
 
+    # Review's signing cards are under the fold of Try it's window, as in the edit view
+    page.get_by_role("button", name="Review and sign").click()
+    cards = ["1. Judge signature", "2. Captain"]
+    for name in cards:
+        expect(page.locator("#jd-preview").get_by_role("heading", name=name)).to_be_visible()
+    page.get_by_role("button", name="Try it").click()
+    for name in cards:
+        expect(overlay.get_by_role("heading", name=name)).not_to_be_in_viewport()
+    overlay.get_by_role("button", name="Next: sign →").click()
+    for name in cards:
+        expect(overlay.get_by_role("heading", name=name)).to_be_in_viewport()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Scoring", exact=True).click()
+
 
 def _the_try_it_frame_keeps_its_size_when_a_group_appears_and_the_tiles_keep_their_cells(
     designer,
