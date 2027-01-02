@@ -13,6 +13,7 @@
 ### Fixed
 - **Match page** A result can no longer be saved on a match that does not have both teams yet, such as a knockout final before its semi-finals or a Swiss round that is not generated. The page says so.
 - **Ranking** A scoring graph that combines the questions of two documents one by one, such as the better of a draft and a final, now shows an error and cannot be saved once the two have a different number of questions. Before, teams could lose their overall score or questions were left out without a message.
+- **Rescue Maze maps** A click on a cognitive target in the map builder opens its card again, where you choose the rings or draw a pattern.
 
 ## 2027-01-01
 
