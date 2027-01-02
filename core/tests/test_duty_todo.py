@@ -9,11 +9,11 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import ReminderRule, TeamEvent, tournament_tz
+from core.models import Person, ReminderRule, TeamEvent, tournament_tz
 from core.people.models import PersonAvailability
 from core.scopes import staff_snapshot
 from core.setup.todo import tournament_todo
-from core.team_events.models import EventCategory, TeamEventUser
+from core.team_events.models import EventCategory, TeamEventReferee, TeamEventUser
 from core.tests.factories import PersonFactory, StageFactory, UserFactory, make_rescue_league
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueRunFactory
@@ -60,15 +60,20 @@ def _hours(user, tournament, start, end):
 
 
 def _referees(stage, user, *starts):
-    """``user`` referees a match at each of ``starts`` (written as is: the assign checks would
+    """``user`` (an account, or a person without one) referees a match at each of ``starts`` (written as is: the assign checks would
     refuse the overlap or the hours under test)."""
-    person = user.person_records.get(tournament=stage.league.tournament)
+    person = (
+        user
+        if isinstance(user, Person)
+        else user.person_records.get(tournament=stage.league.tournament)
+    )
     referee = Referee.objects.create(tournament=person.tournament, person=person)
     matches = [MatchFactory(stage=stage, scheduled_start=start) for start in starts]
     with unlogged_writes("test data: a referee seated against the assign checks"):
         MatchReferee.objects.bulk_create(
             MatchReferee(match=match, referee=referee) for match in matches
         )
+    return referee
 
 
 def _needs(tournament, count):
@@ -133,6 +138,8 @@ def _judged_run(tournament, user, at, status):
         ("judged run that is running", True),
         ("two matches", False),  # Soccer's to-do
         ("judged run not started", False),  # Rescue's to-do
+        ("judged run late", True),  # Rescue's to-do lists it no longer
+        ("referee without an account", True),
         ("judged run already scored", False),  # its slot runs on, but it is over
         ("info only", False),
         ("over", False),
@@ -149,6 +156,13 @@ def test_which_overlaps_count(tournament, stage, host, at, case, shown):
         _judged_run(tournament, ada, at, RescueRun.Status.RUNNING)
     elif case == "judged run not started":
         _judged_run(tournament, ada, at, RescueRun.Status.PENDING)
+    elif case == "judged run late":
+        started = timezone.now() - timedelta(minutes=5)
+        _judged_run(tournament, ada, lambda hours: at(hours) - at(0) + started, "pending")
+    elif case == "referee without an account":
+        person = PersonFactory(tournament=tournament, user=None)
+        referee = _referees(stage, person, at(0))
+        TeamEventReferee.objects.create(teamevent=_event(tournament, at(0), at(1)), referee=referee)
     elif case == "judged run already scored":
         _judged_run(tournament, ada, at, RescueRun.Status.SCORED)
     elif case == "over":
@@ -181,6 +195,7 @@ def test_a_committee_sees_the_duties_of_its_own_leagues(tournament, league, at):
     assert [lg.pk for lg in items["Ada"].leagues] == [league.pk]
     assert "Soccer desk (" in items["Bea"].hint and " and another duty (" in items["Bea"].hint
     assert "Rescue desk" not in items["Bea"].hint
+    assert [lg.pk for lg in items["Bea"].leagues] == [league.pk]
     assert items["Bea"].url == reverse(
         "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": desk.pk}
     )

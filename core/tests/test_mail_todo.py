@@ -52,6 +52,13 @@ def test_failed_mail_is_one_line_per_viewer_until_sent_again_or_dismissed(tourna
     assert _failed_item(tournament, host).title == "2 e-mails could not be sent"
     OutboundEmail.objects.filter(pk=again.pk).update(status=Status.SENT)
     assert _failed_item(tournament, host).title == "1 e-mail could not be sent"
+    # So does a rejection notice, whose notice stays open and is sent again.
+    rejection = letter | {
+        "types": [OutboundEmail.Kind.VOLUNTEER, MailTemplate.Purpose.REJECTED],
+    }
+    _mail(tournament, Status.ERROR, **rejection)
+    _mail(tournament, Status.SENT, **rejection)
+    assert _failed_item(tournament, host).title == "1 e-mail could not be sent"
 
     # Dismissed by the host alone. A failure settled afterwards keeps it dismissed; another
     # failure brings it back, also of an e-mail queued before the newest failure.

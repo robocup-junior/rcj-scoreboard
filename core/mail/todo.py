@@ -7,14 +7,15 @@ Only ``error`` counts. ``dropped`` is a mail someone stopped, or one that archiv
 before it went out (``core.notifications.outbox``); neither is a failure. Each viewer dismisses
 the line for themselves, as a committee sees other mail than the organizers; it comes back when
 another e-mail fails, as it covers how many have failed, settled or not. A failure stays on the
-page until the mail is sent again from the page that sent it (Cvent registration, visa letters)
-or the line is dismissed. Lost mail that left the site is out of its reach.
+page until the mail is sent again from the page that sent it (Cvent registration, visa letters,
+rejection notices) or the line is dismissed. Lost mail that left the site is out of its reach.
 
-A Cvent registration or visa letter e-mail that failed no longer counts once a later one of the
-same purpose to the same volunteer went out: that is "Send again" on those pages, which read only
-the last such e-mail. Other mail has no "Send again" and may send several e-mails of one purpose
-at once, so its failures count until the line is dismissed. A failed follow confirmation is left
-out: it went to an address someone typed into the public form.
+A Cvent registration, visa letter or rejection e-mail that failed no longer counts once a later
+one of the same purpose to the same volunteer went out: that is "Send again" on the Cvent and visa
+letter pages, which read only the last such e-mail, and sending a rejection notice that stayed
+open (``core.people.rejection_notice``). Other mail has no "Send again" and may send several
+e-mails of one purpose at once, so its failures count until the line is dismissed. A failed
+follow confirmation is left out: it went to an address someone typed into the public form.
 """
 
 from __future__ import annotations
@@ -66,8 +67,8 @@ def items(ctx: TodoContext) -> list[TodoItem]:
             title=f"{count} {mails} could not be sent",
             hint=(
                 "Outgoing mails says why each failed; this counts those not sent again since. "
-                "Send a Cvent or visa letter e-mail again from its page, and dismiss this when "
-                "the rest is handled."
+                "Send a Cvent, visa letter or rejection e-mail again from its page, and dismiss "
+                "this when the rest is handled."
             ),
             # ``earlier=1``: the page shows only today's mail without it.
             url=f"{page}?status={OutboundEmail.Status.ERROR}&earlier=1",
@@ -81,26 +82,32 @@ def items(ctx: TodoContext) -> list[TodoItem]:
     ]
 
 
-#: The purposes whose page has "Send again" and reads only the last such e-mail.
-RESENT = (MailTemplate.Purpose.CVENT_REGISTERED, MailTemplate.Purpose.VISA_LETTER)
+#: The purposes a page sends again, so a later e-mail that went out replaces a failed one.
+RESENT = (
+    MailTemplate.Purpose.CVENT_REGISTERED,
+    MailTemplate.Purpose.VISA_LETTER,
+    MailTemplate.Purpose.REJECTED,
+)
 #: A later e-mail that reached the server; one still queued may fail too.
 WENT_OUT = (OutboundEmail.Status.SENT, OutboundEmail.Status.OPENED, OutboundEmail.Status.CLICKED)
 
 
 def failures(emails):
-    """The e-mails of ``emails`` that ended in ``error``, each with ``settled``: a Cvent
-    registration or visa letter e-mail that a later one of the same purpose to the same volunteer
-    replaced, and that went out (the module docstring). A follow confirmation goes to an address
+    """The e-mails of ``emails`` that ended in ``error``, each with ``settled``: an e-mail of a
+    :data:`RESENT` purpose that a later one of the same purpose to the same volunteer replaced,
+    and that went out (the module docstring). A follow confirmation goes to an address
     someone typed into the public form, so its failure is nobody's to-do."""
     Kind, Status = OutboundEmail.Kind, OutboundEmail.Status
-    # The same kind and types as the failure, so the failure is of that purpose too.
+    resent = Q()
+    for purpose in RESENT:
+        resent |= Q(types__has_tag=purpose)
+    # The same types as the failure, so the failure is of that purpose too.
     again = OutboundEmail.objects.filter(
-        Q(types__has_tag=RESENT[0]) | Q(types__has_tag=RESENT[1]),
+        resent,
         kind=Kind.VOLUNTEER,
         status__in=WENT_OUT,
         tournament=OuterRef("tournament"),
         person=OuterRef("person"),
-        kind__exact=OuterRef("kind"),
         types=OuterRef("types"),
         pk__gt=OuterRef("pk"),
     )

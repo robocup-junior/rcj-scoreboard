@@ -345,7 +345,13 @@ def facet_the_mailbox_is_an_item_while_it_fails_lags_or_sets_mail_aside(
 
     aside = read(last_checked_at=now, last_error="", set_aside=2, set_aside_reason="Too large.")
     assert "2 e-mails were set aside: Too large." in aside.hint
+    # Dismissed, it stays away that day, also once one is handled; one more brings it back, and
+    # so does the next day, or a later e-mail set aside for the same reason would stay hidden.
+    _dismiss(host_client, tournament, key)
+    assert read(set_aside=1).dismissed
+    assert not read(set_aside=3).dismissed
     assert read(set_aside=0) is None
+    assert not read(set_aside=1, last_checked_at=now + timedelta(days=1)).dismissed
     # A mailbox the deployment no longer reads gives no item.
     settings.ENQUIRY_MAILBOXES = {}
     assert read(last_checked_at=now - timedelta(days=1)) is None

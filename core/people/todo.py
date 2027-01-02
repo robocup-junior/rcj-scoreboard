@@ -589,9 +589,13 @@ def _mailbox(ctx: TodoContext, viewer: _Viewer):
     if mailbox.set_aside:
         many = "e-mails were" if mailbox.set_aside != 1 else "e-mail was"
         problems.append(f"{mailbox.set_aside} {many} set aside: {mailbox.set_aside_reason}")
-        # Not the count: handling one would bring it back. Like a failure, by reason and day.
+        # One per e-mail, and the latest reason: a dismissed line comes back with one more or
+        # another reason, not when one is handled. With the day, like a failure: nothing records
+        # when an e-mail was set aside, so without it a later one could stay hidden for good.
+        day = f"{read.astimezone(ctx.tz):%Y-%m-%d}"
         reason = sha256(mailbox.set_aside_reason.encode()).hexdigest()[:16]
-        covers.append(f":aside:{reason}:{read.astimezone(ctx.tz):%Y-%m-%d}")
+        covers += [f":aside:{n}:{day}" for n in range(1, mailbox.set_aside + 1)]
+        covers.append(f":aside:{reason}:{day}")
     if not problems:
         return
     yield (

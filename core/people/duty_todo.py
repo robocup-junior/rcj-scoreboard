@@ -4,12 +4,13 @@ that starts soon with seats still empty.
 
 Each condition is read with the code the calendar reads it with:
 
-- two things at the same time: a person with an account on a calendar item that keeps people
-  busy (``core.team_events.service._blocking``), refereeing a match or on a Rescue run
-  (``core.calendar.busy.holds``), where two of them overlap (``core.team_events.overlaps``).
-  A match or run already played is over for its people, whatever its slot says. Two matches of
-  one referee are Soccer's to-do, and a pair with a run not started that they judge is Rescue's
-  (its clash to-do), so neither makes an item here;
+- two things at the same time: a person on a calendar item that keeps people busy
+  (``core.team_events.service._blocking``), refereeing a match (with an account or without) or
+  on a Rescue run (``core.calendar.busy.holds``), where two of them overlap
+  (``core.team_events.overlaps``). A match or run already played is over for its people,
+  whatever its slot says. Two matches of one referee are Soccer's to-do, and a pair with a
+  pending run not yet due that they judge is Rescue's (its clash to-do), so neither makes an
+  item here;
 - outside their hours: a person on a calendar item or a Rescue run that no window of the hours
   they gave (``core.PersonAvailability``) holds whole (``core.people.availability.within_hours``,
   the rule of a referee's matches). Someone who gave no hours is never outside them, and a
@@ -137,6 +138,9 @@ class _Found:
 
     def __init__(self, ctx: TodoContext, viewer):
         self.ctx, self.viewer, self.tournament = ctx, viewer, ctx.tournament
+        #: ``{"referee-<pk>": name}`` of the referees without an account that ``who`` and
+        #: ``match_seats`` came across.
+        self.no_account: dict[str, str] = {}
 
     @cached_property
     def events(self) -> list[TeamEvent]:
@@ -210,11 +214,19 @@ class _Found:
                 for role, person in rows:
                     yield duty, person.key, role
 
-    def user_of(self, key: str) -> int | None:
+    def who(self, key: str) -> int | str | None:
+        """The human on the seat ``key``: their account id, or ``referee-<pk>`` for a referee
+        without an account."""
         kind, pk = seats.split_key(key) or ("", None)
-        if kind == "referee":
-            return self.referees[pk].user_id
-        return pk if kind == "user" else None
+        if kind != "referee":
+            return pk
+        person = self.referees[pk]
+        return person.user_id or self._no_account(pk, person.first_name, person.last_name)
+
+    def _no_account(self, referee_id: int, first: str, last: str) -> str:
+        key = f"referee-{referee_id}"
+        self.no_account[key] = f"{first} {last}".strip()
+        return key
 
     @cached_property
     def holds(self):
@@ -222,13 +234,13 @@ class _Found:
         return [
             hold
             for hold in holds(self.tournament, self.ctx.now, None, everything=True)
-            if hold.user_ids
+            if hold.user_ids or hold.referee_ids
         ]
 
     @cached_property
-    def match_seats(self) -> list[tuple[_Duty, int, str]]:
-        """``(duty, user id, role)`` of the referees with an account in the matches."""
-        from soccer.models import Match
+    def match_seats(self) -> list[tuple[_Duty, int | str, str]]:
+        """``(duty, who, role)`` of the referees in the matches (``who`` as :meth:`who`)."""
+        from soccer.models import Match, Referee
 
         matches = [hold for hold in self.holds if hold.kind == "match"]
         if not matches:
@@ -240,6 +252,13 @@ class _Found:
             leagues[pk] = league_id
             if status in Match.REPORTED_STATUSES:
                 played.add(pk)
+        alone = {
+            pk: self._no_account(pk, first, last)
+            for pk, first, last in Referee.objects.filter(
+                pk__in=set().union(*(hold.referee_ids for hold in matches)),
+                person__user__isnull=True,
+            ).values_list("pk", "person__first_name", "person__last_name")
+        }
         out = []
         for hold in matches:
             if hold.pk in played:
@@ -252,7 +271,9 @@ class _Found:
                 self._calendar(hold.start),
                 frozenset({leagues[hold.pk]}),
             )
-            out += [(duty, user_id, seats.REFEREE) for user_id in sorted(hold.user_ids)]
+            on = sorted(hold.user_ids)
+            on += [alone[pk] for pk in sorted(hold.referee_ids) if pk in alone]
+            out += [(duty, who, seats.REFEREE) for who in on]
         return out
 
     @cached_property
@@ -336,25 +357,26 @@ def _leagues(viewer, duties) -> dict:
 
 
 def _overlaps(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
-    # {user id: {ref: (duty, roles, pending run)}}
-    jobs: dict[int, dict[str, tuple[_Duty, set[str], bool]]] = defaultdict(dict)
+    # {account id or "referee-<pk>": {ref: (duty, roles, pending run)}}
+    jobs: dict[int | str, dict[str, tuple[_Duty, set[str], bool]]] = defaultdict(dict)
 
-    def add(user_id, duty, role, pending=False):
-        if user_id is not None:
-            jobs[user_id].setdefault(duty.ref, (duty, set(), pending))[1].add(role)
+    def add(who, duty, role, pending=False):
+        if who is not None:
+            jobs[who].setdefault(duty.ref, (duty, set(), pending))[1].add(role)
 
     for duty, key, role in found.event_seats(found.blocking):
-        add(found.user_of(key), duty, role)
-    for duty, user_id, role in found.match_seats:
-        add(user_id, duty, role)
+        add(found.who(key), duty, role)
+    for duty, who, role in found.match_seats:
+        add(who, duty, role)
     for duty, user_id, role, pending in found.run_seats:
         add(user_id, duty, role, pending)
 
     def judged(duty, roles, pending) -> bool:
-        return pending and seats.JUDGE in roles  # Rescue's clash to-do
+        # Rescue's clash to-do, which lists a pending run until its start (``_to_come``).
+        return pending and seats.JUDGE in roles and duty.start >= ctx.now
 
-    clashes: dict[int, list[tuple[_Duty, _Duty]]] = {}
-    for user_id, held in jobs.items():
+    clashes: dict[int | str, list[tuple[_Duty, _Duty]]] = {}
+    for who, held in jobs.items():
         duties = sorted(held.values(), key=lambda job: (job[0].start, job[0].ref))
         pairs = []
         for i, (a, *a_seat) in enumerate(duties):
@@ -371,10 +393,11 @@ def _overlaps(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
                 ):
                     pairs.append((a, b))
         if pairs:
-            clashes[user_id] = pairs
+            clashes[who] = pairs
     if not clashes:
         return
-    names = seats.user_names(ctx.tournament, clashes)
+    accounts = [who for who in clashes if isinstance(who, int)]
+    names = seats.user_names(ctx.tournament, accounts) | found.no_account
 
     def shown(duty) -> str:
         # A committee sees its own side of a pair; the other may be another sport's duty or a
@@ -383,7 +406,7 @@ def _overlaps(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
             return _when(ctx, duty)
         return f"another duty ({_span(ctx, duty.start, duty.end)})"
 
-    for user_id, pairs in clashes.items():
+    for who, pairs in clashes.items():
         first = pairs[0][0]
         # A calendar item the viewer may change, else the calendar on the day of the first.
         mine = [duty for pair in pairs for duty in pair if duty.ref[0] == "e" and scope.owns(duty)]
@@ -392,8 +415,8 @@ def _overlaps(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
             _item(
                 ctx,
                 "overlaps",
-                user_id,
-                title=f"{names.get(user_id, '')} is assigned to two things at the same time",
+                who,
+                title=f"{names.get(who, '')} is assigned to two things at the same time",
                 # The viewer's own side first, so a hint never opens with "another duty".
                 hint=_named(
                     [
@@ -409,7 +432,7 @@ def _overlaps(ctx: TodoContext, viewer, scope: _Scope, found: _Found):
                 # One per overlap, the duties in time order.
                 covers=tuple(f":{a.ref}-{b.ref}" for a, b in pairs),
                 own_dismissal=True,
-                **_leagues(viewer, [duty for pair in pairs for duty in pair]),
+                **_leagues(viewer, [duty for pair in pairs for duty in pair if scope.owns(duty)]),
             ),
         )
 
