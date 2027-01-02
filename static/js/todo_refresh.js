@@ -44,8 +44,11 @@
   async function ask() {
     if (document.visibilityState !== "visible") return;
     put();
-    const answer = await fetch(at.dataset.liveDropouts, { signal: AbortSignal.timeout(EVERY) });
-    stopped = answer.status === 403; // signed out, or no soccer results to look after
+    const answer = await fetch(at.dataset.liveDropouts, {
+      headers: { Accept: "application/json" }, // or a signed-out page gets the sign-in page
+      signal: AbortSignal.timeout(EVERY),
+    });
+    stopped = [401, 403].includes(answer.status); // signed out, or no soccer results to look after
     if (!answer.ok) return;
     const now = sorted((await answer.json()).dropouts);
     if (now === known) return;

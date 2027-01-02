@@ -25,6 +25,7 @@ def _until(page, is_true):
     raise AssertionError("the page did not change")
 
 
+@pytest.mark.console_errors_ok("the signed-out page is refused at the end, on purpose")
 def test_a_drop_out_appears_and_goes_without_a_reload(
     page, context, live_server, public_tournament, stage, host
 ):
@@ -67,6 +68,18 @@ def test_a_drop_out_appears_and_goes_without_a_reload(
     _until(page, lambda: asked)
     assert len(asked) == 1
     assert_no_console_errors(page)
+
+    # Signed out elsewhere: it is refused once and then stops asking.
+    page.wait_for_timeout(500)  # the last answer is there, and the next question is planned
+    context.clear_cookies()
+    with page.expect_response(lambda r: "live-dropouts" in r.url) as refused:
+        page.clock.run_for(31_000)
+    assert refused.value.status == 401
+    page.wait_for_timeout(500)
+    asked.clear()
+    page.clock.run_for(62_000)
+    page.wait_for_timeout(500)
+    assert asked == []
 
 
 def test_the_list_of_all_to_dos_comes_when_nobody_is_busy_on_the_page(
