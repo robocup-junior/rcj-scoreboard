@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from core.activity.page import ActivityFilter, activity_queryset
 from core.models import Tournament
+from core.setup.todo_rules import Value, save_rule
 from soccer.api.views import MatchEventsAPIView
 from soccer.models import LiveEvent, LiveState, Match, MatchCapabilityToken
 from soccer.services import live_events, live_timeline
@@ -637,6 +638,8 @@ def test_a_goal_that_a_replaced_phone_sends_late_is_a_todo_with_a_timeline(
     text = html.unescape(host_client.get(dashboard).content.decode())
     assert title in text
     assert f"Goal for {match.home_team} at 3:20 on the match clock" in text
+    save_rule(tournament, "late_goal", Value(number=600), by=None)  # 10 minutes after it arrived
+    assert title not in html.unescape(host_client.get(dashboard).content.decode())
 
     page = host_client.get(reverse("soccer:match_edit", args=[tournament.slug, match.number]))
     home, away = match.home_team, match.away_team
