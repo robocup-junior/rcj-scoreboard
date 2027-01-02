@@ -10,9 +10,32 @@ from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
+from core.setup.todo_rules import RESULTS, TodoKind
 from soccer.models import LiveState, Match
 from soccer.services import live_dropouts
 from soccer.services.live_timeline import clock, goal_text
+
+KINDS = (
+    live_dropouts.KIND,
+    TodoKind(
+        "live_mismatch",
+        "The live score ends on another result",
+        RESULTS,
+        since="the last live score arrived",
+    ),
+    TodoKind(
+        "late_goal",
+        "A goal of a replaced phone arrived late",
+        RESULTS,
+        since="the goal arrived",
+    ),
+    TodoKind(
+        "double_goal",
+        "Two goals of one team within seconds",
+        RESULTS,
+        since="the second goal",
+    ),
+)
 
 
 def _dropout_hint(state, tz) -> str:
@@ -50,7 +73,7 @@ def dropout_items(league, ctx, states) -> list:
             required=True,
             during_event=True,
             match_running=True,
-            due=live_dropouts.silent_since(state) + live_dropouts.SILENCE,
+            due=state.due,
             done=False,
         )
         for state in states
@@ -70,6 +93,7 @@ def live_mismatch_items(league, ctx, matches) -> list:
             stage=match.stage,
             phase=PHASE_STAGES,
             step="live_mismatch",
+            since=match.live_received,
             title=f"Check the result of match {match.code}",
             hint=(
                 f"The saved result is {match.home_goals}:{match.away_goals}. What the "
@@ -101,6 +125,7 @@ def late_goal_items(league, ctx, matches) -> list:
             stage=match.stage,
             phase=PHASE_STAGES,
             step="late_goal",
+            since=match.late_goals[-1].received_at,
             title=f"A goal of match {match.code} arrived late",
             hint=(
                 "Another phone had gone on with the match without it: "
@@ -143,6 +168,7 @@ def double_goal_items(league, ctx, pairs) -> list:
             stage=later.match.stage,
             phase=PHASE_STAGES,
             step="double_goal",
+            since=later.received_at,
             title=f"Check two goals in match {later.match.code}",
             hint=(
                 f"The {later.data['side']} team scored twice within "

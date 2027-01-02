@@ -183,7 +183,7 @@ def test_a_move_that_clashes_warns_and_leaves_the_run_where_it_is(host_client, w
         "table": w.f1.pk,
     }
     lines = _warnings(post(host_client, w.t, "calendar_move", payload))
-    assert any("would not fit inside the tournament's dates" in x for x in lines)
+    assert any("is outside the tournament's dates" in x for x in lines)
     w.f2.is_test = True
     w.f2.save()
     lines = _warnings(move(host_client, w.run, w.f2, "12:00"))

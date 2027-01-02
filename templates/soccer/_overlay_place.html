@@ -1,0 +1,21 @@
+{% load i18n %}{# The picture of the stream with the overlay in it, 1 unit = 3 pixels in Full HD. The same drawing for both formats, only the numbers differ. Needs format. #}
+<svg class="obs-place" viewBox="-74 -40 744 440" role="img" aria-label="{% blocktranslate with name=format.name width=format.width height=format.height top=format.top %}{{ name }}: the source covers the whole picture, {{ width }} × {{ height }} pixels, from the top left corner. The score starts {{ top }} pixels from the top.{% endblocktranslate %}">
+  <defs><marker id="obs-arrow-{{ format.short }}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" class="obs-ink"/></marker><marker id="obs-arrow-in-{{ format.short }}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" class="obs-light"/></marker></defs>
+  <rect width="640" height="360" class="obs-video"/>
+  <path d="M150 60h340l95 230H55z" class="obs-field"/>
+  <path d="M175 74h290l80 198H95z M320 74v198 M262 140h116l14 66H248z" class="obs-lines"/>
+  <circle cx="225" cy="120" r="13" class="obs-robot"/><circle cx="410" cy="128" r="13" class="obs-robot"/><circle cx="190" cy="215" r="18" class="obs-robot"/><circle cx="430" cy="225" r="18" class="obs-robot"/><circle cx="322" cy="176" r="6" class="obs-ball"/>
+  <rect x="1.5" y="1.5" width="637" height="357" class="obs-source"/>
+  <g class="obs-dim">
+    <path d="M0-14H640" marker-start="url(#obs-arrow-{{ format.short }})" marker-end="url(#obs-arrow-{{ format.short }})"/>
+    <path d="M-14 0V360" marker-start="url(#obs-arrow-{{ format.short }})" marker-end="url(#obs-arrow-{{ format.short }})"/>
+    <path d="M600 0V283" class="obs-inside" marker-start="url(#obs-arrow-in-{{ format.short }})" marker-end="url(#obs-arrow-in-{{ format.short }})"/>
+    <path d="M151 283H610" class="obs-guide"/>
+  </g>
+  <rect x="151" y="283" width="338" height="43" rx="4" class="obs-plate"/>
+  <g class="obs-plate-text"><text x="215" y="309">Gdansk Gliders</text><text x="320" y="306" class="obs-score">2–1</text><text x="425" y="309">Roboteers Linz</text></g>
+  <text x="320" y="-22" class="obs-number">{{ format.width }} px</text>
+  <text transform="translate(-24 180) rotate(-90)" class="obs-number">{{ format.height }} px</text>
+  <text x="12" y="26" class="obs-number obs-light obs-start">X 0, Y 0</text>
+  <text transform="translate(592 100) rotate(-90)" class="obs-number obs-light">{{ format.top }} px</text>
+</svg>

@@ -2,17 +2,21 @@
 and a rename saved there shows in the header."""
 
 import pytest
+from django.db import transaction
 from playwright.sync_api import expect
 
+from core.fields.setup import NamesError, add_fields
 from core.models import Field, League
+from core.models.field import OTHER_TABLE_TYPE
 from core.tests.factories import FieldFactory, LeagueFactory
 
 
 @pytest.mark.console_errors_ok("the refused save answers 400")
 def test_after_a_refused_add_the_line_says_nothing_was_added(host_page, smoke):
     page = host_page
-    FieldFactory(tournament=smoke.tournament, name="Arena 1", short_name="A1")
     page.goto(f"/t/{smoke.tournament.slug}/fields/add/?sport=soccer")
+    # Added by someone else since the page opened, so the page cannot know the name is taken.
+    FieldFactory(tournament=smoke.tournament, name="Arena 1", short_name="A1")
     preview = page.locator("[data-loc-preview]")
     page.locator("[data-loc-names]").fill("Arena 1")
     expect(preview).to_have_text("Creates Arena 1.")
@@ -22,6 +26,48 @@ def test_after_a_refused_add_the_line_says_nothing_was_added(host_page, smoke):
     # Until something is changed.
     page.locator("[data-loc-names]").fill("Annex 4")
     expect(preview).to_have_text("Creates Annex 4.")
+
+
+def _save_would_say(tournament, names):
+    """The line for ``names`` by the server's own check: its refusal, or what it would create."""
+    try:
+        with transaction.atomic():
+            add_fields(tournament, table_type=OTHER_TABLE_TYPE, leagues=[], names=names)
+            transaction.set_rollback(True)
+    except NamesError as refusal:
+        return f"Save would add nothing. {refusal}"
+    return f"Creates {', '.join(names)}."
+
+
+def test_the_line_for_full_names_says_what_save_would_answer(host_page, smoke):
+    """#945: the line under the form said "Creates …" for names that Save then refused. The
+    page works the refusals out a second time, in the script, so each kind is held against the
+    server's answer."""
+    page = host_page
+    tournament = smoke.tournament
+    FieldFactory(tournament=tournament, name="Arena 1", short_name="A1")
+    FieldFactory(tournament=tournament, name="Hall 7", short_name="A long way to the ha")
+    page.goto(f"/t/{tournament.slug}/fields/add/?sport=soccer")
+    preview = page.locator("[data-loc-preview]")
+    refused = 0
+    for names in (
+        ["Friendly Match Arena"],  # no number
+        ["Arena \u0661"],  # an Arabic-Indic one: a digit that is not 0 to 9 is a number
+        ["Annex 4", "arena 1"],  # in use, but for case
+        ["Annex 4", "annex 4"],  # twice in the list
+        ["Straße 1", "STRASSE 1"],  # twice, by more than lower case
+        ["Arena 2" + "x" * 114],  # too long
+        ["A long way to the gate 12345678901"],  # the short name loses the number
+        ["A long way to the hall 12345678901"],  # ... and gets a count where it is taken
+        ["A long way to the hall 12"],  # ... or keeps a shorter number
+        ["Annex 4", "Friendly Arena 2"],
+    ):
+        line = _save_would_say(tournament, names)
+        refused += line.startswith("Save would add nothing.")
+        page.locator("[data-loc-names]").fill("\n".join(names))
+        expect(preview).to_have_text(line)
+        expect(page.locator(".cal2-lhnew")).to_have_count(0 if "nothing" in line else len(names))
+    assert refused == 6
 
 
 def test_the_fields_page_edit_card_the_sports_entry_and_the_add_page(host_page, smoke):

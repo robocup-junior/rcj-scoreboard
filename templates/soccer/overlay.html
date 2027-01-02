@@ -1,4 +1,4 @@
-{% load live_scores static %}<!doctype html>
+{% load live_scores static tz %}<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
@@ -10,12 +10,15 @@
     <script src="{% static 'js/overlay.js' %}" defer></script>
   </head>
   <body>
-    {% comment %}No space in an empty <main>: overlay.css looks for :empty.{% endcomment %}
-    <main id="overlay-match">{% if match %}<div class="overlay-plate" data-live-row>
+    <main id="overlay-match"{% if not match %} class="is-idle"{% endif %}>{% if match %}<div class="overlay-plate" data-live-row>
       <span class="overlay-team" data-live-names="home">{{ match.public_home_label }}</span>
       <span class="overlay-score">{% live_match match.pk %}<span class="overlay-vs">vs</span></span>
       <span class="overlay-team" data-live-names="away">{{ match.public_away_label }}</span>
-    </div>{% endif %}</main>
-    {% live_feed tournament %}
+    </div>{% endif %}{% for match in between %}<div class="overlay-plate{% if not forloop.first %} is-second{% endif %}">
+      <span class="overlay-team">{{ match.public_home_label }}</span>
+      <span class="overlay-score">{% if match.result %}<strong>{{ match.result }}</strong><small>Final</small>{% else %}<strong>{{ match.scheduled_start|timezone:tz|date:"H:i" }}</strong><small>{{ match.scheduled_start|timezone:tz|date:"T" }} · Next match</small>{% endif %}</span>
+      <span class="overlay-team">{{ match.public_away_label }}</span>
+    </div>{% endfor %}</main>
+    {% live_feed tournament key %}
   </body>
 </html>

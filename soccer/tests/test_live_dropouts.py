@@ -8,10 +8,11 @@ from django.utils import timezone
 
 from core.models import TodoDismissal
 from core.setup.todo import TodoContext, Urgency
+from core.setup.todo_rules import Value, save_rule
 from core.tests.factories import FieldFactory, TeamFactory
 from soccer import todo
 from soccer.models import LiveState
-from soccer.services.live_dropouts import dropped_out
+from soccer.services.live_dropouts import KIND, dropped_out
 from soccer.tests.factories import MatchFactory, report_match
 from soccer.tests.live_page import live
 
@@ -109,3 +110,17 @@ def test_a_result_ends_it_and_other_teams_are_named(match, tournament, host):
     assert f"Carol 2\N{EN DASH}1 {match.away_team}" in item.hint
     report_match(match, 1, 0)
     assert _dropped(match) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "silent", "expected"),
+    [
+        (Value(True, 120), 119, False),
+        (Value(True, 120), 121, True),
+        (Value(False), 121, False),
+    ],
+)
+def test_the_to_do_settings_say_when_it_appears(host, tournament, match, value, silent, expected):
+    live(match, silent=silent * SECOND)
+    save_rule(tournament, KIND.step, value, by=host)
+    assert bool(_dropped(match)) is expected

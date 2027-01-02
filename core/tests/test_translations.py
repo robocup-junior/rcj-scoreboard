@@ -204,7 +204,7 @@ def test_the_account_language_wins_over_the_cookie(client):
     user.refresh_from_db()
     assert user.language == "de"
     client.cookies["django_language"] = "en"
-    assert '<html lang="de">' in client.get(reverse("accounts:login_sent")).content.decode()
+    assert '<html lang="de">' in client.get(reverse("accounts:login")).content.decode()
 
 
 @pytest.mark.django_db

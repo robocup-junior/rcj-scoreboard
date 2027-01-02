@@ -32,7 +32,7 @@ from core.roles import Cap
 from core.scopes import is_below_committee
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
-from core.teams.withdrawal import consequences, withdraw_from_tournament
+from core.teams.withdrawal import consequences, rescue_runs_by_stage, withdraw_from_tournament
 from core.views.badges import badge_context, team_badges
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.web.nav import NextUrlMixin, append_next
@@ -508,6 +508,12 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
     def get_form_title(self):
         return f"New team in {self.league.name}"
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if response.status_code == 302:
+            messages.success(self.request, f"Created the team {self.object.name}.")
+        return response
+
 
 class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
     form_class = TeamEditForm
@@ -636,12 +642,27 @@ class TeamWithdrawView(TournamentLockedPostMixin, NextUrlMixin, _TeamMixin, Temp
         found = consequences(team)
         tz = tournament_tz(self.tournament)
         slug = self.tournament.slug
+        rescue = team.league.league_type == League.Type.RESCUE
         ctx.update(
             page_crumb="Withdraw",
             team=team,
             form=form or TeamWithdrawForm(team=team),
             changes=found,
             confirm_refused=not found.entries,
+            # A Rescue team has runs and no stage entries: the page says so and links the runs.
+            rescue_team=rescue,
+            rescue_stages=[
+                {
+                    **row,
+                    "url": reverse(
+                        "rescue:stage_runs",
+                        kwargs={"slug": slug, "abbrev": team.league.abbrev, "pk": row["stage_id"]},
+                    )
+                    # ``once``: the link must not replace the filter the person saved on Runs.
+                    + f"?team={team.pk}&once=1",
+                }
+                for row in (rescue_runs_by_stage(team) if rescue and not found.entries else ())
+            ],
             matches=[
                 {
                     "match": match,

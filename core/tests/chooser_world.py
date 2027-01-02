@@ -14,7 +14,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from core.models import Field, Person, Team
+from django.db import connection
+
+from core.models import Field, League, Person, Team
 from core.tests.access_matrix_helpers import (  # noqa: F401  (re-exported for the test)
     CALLERS,
     TOURNAMENT_ROUTES,
@@ -46,7 +48,21 @@ class ChooserWorld:
     pks: dict = field(default_factory=dict)  # model name -> {str(pk)}
 
 
+def _separate_ids() -> None:
+    """Give each model a chooser is recognised by ids from a million range of its own. A list of
+    anything else (the roles on the volunteer form) could otherwise hold the same numbers as the
+    world's teams, depending on what ran before, and pass for a list of teams."""
+    with connection.cursor() as cursor:
+        for n, model in enumerate((Team, League, Referee, Person, Field), 1):
+            cursor.execute(
+                "SELECT setval(seq, greatest(%s, pg_sequence_last_value(seq)))"
+                " FROM (SELECT pg_get_serial_sequence(%s, 'id')::regclass AS seq) AS s",
+                [n * 1_000_000, model._meta.db_table],
+            )
+
+
 def chooser_world(public: bool = True) -> ChooserWorld:
+    _separate_ids()
     world = build_world(public)
     so, rl = world.league[SOCCER], world.league[RESCUE]
     teams = [
