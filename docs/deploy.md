@@ -42,6 +42,11 @@ House style matches `rcj-slot-manager`.
    environment (*Settings → Environments*), which only `main` may deploy to.
    `.github/workflows/deploy.yml` POSTs to it on every push to `main`;
    Portainer then pulls and redeploys.
+   The job then waits up to 10 minutes until the footer of the public site names the pushed
+   commit or a newer one, and fails if it does not. The address of the site is in that file. If
+   the job fails, compare the footer with `main`. When it names an older commit, look at the
+   stack's log in Portainer, then "Pull and redeploy". The footer names a commit only with
+   `PORTAINER_URL`, `PORTAINER_API_KEY` and `PORTAINER_STACK_ID` set.
    The repository is public, and the self-hosted runner only runs code on
    `main`: the deploy on each push, and the nightly `ci.yml` and `sweeps.yml`
    runs. No workflow has a "Run workflow" button, and none runs on that
