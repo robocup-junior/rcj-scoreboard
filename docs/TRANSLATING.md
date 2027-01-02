@@ -109,7 +109,7 @@ Names of stages and leagues stay as they are.
 | volunteer | Volunteer |
 | referee (person, activity) | Schiedsrichter*in, pfeifen |
 | judge, committee | Jury, Komitee |
-| Document reviewer, Robot inspector, Interviewer | Dokumentenprüfung, Roboterinspektion, Interviews |
+| Document reviewer, Robot inspector, Interviewer | Dokumentenbewertung, Roboterinspektion, Interviews |
 | application | Bewerbung |
 | request | Anfrage |
 | registration (RoboCup, Cvent) | Registrierung; "Anmeldung" is the sign-in |
@@ -128,6 +128,12 @@ Names of stages and leagues stay as they are.
 | Cabinet | Dateiablage |
 | display, TV | Anzeige, Fernseher |
 | privacy notice | Datenschutzhinweis |
+| deadline (documents) | Deadline |
+| dashboard | Dashboard |
+| Lack of Progress (LoP), Rescue Kits, Linear, Floating | as in the English rulebook |
+| unpublish | Veröffentlichung aufheben |
+| visa letter | Einladungsschreiben (Visum) |
+| staff | Mitwirkende |
 
 ## Mails to volunteers
 

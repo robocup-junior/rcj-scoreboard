@@ -509,8 +509,8 @@ msgstr "%(names)s und %(n)s weitere"
 msgid ""
 "Unpublish %(names)s? Teams and the public no longer see it and the published version is dropped."
 msgstr ""
-"%(names)s zurückziehen? Teams und Öffentlichkeit sehen den Eintrag dann nicht mehr, und die "
-"veröffentlichte Version wird verworfen."
+"Veröffentlichung von %(names)s aufheben? Teams und Öffentlichkeit sehen den Eintrag dann nicht "
+"mehr, und die veröffentlichte Version wird verworfen."
 
 # agent-translated
 #: static/js/calendar_app.js
@@ -518,18 +518,18 @@ msgid ""
 "Unpublish %(names)s? Teams and the public no longer see them and the published version is "
 "dropped."
 msgstr ""
-"%(names)s zurückziehen? Teams und Öffentlichkeit sehen die Einträge dann nicht mehr, und die "
-"veröffentlichte Version wird verworfen."
+"Veröffentlichung von %(names)s aufheben? Teams und Öffentlichkeit sehen die Einträge dann nicht "
+"mehr, und die veröffentlichte Version wird verworfen."
 
 # agent-translated
 #: static/js/calendar_app.js
 msgid "Unpublish it"
-msgstr "Zurückziehen"
+msgstr "Veröffentlichung aufheben"
 
 # agent-translated
 #: static/js/calendar_app.js
 msgid "Unpublish them"
-msgstr "Alle zurückziehen"
+msgstr "Veröffentlichungen aufheben"
 
 # agent-translated
 #: static/js/calendar_app.js static/js/calendar_core.js static/js/calendar_drag.js
@@ -1246,7 +1246,7 @@ msgstr "Personen"
 # agent-translated
 #: static/js/calendar_export.js
 msgid "Staff calendar"
-msgstr "Kalender des Organisationsteams"
+msgstr "Kalender der Mitwirkenden"
 
 # agent-translated
 #: static/js/calendar_export.js
@@ -2586,13 +2586,13 @@ msgstr[1] "Noch %(n)s Minuten."
 #: static/js/portal_submit.js
 msgid "After the deadline you can still submit, marked late, with a %(penalty)s penalty."
 msgstr ""
-"Nach der Frist kannst Du noch abgeben. Die Abgabe wird als verspätet markiert, mit %(penalty)s "
-"Abzug."
+"Nach der Deadline kannst Du noch abgeben. Die Abgabe wird als verspätet markiert, mit "
+"%(penalty)s Abzug."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid "After the deadline you can still submit, marked late."
-msgstr "Nach der Frist kannst Du noch abgeben. Die Abgabe wird als verspätet markiert."
+msgstr "Nach der Deadline kannst Du noch abgeben. Die Abgabe wird als verspätet markiert."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -2602,7 +2602,7 @@ msgstr "Nur abgegebene Antworten zählen: Klick vor %(deadline)s auf „Abgeben�
 # agent-translated
 #: static/js/portal_submit.js
 msgid "Your submitted version counts; changes after the deadline are not kept."
-msgstr "Deine abgegebene Fassung zählt; Änderungen nach der Frist werden nicht übernommen."
+msgstr "Deine abgegebene Fassung zählt; Änderungen nach der Deadline werden nicht übernommen."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -2612,7 +2612,7 @@ msgstr "Du kannst sie jederzeit ändern und noch einmal abgeben."
 # agent-translated
 #: static/js/portal_submit.js
 msgid "The deadline passed on %(deadline)s."
-msgstr "Die Frist ist am %(deadline)s abgelaufen."
+msgstr "Die Deadline ist am %(deadline)s abgelaufen."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -2625,15 +2625,15 @@ msgid ""
 "The deadline passed on %(deadline)s. Your hand-in is still accepted, marked late, with a "
 "%(penalty)s penalty."
 msgstr ""
-"Die Frist ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen und als verspätet "
-"markiert, mit %(penalty)s Abzug."
+"Die Deadline ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen und als verspätet"
+" markiert, mit %(penalty)s Abzug."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid "The deadline passed on %(deadline)s. Your hand-in is still accepted, marked late."
 msgstr ""
-"Die Frist ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen und als verspätet "
-"markiert."
+"Die Deadline ist am %(deadline)s abgelaufen. Deine Abgabe wird noch angenommen und als verspätet"
+" markiert."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -2687,7 +2687,7 @@ msgstr "%(name)s abgeben?"
 # agent-translated
 #: static/js/portal_submit.js
 msgid "Reviewers see this version once you submit."
-msgstr "Nach dem Abgeben sieht die Dokumentenprüfung diese Fassung."
+msgstr "Nach dem Abgeben sieht die Dokumentenbewertung diese Fassung."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -2726,24 +2726,25 @@ msgstr "Abgegeben ✓"
 # agent-translated
 #: static/js/portal_submit.js
 msgid "The deadline has passed. This document is now read-only."
-msgstr "Die Frist ist abgelaufen. Dieses Dokument lässt sich nur noch lesen."
+msgstr "Die Deadline ist abgelaufen. Dieses Dokument lässt sich nur noch lesen."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid "The deadline has passed."
-msgstr "Die Frist ist abgelaufen."
+msgstr "Die Deadline ist abgelaufen."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid "The deadline has passed. You can still submit, marked late, with a %(penalty)s penalty."
 msgstr ""
-"Die Frist ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als verspätet markiert, mit "
-"%(penalty)s Abzug."
+"Die Deadline ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als verspätet markiert, mit"
+" %(penalty)s Abzug."
 
 # agent-translated
 #: static/js/portal_submit.js
 msgid "The deadline has passed. You can still submit, marked late."
-msgstr "Die Frist ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als verspätet markiert."
+msgstr ""
+"Die Deadline ist abgelaufen. Du kannst noch abgeben; die Abgabe wird als verspätet markiert."
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -2879,11 +2880,11 @@ msgid_plural ""
 "Unpublish %(count)s published matches (%(names)s)? Teams and the public no longer see them and "
 "the published version is dropped."
 msgstr[0] ""
-"%(count)s veröffentlichtes Spiel zurückziehen (%(names)s)? Teams und Öffentlichkeit sehen es "
-"dann nicht mehr, und die veröffentlichte Fassung wird verworfen."
+"Veröffentlichung von %(count)s veröffentlichtem Spiel aufheben (%(names)s)? Teams und "
+"Öffentlichkeit sehen es dann nicht mehr, und die veröffentlichte Fassung wird verworfen."
 msgstr[1] ""
-"%(count)s veröffentlichte Spiele zurückziehen (%(names)s)? Teams und Öffentlichkeit sehen sie "
-"dann nicht mehr, und die veröffentlichte Fassung wird verworfen."
+"Veröffentlichung von %(count)s veröffentlichten Spielen aufheben (%(names)s)? Teams und "
+"Öffentlichkeit sehen sie dann nicht mehr, und die veröffentlichte Fassung wird verworfen."
 
 # agent-translated
 #: static/js/publish_table.js
@@ -2953,7 +2954,7 @@ msgstr "%(count)s Prüfungen vor dem Anpfiff"
 # agent-translated
 #: static/js/rcj-behaviors.js
 msgid "Set deadline (%(count)s)"
-msgstr "Frist festlegen (%(count)s)"
+msgstr "Deadline festlegen (%(count)s)"
 
 # agent-translated
 #: static/js/rcj-behaviors.js
@@ -3488,7 +3489,7 @@ msgstr "Linear"
 #: static/js/rescue_editor_inspector.js
 msgctxt "map tile"
 msgid "Floating"
-msgstr "Schwebend"
+msgstr "Floating"
 
 # agent-translated
 #: static/js/rescue_editor_inspector.js
@@ -4351,17 +4352,17 @@ msgstr "%(edge)s: %(victim)s gerettet"
 # agent-translated
 #: static/js/rescue_judge_maze.js
 msgid "Kits"
-msgstr "Rettungspakete"
+msgstr "Rescue Kits"
 
 # agent-translated
 #: static/js/rescue_judge_maze.js
 msgid "Linear tile"
-msgstr "Lineare Kachel"
+msgstr "Linear-Kachel"
 
 # agent-translated
 #: static/js/rescue_judge_maze.js
 msgid "Floating tile"
-msgstr "Schwebende Kachel"
+msgstr "Floating-Kachel"
 
 # agent-translated
 #: static/js/rescue_judge_simulation.js
@@ -4383,25 +4384,24 @@ msgstr "Punkte %(score)s · Zeit %(time)s"
 # agent-translated
 #: static/js/rescue_maze_overlay.js
 msgid "No start tile: linear and floating tiles can't be worked out yet."
-msgstr "Keine Startkachel: Lineare und schwebende Kacheln lassen sich noch nicht bestimmen."
+msgstr "Keine Startkachel: Linear- und Floating-Kacheln lassen sich noch nicht bestimmen."
 
 # agent-translated
 #: static/js/rescue_maze_overlay.js
 msgid "%(linear)s linear · %(floating)s floating · %(black)s black · %(unreachable)s unreachable"
 msgstr ""
-"%(linear)s linear · %(floating)s schwebend · %(black)s schwarz · %(unreachable)s nicht "
-"erreichbar"
+"%(linear)s linear · %(floating)s floating · %(black)s schwarz · %(unreachable)s nicht erreichbar"
 
 # agent-translated
 #: static/js/rescue_maze_overlay.js
 msgid "%(linear)s linear · %(floating)s floating · %(black)s black"
-msgstr "%(linear)s linear · %(floating)s schwebend · %(black)s schwarz"
+msgstr "%(linear)s linear · %(floating)s floating · %(black)s schwarz"
 
 # agent-translated
 #: static/js/rescue_maze_overlay.js
 msgid "There is no start tile yet, so linear and floating tiles can't be worked out."
 msgstr ""
-"Es gibt noch keine Startkachel, deshalb lassen sich lineare und schwebende Kacheln nicht "
+"Es gibt noch keine Startkachel, deshalb lassen sich Linear- und Floating-Kacheln nicht "
 "bestimmen."
 
 # agent-translated
@@ -4427,7 +4427,7 @@ msgstr "Linear: Eine Wand daneben ist Wand für Wand mit der Außenwand verbunde
 #: static/js/rescue_maze_overlay.js
 msgid "Floating: no wall touches it or stands next to it, so nothing joins it to the outer wall."
 msgstr ""
-"Schwebend: Keine Wand berührt sie oder steht neben ihr, deshalb verbindet sie nichts mit der "
+"Floating: Keine Wand berührt sie oder steht neben ihr, deshalb verbindet sie nichts mit der "
 "Außenwand."
 
 # agent-translated
@@ -4440,11 +4440,11 @@ msgid_plural ""
 "Close the gap, or join it to a wall that is, and the tile turns linear. The chain is marked on "
 "the map."
 msgstr[0] ""
-"Schwebend: Die Wand daneben ist nicht mit der Außenwand verbunden. Schließe die Lücke oder "
+"Floating: Die Wand daneben ist nicht mit der Außenwand verbunden. Schließe die Lücke oder "
 "verbinde sie mit einer Wand, die es ist, dann wird die Kachel linear. Die Kette ist auf der "
 "Karte markiert."
 msgstr[1] ""
-"Schwebend: Die %(count)s Wände daneben bilden eine Kette, die nicht mit der Außenwand verbunden "
+"Floating: Die %(count)s Wände daneben bilden eine Kette, die nicht mit der Außenwand verbunden "
 "ist. Schließe die Lücke oder verbinde sie mit einer Wand, die es ist, dann wird die Kachel "
 "linear. Die Kette ist auf der Karte markiert."
 

@@ -389,7 +389,7 @@ msgstr ""
 msgid ""
 "This page is only for document reviewers of %(tournament)s, its region admins and site admins."
 msgstr ""
-"Diese Seite ist nur für die Dokumentenprüfung von %(tournament)s sowie für Regions-Admins und "
+"Diese Seite ist nur für die Dokumentenbewertung von %(tournament)s sowie für Regions-Admins und "
 "Website-Admins."
 
 # agent-translated
@@ -398,8 +398,8 @@ msgid ""
 "This page is only for hosts and document reviewers of %(tournament)s, its region admins and site"
 " admins."
 msgstr ""
-"Diese Seite ist nur für das Organisationsteam und die Dokumentenprüfung von %(tournament)s sowie"
-" für Regions-Admins und Website-Admins."
+"Diese Seite ist nur für das Organisationsteam und die Dokumentenbewertung von %(tournament)s "
+"sowie für Regions-Admins und Website-Admins."
 
 # agent-translated
 #: core/mixins.py
@@ -432,7 +432,7 @@ msgid ""
 "This page is only for a team contact, referee or staff member of this tournament of "
 "%(tournament)s, its region admins and site admins."
 msgstr ""
-"Diese Seite ist nur für Teamkontakte, Schiedsrichter*innen und Mitarbeitende von %(tournament)s "
+"Diese Seite ist nur für Teamkontakte, Schiedsrichter*innen und Mitwirkende von %(tournament)s "
 "sowie für Regions-Admins und Website-Admins."
 
 # agent-translated
@@ -1139,7 +1139,7 @@ msgstr "Die Kommunikationsmodule der Soccer-Roboter (MAC-Adresse, Team, Roboter)
 # agent-translated
 #: core/visibility.py
 msgid "Internal (staff only)"
-msgstr "Intern (nur für Mitarbeitende)"
+msgstr "Intern (nur für Mitwirkende)"
 
 # agent-translated
 #: core/visibility.py
@@ -1888,7 +1888,7 @@ msgstr "Interviewpunkte"
 #: core/activity/kinds.py
 msgctxt "kind of record"
 msgid "visa letter"
-msgstr "Visumsbrief"
+msgstr "Einladungsschreiben (Visum)"
 
 # agent-translated
 #: core/activity/kinds.py
@@ -2642,7 +2642,7 @@ msgstr "Dokumente abgegeben"
 # agent-translated
 #: core/dashboard/progress.py
 msgid "Next deadline"
-msgstr "Nächste Frist"
+msgstr "Nächste Deadline"
 
 # agent-translated
 #: core/dashboard/progress.py
@@ -2804,7 +2804,7 @@ msgstr "%(start)s bis %(end)s"
 # agent-translated
 #: core/dashboard/schedule.py
 msgid "%(name)s deadline (%(leagues)s)"
-msgstr "Frist für %(name)s (%(leagues)s)"
+msgstr "Deadline für %(name)s (%(leagues)s)"
 
 # agent-translated
 #: core/dashboard/schedule.py
@@ -2881,7 +2881,7 @@ msgstr "Registrierung"
 #: core/enquiries/access.py core/enquiries/models.py core/enquiries/questions.py
 #: core/mail/models.py core/people/checklist.py templates/people/registration.html
 msgid "Visa letter"
-msgstr "Visumsbrief"
+msgstr "Einladungsschreiben (Visum)"
 
 # agent-translated
 #: core/enquiries/access.py core/enquiries/models.py core/enquiries/questions.py
@@ -3664,7 +3664,7 @@ msgstr "Genehmigungsmodus"
 # agent-translated
 #: core/forms/application_settings.py core/models/tournament.py
 msgid "Who sends visa letters?"
-msgstr "Wer schickt Visumsbriefe?"
+msgstr "Wer schickt Einladungsschreiben (Visum)?"
 
 # agent-translated
 #: core/forms/application_settings.py
@@ -4402,7 +4402,7 @@ msgstr "Pfeifen"
 # agent-translated
 #: core/forms/form_texts.py
 msgid "Documents you can review"
-msgstr "Dokumente, die Du prüfen kannst"
+msgstr "Dokumente, die Du bewerten kannst"
 
 # agent-translated
 #: core/forms/form_texts.py core/people/updates.py templates/people/_accommodation_section.html
@@ -4442,7 +4442,7 @@ msgstr "Nimmst Du am RoboCup Symposium teil?"
 # agent-translated
 #: core/forms/join.py
 msgid "I need a visa invitation letter"
-msgstr "Ich brauche einen Einladungsbrief für ein Visum"
+msgstr "Ich brauche ein Einladungsschreiben für ein Visum"
 
 # agent-translated
 #: core/forms/join.py
@@ -6183,8 +6183,7 @@ msgstr "Zeitraster beginnt neu um"
 # agent-translated
 #: core/forms/team_event.py
 msgid "An extra label for staff only. Never shown to teams or the public."
-msgstr ""
-"Eine zusätzliche Notiz nur für das Organisationsteam. Teams und Öffentlichkeit sehen sie nie."
+msgstr "Eine zusätzliche Notiz nur für Mitwirkende. Teams und Öffentlichkeit sehen sie nie."
 
 # agent-translated
 #: core/forms/team_event.py
@@ -7616,7 +7615,7 @@ msgstr ""
 # agent-translated
 #: core/mail/texts.py
 msgid "Your visa letter - ${tournament_name}"
-msgstr "Dein Visumsbrief - ${tournament_name}"
+msgstr "Dein Einladungsschreiben für das Visum - ${tournament_name}"
 
 # agent-translated
 #: core/mail/texts.py
@@ -7625,10 +7624,10 @@ msgid ""
 "is ready. Download it from your volunteer page: ${my_page_url}</p><p>If something in it is "
 "wrong, such as the spelling of your name, please tell us before you use it.</p>"
 msgstr ""
-"<p>Hallo ${first_name},</p><p>Dein Einladungsbrief für das Visum zu "
-"<strong>${tournament_name}</strong> ist fertig. Lad ihn auf Deiner Volunteer-Seite herunter: "
+"<p>Hallo ${first_name},</p><p>Dein Einladungsschreiben für das Visum zu "
+"<strong>${tournament_name}</strong> ist fertig. Lad es auf Deiner Volunteer-Seite herunter: "
 "${my_page_url}</p><p>Wenn etwas darin nicht stimmt, zum Beispiel die Schreibweise Deines Namens,"
-" sag uns bitte Bescheid, bevor Du ihn verwendest.</p>"
+" sag uns bitte Bescheid, bevor Du es verwendest.</p>"
 
 # agent-translated
 #: core/mail/texts.py
@@ -8128,8 +8127,8 @@ msgid ""
 "may accept applications. Organizers always find the links under People, Join links."
 msgstr ""
 "Das Organisationsteam sieht alle Beitrittslinks als QR-Code auf der Hauptseite in der Karte "
-"„Leute einladen“. Mitarbeitende und Schiedsrichter*innen sehen die Links ihrer Sportart (und "
-"Links ohne Sportart), ebenso Volunteers, die Bewerbungen annehmen dürfen. Das Organisationsteam "
+"„Leute einladen“. Mitwirkende und Schiedsrichter*innen sehen die Links ihrer Sportart (und Links"
+" ohne Sportart), ebenso Volunteers, die Bewerbungen annehmen dürfen. Das Organisationsteam "
 "findet die Links immer unter „Personen“, „Beitrittslinks“."
 
 # agent-translated
@@ -8246,10 +8245,10 @@ msgid ""
 "the request goes to Cvent with the Cvent file. The organizers: the page Visa letters opens under"
 " People, where you upload a letter for each volunteer who asked."
 msgstr ""
-"Für ein internationales Turnier, dessen Volunteers einen Einladungsbrief für ein Visum anfragen "
-"können. Cvent: Die Anfrage geht mit der Cvent-Datei an Cvent. Das Organisationsteam: Unter "
-"Personen gibt es dann die Seite „Visumsbriefe“. Dort lädst Du für alle, die gefragt haben, einen"
-" Brief hoch."
+"Für ein internationales Turnier, dessen Volunteers ein Einladungsschreiben für ein Visum "
+"anfragen können. Cvent: Die Anfrage geht mit der Cvent-Datei an Cvent. Das Organisationsteam: "
+"Unter Personen gibt es dann die Seite „Einladungsschreiben (Visum)“. Dort lädst Du für alle, die"
+" gefragt haben, einen Brief hoch."
 
 # agent-translated
 #: core/models/tournament.py
@@ -8865,7 +8864,7 @@ msgstr "alle Einträge „%(category)s“"
 # agent-translated
 #: core/notifications/reminders_describe.py
 msgid "%(items)s of %(place)s"
-msgstr "%(items)s von %(place)s"
+msgstr "%(items)s (%(place)s)"
 
 # agent-translated
 #: core/notifications/reminders_describe.py
@@ -10515,11 +10514,11 @@ msgstr ""
 "\n"
 "Wer es sieht: das Organisationsteam dieses Turniers und die Personen, die dabei helfen, über Bewerbungen zu entscheiden und die Volunteers einzuplanen, zum Beispiel das Komitee einer Liga, in der Du helfen willst. Bei einem internationalen Turnier sehen es auch Personen von RoboCupJunior, die Bewerbungen bestätigen. Deinen Reisenachweis sehen nur die Personen, die Betten bestätigen. Wenn das Turnier nach Angaben zur Ernährung und anderen Einschränkungen fragt, sehen Deine Angaben nur das Organisationsteam und die Personen, die sich um alle Volunteers kümmern. Das Catering bekommt die Zahlen zur Ernährung ohne Namen.\n"
 "\n"
-"Wenn Du für RoboCup registriert werden sollst, gehen Dein Name, Deine E-Mail-Adresse, Dein Land, Deine Liga, der Tag Deiner Bewerbung, der Stand der Registrierung, wann er sich zuletzt geändert hat und ob Du einen Visumsbrief brauchst an Cvent, die Firma, deren System RoboCup dafür verwendet. Wenn das Organisationsteam hier einen Visumsbrief für Dich hochlädt, können ihn nur Du und die Personen öffnen, die sich um alle Volunteers kümmern. Er bleibt in den Unterlagen des Turniers, auch nachdem Deine Bewerbung gelöscht ist. Dann können ihn nur noch die Personen öffnen, die sich um alle Volunteers kümmern.\n"
+"Wenn Du für RoboCup registriert werden sollst, gehen Dein Name, Deine E-Mail-Adresse, Dein Land, Deine Liga, der Tag Deiner Bewerbung, der Stand der Registrierung, wann er sich zuletzt geändert hat und ob Du ein Einladungsschreiben für das Visum brauchst an Cvent, die Firma, deren System RoboCup dafür verwendet. Wenn das Organisationsteam hier ein Einladungsschreiben für das Visum für Dich hochlädt, können es nur Du und die Personen öffnen, die sich um alle Volunteers kümmern. Es bleibt in den Unterlagen des Turniers, auch nachdem Deine Bewerbung gelöscht ist. Dann können es nur noch die Personen öffnen, die sich um alle Volunteers kümmern.\n"
 "\n"
 "Fragen, die Du auf der Kontaktseite stellst, lesen die Personen, die sich bei dem ausgewählten Turnier um die Volunteers kümmern. Wenn Du kein Turnier auswählst, lesen sie die Administrator*innen dieser Website und können sie an ein Turnier weitergeben. Die Fragen werden beim Turnier aufbewahrt, oder ohne Turnier, bis jemand aus der Administration sie löscht.\n"
 "\n"
-"Wie lange es gespeichert wird: bis das Organisationsteam es löscht oder bis das Turnier archiviert wird, wenn Du unten keinen Haken bei „Meine Daten aufbewahren“ setzt. Dann werden Deine persönlichen Angaben gelöscht. In den Unterlagen des Turniers bleiben: Dein Name und Deine Rollen, was zu Deiner Bewerbung entschieden und kommentiert wurde, die Nächte einer Bettanfrage und die Entscheidung darüber, Deine Registrierung für RoboCup, ein Visumsbrief, den das Organisationsteam für Dich hochgeladen hat, Deine Spiele als Schiedsrichter*in, Deine Check-ins und Deine Essensgutscheine. Dein Reisenachweis wird beim Archivieren in jedem Fall gelöscht. Du kannst auf der Seite Deiner Bewerbung darum bitten, sie zurückzuziehen, und Du kannst das Organisationsteam bitten, Deine Daten zu berichtigen oder zu löschen.\n"
+"Wie lange es gespeichert wird: bis das Organisationsteam es löscht oder bis das Turnier archiviert wird, wenn Du unten keinen Haken bei „Meine Daten aufbewahren“ setzt. Dann werden Deine persönlichen Angaben gelöscht. In den Unterlagen des Turniers bleiben: Dein Name und Deine Rollen, was zu Deiner Bewerbung entschieden und kommentiert wurde, die Nächte einer Bettanfrage und die Entscheidung darüber, Deine Registrierung für RoboCup, ein Einladungsschreiben für das Visum, das das Organisationsteam für Dich hochgeladen hat, Deine Spiele als Schiedsrichter*in, Deine Check-ins und Deine Essensgutscheine. Dein Reisenachweis wird beim Archivieren in jedem Fall gelöscht. Du kannst auf der Seite Deiner Bewerbung darum bitten, sie zurückzuziehen, und Du kannst das Organisationsteam bitten, Deine Daten zu berichtigen oder zu löschen.\n"
 "\n"
 "Wenn Du dieses Formular ohne Anmeldung sendest, wartet es, bis Du es mit dem Link bestätigst, den wir Dir per E-Mail schicken. Wenn Du das nicht tust, wird es nach 3 Tagen gelöscht. Wenn Du den Link öffnest, wird ein Konto für Deine Adresse angelegt, falls es noch keins gibt. Eine solche Bewerbung ändert ein Profil nur, wenn bei „Meine Daten aufbewahren“ ein Haken ist.\n"
 "\n"
@@ -10706,10 +10705,9 @@ msgid ""
 "who may accept applications see only the links of their own sport (and links with no sport), so "
 "they can show them to someone who turns up."
 msgstr ""
-"Das Organisationsteam sieht diese Links als QR-Codes auf der Turnierseite. Personen mit "
-"Berechtigungen, Schiedsrichter*innen und Volunteers, die Bewerbungen annehmen dürfen, sehen nur "
-"die Links ihrer eigenen Sportart (und Links ohne Sportart). So können sie sie zeigen, wenn "
-"jemand vorbeikommt."
+"Das Organisationsteam sieht diese Links als QR-Codes auf der Turnierseite. Mitwirkende, "
+"Schiedsrichter*innen und Volunteers, die Bewerbungen annehmen dürfen, sehen nur die Links ihrer "
+"eigenen Sportart (und Links ohne Sportart). So können sie sie zeigen, wenn jemand vorbeikommt."
 
 # agent-translated
 #: core/people/join_summary.py
@@ -10718,9 +10716,9 @@ msgid ""
 "links of their own sport (and links with no sport). Volunteers do not see any: they cannot "
 "accept applications here."
 msgstr ""
-"Das Organisationsteam sieht diese Links als QR-Codes auf der Turnierseite. Personen mit "
-"Berechtigungen und Schiedsrichter*innen sehen nur die Links ihrer eigenen Sportart (und Links "
-"ohne Sportart). Volunteers sehen keine: Sie können hier keine Bewerbungen annehmen."
+"Das Organisationsteam sieht diese Links als QR-Codes auf der Turnierseite. Mitwirkende und "
+"Schiedsrichter*innen sehen nur die Links ihrer eigenen Sportart (und Links ohne Sportart). "
+"Volunteers sehen keine: Sie können hier keine Bewerbungen annehmen."
 
 # agent-translated
 #: core/people/join_summary.py
@@ -11029,7 +11027,7 @@ msgstr "Rescue: Roboterinspektion"
 #: core/people/names.py
 msgctxt "role"
 msgid "Rescue: Document reviewer"
-msgstr "Rescue: Dokumentenprüfung"
+msgstr "Rescue: Dokumentenbewertung"
 
 # agent-translated
 #: core/people/names.py
@@ -11053,7 +11051,7 @@ msgstr "OnStage: Jury"
 #: core/people/names.py
 msgctxt "role"
 msgid "OnStage: Document reviewer"
-msgstr "OnStage: Dokumentenprüfung"
+msgstr "OnStage: Dokumentenbewertung"
 
 # agent-translated
 #: core/people/names.py
@@ -11071,7 +11069,7 @@ msgstr "Soccer: Roboterinspektion"
 #: core/people/names.py
 msgctxt "role"
 msgid "Soccer: Document reviewer"
-msgstr "Soccer: Dokumentenprüfung"
+msgstr "Soccer: Dokumentenbewertung"
 
 # agent-translated
 #: core/people/names.py
@@ -11984,7 +11982,7 @@ msgstr "neu: %(teams)s"
 # agent-translated
 #: core/people/updates.py
 msgid "%(name)s referees %(matches)s against them."
-msgstr "%(name)s pfeift %(matches)s gegen diese Teams."
+msgstr "%(name)s pfeift noch Spiele dieser Teams: %(matches)s."
 
 # agent-translated
 #: core/people/visa_letters.py
@@ -15865,7 +15863,9 @@ msgstr "Wie die Roboter jeder Liga inspiziert werden."
 # agent-translated
 #: core/setup/wizard.py
 msgid "Which documents teams hand in, by when, how they are scored and who reviews them."
-msgstr "Welche Dokumente die Teams bis wann abgeben, wie sie bewertet werden und wer sie prüft."
+msgstr ""
+"Welche Dokumente die Teams bis wann abgeben, wie die Punkte berechnet werden und wer sie "
+"bewertet."
 
 # agent-translated
 #: core/setup/wizard.py
@@ -17773,12 +17773,12 @@ msgstr "Veröffentlicht: %(matches)s Spiel(e) und %(items)s Kalendereinträge."
 # agent-translated
 #: core/views/calendar_api.py
 msgid "Unpublished %(matches)s match(es)."
-msgstr "Zurückgezogen: %(matches)s Spiel(e)."
+msgstr "%(matches)s Spiel(e): Veröffentlichung aufgehoben."
 
 # agent-translated
 #: core/views/calendar_api.py
 msgid "Unpublished %(matches)s match(es) and %(items)s calendar item(s)."
-msgstr "Zurückgezogen: %(matches)s Spiel(e) und %(items)s Kalendereinträge."
+msgstr "%(matches)s Spiel(e) und %(items)s Kalendereinträge: Veröffentlichung aufgehoben."
 
 # agent-translated
 #: core/views/calendar_api.py
@@ -17823,7 +17823,8 @@ msgstr "Nenn einen Kalendereintrag."
 # agent-translated
 #: core/views/calendar_api.py soccer/views/publish.py
 msgid "Choose Publish, Unpublish or a placeholder setting."
-msgstr "Wähl „Veröffentlichen“, „Zurückziehen“ oder eine Einstellung für Platzhalter."
+msgstr ""
+"Wähl „Veröffentlichen“, „Veröffentlichung aufheben“ oder eine Einstellung für Platzhalter."
 
 # agent-translated
 #: core/views/calendar_api.py
@@ -19040,7 +19041,7 @@ msgstr ""
 # agent-translated
 #: core/views/people.py
 msgid "Their visa letter stays under People, Visa letters."
-msgstr "Der Visumsbrief bleibt unter Personen, Visumsbriefe."
+msgstr "Das Einladungsschreiben für das Visum bleibt unter Personen, Einladungsschreiben (Visum)."
 
 # agent-translated
 #: core/views/people_import.py
@@ -19568,7 +19569,7 @@ msgid ""
 "%(name)s reviews documents with their sign-in account, which this row would remove. Change their"
 " e-mail on the referee form instead."
 msgstr ""
-"%(name)s prüft Dokumente mit dem Konto, das diese Zeile entfernen würde. Ändere die E-Mail-"
+"%(name)s bewertet Dokumente mit dem Konto, das diese Zeile entfernen würde. Ändere die E-Mail-"
 "Adresse stattdessen im Formular für Schiedsrichter*innen."
 
 # agent-translated
@@ -20794,12 +20795,13 @@ msgstr "Veröffentlicht: %(items)s Kalendereinträge und %(matches)s Spiel(e)."
 # agent-translated
 #: core/views/team_event_publish.py
 msgid "Only the organizers of its leagues can unpublish it."
-msgstr "Nur wer seine Ligen organisiert, kann ihn zurückziehen."
+msgstr "Die Veröffentlichung kann nur aufheben, wer seine Ligen organisiert."
 
 # agent-translated
 #: core/views/team_event_publish.py
 msgid "Unpublished %(name)s: teams and the public no longer see it."
-msgstr "%(name)s zurückgezogen: Teams und Öffentlichkeit sehen den Eintrag nicht mehr."
+msgstr ""
+"Veröffentlichung von %(name)s aufgehoben: Teams und Öffentlichkeit sehen den Eintrag nicht mehr."
 
 # agent-translated
 #: core/views/team_event_publish.py
@@ -21103,7 +21105,7 @@ msgstr "QR-Code für den öffentlichen Zeitplan"
 # agent-translated
 #: core/views/visa_letters.py
 msgid "Only an international tournament has visa letters."
-msgstr "Nur ein internationales Turnier hat Visumsbriefe."
+msgstr "Nur ein internationales Turnier hat Einladungsschreiben für das Visum."
 
 # agent-translated
 #: core/views/visa_letters.py
@@ -21118,7 +21120,7 @@ msgstr "Diesen Brief gibt es nicht mehr."
 # agent-translated
 #: core/views/visa_letters.py
 msgid "The organizers do not send the visa letters here."
-msgstr "Das Organisationsteam schickt die Visumsbriefe hier nicht."
+msgstr "Das Organisationsteam schickt die Einladungsschreiben für das Visum hier nicht."
 
 # agent-translated
 #: core/views/visa_letters.py
@@ -21309,7 +21311,7 @@ msgstr "Cvent-Registrierung"
 # agent-translated
 #: core/web/context_processors.py templates/people/visa_letters.html
 msgid "Visa letters"
-msgstr "Visumsbriefe"
+msgstr "Einladungsschreiben (Visum)"
 
 # agent-translated
 #: core/web/context_processors.py templates/home.html templates/people/form.html
@@ -21320,7 +21322,7 @@ msgstr "Wartet auf Freigabe"
 # agent-translated
 #: core/web/context_processors.py
 msgid "Visa letters to send"
-msgstr "Visumsbriefe zu senden"
+msgstr "Einladungsschreiben (Visum) zu senden"
 
 # agent-translated
 #: core/web/context_processors.py
@@ -21490,7 +21492,7 @@ msgstr "Organisationsteam"
 #: core/web/landing.py
 msgctxt "role"
 msgid "Reviewer"
-msgstr "Dokumentenprüfung"
+msgstr "Dokumentenbewertung"
 
 # agent-translated
 #: core/web/landing.py
@@ -21650,7 +21652,7 @@ msgstr "In diesem Turnier gibt es weder ein Spiel noch einen Lauf %(number)s."
 # agent-translated
 #: core/web/nav_sections.py templates/_sidebar.html
 msgid "Dashboard"
-msgstr "Übersicht"
+msgstr "Dashboard"
 
 # agent-translated
 #: core/web/nav_sections.py documents/review.py templates/_sidebar.html
@@ -21983,7 +21985,7 @@ msgid ""
 "No eligible reviewer: nobody has the reviewer role, the league and a number of this document "
 "they can review."
 msgstr ""
-"Niemand kommt infrage: Niemand hat die Rolle für die Dokumentenprüfung, die Liga und eine "
+"Niemand kommt infrage: Niemand hat die Rolle für die Dokumentenbewertung, die Liga und eine "
 "Angabe, wie viele Teams die Person bei diesem Dokument bewerten kann."
 
 # agent-translated
@@ -22087,8 +22089,8 @@ msgid ""
 "AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on Earth has reached "
 "that date and time."
 msgstr ""
-"AoE steht für „Anywhere on Earth“ (UTC-12): Die Frist läuft ab, sobald das Datum und die Uhrzeit"
-" überall auf der Erde erreicht sind."
+"AoE steht für „Anywhere on Earth“ (UTC-12): Die Deadline läuft ab, sobald das Datum und die "
+"Uhrzeit überall auf der Erde erreicht sind."
 
 # agent-translated
 #: documents/deadlines.py
@@ -22162,7 +22164,7 @@ msgstr "Höchstlänge insgesamt"
 # agent-translated
 #: documents/forms.py
 msgid "Default deadline"
-msgstr "Frist"
+msgstr "Standard-Deadline"
 
 # agent-translated
 #: documents/forms.py documents/type_views.py documents/models/document.py interviews/forms.py
@@ -22193,7 +22195,7 @@ msgstr "Das lesen Teams über dem Feld zum Hochladen."
 # agent-translated
 #: documents/forms.py
 msgid "Deadline zone"
-msgstr "Zeitzone der Frist"
+msgstr "Zeitzone der Deadline"
 
 # agent-translated
 #: documents/forms.py
@@ -22201,8 +22203,9 @@ msgid ""
 "The deadline is read in this zone. Anywhere on Earth is the last place where the day ends: 23:59"
 " there is met by every team while it is still that day somewhere."
 msgstr ""
-"Die Frist gilt in dieser Zeitzone. „Anywhere on Earth“ ist der letzte Ort, an dem der Tag endet:"
-" Wer bis 23:59 Uhr dort abgibt, ist überall pünktlich, solange irgendwo noch dieser Tag ist."
+"Die Deadline gilt in dieser Zeitzone. „Anywhere on Earth“ ist der letzte Ort, an dem der Tag "
+"endet: Wer bis 23:59 Uhr dort abgibt, ist überall pünktlich, solange irgendwo noch dieser Tag "
+"ist."
 
 # agent-translated
 #: documents/forms.py
@@ -22272,7 +22275,7 @@ msgstr "Öffentlich"
 # agent-translated
 #: documents/forms.py templates/documents/hub.html templates/documents/submissions.html
 msgid "Deadline"
-msgstr "Frist"
+msgstr "Deadline"
 
 # agent-translated
 #: documents/forms.py
@@ -22322,7 +22325,7 @@ msgstr "Standard für %(league)s gelöscht."
 # agent-translated
 #: documents/hub.py
 msgid "That date could not be read; the deadline was not changed."
-msgstr "Dieses Datum ließ sich nicht lesen. Die Frist wurde nicht geändert."
+msgstr "Dieses Datum ließ sich nicht lesen. Die Deadline wurde nicht geändert."
 
 # agent-translated
 #: documents/hub.py
@@ -22332,7 +22335,7 @@ msgstr "Wähl eine Zeitzone aus der Liste."
 # agent-translated
 #: documents/hub.py
 msgid "Pick a date for the deadline first."
-msgstr "Wähl zuerst ein Datum für die Frist."
+msgstr "Wähl zuerst ein Datum für die Deadline."
 
 # agent-translated
 #: documents/hub.py
@@ -22348,8 +22351,8 @@ msgstr "Neue Dokumente (%(league)s)"
 #: documents/hub.py
 msgid "Set the deadline on %(count)s document."
 msgid_plural "Set the deadline on %(count)s documents."
-msgstr[0] "Frist bei %(count)s Dokument festgelegt."
-msgstr[1] "Frist bei %(count)s Dokumenten festgelegt."
+msgstr[0] "Deadline bei %(count)s Dokument festgelegt."
+msgstr[1] "Deadline bei %(count)s Dokumenten festgelegt."
 
 # agent-translated
 #: documents/hub.py
@@ -22597,7 +22600,7 @@ msgstr "Dieses Dokument ist nicht verfügbar."
 # agent-translated
 #: documents/portal_api.py
 msgid "The deadline has passed. This document can no longer be changed."
-msgstr "Die Frist ist abgelaufen. Dieses Dokument lässt sich nicht mehr ändern."
+msgstr "Die Deadline ist abgelaufen. Dieses Dokument lässt sich nicht mehr ändern."
 
 # agent-translated
 #: documents/portal_api.py
@@ -22721,8 +22724,8 @@ msgstr "Die Datei des Dokuments fehlt im Speicher."
 #: documents/review_digest.py
 msgid "%(count)s document you review changed: %(tournament)s"
 msgid_plural "%(count)s documents you review changed: %(tournament)s"
-msgstr[0] "%(count)s Dokument, das Du prüfst, wurde geändert: %(tournament)s"
-msgstr[1] "%(count)s Dokumente, die Du prüfst, wurden geändert: %(tournament)s"
+msgstr[0] "%(count)s Dokument, das Du bewertest, wurde geändert: %(tournament)s"
+msgstr[1] "%(count)s Dokumente, die Du bewertest, wurden geändert: %(tournament)s"
 
 # agent-translated
 #: documents/review_digest.py
@@ -22737,15 +22740,15 @@ msgstr "My reviews öffnen"
 # agent-translated
 #: documents/review_digest.py
 msgid "you review documents in this tournament"
-msgstr "Du bei diesem Turnier Dokumente prüfst"
+msgstr "Du bei diesem Turnier Dokumente bewertest"
 
 # agent-translated
 #: documents/review_offers.py
 msgid ""
 "As a Document reviewer, enter how many documents you can review: at least %(minimum)s in total."
 msgstr ""
-"Gib für die Dokumentenprüfung an, wie viele Dokumente Du prüfen kannst: insgesamt mindestens "
-"%(minimum)s."
+"Gib für die Dokumentenbewertung an, wie viele Dokumente Du bewerten kannst: insgesamt mindestens"
+" %(minimum)s."
 
 # agent-translated
 #: documents/review_overview.py
@@ -23104,15 +23107,15 @@ msgstr "Bewertungsbogen"
 #: documents/todo.py
 msgid "%(count)s document in %(league)s has no deadline"
 msgid_plural "%(count)s documents in %(league)s have no deadline"
-msgstr[0] "%(count)s Dokument in %(league)s hat keine Frist"
-msgstr[1] "%(count)s Dokumente in %(league)s haben keine Frist"
+msgstr[0] "%(count)s Dokument in %(league)s hat keine Deadline"
+msgstr[1] "%(count)s Dokumente in %(league)s haben keine Deadline"
 
 # agent-translated
 #: documents/todo.py
 msgid "Tick them on the documents page and set one deadline from the bar on top."
 msgstr ""
-"Kreuz sie auf der Seite mit den Dokumenten an und leg oben in der Leiste eine gemeinsame Frist "
-"fest."
+"Kreuz sie auf der Seite mit den Dokumenten an und leg oben in der Leiste eine gemeinsame "
+"Deadline fest."
 
 # agent-translated
 #: documents/todo.py
@@ -23133,7 +23136,7 @@ msgstr "%(league)s hat Dokumente zum Bewerten, aber keine Bewerter*innen"
 # agent-translated
 #: documents/todo.py
 msgid "Give someone the Document reviewer role under People."
-msgstr "Gib unter „People“ jemandem die Rolle für die Dokumentenprüfung."
+msgstr "Gib unter „People“ jemandem die Rolle für die Dokumentenbewertung."
 
 # agent-translated
 #: documents/type_views.py
@@ -23723,7 +23726,7 @@ msgstr "Aus"
 # agent-translated
 #: documents/models/document.py
 msgid "Closed at the deadline"
-msgstr "Mit der Frist geschlossen"
+msgstr "Mit der Deadline geschlossen"
 
 # agent-translated
 #: documents/models/document.py
@@ -26150,7 +26153,7 @@ msgstr "Gesamtwertung veröffentlicht."
 # agent-translated
 #: rescue/ranking_page.py
 msgid "Overall ranking unpublished."
-msgstr "Gesamtwertung zurückgezogen."
+msgstr "Veröffentlichung der Gesamtwertung aufgehoben."
 
 # agent-translated
 #: rescue/ranking_page.py soccer/views/award_ranking.py
@@ -27283,7 +27286,7 @@ msgstr[1] "%(count)s Kacheln sind vom Start aus nicht erreichbar: %(names)s."
 # agent-translated
 #: rescue/maps/checks.py
 msgid "No start tile: linear and floating tiles can't be worked out yet."
-msgstr "Keine Startkachel: Lineare und schwebende Kacheln lassen sich noch nicht bestimmen."
+msgstr "Keine Startkachel: Linear- und Floating-Kacheln lassen sich noch nicht bestimmen."
 
 # agent-translated
 #: rescue/maps/checks.py
@@ -30115,7 +30118,8 @@ msgstr "Die SoccerStageConfig der Phase %(stage)s hat %(setting)s, erlaubt ist n
 # agent-translated
 #: soccer/fixtures/common.py
 msgid "Stage %(stage)s already has %(count)s match(es); refusing to re-generate."
-msgstr "Phase %(stage)s hat schon Spiele (%(count)s) und wird nicht noch einmal erstellt."
+msgstr ""
+"Phase %(stage)s hat schon Spiele (%(count)s). Der Spielplan wird nicht noch einmal erstellt."
 
 # agent-translated
 #: soccer/fixtures/edits.py
@@ -34202,8 +34206,8 @@ msgid ""
 "The final ranking of %(league)s is unpublished: others see only the live points tables; knockout"
 " rankings stay hidden."
 msgstr ""
-"Die Endplatzierung von %(league)s ist zurückgezogen: Andere sehen nur die laufenden "
-"Punktetabellen; Ranglisten der K.-o.-Runden bleiben verborgen."
+"Die Veröffentlichung der Endplatzierung von %(league)s ist aufgehoben: Andere sehen nur die "
+"laufenden Punktetabellen; Ranglisten der K.-o.-Runden bleiben verborgen."
 
 # agent-translated
 #: soccer/views/overall_results.py
@@ -34265,8 +34269,8 @@ msgstr[1] "%(count)s Spiele veröffentlicht."
 #: soccer/views/publish.py
 msgid "Unpublished %(count)s match(es)."
 msgid_plural "Unpublished %(count)s match(es)."
-msgstr[0] "%(count)s Spiel zurückgezogen."
-msgstr[1] "%(count)s Spiele zurückgezogen."
+msgstr[0] "%(count)s Spiel: Veröffentlichung aufgehoben."
+msgstr[1] "%(count)s Spiele: Veröffentlichung aufgehoben."
 
 # agent-translated
 #: soccer/views/publish.py
@@ -36185,7 +36189,7 @@ msgstr[1] "%(n)s Konflikte"
 # agent-translated
 #: templates/calendar/_app_list.html
 msgid "to be paired"
-msgstr "noch auszulosen"
+msgstr "Gegner noch offen"
 
 # agent-translated
 #: templates/calendar/_app_list.html templates/calendar/_readonly_list.html
@@ -36425,7 +36429,7 @@ msgstr "Auswahl veröffentlichen"
 # agent-translated
 #: templates/calendar/_component.html
 msgid "Unpublish the selected"
-msgstr "Auswahl zurückziehen"
+msgstr "Veröffentlichung der Auswahl aufheben"
 
 # agent-translated
 #: templates/calendar/_component.html
@@ -37692,7 +37696,7 @@ msgstr "Konflikt melden"
 # agent-translated
 #: templates/documents/_deadline_buttons.html
 msgid "Deadline shortcuts"
-msgstr "Schnellauswahl für die Frist"
+msgstr "Schnellauswahl für die Deadline"
 
 # agent-translated
 #: templates/documents/_deadline_buttons.html
@@ -38097,8 +38101,8 @@ msgstr ""
 msgid ""
 "<strong>Kept:</strong> the hand-in form, the rubric, the deadline and what teams have handed in."
 msgstr ""
-"<strong>Bleibt:</strong> das Formular für die Abgabe, der Bewertungsbogen, die Frist und was die"
-" Teams abgegeben haben."
+"<strong>Bleibt:</strong> das Formular für die Abgabe, der Bewertungsbogen, die Deadline und was "
+"die Teams abgegeben haben."
 
 # agent-translated
 #: templates/documents/_update_replaces.html
@@ -38113,7 +38117,7 @@ msgstr ""
 msgid ""
 "<strong>Kept:</strong> the settings, the rubric, the deadline and what teams have handed in."
 msgstr ""
-"<strong>Bleibt:</strong> die Einstellungen, der Bewertungsbogen, die Frist und was die Teams "
+"<strong>Bleibt:</strong> die Einstellungen, der Bewertungsbogen, die Deadline und was die Teams "
 "abgegeben haben."
 
 # agent-translated
@@ -38139,7 +38143,7 @@ msgid ""
 "<strong>Kept:</strong> the settings, the hand-in form, the deadline, what teams have handed in "
 "and the reviewer assignments of the blocks that stay."
 msgstr ""
-"<strong>Bleibt:</strong> die Einstellungen, das Formular für die Abgabe, die Frist, was die "
+"<strong>Bleibt:</strong> die Einstellungen, das Formular für die Abgabe, die Deadline, was die "
 "Teams abgegeben haben und die Zuteilungen der Bewerter*innen zu den Blöcken, die bleiben."
 
 # agent-translated
@@ -38159,7 +38163,7 @@ msgid ""
 "<strong>Kept:</strong> the deadline, what teams have handed in and the reviewer assignments of "
 "the blocks that stay."
 msgstr ""
-"<strong>Bleibt:</strong> die Frist, was die Teams abgegeben haben und die Zuteilungen der "
+"<strong>Bleibt:</strong> die Deadline, was die Teams abgegeben haben und die Zuteilungen der "
 "Bewerter*innen zu den Blöcken, die bleiben."
 
 # agent-translated
@@ -38236,19 +38240,19 @@ msgstr "Noch hat kein Dokument eine Auswahlfrage. Füge sie im Tab „Blöcke“
 # agent-translated
 #: templates/documents/deadline_confirm.html
 msgid "Replace deadlines"
-msgstr "Fristen ersetzen"
+msgstr "Deadlines ersetzen"
 
 # agent-translated
 #: templates/documents/deadline_confirm.html
 msgid "Replaces %(count)s deadline:"
 msgid_plural "Replaces %(count)s deadlines:"
-msgstr[0] "Ersetzt %(count)s Frist:"
-msgstr[1] "Ersetzt %(count)s Fristen:"
+msgstr[0] "Ersetzt %(count)s Deadline:"
+msgstr[1] "Ersetzt %(count)s Deadlines:"
 
 # agent-translated
 #: templates/documents/deadline_confirm.html
 msgid "Keep existing deadlines (%(count)s)"
-msgstr "Bestehende Fristen behalten (%(count)s)"
+msgstr "Bestehende Deadlines behalten (%(count)s)"
 
 # agent-translated
 #: templates/documents/deadline_confirm.html templates/people/visa_letters.html
@@ -38291,7 +38295,7 @@ msgstr "Ersetzt diese Vorlage durch die aktuelle Fassung von %(name)s aus der Bi
 # agent-translated
 #: templates/documents/hub.html
 msgid "Set document deadlines and league defaults"
-msgstr "Fristen für Dokumente und Standardfristen der Ligen festlegen"
+msgstr "Deadlines für Dokumente und Standard-Deadlines der Ligen festlegen"
 
 # agent-translated
 #: templates/documents/hub.html
@@ -38302,7 +38306,7 @@ msgstr "Zeitzone"
 # agent-translated
 #: templates/documents/hub.html
 msgid "Set deadline (%(count)s)"
-msgstr "Frist festlegen (%(count)s)"
+msgstr "Deadline festlegen (%(count)s)"
 
 # agent-translated
 #: templates/documents/hub.html
@@ -38311,7 +38315,7 @@ msgid ""
 "deadlines this would replace before saving."
 msgstr ""
 "Kreuz unten Dokumente an oder leg einen Standard für neue Dokumente einer Liga fest. Vor dem "
-"Speichern siehst Du, welche Fristen ersetzt würden."
+"Speichern siehst Du, welche Deadlines ersetzt würden."
 
 # agent-translated
 #: templates/documents/hub.html
@@ -38322,7 +38326,7 @@ msgstr "Eingerichtet"
 # agent-translated
 #: templates/documents/hub.html
 msgid "deadlines set"
-msgstr "Fristen festgelegt"
+msgstr "Deadlines festgelegt"
 
 # agent-translated
 #: templates/documents/hub.html
@@ -38339,7 +38343,7 @@ msgstr "Standard für neue Dokumente"
 # agent-translated
 #: templates/documents/hub.html
 msgid "Use the deadline above for new documents in %(league)s"
-msgstr "Die Frist oben für neue Dokumente in %(league)s verwenden"
+msgstr "Die Deadline oben für neue Dokumente in %(league)s verwenden"
 
 # agent-translated
 #: templates/documents/hub.html
@@ -38375,22 +38379,22 @@ msgstr "Verbindlichkeit von %(name)s"
 # agent-translated
 #: templates/documents/hub.html templates/documents/submissions.html
 msgid "No deadline"
-msgstr "Keine Frist"
+msgstr "Keine Deadline"
 
 # agent-translated
 #: templates/documents/hub.html
 msgid "Deadline of %(name)s"
-msgstr "Frist von %(name)s"
+msgstr "Deadline von %(name)s"
 
 # agent-translated
 #: templates/documents/hub.html
 msgid "No deadline &middot; tick the row and use the bar above"
-msgstr "Keine Frist &middot; kreuz die Zeile an und nimm die Leiste oben"
+msgstr "Keine Deadline &middot; kreuz die Zeile an und nimm die Leiste oben"
 
 # agent-translated
 #: templates/documents/hub.html
 msgid "Off: no deadline needed"
-msgstr "Aus: keine Frist nötig"
+msgstr "Aus: keine Deadline nötig"
 
 # agent-translated
 #: templates/documents/hub.html
@@ -38443,7 +38447,7 @@ msgstr "%(count)s verspätet"
 # agent-translated
 #: templates/documents/hub.html
 msgid "%(count)s with an on-time version (as of the deadline) kept"
-msgstr "%(count)s mit einer pünktlichen Fassung (Stand zur Frist)"
+msgstr "%(count)s mit einer pünktlichen Fassung (Stand zur Deadline)"
 
 # agent-translated
 #: templates/documents/hub.html
@@ -38719,7 +38723,7 @@ msgid ""
 "href=\"%(people_url)s?sport=%(sport)s\">Everyone</a> first."
 msgstr ""
 "In %(league)s gibt es noch keine Bewerter*innen. Gib zuerst jemandem unter <a "
-"href=\"%(people_url)s?sport=%(sport)s\">Alle</a> die Rolle für die Dokumentenprüfung."
+"href=\"%(people_url)s?sport=%(sport)s\">Alle</a> die Rolle für die Dokumentenbewertung."
 
 # agent-translated
 #: templates/documents/reviewers.html
@@ -38802,8 +38806,8 @@ msgid ""
 " (Rescue) a wish for this league or (Soccer, OnStage) a role in it, or a number of this league's"
 " documents they can review."
 msgstr ""
-"Niemand kommt infrage: Nötig sind ein Konto zum Anmelden, die Rolle für die Dokumentenprüfung in"
-" dieser Liga und dazu entweder (Rescue) ein Wunsch für diese Liga oder (Soccer, OnStage) eine "
+"Niemand kommt infrage: Nötig sind ein Konto zum Anmelden, die Rolle für die Dokumentenbewertung "
+"in dieser Liga und dazu entweder (Rescue) ein Wunsch für diese Liga oder (Soccer, OnStage) eine "
 "Rolle darin oder eine Angabe, wie viele Dokumente dieser Liga die Person bewerten kann."
 
 # agent-translated
@@ -39272,7 +39276,7 @@ msgstr "Teamzugang zu %(name)s"
 # agent-translated
 #: templates/documents/teams.html
 msgid "Deadline (%(zone)s)"
-msgstr "Frist (%(zone)s)"
+msgstr "Deadline (%(zone)s)"
 
 # agent-translated
 #: templates/documents/teams.html
@@ -39282,7 +39286,7 @@ msgstr "Abzug in %%"
 # agent-translated
 #: templates/documents/teams.html
 msgid "deadline"
-msgstr "Frist"
+msgstr "Deadline"
 
 # agent-translated
 #: templates/documents/teams.html
@@ -40280,9 +40284,9 @@ msgid ""
 "These links are public-facing: the old link stops working at once and subscribers stop getting "
 "updates until they add the new one. Only tournament organizers can do this."
 msgstr ""
-"Diese Links sind weit verbreitet: Der alte Link funktioniert sofort nicht mehr, und wer ihn "
-"abonniert hat, bekommt keine Aktualisierungen, bis der neue eingetragen ist. Nur das "
-"Organisationsteam des Turniers kann das tun."
+"Diese Links sind öffentlich: Der alte Link funktioniert sofort nicht mehr, und wer ihn abonniert"
+" hat, bekommt keine Aktualisierungen, bis der neue eingetragen ist. Nur das Organisationsteam "
+"des Turniers kann das tun."
 
 # agent-translated
 #: templates/ical/links.html
@@ -44394,10 +44398,10 @@ msgid_plural ""
 "<strong>%(n)s people have opted in</strong> (%(contacts_text)s of %(teams_text)s, "
 "%(referees_text)s)."
 msgstr[0] ""
-"<strong>%(n)s Person hat zugestimmt</strong> (%(contacts_text)s, %(teams_text)s, "
+"<strong>%(n)s Person hat zugestimmt</strong> (%(contacts_text)s von %(teams_text)s, "
 "%(referees_text)s)."
 msgstr[1] ""
-"<strong>%(n)s Personen haben zugestimmt</strong> (%(contacts_text)s, %(teams_text)s, "
+"<strong>%(n)s Personen haben zugestimmt</strong> (%(contacts_text)s von %(teams_text)s, "
 "%(referees_text)s)."
 
 # agent-translated
@@ -45199,7 +45203,7 @@ msgstr "Angefragt: %(roles)s (%(link)s)"
 # agent-translated
 #: templates/people/_application_row.html
 msgid "Can review: %(documents)s"
-msgstr "Kann prüfen: %(documents)s"
+msgstr "Kann bewerten: %(documents)s"
 
 # agent-translated
 #: templates/people/_application_row.html
@@ -45231,7 +45235,7 @@ msgstr "Fragt ein Bett an:"
 # agent-translated
 #: templates/people/_application_row.html
 msgid "Needs a visa invitation letter"
-msgstr "Braucht einen Einladungsbrief für ein Visum"
+msgstr "Braucht ein Einladungsschreiben für ein Visum"
 
 # agent-translated
 #: templates/people/_application_row.html
@@ -46070,9 +46074,9 @@ msgid ""
 "application is deleted, only the people managing all volunteers can open it, so download it "
 "before."
 msgstr ""
-"Der Visumsbrief, den das Organisationsteam für Dich hochgeladen hat, bleibt in den Unterlagen "
-"des Turniers. Sobald Deine Bewerbung gelöscht ist, können ihn nur noch die Personen öffnen, die "
-"sich um alle Volunteers kümmern. Lad ihn deshalb vorher herunter."
+"Das Einladungsschreiben für das Visum, das das Organisationsteam für Dich hochgeladen hat, "
+"bleibt in den Unterlagen des Turniers. Sobald Deine Bewerbung gelöscht ist, können es nur noch "
+"die Personen öffnen, die sich um alle Volunteers kümmern. Lad es deshalb vorher herunter."
 
 # agent-translated
 #: templates/people/_retract.html
@@ -46082,7 +46086,7 @@ msgstr "Bewerbung zurückziehen"
 # agent-translated
 #: templates/people/_review_counts.html
 msgid "Document review questions added below."
-msgstr "Unten sind Fragen zur Dokumentenprüfung dazugekommen."
+msgstr "Unten sind Fragen zur Dokumentenbewertung dazugekommen."
 
 # agent-translated
 #: templates/people/_review_counts.html
@@ -46091,14 +46095,14 @@ msgid ""
 "teams' hand-ins of it you can review (each takes about 30 minutes): at least %(minimum)s in "
 "total."
 msgstr ""
-"Bei der Dokumentenprüfung bewertest Du Dokumente von Teams nach einem Bewertungsbogen. Gib für "
-"jedes Dokument an, von wie vielen Teams Du es prüfen kannst (je etwa 30 Minuten): insgesamt "
+"Bei der Dokumentenbewertung bewertest Du Dokumente von Teams nach einem Bewertungsbogen. Gib für"
+" jedes Dokument an, von wie vielen Teams Du es bewerten kannst (je etwa 30 Minuten): insgesamt "
 "mindestens %(minimum)s."
 
 # agent-translated
 #: templates/people/_review_counts.html
 msgid "Only if you wish a Document reviewer role; otherwise leave these blank."
-msgstr "Nur wenn Du Dir eine Rolle in der Dokumentenprüfung wünschst. Sonst lass das hier leer."
+msgstr "Nur wenn Du Dir eine Rolle in der Dokumentenbewertung wünschst. Sonst lass das hier leer."
 
 # agent-translated
 #: templates/people/_slot_manager_line.html
@@ -46719,7 +46723,9 @@ msgstr ""
 # agent-translated
 #: templates/people/application_delete.html
 msgid "Their visa letter is kept, too, under People, Visa letters."
-msgstr "Auch der Visumsbrief bleibt gespeichert, unter Personen, Visumsbriefe."
+msgstr ""
+"Auch das Einladungsschreiben für das Visum bleibt gespeichert, unter Personen, "
+"Einladungsschreiben (Visum)."
 
 # agent-translated
 #: templates/people/application_delete.html templates/people/form.html
@@ -47164,8 +47170,8 @@ msgid ""
 "<a href=\"%(applications_settings_url)s#applications-rules\">Settings</a>: who sends visa "
 "letters, who decides, and the draft reminder"
 msgstr ""
-"<a href=\"%(applications_settings_url)s#applications-rules\">Einstellungen</a>: wer Visumsbriefe"
-" schickt, wer entscheidet und die Erinnerung an Entwürfe"
+"<a href=\"%(applications_settings_url)s#applications-rules\">Einstellungen</a>: wer die "
+"Einladungsschreiben für das Visum schickt, wer entscheidet und die Erinnerung an Entwürfe"
 
 # agent-translated
 #: templates/people/applications_form.html
@@ -47559,7 +47565,7 @@ msgstr "Angefragt über %(link)s: %(roles)s."
 # agent-translated
 #: templates/people/form.html
 msgid "Documents they can review"
-msgstr "Dokumente, die die Person prüfen kann"
+msgstr "Dokumente, die die Person bewerten kann"
 
 # agent-translated
 #: templates/people/form.html
@@ -47567,8 +47573,8 @@ msgid ""
 "How many teams' hand-ins of each document they can review. Auto-assign gives them no more than "
 "that, and none of a document left blank."
 msgstr ""
-"Von wie vielen Teams die Person jedes Dokument prüfen kann. Beim automatischen Zuweisen bekommt "
-"sie nicht mehr als das und keins von einem Dokument, bei dem nichts steht."
+"Von wie vielen Teams die Person jedes Dokument bewerten kann. Beim automatischen Zuweisen "
+"bekommt sie nicht mehr als das und keins von einem Dokument, bei dem nichts steht."
 
 # agent-translated
 #: templates/people/form.html
@@ -47598,7 +47604,7 @@ msgstr "Reist mit Team"
 # agent-translated
 #: templates/people/form.html
 msgid "Visa invitation letter"
-msgstr "Einladungsbrief für ein Visum"
+msgstr "Einladungsschreiben (Visum)"
 
 # agent-translated
 #: templates/people/form.html
@@ -48244,9 +48250,9 @@ msgid ""
 " those added here. %(open_count)s not registered yet, %(attending)s said they will attend the "
 "RoboCup Symposium."
 msgstr ""
-"Angenommene Volunteers, die um Hilfe bei ihrer RoboCup-Registrierung oder um einen Visumsbrief "
-"gebeten haben, und alle, die hier hinzugefügt wurden. Noch nicht registriert: %(open_count)s. Am"
-" RoboCup Symposium wollen teilnehmen: %(attending)s."
+"Angenommene Volunteers, die um Hilfe bei ihrer RoboCup-Registrierung oder um ein "
+"Einladungsschreiben für das Visum gebeten haben, und alle, die hier hinzugefügt wurden. Noch "
+"nicht registriert: %(open_count)s. Am RoboCup Symposium wollen teilnehmen: %(attending)s."
 
 # agent-translated
 #: templates/people/registration.html
@@ -48274,8 +48280,8 @@ msgid ""
 "The last column says who asked for a visa letter. Someone registered who asks for one later is "
 "in the next file too."
 msgstr ""
-"Die letzte Spalte sagt, wer um einen Visumsbrief gebeten hat. Wer schon registriert ist und "
-"später um einen bittet, steht auch in der nächsten Datei."
+"Die letzte Spalte sagt, wer um ein Einladungsschreiben für das Visum gebeten hat. Wer schon "
+"registriert ist und später um eines bittet, steht auch in der nächsten Datei."
 
 # agent-translated
 #: templates/people/registration.html
@@ -48327,7 +48333,7 @@ msgstr "Symposium"
 # agent-translated
 #: templates/people/registration.html
 msgid "Visa letter only"
-msgstr "Nur Visumsbrief"
+msgstr "Nur Einladungsschreiben (Visum)"
 
 # agent-translated
 #: templates/people/registration.html
@@ -48384,8 +48390,8 @@ msgstr ""
 #: templates/people/registration.html
 msgid "Cvent does not tell us when it has sent a visa letter, so this page cannot show it."
 msgstr ""
-"Cvent teilt uns nicht mit, wann es einen Visumsbrief geschickt hat. Deshalb kann diese Seite es "
-"nicht anzeigen."
+"Cvent teilt uns nicht mit, wann es ein Einladungsschreiben für das Visum geschickt hat. Deshalb "
+"kann diese Seite es nicht anzeigen."
 
 # agent-translated
 #: templates/people/registration.html
@@ -48581,7 +48587,7 @@ msgstr "Neue eigene Rolle"
 # agent-translated
 #: templates/people/visa_letters.html
 msgid "Accepted volunteers who asked for a visa invitation letter."
-msgstr "Angenommene Volunteers, die um einen Einladungsbrief für ein Visum gebeten haben."
+msgstr "Angenommene Volunteers, die um ein Einladungsschreiben für ein Visum gebeten haben."
 
 # agent-translated
 #: templates/people/visa_letters.html
@@ -48590,7 +48596,7 @@ msgid ""
 "sends visa letters?\"</a> says that the organizers send them."
 msgstr ""
 "Diese Seite gibt es, weil laut der <a href=\"%(settings_url)s#applications-rules\">Einstellung "
-"„Wer schickt Visumsbriefe?“</a> das Organisationsteam sie schickt."
+"„Wer schickt Einladungsschreiben (Visum)?“</a> das Organisationsteam sie schickt."
 
 # agent-translated
 #: templates/people/visa_letters.html
@@ -48604,14 +48610,14 @@ msgid ""
 "organizers\" under <a href=\"%(settings_url)s#applications-rules\">\"Who sends visa "
 "letters?\"</a>."
 msgstr ""
-"Das Organisationsteam schickt die Visumsbriefe dieses Turniers nicht. Um sie hier zu senden, "
-"wähl „Das Organisationsteam“ unter <a href=\"%(settings_url)s#applications-rules\">„Wer schickt "
-"Visumsbriefe?“</a>."
+"Das Organisationsteam schickt die Einladungsschreiben für das Visum dieses Turniers nicht. Um "
+"sie hier zu senden, wähl „Das Organisationsteam“ unter <a href=\"%(settings_url)s#applications-"
+"rules\">„Wer schickt Einladungsschreiben (Visum)?“</a>."
 
 # agent-translated
 #: templates/people/visa_letters.html
 msgid "Only an international tournament sends visa letters."
-msgstr "Nur ein internationales Turnier verschickt Visumsbriefe."
+msgstr "Nur ein internationales Turnier verschickt Einladungsschreiben für das Visum."
 
 # agent-translated
 #: templates/people/visa_letters.html
@@ -48676,7 +48682,7 @@ msgstr "Brief hochladen"
 # agent-translated
 #: templates/people/visa_letters.html
 msgid "Visa letter for %(name)s"
-msgstr "Visumsbrief für %(name)s"
+msgstr "Einladungsschreiben (Visum) für %(name)s"
 
 # agent-translated
 #: templates/people/visa_letters.html
@@ -48710,7 +48716,7 @@ msgstr "Hochladen und senden"
 # agent-translated
 #: templates/people/visa_letters.html
 msgid "No accepted volunteer asked for a visa letter yet."
-msgstr "Noch keine angenommene Person hat um einen Visumsbrief gebeten."
+msgstr "Noch keine angenommene Person hat um ein Einladungsschreiben für das Visum gebeten."
 
 # agent-translated
 #: templates/people/visa_letters.html
@@ -48737,8 +48743,9 @@ msgid ""
 "The scoreboard does not ask for passport details. If the letter needs them, ask the volunteer. "
 "The text of the e-mail is under Messages, Templates: Visa letter."
 msgstr ""
-"Das Scoreboard fragt nicht nach Passdaten. Wenn sie im Brief stehen müssen, frag die Person. Der"
-" Text der E-Mail steht unter Nachrichten, Vorlagen: „Visa letter“."
+"Das Scoreboard fragt nicht nach Passdaten. Wenn sie im Einladungsschreiben stehen müssen, frag "
+"die Person. Der Text der E-Mail steht unter Nachrichten, Vorlagen: „Einladungsschreiben "
+"(Visum)“."
 
 # agent-translated
 #: templates/people/volunteer_form.html templates/people/volunteer_list.html
@@ -49110,7 +49117,7 @@ msgstr "Dieses Formular lässt sich im Moment nur lesen."
 # agent-translated
 #: templates/portal/document.html
 msgid "Deadline: %(deadline_text)s"
-msgstr "Frist: %(deadline_text)s"
+msgstr "Deadline: %(deadline_text)s"
 
 # agent-translated
 #: templates/portal/document.html
@@ -49118,18 +49125,19 @@ msgid ""
 "The deadline has passed. Your hand-in is still accepted and marked late, with a %(penalty)s%% "
 "penalty."
 msgstr ""
-"Die Frist ist abgelaufen. Deine Abgabe wird noch angenommen und als verspätet markiert, mit "
+"Die Deadline ist abgelaufen. Deine Abgabe wird noch angenommen und als verspätet markiert, mit "
 "%(penalty)s%% Abzug."
 
 # agent-translated
 #: templates/portal/document.html
 msgid "The deadline has passed. Your hand-in is still accepted and marked late."
-msgstr "Die Frist ist abgelaufen. Deine Abgabe wird noch angenommen und als verspätet markiert."
+msgstr ""
+"Die Deadline ist abgelaufen. Deine Abgabe wird noch angenommen und als verspätet markiert."
 
 # agent-translated
 #: templates/portal/document.html
 msgid "Your last submit was after the deadline."
-msgstr "Deine letzte Abgabe kam nach der Frist."
+msgstr "Deine letzte Abgabe kam nach der Deadline."
 
 # agent-translated
 #: templates/portal/document.html
@@ -49241,22 +49249,22 @@ msgstr[1] "%(answered)s von %(total)s Fragen beantwortet."
 # agent-translated
 #: templates/portal/documents.html templates/portal/overview.html
 msgid "Due %(deadline)s (closed)"
-msgstr "Frist: %(deadline)s (geschlossen)"
+msgstr "Deadline: %(deadline)s (geschlossen)"
 
 # agent-translated
 #: templates/portal/documents.html
 msgid "Due %(deadline)s (overdue, late hand-ins are accepted)"
-msgstr "Frist: %(deadline)s (überfällig, verspätete Abgaben werden angenommen)"
+msgstr "Deadline: %(deadline)s (überfällig, verspätete Abgaben werden angenommen)"
 
 # agent-translated
 #: templates/portal/documents.html
 msgid "Due %(deadline)s (deadline passed; changes are marked late)"
-msgstr "Frist: %(deadline)s (abgelaufen; Änderungen werden als verspätet markiert)"
+msgstr "Deadline: %(deadline)s (abgelaufen; Änderungen werden als verspätet markiert)"
 
 # agent-translated
 #: templates/portal/documents.html templates/portal/overview.html
 msgid "Due %(deadline)s"
-msgstr "Frist: %(deadline)s"
+msgstr "Deadline: %(deadline)s"
 
 # agent-translated
 #: templates/portal/documents.html
@@ -50326,7 +50334,7 @@ msgstr "Etagen (Bild auf, Bild ab)"
 # agent-translated
 #: templates/rescue/_map_builder.html
 msgid "Floating tiles shown"
-msgstr "Schwebende Kacheln anzeigen"
+msgstr "Floating-Kacheln anzeigen"
 
 # agent-translated
 #: templates/rescue/_map_builder.html
@@ -50457,7 +50465,7 @@ msgstr ""
 "Ziehe mit dem Werkzeug „Wand“ (L) an Kachelkanten entlang; die Außenwand ist schon da und lässt "
 "sich nicht ändern. Mit gedrückter Umschalttaste entsteht eine gerade Strecke. Ein Klick auf eine"
 " Kante setzt oder entfernt die Wand. Der Radierer (E) entfernt Wände, Elemente und Füllungen; "
-"beim Ziehen entfernt er nur die Art, mit der Du angefangen hast. Schwebende Kacheln sind "
+"beim Ziehen entfernt er nur die Art, mit der Du angefangen hast. Floating-Kacheln sind "
 "schraffiert: Wähle eine aus, um zu sehen, welche Kette von Wänden nicht mit der Außenwand "
 "verbunden ist."
 
@@ -50740,7 +50748,7 @@ msgstr "Linear"
 #: templates/rescue/_map_elements_cards.html
 msgctxt "map tile"
 msgid "Floating"
-msgstr "Schwebend"
+msgstr "Floating"
 
 # agent-translated
 #: templates/rescue/_map_elements_cards.html
@@ -50750,12 +50758,12 @@ msgstr "nicht bestimmt"
 # agent-translated
 #: templates/rescue/_map_elements_cards.html
 msgid "(%(points)s on a floating tile)"
-msgstr "(%(points)s auf einer schwebenden Kachel)"
+msgstr "(%(points)s auf einer Floating-Kachel)"
 
 # agent-translated
 #: templates/rescue/_map_elements_cards.html
 msgid "(%(points)s on a linear tile)"
-msgstr "(%(points)s auf einer linearen Kachel)"
+msgstr "(%(points)s auf einer Linear-Kachel)"
 
 # agent-translated
 #: templates/rescue/_map_elements_cards.html
@@ -51901,7 +51909,7 @@ msgstr "Eingebaute Typen"
 # agent-translated
 #: templates/rescue/judge_line.html
 msgid "Lack-of-Progress (LoP) count per checkpoint segment"
-msgstr "Anzahl der Fortschrittsmängel (LoP) je Checkpoint-Abschnitt"
+msgstr "Anzahl Lack of Progress (LoP) je Checkpoint-Abschnitt"
 
 # agent-translated
 #: templates/rescue/judge_line.html
@@ -51947,7 +51955,7 @@ msgstr "Beenden und speichern"
 # agent-translated
 #: templates/rescue/judge_maze.html
 msgid "Lack-of-Progress (LoP) count"
-msgstr "Anzahl der Fortschrittsmängel (LoP)"
+msgstr "Anzahl Lack of Progress (LoP)"
 
 # agent-translated
 #: templates/rescue/judge_maze.html
@@ -53324,8 +53332,8 @@ msgid ""
 msgstr ""
 "Hat ein Team in einem Teil, der zählt, keine Läufe, keine Punkte, kein bewertetes Dokument oder "
 "keine Interviewpunkte, bekommt es dafür 0 und gilt als unvollständig. <strong>Platz von Hand "
-"festlegen</strong> ändert den Platz, den das Organisationsteam hier und in seinem PDF sieht. "
-"Gesamtpunkte und veröffentlichte Plätze bleiben wie berechnet."
+"festlegen</strong> ändert den Platz, den die Mitwirkenden hier und im PDF für Mitwirkende sehen."
+" Gesamtpunkte und veröffentlichte Plätze bleiben wie berechnet."
 
 # agent-translated
 #: templates/rescue/ranking_page/overall.html
@@ -53336,7 +53344,7 @@ msgstr "Gesamtwertung von %(league)s veröffentlichen"
 #: templates/rescue/ranking_page/overall.html templates/soccer/standings/_publish_final.html
 msgctxt "button"
 msgid "Unpublish"
-msgstr "Zurückziehen"
+msgstr "Veröffentlichung aufheben"
 
 # agent-translated
 #: templates/rescue/ranking_page/overall.html
@@ -53725,7 +53733,7 @@ msgstr "Ein leerer Lauf"
 # agent-translated
 #: templates/rule_graph/editor.html
 msgid "Score with these changes: <strong>%(score)s</strong>. Scored now: %(stored)s."
-msgstr "Punktzahl mit diesen Änderungen: <strong>%(score)s</strong>. Jetzt gewertet: %(stored)s."
+msgstr "Punktzahl mit diesen Änderungen: <strong>%(score)s</strong>. Bisher: %(stored)s."
 
 # agent-translated
 #: templates/rule_graph/editor.html
@@ -53740,7 +53748,7 @@ msgstr "Punktzahl je Eintrag"
 # agent-translated
 #: templates/rule_graph/editor.html
 msgid "Scored now"
-msgstr "Jetzt gewertet"
+msgstr "Bisherige Punktzahl"
 
 # agent-translated
 #: templates/screens/config_form.html templates/screens/group_form.html
@@ -54731,7 +54739,7 @@ msgstr "Nein, intern lassen"
 # agent-translated
 #: templates/soccer/_publish_split.html templates/team_events/add_events.html
 msgid "Unpublish"
-msgstr "Veröffentlichung zurückziehen"
+msgstr "Veröffentlichung aufheben"
 
 # agent-translated
 #: templates/soccer/_publish_split.html
@@ -55888,7 +55896,7 @@ msgstr "Kann nur markiert bleiben"
 #: templates/soccer/ripple_preview.html
 msgid "Shift all %(count)s affected match too"
 msgid_plural "Shift all %(count)s affected matches too"
-msgstr[0] "Alle %(count)s betroffenen Spiele mit verschieben"
+msgstr[0] "%(count)s betroffenes Spiel mitverschieben"
 msgstr[1] "Alle %(count)s betroffenen Spiele mit verschieben"
 
 # agent-translated
@@ -56720,7 +56728,7 @@ msgid ""
 "table as the final ranking. You can unpublish it later."
 msgstr ""
 "Endplatzierung von %(league)s veröffentlichen? Alle, die dieses Turnier sehen können, sehen "
-"diese Tabelle dann als Endplatzierung. Du kannst sie später zurückziehen."
+"diese Tabelle dann als Endplatzierung. Du kannst die Veröffentlichung später aufheben."
 
 # agent-translated
 #: templates/soccer/standings/_publish_final.html
@@ -57157,10 +57165,10 @@ msgid ""
 "Settings). Nobody else sees the card; organizers always find the links here."
 msgstr ""
 "Das Organisationsteam sieht alle Beitrittslinks als QR-Codes in der Karte „Leute einladen“ auf "
-"der Turnierseite. Personen mit Berechtigungen und Schiedsrichter*innen sehen die Links ihrer "
-"eigenen Sportart (und Links ohne Sportart). Volunteers sehen sie auch, aber nur, wenn sie "
-"Bewerbungen annehmen dürfen (festgelegt unter Volunteer-Bewerbungen, Einstellungen). Sonst sieht"
-" niemand die Karte. Das Organisationsteam findet die Links immer hier."
+"der Turnierseite. Mitwirkende und Schiedsrichter*innen sehen die Links ihrer eigenen Sportart "
+"(und Links ohne Sportart). Volunteers sehen sie auch, aber nur, wenn sie Bewerbungen annehmen "
+"dürfen (festgelegt unter Volunteer-Bewerbungen, Einstellungen). Sonst sieht niemand die Karte. "
+"Das Organisationsteam findet die Links immer hier."
 
 # agent-translated
 #: templates/staff/_join_panel.html
@@ -59589,7 +59597,7 @@ msgstr "Änderung veröffentlichen"
 # agent-translated
 #: templates/team_events/add_events.html
 msgid "Unpublish&hellip;"
-msgstr "Zurückziehen&hellip;"
+msgstr "Veröffentlichung aufheben&hellip;"
 
 # agent-translated
 #: templates/team_events/add_events.html
@@ -59607,8 +59615,9 @@ msgid ""
 "Unpublish %(name)s? Teams and the public stop seeing it and its published version is dropped. "
 "Publish it again to show it."
 msgstr ""
-"%(name)s zurückziehen? Teams und Öffentlichkeit sehen den Eintrag dann nicht mehr, und seine "
-"veröffentlichte Version wird verworfen. Veröffentliche ihn wieder, um ihn zu zeigen."
+"Veröffentlichung von %(name)s aufheben? Teams und Öffentlichkeit sehen den Eintrag dann nicht "
+"mehr, und seine veröffentlichte Version wird verworfen. Veröffentliche ihn wieder, um ihn zu "
+"zeigen."
 
 # agent-translated
 #: templates/team_events/categories.html
@@ -59798,7 +59807,7 @@ msgstr "gespeichert"
 # agent-translated
 #: templates/team_events/people.html
 msgid "No staff or volunteers with an account yet."
-msgstr "Noch keine Personen mit Rollen und keine Volunteers mit Konto."
+msgstr "Noch keine Mitwirkenden und keine Volunteers mit Konto."
 
 # agent-translated
 #: templates/team_events/publish_fallback.html
@@ -60314,7 +60323,7 @@ msgstr "Wochen bis zum Turnier"
 # agent-translated
 #: templates/tournament/_dashboard_weeks.html
 msgid "All times %(timezone)s unless a deadline names another zone."
-msgstr "Alle Zeiten in %(timezone)s, außer bei einer Frist steht eine andere Zeitzone."
+msgstr "Alle Zeiten in %(timezone)s, außer bei einer Deadline steht eine andere Zeitzone."
 
 # agent-translated
 #: templates/tournament/_dashboard_weeks.html
@@ -60811,9 +60820,9 @@ msgid ""
 "Accounts: organizers, role holders, referees and volunteers who can sign in. Someone already "
 "reached by a ticked group shows <em>already included</em>."
 msgstr ""
-"Konten: Organisationsteam, Personen mit Rollen, Schiedsrichter*innen und Volunteers, die sich "
-"anmelden können. Wer schon über eine angekreuzte Gruppe erreicht wird, ist mit <em>schon "
-"dabei</em> markiert."
+"Konten: Organisationsteam, Mitwirkende, Schiedsrichter*innen und Volunteers, die sich anmelden "
+"können. Wer schon über eine angekreuzte Gruppe erreicht wird, ist mit <em>schon dabei</em> "
+"markiert."
 
 # agent-translated
 #: templates/widgets/past_tournaments.html
