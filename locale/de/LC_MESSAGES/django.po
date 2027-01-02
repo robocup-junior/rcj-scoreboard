@@ -48610,7 +48610,7 @@ msgid ""
 "organizers\" under <a href=\"%(settings_url)s#applications-rules\">\"Who sends visa "
 "letters?\"</a>."
 msgstr ""
-"Das Organisationsteam schickt die Einladungsschreiben für das Visum dieses Turniers nicht. Um "
+"Das Organisationsteam dieses Turniers schickt die Einladungsschreiben für das Visum nicht. Um "
 "sie hier zu senden, wähl „Das Organisationsteam“ unter <a href=\"%(settings_url)s#applications-"
 "rules\">„Wer schickt Einladungsschreiben (Visum)?“</a>."
 
