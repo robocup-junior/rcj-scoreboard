@@ -333,5 +333,5 @@ def test_hosts_choose_when_the_to_do_appears(client_for, tournament, match):
 
     assert host.post(url, posted).status_code == 409  # a page from before that save
     seen = client_for("soccer.committee").get(url)
-    assert not seen.context["may_change"] and b"disabled" in seen.content
+    assert not seen.context["may_change"] and b"<fieldset disabled>" in seen.content
     assert client_for("soccer.committee").post(url, posted).status_code == 403

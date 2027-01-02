@@ -348,12 +348,8 @@ class LiveSettingsView(TournamentLockedPostMixin, _LivePage, TodoSettingsPage):
     tab = "settings"
 
     def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
         may_change = self.holds(Cap.TOURNAMENT_SETTINGS) and not self.tournament.is_archived
-        if not may_change:
-            for field in context["form"].fields.values():
-                field.disabled = True
-        return context | {"may_change": may_change}
+        return super().get_context_data(may_change=may_change, **kwargs)
 
     def locked_post(self, request, *args, **kwargs):
         return self._save(request, self.url("soccer:live_settings"))
