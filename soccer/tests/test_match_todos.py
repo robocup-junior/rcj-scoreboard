@@ -342,6 +342,23 @@ def test_a_knockout_match_whose_feeder_gave_it_no_team(tournament, stage, league
     assert found("unfilled_match") == []
 
 
+def test_a_waiting_knockout_match_appears_the_set_time_after_the_one_before(
+    tournament, stage, league, found
+):
+    semi = report_match(MatchFactory(stage=stage), 2, 0)
+    MatchFactory(stage=stage, home_team=None, home_placeholder=f"Winner of {semi.code}")
+    ReminderRule.objects.create(
+        tournament=tournament, category="todo.unfilled_match", reminders=[{"after_s": 1200}]
+    )
+    (item,) = found("unfilled_match", semi.reported_at + 19 * MINUTE)
+    assert item.hidden
+    assert not found("unfilled_match", semi.reported_at + 20 * MINUTE)[0].hidden
+    # When a cancelled match ended is not known: no wait.
+    other = MatchFactory(stage=stage, status=Match.Status.CANCELLED)
+    MatchFactory(stage=stage, home_team=None, home_placeholder=f"Winner of {other.code}")
+    assert not found("unfilled_match", semi.reported_at)[0].hidden
+
+
 @pytest.fixture
 def advanced(league):
     """Three teams played a round robin, and Advance took the best two into the final."""

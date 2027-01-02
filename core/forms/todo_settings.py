@@ -1,5 +1,6 @@
 """The to-do settings of a tournament or of the site (``core.setup.todo_rules``)."""
 
+import json
 from collections import defaultdict
 from functools import cached_property
 
@@ -26,6 +27,8 @@ from core.setup.todo_rules import (
 )
 from core.web.widgets import PickList
 
+#: The unit that says "no number": it appears as soon as it applies.
+ASAP = "asap"
 _MINUTES = (("minutes", 1), ("hours", 60), ("days", 1440))
 _SECONDS = (("seconds", 1), ("minutes", 60), ("hours", 3600), ("days", 86400))
 
@@ -81,38 +84,40 @@ class TodoSettingsForm(forms.Form):
         common_number = rules.at(all_kinds()[NOW], **self.place).number
         #: "4 hours": the common start of Now.
         self.common_now = _span(common_number, _MINUTES)
-        common, common_unit = _split(common_number, _MINUTES)
+        self.common_number = common_number
         # How it is e-mailed is not on the page yet: nothing sends mail about to-dos.
         self.mail = {}
+        #: By step, the settings in force here.
+        self.current = {kind.step: rules.at(kind, **self.place) for kind in self.kinds}
         for kind in self.kinds:
-            now = rules.at(kind, **self.place)
+            now = self.current[kind.step]
             self.mail[kind.step] = now.mail
             if not kind.always:
                 self.fields[f"on_{kind.step}"] = forms.BooleanField(
                     label=kind.label, required=False, initial=now.on
                 )
             if kind.number_key:
-                self._number("n", "u", kind, now.number, _units(kind), "", "\u2013")
+                self._number("n", "u", kind, now.number, _units(kind), "", kind.default is None)
             if kind.due:
-                self._number("w", "x", kind, now.now, _MINUTES, ": Now", str(common), common_unit)
+                self._number("w", "x", kind, self._now(now), _MINUTES, ": Now")
         self.fields["token"].initial = self._token()
 
-    def _number(
-        self, number_name, unit_name, kind, number, units, what, empty, first_unit="days"
-    ) -> None:
-        count, unit = _split(number, units) if units and number is not None else (number, "")
+    def _number(self, number_name, unit_name, kind, number, units, what, optional=False) -> None:
+        """A number and its unit. ``optional``: the first unit is "as soon as it applies"."""
+        count, unit = _split(number, units) if units and number is not None else (number, ASAP)
         self.fields[f"{number_name}_{kind.step}"] = forms.IntegerField(
             label=f"{kind.label}{what}",
             initial=count,
             min_value=0,
             required=False,
-            widget=forms.NumberInput(attrs={"class": "form-control", "placeholder": empty}),
+            widget=forms.NumberInput(attrs={"class": "form-control"}),
         )
         if units:
+            choices = [(name, name) for name, _ in units]
             self.fields[f"{unit_name}_{kind.step}"] = forms.ChoiceField(
                 label=f"Unit of {kind.label}{what}",
-                initial=unit or first_unit,
-                choices=[(name, name) for name, _ in units],
+                initial=unit,
+                choices=[(ASAP, "as soon as it applies"), *choices] if optional else choices,
                 widget=PickList(single=True, label=f"Unit of {kind.label}{what}"),
             )
 
@@ -139,6 +144,7 @@ class TodoSettingsForm(forms.Form):
             self.tournament or ReminderRule(),
             {
                 "own": [[row.pk, row.reminders] for row in self.saved],
+                "common": self.common_number,
                 # A line left alone must not pin the default the page was opened with.
                 "inherited": [
                     [step, value.on, value.number, value.now, value.mail]
@@ -192,6 +198,8 @@ class TodoSettingsForm(forms.Form):
                 **fields,
                 "kind": kind,
                 "default": self.default_text(kind),
+                "reset": self._shown(kind, self.inherited[kind.step][0]),
+                "saved": self._shown(kind, self.current[kind.step]),
                 "own": kind.category in own,
                 "source": self.inherited[kind.step][1],
                 "narrower": self.narrower.get(kind.category, []),
@@ -217,13 +225,31 @@ class TodoSettingsForm(forms.Form):
                 )
         return found
 
+    def _now(self, value) -> int:
+        """Minutes before it is due from which a to-do stands under Now."""
+        return self.common_number if value.now is None else value.now
+
+    def _shown(self, kind, value) -> str:
+        """What the fields of a line show for ``value``, as JSON for the page's script."""
+        fields = {} if kind.always else {"on": value.on}
+        if kind.number_key:
+            units = _units(kind)
+            count, unit = value.number, ""
+            if units:
+                count, unit = ("", ASAP) if count is None else _split(count, units)
+            fields |= {"n": count, "u": unit}
+        if kind.due:
+            count, unit = _split(self._now(value), _MINUTES)
+            fields |= {"w": count, "x": unit}
+        return json.dumps(fields)
+
     def default_text(self, kind) -> str:
         value, _source = self.inherited[kind.step]
         if not value.on:
             return "Off"
         text = words(kind, value.number) or "As soon as it applies"
-        if value.now is not None:
-            text += f", Now from {_span(value.now, _MINUTES)}"
+        if kind.due:
+            text += f", Now from {_span(self._now(value), _MINUTES)}"
         return text
 
     def clean(self):
@@ -239,14 +265,23 @@ class TodoSettingsForm(forms.Form):
                     cleaned[name] = None
                 continue
             appears, now = names
-            if appears in self.fields and appears not in self.errors:
-                if cleaned[appears] is None and kind.default is not None:
+            if cleaned.get(f"u_{kind.step}") == ASAP:
+                self.errors.pop(appears, None)
+                cleaned[appears] = None
+            elif appears in self.fields and appears not in self.errors:
+                if cleaned[appears] is None:
                     self.add_error(appears, "Enter a number.")
                 else:
-                    low, high = kind.lowest if kind.default is not None else 0, kind.highest
-                    self._scale(appears, f"u_{kind.step}", _units(kind), low, high, kind)
+                    self._scale(appears, f"u_{kind.step}", _units(kind), *kind.bounds, kind)
             if now in self.fields and now not in self.errors:
                 self._scale(now, f"x_{kind.step}", _MINUTES, 0, LONGEST, kind)
+                # A line left alone keeps what it inherits; else the common time is none of its
+                # own, so that it follows when that changes.
+                base, _source = self.inherited[kind.step]
+                if cleaned[now] == self._now(base):
+                    cleaned[now] = base.now
+                elif cleaned[now] == self.common_number:
+                    cleaned[now] = None
         return cleaned
 
     def _scale(self, name, unit_name, units, low, high, kind) -> None:

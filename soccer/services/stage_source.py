@@ -6,6 +6,7 @@ or the previous stage when no source was linked). Read-only: nothing here writes
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from django.db.models import Max
 
@@ -218,6 +219,8 @@ class ChangedQualifiers:
     missing: list[Team]
     #: The stage's active teams that qualified then and do not any more.
     extra: list[Team]
+    #: When the newest result of ``source`` was saved.
+    reported_at: datetime
 
 
 def changed_qualifiers(stages) -> list[ChangedQualifiers]:
@@ -275,5 +278,5 @@ def changed_qualifiers(stages) -> list[ChangedQualifiers]:
                 for team_id, entry in entries.items()
                 if entry.status == StageEntry.Status.ACTIVE and team_id in before - now - level
             ]
-            found.append(ChangedQualifiers(stage, source, missing, extra))
+            found.append(ChangedQualifiers(stage, source, missing, extra, last_reported))
     return found

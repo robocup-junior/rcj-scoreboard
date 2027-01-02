@@ -1,6 +1,6 @@
-{# One kind of to-do. Needs row (TodoSettingsForm.rows) and form. The id is the target of "When does this appear?" on a to-do. #}
+{# One kind of to-do. Needs row (TodoSettingsForm.rows) and form. The id is the target of "When does this appear?" on a to-do. data-saved: what the fields hold when nothing is unsaved. data-reset: what "Use the default" fills in (static/js/todo_settings.js); without the script its button saves the page with the default for this line. #}
 {% with kind=row.kind %}
-<div class="todo-set-row" id="kind-{{ kind.step }}" data-todo-kind="{{ kind.step }}" data-search="{{ kind.label|lower }} {{ kind.group|lower }}"{% if row.own %} data-own{% endif %}>
+<div class="todo-set-row" id="kind-{{ kind.step }}" data-todo-kind="{{ kind.step }}" data-reset="{{ row.reset }}" data-saved="{{ row.saved }}" data-search="{{ kind.label|lower }} {{ kind.group|lower }}"{% if row.own %} data-own{% endif %}>
   <div class="todo-set-name">
     {% if row.on %}
       <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="{{ row.on.html_name }}" id="{{ row.on.id_for_label }}"{% if row.on.value %} checked{% endif %}><label class="form-check-label" for="{{ row.on.id_for_label }}">{{ kind.label }}</label></div>
@@ -8,17 +8,17 @@
       <span>{{ kind.label }}</span><div class="form-text mt-0">Always on. {{ kind.always }}</div>
     {% endif %}
     {% if kind.site %}<span class="pill">Site</span>{% endif %}
-    {% if row.own %}<div class="todo-set-own"><span class="pill accent">{% if form.place.league or form.place.sport %}Set here{% else %}Changed{% endif %}</span> <span class="text-muted small">{% if row.source %}From {{ row.source }}{% else %}Default{% endif %}: {{ row.default }}</span> <button class="btn btn-sm" type="submit" name="reset" value="{{ kind.step }}" aria-label="{% if row.source %}Use the value from {{ row.source }}{% else %}Use the default{% endif %}: {{ kind.label }}">{% if row.source %}Use this value{% else %}Use the default{% endif %}</button></div>
-    {% elif row.source %}<div class="todo-set-own"><span class="text-muted small">From {{ row.source }}: {{ row.default }}</span></div>{% endif %}
+    <div class="todo-set-own" data-todo-set-changed{% if not row.own %} hidden{% endif %}><span class="pill accent" data-todo-set-pill>{% if form.place.league or form.place.sport %}Set here{% else %}Changed{% endif %}</span> <span class="text-muted small">{% if row.source %}From {{ row.source }}{% else %}Default{% endif %}: {{ row.default }}</span> <button class="btn btn-sm" type="submit" name="reset" value="{{ kind.step }}" aria-label="{% if row.source %}Use the value from {{ row.source }}{% else %}Use the default{% endif %}: {{ kind.label }}">{% if row.source %}Use this value{% else %}Use the default{% endif %}</button></div>
+    {% if row.source and not row.own %}<div class="text-muted small" data-todo-set-source>From {{ row.source }}</div>{% endif %}
     {% if row.narrower %}<div class="text-muted small">Different for: {{ row.narrower|join:", " }}</div>{% endif %}
   </div>
-  <div class="todo-set-times">
+  <div class="todo-set-times" data-todo-set-times>
     <div class="todo-set-time">
       <span class="todo-set-word">Appears</span>
       {% if row.number %}
         <label class="visually-hidden" for="{{ row.number.id_for_label }}">{{ kind.label }}: appears</label>
-        {{ row.number }}{% if row.unit %}<span class="todo-set-unit">{{ row.unit }}</span>{% endif %}
-        <span>{% if kind.number_key == "before" %}before {% elif kind.number_key == "after_s" %}after {% endif %}{{ kind.number_about }}</span>
+        <span data-todo-set-number>{{ row.number }}</span>{% if row.unit %}<span class="todo-set-unit">{{ row.unit }}</span>{% endif %}
+        <span data-todo-set-about>{% if kind.number_key == "before" %}before {% elif kind.number_key == "after_s" %}after {% endif %}{{ kind.number_about }}</span>
       {% else %}<span class="text-muted">{{ kind.help|default:"As soon as it applies." }}</span>{% endif %}
       {% if row.number and kind.help %}<span class="form-text w-100 mt-0">{{ kind.help }}</span>{% endif %}
       {% for error in row.number.errors %}<span class="text-danger small w-100">{{ error }}</span>{% endfor %}

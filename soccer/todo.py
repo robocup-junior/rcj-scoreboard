@@ -607,6 +607,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
             9,
             key=f"league:{league.pk}:played_untimed:{match.pk}",
             step="played_untimed",
+            since=match.reported_at,
             title=f"{match.code} was played but has no time",
             hint=(
                 "It waits under Played matches without a time or field on the calendar. Drag it "
@@ -702,6 +703,7 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
             stage=last,
             phase=PHASE_STAGES + (len(stages) - 1) * PHASE_STAGE_STEP + 8,
             step="publish_final_ranking",
+            since=summary.last_result if summary else None,
             title="Publish the final ranking",
             hint=(
                 "Published: everyone sees it as the final ranking."
@@ -832,6 +834,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "enter_results",
             4,
+            since=summary.oldest_unscored_start if summary else None,
             title=f"Enter results for {stage.name}",
             hint=(
                 f"{outstanding} match(es) still to score."
@@ -872,6 +875,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             add(
                 "swiss_round",
                 5,
+                since=summary.last_result,
                 title=(
                     f"Generate round {summary.current_round + 1} of {summary.round_count}"
                     if summary.rounds_left
@@ -903,6 +907,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             add(
                 "advance",
                 6,
+                since=summary.last_result if summary else None,
                 title=f"Advance to {following.name}",
                 hint=(
                     ""
@@ -926,6 +931,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             add(
                 f"shared_place_{place}",
                 8,
+                since=summary.last_result,
                 title=f"{_join_names(names)} share place {place}: set the places by hand",
                 hint=f"{stage.name} could not tell them apart: they were level in the stage before.",
                 url=reverse("soccer:stage_standings", kwargs=kw),

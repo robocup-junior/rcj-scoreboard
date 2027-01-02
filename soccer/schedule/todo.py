@@ -76,7 +76,7 @@ KINDS = (
         "A knockout match still waits for a team",
         FIXTURES,
         urgent=True,
-        help="As soon as the match before it is over or cancelled.",
+        since="the match before it ended",
     ),
 )
 
@@ -489,11 +489,14 @@ def _unfilled_items(league, ctx, rows) -> list:
         else:
             title = f"{len(matches)} matches of {league.abbrev} {stage.name} still wait for teams"
             url = _url(ctx, "tournament:entry_list", league, stage)
+        # A cancelled match has no time of its end: the line then shows at once.
+        ended = [feeder.reported_at for _, _, feeder in group]
         out.append(
             _item(
                 ctx,
                 league,
                 step="unfilled_match",
+                since=None if None in ended else min(ended),
                 group=stage.pk,
                 covers=[f"{m.pk}:{side}:{f.pk}:{f.status}" for m, side, f in group],
                 stage=stage,
