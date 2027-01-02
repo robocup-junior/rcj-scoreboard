@@ -286,6 +286,7 @@ LOCKED = frozenset(
         "tournament:setup_breaks_add",
         "inspection:setup",
         "tournament:notification_reminders",
+        "tournament:todo_settings",
         "tournament:join_link_action",
         "tournament:join_link_create",
         "tournament:setup_reminders",
@@ -545,6 +546,7 @@ ROOT = {
     "accounts:logout": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
+    "core:todo_settings": R_NONE,
     # An archived tournament is not among the choices, and writing to one takes its lock
     # (core/enquiries/tests).
     "core:profile": R_NONE,  # your account's answers; an application keeps its own

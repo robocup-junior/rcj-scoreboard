@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from enum import IntEnum
+from functools import cached_property
 from zoneinfo import ZoneInfo
 
 from django.db.models import Count
@@ -24,9 +25,7 @@ from django.utils import timezone
 
 from core.models import League, Stage, Team, TodoDismissal, Tournament
 from core.roles import Cap
-
-#: "Now" means due within this long (decided 2026-10-29).
-NOW_WINDOW = timedelta(hours=4)
+from core.setup.todo_rules import TodoRules, kind_of
 
 #: Phases: setup items come first, then each stage in order (see the providers).
 PHASE_SETUP = 0
@@ -93,6 +92,13 @@ class TodoItem:
     requires_confirmation: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
+    #: When what it is about happened ("a goal arrived"); None: not known.
+    since: datetime | None = field(default=None, compare=False, repr=False)
+    #: Due within this long counts as "now": the tournament's setting.
+    now_window: timedelta = field(default=timedelta(hours=4), compare=False, repr=False)
+    #: Switched off, or not there yet, by the tournament's settings (``core.setup.todo_rules``): no
+    #: list shows it. The next step of a league and a stage still leads there.
+    hidden: bool = field(default=False, compare=False, repr=False)
     #: A schedule clash notice the row shows instead of its title (``components/clash_notice.html``).
     notice: object | None = field(default=None, compare=False, repr=False)
     #: The leagues an item of no league counts for (a volunteer to-do: the leagues the
@@ -153,7 +159,7 @@ class TodoItem:
             return Urgency.NO_DATE
         if self.due < now:
             return Urgency.OVERDUE
-        if self.due <= now + NOW_WINDOW:
+        if self.due <= now + self.now_window:
             return Urgency.NOW
         if self.due.astimezone(self.tz).date() == now.astimezone(self.tz).date():
             return Urgency.TODAY
@@ -264,6 +270,11 @@ class TodoContext:
             ctx.data["inspection"] = inspection_todo.load(ctx)
         return ctx
 
+    @cached_property
+    def rules(self) -> TodoRules:
+        """The tournament's to-do settings: which kinds are on, and their numbers."""
+        return TodoRules.load(self.tournament)
+
     @property
     def event_start(self) -> datetime:
         """Midnight of the tournament's first day, in its zone: when setup falls due."""
@@ -274,8 +285,18 @@ class TodoContext:
         with ``covers``, if every one of those keys is."""
         done = kwargs.get("done", False)
         covers = kwargs.get("covers", ())
+        # Its kind has the settings (``core.setup.todo_rules``), so no item goes without.
+        step, league = kwargs["step"], kwargs["league"]
         return TodoItem(
             tz=self.tz,
+            now_window=self.rules.now_window(step, league),
+            hidden=not self.rules.on(step, league)
+            or not (
+                done
+                or self.rules.appears(
+                    step, league, kwargs.get("due"), self.now, kwargs.get("since")
+                )
+            ),
             # A setup step is never dismissed: the banner and the badge count it (V5-12).
             dismissed=(
                 self.dismissed.issuperset(covers) if covers else kwargs["key"] in self.dismissed
@@ -328,7 +349,7 @@ def tournament_todo(
         for item in league_todo(league, ctx=ctx):
             if item.league is None:
                 shared.setdefault(item.key, item)
-            elif not (host and wizard.covers_league_item(tournament, item.key)):
+            elif not (host and wizard.covers_league_item(ctx, item.key)):
                 own.append(item)
         grouped[league] = own
     if ctx.setup:
@@ -353,11 +374,11 @@ def tournament_todo(
 def visible_items(items: Iterable[TodoItem], staff) -> list[TodoItem]:
     """What ``staff`` sees: what they can do, plus (muted, "Ask a host") the rest for people
     who run the league. A scorekeeper sees only their own items."""
-    items = list(items)
     return [
         item
         for item in items
-        if item.actionable_by(staff) or _coordinates(staff, item.league, item.cap_sport)
+        if not item.hidden
+        and (item.actionable_by(staff) or _coordinates(staff, item.league, item.cap_sport))
     ]
 
 
@@ -468,6 +489,8 @@ class TodoRow:
     actionable: bool
     due_text: str
     can_dismiss: bool = False
+    #: The kind whose settings the viewer may change: the row links to its line.
+    settings: str = ""
 
 
 @dataclass
@@ -556,12 +579,15 @@ def build_panel(
     """The panel for what ``staff`` may see (:func:`visible_items`)."""
     shown = visible_items(items, staff)
 
+    hosts = not read_only and Cap.TOURNAMENT_SETTINGS in staff.caps()
+
     def row(item):
         return TodoRow(
             item,
             item.actionable_by(staff),
             _due_text(item, now),
             can_dismiss=not read_only and can_dismiss(staff, item),
+            settings=kind.step if hosts and (kind := kind_of(item.step)) else "",
         )
 
     parts = split_by_state(shown)

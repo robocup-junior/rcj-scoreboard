@@ -303,7 +303,8 @@ audit_register(Mailing, tournament="tournament")
 # The send log is its own record: no automatic entries for every status change, but the
 # host's "Send now" / "Don't send" on Outgoing mails writes an entry by hand (``log_change``).
 audit_scope(OutboundEmail, tournament="tournament")
-audit_register(ReminderRule, tournament="tournament")
+# A to-do setting of the whole site has no tournament.
+audit_register(ReminderRule, tournament="tournament", site_rows=True)
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
 audit_register(
