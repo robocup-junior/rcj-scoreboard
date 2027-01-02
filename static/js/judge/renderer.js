@@ -275,8 +275,8 @@
       nextFocus = null;
       const caret = active && "selectionStart" in active && active.tagName !== "BUTTON" ? [active.selectionStart, active.selectionEnd] : null;
       const y = window.scrollY;
-      // The boxes that scroll by themselves (the captain's screen, a tile's list) are drawn anew: keep their place.
-      const scrolled = [...rootEl.querySelectorAll(".rj-cap, .rj-tilepop")].map((n) => [n.dataset.tile ? `.rj-tilepop[data-tile="${n.dataset.tile}"]` : ".rj-cap", n.scrollTop]);
+      // A tile's list scrolls by itself and is drawn anew: keep its place.
+      const scrolled = [...rootEl.querySelectorAll(".rj-tilepop")].map((n) => [`.rj-tilepop[data-tile="${n.dataset.tile}"]`, n.scrollTop]);
       const c = ctx();
       const draw = J.pages[page];
       const html = draw ? draw(c) : "";
@@ -290,6 +290,8 @@
         rootEl.innerHTML = `<div class="rj rj-${mode}" style="${cssVars(bundle)}"><div class="rj-stage"><div class="rj-dev rj-dev-${device}" style="--gh:${height}px"><div class="rj-scr rj-page-${page}">${html}</div></div></div></div>`;
         fit();
       } else {
+        // The new screen is short until it is laid out: hold the height, or the browser clamps the scroll.
+        rootEl.style.minHeight = `${rootEl.offsetHeight}px`;
         const cap = Math.round(MAX_SCALE * bundle.tiles.grid.width[windowDevice()] + 2 * metric(bundle, "screen-side"));
         rootEl.innerHTML = `<div class="rj rj-judge"${windowDevice() === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px">${html}</div>`;
       }
@@ -310,7 +312,11 @@
         if (first) first.focus({ preventScroll: true });
       }
       lastSel = sel;
-      if (!framed()) window.scrollTo(0, y);
+      if (!framed()) {
+        rootEl.style.minHeight = "";
+        // "instant": the page's own scroll-behavior is smooth, which would show the way back
+        if (window.scrollY !== y) window.scrollTo({ top: y, behavior: "instant" });
+      }
       if (opts.onRender) opts.onRender(rootEl);
     }
 

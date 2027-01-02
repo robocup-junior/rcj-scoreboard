@@ -140,7 +140,7 @@ def test_the_start_page_blocks_on_a_wrong_check_and_marks_a_no_show_after_asking
     assert run.time_seconds == time_limit(run.stage_id)
 
 
-def test_a_line_runs_scoring_from_the_clock_to_the_captains_read_only_map(page, judged):
+def test_a_line_runs_scoring_from_the_clock_to_the_reviews_read_only_map(page, judged):
     # clock
     straight_map(judged)
     judged.started(FRESH)
@@ -207,11 +207,6 @@ def test_a_line_runs_scoring_from_the_clock_to_the_captains_read_only_map(page, 
     expect(scored).to_have_attribute("aria-pressed", "true")
     expect(scored.locator(".rj-box")).to_have_text("✓")
     expect(page.locator(".rj-t-rv_map .rj-frame-tile")).to_have_count(0)
-
-    page.get_by_role("button", name=re.compile("Hand the tablet to the captain")).click()
-    on_step = page.get_by_role("dialog").locator(".rj-maptile")
-    expect(on_step).to_be_disabled()
-    expect(on_step).to_have_attribute("aria-pressed", "true")
 
 
 def test_a_line_maps_tiles_keep_taps_a_floor_and_open_their_lists(page, judged):

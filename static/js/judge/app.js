@@ -61,10 +61,12 @@
   if (events.lost) ask({ title: "Entries not kept", body: "This run changed on the server, so this tablet's unsent entries were not kept. Check the run.", ok: "OK", cancel: false });
   state.result = run.result || null;
   state.score = { value: run.result ? run.result.score : null, pending: false };
-  state.ui = { edit: {}, asking: null, judgeName: (run.signatures.judge || {}).name || "", capLeft: 60 };
+  state.ui = { edit: {}, asking: null, judgeName: (run.signatures.judge || {}).name || "" };
 
   const locked = !!run.locked;
   const signed = () => !!(state.signatures || {}).captain;
+  let signing = false; // a signature is on its way: no second one, and no change under it
+  const SAVING_SIGNATURE = "A signature is being saved. Try again in a moment.";
   const readonly = () => locked;
 
   // --- small UI: a toast and confirm dialogs ----------------------------------------------------
@@ -140,6 +142,7 @@
   // page draws the score as pending, never the number of an earlier answer; when it fails the page
   // says so and offers "Check again" (the "rescore" tap). Draws the page itself.
   let previewTimer = null, previewToken = 0;
+  let answered = null; // the score and time of the last answer
   function refreshScore(wait) {
     // A locked run keeps the stored result the bundle carries: a new calculation could differ from it.
     if (page === "start" || locked) { draw(); return; }
@@ -153,6 +156,9 @@
       try {
         const result = await post(run.urls.preview, { log: events.log() });
         if (token !== previewToken) return;
+        const seen = `${result.score}|${result.time_seconds}`;
+        if (answered !== null && answered !== seen) dropCaptain();
+        answered = seen;
         state.score = { value: result.score, pending: false, stored: result.stored };
         state.result = result;
       } catch (e) {
@@ -161,7 +167,7 @@
       }
       draw();
       if (refocus) {
-        const next = host.querySelector('[data-a="rescore"], [data-a="captain-sign"]');
+        const next = host.querySelector('[data-a="rescore"]');
         if (next) next.focus();
       }
     }, wait == null ? 400 : wait);
@@ -185,8 +191,10 @@
   function draw() {
     owed = holding || composing || typingTime();
     if (!owed) view.setState(state);
-    // Android keyboards compose most words until a space: the sign buttons follow the text without a redraw.
-    else if (composing) host.querySelectorAll('[data-a="sign-judge"], [data-a="captain-sign"]').forEach((n) => { n.disabled = !J.canSign[n.dataset.a](state); });
+  }
+  // Typing and drawing change only whether a sign button is on: no redraw, so the field and the pad stay.
+  function followSigning() {
+    host.querySelectorAll('[data-a="sign-judge"], [data-a="captain-sign"]').forEach((n) => { n.disabled = !J.canSign[n.dataset.a](state); });
   }
   const redrawOwed = () => { if (owed) draw(); };
   function letGo(wait) {
@@ -207,12 +215,6 @@
     onTick(now) {
       const sig = J.Flow.timeSignature(bundle, state, now);
       if (sig !== timeSig) { timeSig = sig; refreshScore(); }
-      if (!state.ui.capOpen) return;
-      const left = Math.max(0, 60 - Math.floor((clock.now() - state.ui.capStart) / 1000));
-      if (left === state.ui.capLeft) return;
-      state.ui.capLeft = left;
-      if (left === 0) draw();
-      else host.querySelectorAll("[data-cap]").forEach((n) => { n.textContent = left; });
     },
   });
   if (page !== "start") refreshScore(0);
@@ -230,8 +232,10 @@
       toast("The captain's signature is on this run. Remove it first to change anything.");
       return false;
     }
+    if (signing) { toast(SAVING_SIGNATURE); return false; } // it is a signature of the entries as they are
     state.ui.strip = null;
     events.apply(change, Object.assign({ review: page === "review" }, flags));
+    dropCaptain();
     refreshScore();
     return true;
   }
@@ -322,22 +326,20 @@
   const ui = state.ui;
   const sigText = (role) => (role === "judge" ? [ui.judgeTyped, ui.judgeTypedText] : [ui.capTyped, ui.capTypedText]);
 
-  let signing = false; // a second tap while a signature is on its way would sign again
-  async function sign(body, done) {
+  async function sign(body) {
     if (signing) return;
     signing = true;
     try {
       if (!(await events.flush())) return notSaved();
       const result = await post(run.urls.sign, { ...body, generation: events.generation, last: lastEvent() });
       state.signatures = result.signatures;
-      if (done) done();
       draw();
     } catch (e) {
-      toast(e.message);
       if (e.code === "score_changed") {
-        if (body.role === "captain") clearCaptain(); // the answer was to another score
+        if (body.role === "captain") dropCaptain(); // the answer was to another score
         refreshScore(0);
       }
+      toast(e.message);
     } finally { signing = false; }
   }
 
@@ -352,7 +354,7 @@
       ? { role: "captain", name: (ui.capName || "").trim(), cannot_sign_reason: (ui.capReason || "").trim() }
       : { role: "captain", name: (ui.capTyped ? ui.capTypedText : ui.capName || "").trim(), image: ui.capTyped ? "" : J.pads.captain.toDataURL(), agrees: ui.capAgrees === true, comment: (ui.capComment || "").trim() };
     // the numbers the captain read: a typed score or time staff change meanwhile is refused
-    sign({ ...body, score: (state.score || {}).value, time_seconds: (state.result || {}).time_seconds }, () => { ui.capOpen = false; });
+    sign({ ...body, score: (state.score || {}).value, time_seconds: (state.result || {}).time_seconds });
   }
 
   async function unsignCaptain() {
@@ -370,8 +372,17 @@
 
   // The captain's answer, signature and pad: nothing of them carries over to a next try.
   function clearCaptain() {
-    Object.assign(ui, { capAgrees: null, capComment: "", capCannot: false, capReason: "", capName: "", capTyped: false, capTypedText: "", capDrawn: false });
+    Object.assign(ui, { capAgrees: null, capComment: "", capCannot: false, capReason: "", capName: "", capTyped: false, capTypedText: "", capDrawn: false, capDropped: false });
     J.pads.captain.clear();
+  }
+
+  // An answer belongs to the score and entries it was given to: when they change, ask again.
+  function dropCaptain() {
+    const filled = ui.capAgrees != null || ui.capCannot || ui.capComment || ui.capReason || ui.capName || ui.capTypedText || !J.pads.captain.isEmpty();
+    if (signed() || !filled) return;
+    clearCaptain();
+    ui.capDropped = true;
+    toast(J.CAPTAIN_DROPPED);
   }
 
   async function submit() {
@@ -396,10 +407,10 @@
     switch (a.type) {
       case "undo":
         state.ui.strip = null;
-        if (scoringOpen() && !signed() && events.undo()) refreshScore();
+        if (scoringOpen() && !signed() && !signing && events.undo()) { dropCaptain(); refreshScore(); }
         return;
       case "redo":
-        if (scoringOpen() && !signed() && events.redo()) refreshScore();
+        if (scoringOpen() && !signed() && !signing && events.redo()) { dropCaptain(); refreshScore(); }
         return;
       case "end": endGame(); return;
       case "start-clock": startClock(); return;
@@ -427,12 +438,10 @@
       case "edit": ui.edit[a.id] = !ui.edit[a.id]; draw(); return;
       case "input": input(a); return;
       case "typed": ui[a.role === "judge" ? "judgeTyped" : "capTyped"] = a.v === "1"; draw(); return;
-      case "pad": ui[a.role === "judge" ? "judgeDrawn" : "capDrawn"] = !J.pads[a.role].isEmpty(); draw(); return;
+      case "pad": ui[a.role === "judge" ? "judgeDrawn" : "capDrawn"] = !J.pads[a.role].isEmpty(); followSigning(); return;
       case "pad-clear": J.pads[a.role].clear(); ui[a.role === "judge" ? "judgeDrawn" : "capDrawn"] = false; draw(); return;
       case "sign-judge": signJudge(); return;
-      case "captain-open": ui.capOpen = true; ui.capStart = clock.now(); ui.capLeft = 60; refreshScore(0); return;
       case "rescore": refreshScore(0); return;
-      case "captain-close": ui.capOpen = false; clearCaptain(); draw(); return;
       case "cap-agree": ui.capAgrees = a.v === "1"; draw(); return;
       case "captain-sign": signCaptain(); return;
       case "unsign-captain": unsignCaptain(); return;
@@ -444,8 +453,13 @@
   const checkName = (k) => ({ name: "Team name", team: "Team photo", robot: "Robot photo" })[k];
 
   function input(a) {
-    // Typing already stored the text; the "change" a redraw triggers by blurring the field must not redraw again, inside the redraw.
-    if (UI_TEXT.includes(a.key)) { if (a.kind === "input") { ui[a.key] = a.value; draw(); } return; }
+    if (UI_TEXT.includes(a.key)) {
+      if (a.kind !== "input") return;
+      ui[a.key] = a.value;
+      if (a.key.endsWith("TypedText")) host.querySelector(`[data-in="${a.key}"]`).previousElementSibling.innerHTML = J.typedName(a.value);
+      followSigning();
+      return;
+    }
     if (a.key === "capCannot") { ui.capCannot = a.value; draw(); return; }
     if (a.key === "time" && a.kind === "change") {
       const field = host.querySelector('[data-in="time"]');

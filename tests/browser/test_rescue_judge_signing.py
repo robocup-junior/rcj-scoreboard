@@ -1,4 +1,4 @@
-"""Signing on the review page: judge, captain (or a captain who cannot sign), Submit."""
+"""Signing on the review page: judge, captain (or a captain who cannot sign) under it, Submit."""
 
 import re
 
@@ -30,7 +30,7 @@ def open_review(page, world):
 
 def judge_signs(page):
     page.locator('[data-in="judgeName"]').fill("Jo Judge")
-    page.get_by_role("button", name="Type the name instead").click()
+    page.get_by_role("button", name="Type the name instead").first.click()
     page.locator('[data-in="judgeTypedText"]').fill("Jo Judge")
     page.get_by_role("button", name="Sign", exact=True).click()
     expect(page.get_by_text("✓ Signed")).to_be_visible()
@@ -40,17 +40,33 @@ NUMBER = re.compile(r"^-?\d+$")
 PREVIEW = "**/judge/preview/"
 
 
-def hand_over(page):
-    page.get_by_role("button", name=re.compile("Hand the tablet to the captain")).click()
-    cap = page.locator(".rj-cap")
-    expect(cap).to_be_visible()
-    return cap
+def captain(page):
+    return page.locator(".rj-captain")
 
 
-def open_captain(page):
-    cap = hand_over(page)
-    expect(cap.locator("[data-score]")).to_have_text(NUMBER)
-    return cap
+def score(page):
+    return page.locator("[data-score]")
+
+
+#: The dark pixels of a signature pad.
+INK = """c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+    .filter((v, i) => i % 4 === 0 && v < 128).length"""
+
+
+def pad(page, role):
+    return page.locator(f'canvas[data-pad="{role}"]')
+
+
+def centre(locator):
+    locator.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")
+
+
+def draw(page, role):
+    box = pad(page, role).bounding_box()
+    page.mouse.move(box["x"] + 40, box["y"] + 60)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 190, box["y"] + 100, steps=8)
+    page.mouse.up()
 
 
 def captain_agrees(cap):
@@ -68,7 +84,8 @@ def test_judge_and_captain_sign_submit_locks_and_a_locked_run_shows_the_stored_s
     # a captain who cannot sign, a name composed by an input method, a stored score to be replaced
     """Japanese, Chinese and Korean input methods lose the composition when the field is replaced."""
     open_review(page, judged)
-    page.get_by_role("button", name="Type the name instead").click()
+    expect(score(page)).to_have_text(NUMBER)  # its reply draws the page: not under the composition
+    page.get_by_role("button", name="Type the name instead").first.click()
     page.locator('[data-in="judgeTypedText"]').fill("Jo Judge")
     sign = page.get_by_role("button", name="Sign", exact=True)
     expect(sign).to_be_disabled()
@@ -84,7 +101,6 @@ def test_judge_and_captain_sign_submit_locks_and_a_locked_run_shows_the_stored_s
     assert page.evaluate("window.field.isConnected")
     expect(sign).to_be_enabled()  # the button follows the text without a redraw
     field.dispatch_event("compositionend")
-    assert not page.evaluate("window.field.isConnected")
     expect(field).to_have_value("やま")
     rows = [{"label": f"Row {i}", "value": i} for i in range(1, 13)]
     shown = judged.seen()  # Sign checks the score and time: only the rows and the note are made up
@@ -96,37 +112,49 @@ def test_judge_and_captain_sign_submit_locks_and_a_locked_run_shows_the_stored_s
     page.reload()
     note = f"Stored score: 120. Submit replaces it with {shown['score']}."
     expect(page.locator(".rj-scorecard")).to_contain_text(note)
-    judge_signs(page)
-    cap = open_captain(page)
-    expect(cap).to_contain_text(note)
-    expect(cap.locator("ol li")).to_have_count(12)  # every row of the breakdown
+    expect(page.locator(".rj-scorecard .rj-lines tr")).to_have_count(12)  # every row
+    cap = captain(page)
+    done = cap.locator('[data-a="captain-sign"]')
     cap.get_by_label("Captain cannot sign").check()
-    done = cap.get_by_role("button", name=re.compile("Done"))
-    expect(done).to_be_disabled()
     cap.locator('[data-in="capReason"]').fill("Hurt hand")
     expect(done).to_be_disabled()  # the reason alone is not enough: a name is needed too
     cap.locator('[data-in="capName"]').fill("Sam Speaker")
+    expect(done).to_be_disabled()  # and the judge signs first
+    expect(cap.get_by_text("The judge signs first.")).to_be_visible()
+    judge_signs(page)
     expect(done).to_be_enabled()
     with sign_request(page) as sent:
         done.click()
     body = sent.value.post_data_json
     assert (body["name"], body["cannot_sign_reason"]) == ("Sam Speaker", "Hurt hand")
     expect(page.get_by_text("Captain could not sign: Hurt hand")).to_be_visible()
-    # both sign and Submit locks the run
+    # a correction clears the answer and the drawing that were given to the earlier entries
     page.unroute(PREVIEW)
     new_run(judged, LOG)
     open_review(page, judged)
     judge_signs(page)
-    cap = open_captain(page)
-    expect(cap.locator("ol")).to_have_count(0)  # no ticked node: no list, not an empty one
-    captain_agrees(cap)
-    cap.get_by_role("button", name="Cancel").click()  # nothing of the answer is kept
-    cap = open_captain(page)
-    expect(cap.get_by_role("button", name=re.compile("Done"))).to_be_disabled()
+    expect(score(page)).to_have_text(NUMBER)
+    cap = captain(page)
+    done = cap.locator('[data-a="captain-sign"]')
+    cap.locator('[data-in="capName"]').fill("Cap Tain")
+    cap.get_by_role("button", name="✕ I do not agree").click()
+    cap.locator('[data-in="capComment"]').fill("One more bump")
+    draw(page, "captain")
+    expect(done).to_be_enabled()
+    page.locator(".rj-grp", has_text="Time").get_by_role("button", name="Edit").click()
+    page.get_by_label("Run time, mm:ss").fill("01:23")
+    page.get_by_label("Run time, mm:ss").press("Enter")
+    expect(cap.get_by_role("status")).to_contain_text("captain's answer was cleared")
     expect(cap.locator('[data-in="capName"]')).to_have_value("")
+    expect(cap.locator('[data-in="capComment"]')).to_have_value("")
+    expect(cap.get_by_role("button", name="✕ I do not agree")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    assert pad(page, "captain").evaluate(INK) == 0
+    expect(score(page)).to_have_text(NUMBER)
     captain_agrees(cap)
     with sign_request(page) as sent:
-        cap.get_by_role("button", name=re.compile("Done")).click()
+        done.click()
     assert sent.value.post_data_json["name"] == "Cap Tain"
     expect(page.get_by_text("✓ Agrees")).to_be_visible()
 
@@ -179,17 +207,16 @@ def failing_once(fails):
 
 @pytest.mark.console_errors_ok("the score check is made to fail")
 def test_the_captain_waits_for_the_servers_score_and_can_check_again_when_it_fails(page, judged):
-    open_review(page, judged)
-    judge_signs(page)
-    expect(page.locator("[data-score]").first).to_have_text(NUMBER)
     held = []
     page.route(
         PREVIEW, lambda route: held.append(route)
     )  # the answer is held back until the test lets it through
-    cap = hand_over(page)
-    captain_agrees(cap)  # every field typed redraws the screen
-    done = cap.get_by_role("button", name=re.compile("Done"))
-    expect(cap.locator("[data-score]")).to_have_text("…")
+    open_review(page, judged)
+    judge_signs(page)
+    cap = captain(page)
+    captain_agrees(cap)
+    done = cap.locator('[data-a="captain-sign"]')
+    expect(score(page)).to_have_text("…")
     expect(cap.get_by_text("Checking the score")).to_be_visible()
     expect(done).to_be_disabled()
 
@@ -199,26 +226,58 @@ def test_the_captain_waits_for_the_servers_score_and_can_check_again_when_it_fai
         page.wait_for_timeout(50)
     assert held, "the score check was never sent"
     held[0].continue_()
-    expect(cap.locator("[data-score]")).to_have_text(NUMBER)
+    expect(score(page)).to_have_text(NUMBER)
     expect(done).to_be_enabled()
     page.unroute(PREVIEW)
     for fails, message in FAILURES:
         new_run(judged, LOG)
+        page.route(PREVIEW, failing_once(fails))
         open_review(page, judged)
         judge_signs(page)
-        expect(page.locator("[data-score]").first).to_have_text(NUMBER)
-        page.route(PREVIEW, failing_once(fails))
-        cap = hand_over(page)
-        expect(cap.get_by_role("alert")).to_contain_text(message)
-        expect(cap.locator("[data-score]")).to_have_text(
-            "\u2013"
-        )  # a dash: no number the server did not check
+        expect(page.get_by_role("alert")).to_contain_text(message)
+        expect(score(page)).to_have_text("\u2013")  # a dash: no number the server did not check
+        cap = captain(page)
         captain_agrees(cap)
-        done = cap.get_by_role("button", name=re.compile("Done"))
+        done = cap.locator('[data-a="captain-sign"]')
         expect(done).to_be_disabled()  # everything is filled in; only the check is missing
 
-        cap.get_by_role("button", name="Check again").click()
-        expect(cap.locator("[data-score]")).to_have_text(NUMBER)
-        expect(cap.get_by_role("alert")).to_have_count(0)
+        page.get_by_role("button", name="Check again").click()
+        expect(score(page)).to_have_text(NUMBER)
+        expect(page.get_by_role("alert")).to_have_count(0)
         expect(done).to_be_enabled()
         page.unroute(PREVIEW)
+
+
+def test_typing_tapping_and_drawing_never_move_the_page(page, judged):
+    """Every frame is sampled: a redraw that scrolls away and back is seen. Both pads keep their strokes."""
+    # tall enough that the page, before it is laid out, fits the window: the browser then drops the scroll
+    page.set_viewport_size({"width": 1000, "height": 1900})
+    page.emulate_media(reduced_motion="no-preference")  # the page scrolls smoothly, as on a tablet
+    open_review(page, judged)
+    expect(score(page)).to_have_text(NUMBER)
+
+    def steady(action):
+        page.evaluate(
+            """() => { const ys = (window.ys = [scrollY]);
+              const f = () => { if (window.ys === ys) { ys.push(scrollY); requestAnimationFrame(f); } }; f(); }"""
+        )
+        action()
+        page.wait_for_timeout(300)  # longer than a smooth scroll back takes to leave its start
+        ys = page.evaluate("window.ys")
+        assert set(ys) == {ys[0]} and ys[0] > 0, sorted(set(ys))
+
+    page.get_by_role("button", name="Next: sign →").click()
+    page.wait_for_timeout(1000)  # its own smooth scroll, which stays
+    name = page.locator('[data-in="judgeName"]')
+    steady(lambda: name.press_sequentially("Jo Judge", delay=30))
+    for label in ["Type the name instead", "Draw the signature instead"]:
+        steady(page.get_by_role("button", name=label).first.click)
+    steady(lambda: draw(page, "judge"))
+    assert pad(page, "judge").evaluate(INK)
+    steady(page.get_by_role("button", name="Clear").first.click)
+    steady(lambda: draw(page, "judge"))
+    # both pads keep their strokes through a redraw
+    centre(pad(page, "captain"))
+    draw(page, "captain")
+    page.get_by_role("button", name="✓ I agree").click()
+    assert pad(page, "judge").evaluate(INK) and pad(page, "captain").evaluate(INK)

@@ -290,3 +290,7 @@ Where earlier rounds disagree, this section wins.
 - **Start checks and inspection stay on Advance** (the user's decision): a run that staff set to Running is signed and submitted without them, a staff override on purpose.
 - **Tournament export** (the user's decision): the captain's live answer (`run`, `agrees`, `comment`) is exported; the signature itself (drawn image, typed name) is a personal signature and stays out, as do the reason a captain cannot sign and the judge's row.
 - A reopened or typed score reaches Review from Scoring without starting the clock. A node put back in the flow keeps its block. The designers' 409 names who changed what and opens the newest version in a new tab. The zone stretch ignores passes of the entrance tile after the route has entered the zone.
+
+## Round 30: the captain signs on the Review page; the page no longer jumps
+
+Spec: D168. This replaces the captain's full-screen step named above. **The jump:** `render()` replaces the judge page's HTML, and until it is laid out the page is short, so the browser clamped the scroll; the restore then ran through the page's `scroll-behavior: smooth`. `renderer.js` now holds the height while it draws and restores instantly. Typing and drawing change only the sign buttons and the typed-name preview, without a redraw. A browser test of scrolling needs `reduced_motion="no-preference"`, or it cannot see the smooth restore.
