@@ -57,6 +57,24 @@ def pad(page, role):
     return page.locator(f'canvas[data-pad="{role}"]')
 
 
+#: The width of what is drawn on a pad over its height, in CSS px; a frame later, once it was painted at its size.
+SHAPE = """c => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, xs = [], ys = [];
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 128) { xs.push((i / 4) % c.width); ys.push(Math.floor(i / 4 / c.width)); }
+    const box = c.getBoundingClientRect();
+    const span = (v) => v.reduce((m, x) => Math.max(m, x), 0) - v.reduce((m, x) => Math.min(m, x), 1e9);
+    done((span(xs) * box.width / c.width) / (span(ys) * box.height / c.height));
+})))"""
+
+
+def drawn(page, role):
+    return pad(page, role).evaluate(SHAPE)
+
+
+def box_of(page, role):
+    return pad(page, role).bounding_box()
+
+
 def centre(locator):
     locator.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")
 
@@ -281,3 +299,19 @@ def test_typing_tapping_and_drawing_never_move_the_page(page, judged):
     draw(page, "captain")
     page.get_by_role("button", name="✓ I agree").click()
     assert pad(page, "judge").evaluate(INK) and pad(page, "captain").evaluate(INK)
+
+    # a tablet held sideways: the two cards side by side; turned, one under the other, the drawings whole
+    cards = page.locator(".rj-sigs > .rj-card")
+    for width, height, narrowest in ((1024, 768, 440), (1180, 820, 520)):
+        page.set_viewport_size({"width": width, "height": height})
+        judge, cap = box_of(page, "judge"), box_of(page, "captain")
+        left, right = cards.nth(0).bounding_box(), cards.nth(1).bounding_box()
+        assert left["y"] == right["y"] and left["x"] + left["width"] < right["x"], (left, right)
+        assert abs(left["width"] - right["width"]) < 1, (left, right)
+        assert judge["height"] == cap["height"] and min(judge["width"], cap["width"]) >= narrowest
+    wide = {role: drawn(page, role) for role in ("judge", "captain")}
+    page.set_viewport_size({"width": 820, "height": 1180})
+    for role, shape in wide.items():
+        expect(pad(page, role)).to_be_attached()
+        assert drawn(page, role) == pytest.approx(shape, rel=0.1), role  # not stretched
+    assert box_of(page, "judge")["y"] < box_of(page, "captain")["y"]

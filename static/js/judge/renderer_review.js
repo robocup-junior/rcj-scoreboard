@@ -246,7 +246,7 @@
     if (ui[typedKey]) {
       return `<div class="rj-typed" aria-live="polite">${typedName(ctx, ui[textKey])}</div><input type="text" class="rj-input" data-in="${textKey}" data-fk="${textKey}" value="${ctx.esc(ui[textKey] || "")}" placeholder="Type the name" aria-label="Typed signature" style="margin-top:8px"><div class="rj-row rj-gap">${swap("Draw the signature instead", 0)}</div>`;
     }
-    return `<canvas class="rj-pad${role === "captain" ? " is-big" : ""}" data-pad="${role}" aria-label="Signature pad. Draw the signature with a finger or a pen."></canvas><div class="rj-row rj-gap">${ctx.btn(ctx, "Clear", { a: "pad-clear", role }, "")}${swap("Type the name instead", 1)}</div>`;
+    return `<canvas class="rj-pad" data-pad="${role}" aria-label="Signature pad. Draw the signature with a finger or a pen."></canvas><div class="rj-row rj-gap">${ctx.btn(ctx, "Clear", { a: "pad-clear", role }, "")}${swap("Type the name instead", 1)}</div>`;
   }
 
   const signedLine = (ctx, role) => {
@@ -323,12 +323,12 @@
   }
 
   function signCard(ctx) {
-    if (ctx.design) return `<div class="rj-card"><h3>1. Judge signature</h3><div class="rj-pad rj-pad-none">Judge signs here</div></div><div class="rj-card"><h3>2. Captain</h3><div class="rj-pad rj-pad-none">Captain answers and signs here</div></div>`;
+    if (ctx.design) return `<div class="rj-sigs"><div class="rj-card"><h3>1. Judge signature</h3><div class="rj-pad rj-pad-none">Judge signs here</div></div><div class="rj-card"><h3>2. Captain</h3><div class="rj-pad rj-pad-none">Captain answers and signs here</div></div></div>`;
     if (ctx.run.locked) {
       return `<div class="rj-card"><h3>Signatures ${ctx.run.disputed ? ctx.pill("⚠ Disputed", "danger") : ""}</h3>${sig(ctx, "judge") ? `<p>Judge: ${ctx.esc(sig(ctx, "judge").name)}</p>` : ""}${captainSummary(ctx)}</div>`;
     }
     const ready = sig(ctx, "judge") && sig(ctx, "captain");
-    return `${judgeStep(ctx)}${captainStep(ctx)}<div class="rj-card">${ctx.btn(ctx, "Submit run", { a: "submit" }, "rj-main rj-fill rj-wide", { disabled: !ready })}<p class="rj-note" id="gate">${ctx.esc(submitHint(ctx))}</p></div>`;
+    return `<div class="rj-sigs">${judgeStep(ctx)}${captainStep(ctx)}</div><div class="rj-card">${ctx.btn(ctx, "Submit run", { a: "submit" }, "rj-main rj-fill rj-wide", { disabled: !ready })}<p class="rj-note" id="gate">${ctx.esc(submitHint(ctx))}</p></div>`;
   }
 
   J.tiles["f:rv_list"] = (ctx) => `<div class="rj-cols">${[mapGroup(ctx), ...tileGroups(ctx), timeGroup(ctx)].filter(Boolean).map((g) => g.html).join("")}</div>`;
@@ -345,7 +345,7 @@
       ? ctx.linkBtn(ctx, run.locked ? "← My schedule" : "← Scoring page", run.locked ? run.urls.schedule : run.urls.scoring, "") : "";
     const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, run.locked ? "Signatures ↓" : "Next: sign →", { a: "sign-next" }, "rj-main rj-fill", { always: true })}</div>`;
     const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary", { always: true })}</div>`;
-    return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head("Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>`;
+    return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head("Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" data-device="${ctx.device}" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>`;
   }
 
   // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.
