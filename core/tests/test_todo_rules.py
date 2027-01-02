@@ -296,7 +296,7 @@ def test_a_league_has_settings_of_its_own(kinds, tournament, host_client, host):
     assert lines("")["t_referees"]["narrower"] == ["Soccer", "SV"]
     # Only what a league of that sport has.
     assert "swiss_round" in lines("soccer") and "swiss_round" not in lines(rescue.pk)
-    assert not {"wizard_basics", "volunteer_held", "dead_screen", "referees", "t_mail"} & set(
+    assert not {"wizard_basics", "volunteer_blocks", "dead_screen", "referees", "t_mail"} & set(
         lines("soccer")
     )
     save(soccer.pk, reset="t_referees")

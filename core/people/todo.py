@@ -93,16 +93,13 @@ CATEGORIES = (
 _RESPONSE = "its response time ends"
 KINDS = (
     TodoKind(
-        "volunteer_applications", "An application waits for a decision", VOLUNTEERS, due=_RESPONSE
-    ),
-    TodoKind(
-        "volunteer_held",
-        "A held application waits for a confirmation",
+        "volunteer_applications",
+        "An application waits for a decision or its acceptance email",
         VOLUNTEERS,
-        due="its hold ends",
+        due=_RESPONSE,
     ),
     TodoKind("volunteer_enquiries", "A question waits for a reply", VOLUNTEERS, due=_RESPONSE),
-    TodoKind("volunteer_notices", "A rejection notice is not sent", VOLUNTEERS, due=_RESPONSE),
+    TodoKind("volunteer_notices", "A “Not accepted” email is not sent", VOLUNTEERS, due=_RESPONSE),
     TodoKind(
         "volunteer_retractions",
         "Somebody asks to retract their application",
