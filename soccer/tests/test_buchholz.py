@@ -50,6 +50,13 @@ _SWISS_POINTS = {1: 7, 2: 0, 3: 7, 4: 3}
             id="a withdrawn opponent draws the rounds after its last match",
         ),
         pytest.param(
+            {1: 3, 2: 0, 3: 3},
+            [(1, 2, 1), (3, None, 2)],
+            (2,),
+            {1: 0, 2: 3, 3: 3},
+            id="a round with only its bye reported is not played yet",
+        ),
+        pytest.param(
             {1: 3, 2: 0},
             [(1, 2, None)],
             (2,),
@@ -81,6 +88,7 @@ def test_the_table_feeds_buchholz_its_byes_forfeits_and_withdrawn_teams():
     stage = StageFactory(stage_type="swiss")
     league = stage.league
     league.tiebreak_order = ["buchholz"]
+    league.points_draw = 2
     league.save()
     first, second = (StageRoundFactory(stage=stage, index=i) for i in (1, 2))
     teams = {name: TeamFactory(league=league, name=name) for name in ("Ada", "Bo", "Cy", "Di")}
@@ -109,12 +117,12 @@ def test_the_table_feeds_buchholz_its_byes_forfeits_and_withdrawn_teams():
 
     rows = compute(stage)
 
-    # Ada: Bo's 0 plus a draw for round 2, and Cy's 4. Cy: Di's 3 from the forfeit, and Ada's 4.
-    # Di: Cy's 4 and its own 3 for the bye. Bo: Ada's 4.
+    # Ada: Bo's 0 plus a draw (2) for round 2, and Cy's 5. Cy: Di's 3 from the forfeit, and
+    # Ada's 5. Di: Cy's 5 and its own 3 for the bye. Bo: Ada's 5.
     assert [(r.team.name, r.points, r.buchholz) for r in rows] == [
-        ("Cy", 4, 7),
-        ("Ada", 4, 5),
-        ("Di", 3, 7),
-        ("Bo", 0, 4),
+        ("Cy", 5, 8),
+        ("Ada", 5, 7),
+        ("Di", 3, 8),
+        ("Bo", 0, 5),
     ]
     assert not any(r.shared for r in rows)

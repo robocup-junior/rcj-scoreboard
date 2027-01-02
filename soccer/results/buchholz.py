@@ -33,7 +33,8 @@ def buchholz(
     """``{team: Buchholz}`` for every team in ``points`` from the reported ``games``."""
     games = list(games)
     counted = dict(points)
-    rounds = {rnd for _, _, rnd, _ in games if rnd is not None}
+    # A bye is reported the moment its round is paired, so it does not make a round "played".
+    rounds = {rnd for _, away, rnd, _ in games if away is not None and rnd is not None}
     for team in withdrawn:
         if team in counted and rounds:
             last = max(
