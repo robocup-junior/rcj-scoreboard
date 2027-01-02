@@ -197,6 +197,13 @@ def kept_result_key(kept) -> str:
     )
 
 
+def without_kept_results(kept_results, dismissed):
+    """A filter for matches: while a refused result of one asks for its score, the live events do
+    not ask again. ``dismissed`` are the keys of the dismissed to-dos."""
+    asked = {kept.match_id for kept in kept_results if kept_result_key(kept) not in dismissed}
+    return lambda matches: [match for match in matches if match.pk not in asked]
+
+
 def kept_result_items(league, ctx, kept_results) -> list:
     """ "The referee's result of match 12 was not saved", one line for the league.
     ``kept_results`` are ``soccer.services.kept_results.waiting``."""

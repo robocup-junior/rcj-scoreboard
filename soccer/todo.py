@@ -42,9 +42,9 @@ from soccer.results.todo import (
     double_goal_items,
     ending_access_items,
     kept_result_items,
-    kept_result_key,
     late_goal_items,
     live_mismatch_items,
+    without_kept_results,
 )
 from soccer.schedule import todo as schedule_todo
 from soccer.schedule import warnings as registry
@@ -303,16 +303,7 @@ def load(ctx: TodoContext) -> SoccerData:
     # These are never a stage's next step, so pages that only pick one skip them.
     watches = setup and not ctx.tournament.is_archived
     problems = _load_problems(ctx, stages, summaries, to_play) if watches else Problems()
-    # While a refused result of a match asks for its score, the live events do not ask again.
-    asked = {
-        kept.match_id
-        for kept in problems.kept_results
-        if kept_result_key(kept) not in ctx.dismissed
-    }
-
-    def not_asked(matches):
-        return [match for match in matches if match.pk not in asked]
-
+    not_asked = without_kept_results(problems.kept_results, ctx.dismissed)
     return SoccerData(
         next_rounds=next_rounds_to_publish(soccer_stages),
         # Published, and no place changed by hand since (a change reopens the item).
