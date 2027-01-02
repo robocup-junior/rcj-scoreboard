@@ -1,0 +1,107 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load i18n static ui %}
+{% comment %}
+  How the score of a field gets into OBS: links to drag or copy, the steps with pictures of a real
+  OBS (static/images/obs/), and where it lies in the
+  picture. Needs fields (link, drag_link), formats (soccer.views.overlay.FORMATS), has_key,
+  volunteer_link.
+{% endcomment %}
+
+{% block page_title %}{% translate "Score for OBS" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Score for OBS" %}{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/overlays.css' %}">
+<p class="text-muted">
+  {% translate "For the livestream of a soccer field: the teams, the live score and the match clock lie over your video. Between two matches you see the last result and the next match. There is nothing to install." %}
+  {% if has_key %}{% translate "The links on this page work until the tournament ends. Give them only to the people who stream." %}{% endif %}
+</p>
+{% if volunteer_link %}
+<p><button type="button" class="btn btn-outline-secondary btn-sm" data-copy-text="{{ volunteer_link }}">{% translate "Copy this page's link for volunteers" %}</button> <span class="text-muted">{% translate "They need no account." %}</span></p>
+{% endif %}
+
+{% translate "Drag your field into OBS" as fields_title %}
+{% card title=fields_title id="fields" %}
+  {% if fields %}
+  <ul class="obs-fields">
+    {% for field in fields %}
+    <li>
+      <a class="obs-drag" href="{{ field.drag_link }}" target="_blank" rel="noopener" draggable="true"><span aria-hidden="true">⠿</span> {{ field.name }}</a>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ field.link }}" aria-label="{% blocktranslate with name=field.name %}Copy the link of {{ name }}{% endblocktranslate %}">{% translate "Copy field link" %}</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% translate "This tournament has no soccer fields." as no_fields %}{% card_empty no_fields %}
+  {% endif %}
+{% endcard %}
+
+{% translate "Step by step" as steps_title %}
+{% card title=steps_title id="steps" %}
+  <ol class="obs-steps is-wide">
+    <li>
+      <p>{% blocktranslate trimmed %}<strong>Put OBS beside this page.</strong> You see both windows. The video of the field is in OBS already.{% endblocktranslate %}</p>
+      <img src="{% static 'images/obs/1-side-by-side.webp' %}" width="1600" height="900" loading="lazy" alt="{% translate "This page on the left, and OBS with the video of a field on the right" %}">
+    </li>
+    <li>
+      <p>{% blocktranslate trimmed %}<strong>Drag your field into the OBS window.</strong> Hold the mouse button on the field's name above, move to the picture in OBS, and let go.{% endblocktranslate %}</p>
+      <img src="{% static 'images/obs/2-drag.webp' %}" width="1600" height="900" loading="lazy" alt="{% translate "The mouse carries Field 1 from this page over the picture in OBS" %}">
+    </li>
+    <li>
+      <p>{% blocktranslate trimmed %}<strong>OBS asks whether you want this. Press Yes.</strong>{% endblocktranslate %}</p>
+      <img src="{% static 'images/obs/3-question.webp' %}" width="1600" height="900" loading="lazy" alt="{% translate "OBS asks about the link, with the buttons Yes and No" %}">
+    </li>
+    <li>
+      <p>{% blocktranslate trimmed %}<strong>The score lies over the video.</strong> In the list Sources it must be above the camera. If it is not, drag it up there.{% endblocktranslate %}</p>
+      <img src="{% static 'images/obs/4-done.webp' %}" width="1600" height="900" loading="lazy" alt="{% translate "The score at the bottom of the picture, and Score Field 1 above the camera in the list of sources" %}">
+    </li>
+  </ol>
+  <p class="text-muted">{% translate "For another field, delete the source in OBS and drag the other field in." %}</p>
+{% endcard %}
+
+{% translate "Where it lies in the picture" as place_title %}
+{% card title=place_title id="place" %}
+  <p>{% translate "The source is as large as the whole picture and starts in its top left corner. OBS does this by itself when you drag the link. The score stands at the bottom in the middle. Between two matches it is higher, because there are two of them." %}</p>
+  <div class="obs-formats">
+    {% for format in formats %}
+    <figure>
+      <figcaption><strong>{{ format.name }}</strong> ({{ format.short }})</figcaption>
+      {% include "soccer/_overlay_place.html" %}
+      <table class="table table-sm table-borderless" aria-label="{{ format.name }}">
+        <tbody>
+          <tr><th scope="row">{% translate "Position" %}</th><td>X 0 px, Y 0 px</td></tr>
+          <tr><th scope="row">{% translate "Size" %}</th><td>{{ format.width }} × {{ format.height }} px</td></tr>
+          <tr><th scope="row">{% translate "Keep free" %}</th><td>{% blocktranslate trimmed with free=format.free %}the lowest {{ free }} px of the video{% endblocktranslate %}</td></tr>
+          <tr><th scope="row">{% translate "Score" %}</th><td>{% blocktranslate trimmed with top=format.top height=format.plate_height widest=format.widest %}starts {{ top }} px from the top, {{ height }} px high, at most {{ widest }} px wide{% endblocktranslate %}</td></tr>
+        </tbody>
+      </table>
+    </figure>
+    {% endfor %}
+  </div>
+  <p class="text-muted">{% translate "Which one is yours? In OBS, open Settings, then Video, and look at Base (Canvas) Resolution. To check the position, click the source with the right mouse button, then Transform, Edit Transform. Ctrl + F fits it to the picture again." %}</p>
+{% endcard %}
+
+{% translate "Or paste the link" as paste_title %}
+{% card title=paste_title id="paste" %}
+  <ol class="obs-steps">
+    <li><p>{% blocktranslate trimmed %}Press <strong>Copy field link</strong> next to your field above.{% endblocktranslate %}</p></li>
+    <li><p>{% blocktranslate trimmed %}In OBS, under Sources, press <strong>+</strong>, choose <strong>Browser</strong> and press OK.{% endblocktranslate %}</p></li>
+    <li>
+      <p>{% blocktranslate trimmed %}Paste the link into <strong>URL</strong>. Set <strong>Width</strong> to 1920 and <strong>Height</strong> to 1080, or to 3840 and 2160 for Ultra HD. Press OK.{% endblocktranslate %}</p>
+      <img src="{% static 'images/obs/5-paste.webp' %}" width="1600" height="900" loading="lazy" alt="{% translate "The window of a Browser source in OBS with the link, width 1920 and height 1080" %}">
+    </li>
+  </ol>
+{% endcard %}
+
+{% translate "If something is wrong" as wrong_title %}
+{% card title=wrong_title id="help" %}
+  <dl class="obs-help">
+    <dt>{% translate "OBS does not take the link" %}</dt>
+    <dd>{% translate "On Windows, OBS does not accept it when it runs as administrator. Start OBS in the normal way, or paste the link as described above." %}</dd>
+    <dt>{% translate "The picture stays empty" %}</dt>
+    <dd>{% translate "Without a match on this field today there is nothing to show. Otherwise, click the source in OBS and press Refresh below the picture." %}</dd>
+    <dt>{% translate "The score is hidden" %}</dt>
+    <dd>{% translate "It lies behind the video. Drag it above the camera in the list Sources." %}</dd>
+  </dl>
+{% endcard %}
+{% endblock %}

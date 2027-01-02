@@ -13,6 +13,8 @@
     if (now === shown) return;
     shown = now;
     match.innerHTML = now;
+    // overlay.css: nothing is live between two matches. (No :has(): OBS 30 does not know it.)
+    match.classList.toggle("is-idle", !match.querySelector("[data-live]"));
     document.dispatchEvent(new Event("live:scan"));
   }
 

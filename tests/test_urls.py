@@ -599,6 +599,7 @@ EXPECTED_GATES = {
         "soccer:league_standings",
         "soccer:live_scores",
         "soccer:field_overlay",
+        "soccer:overlays",
         "soccer:next_matches",
         "soccer:schedule",
         "soccer:stage_standings",

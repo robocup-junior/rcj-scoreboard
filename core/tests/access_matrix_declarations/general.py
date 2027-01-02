@@ -384,6 +384,7 @@ PUBLIC = frozenset(
         "tournament:team_schedule",
         "tournament:team_follow",
         "soccer:field_overlay",
+        "soccer:overlays",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:schedule",
