@@ -17,7 +17,7 @@
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <button type="submit" class="btn btn-sm {% if card.published %}btn-outline-secondary{% else %}btn-primary{% endif %}"{% if tournament.is_archived %} disabled{% endif %}>{% if card.published %}Unpublish{% else %}Publish overall ranking{% endif %}</button>
     {% if card.published %}<span class="pill ok">Public</span>{% else %}<span class="pill mute">Not public</span>{% endif %}
-    <span class="muted small">The public sees rank, team and total of the Overall ranking on the league's standings page{% if card.published %}.{% else %}, once published.{% endif %}</span>
+    <span class="muted small">The public sees rank, team and total of the Overall ranking on the league's <a href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=card.league.abbrev %}">standings page</a>{% if card.published %}.{% else %}, once published.{% endif %}</span>
   </form>
   {% if not overall.defined %}{% include "ranking/_undefined_note.html" with league=card.league graph_url=card.summary.graph_url error=overall.error %}{% endif %}
   {% if overall.rows %}

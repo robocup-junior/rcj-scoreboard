@@ -78,18 +78,28 @@
     panel.hidden = !list.childElementCount;
   }
 
-  for (const source of document.querySelectorAll("#app-sidebar [data-nav-node] :is(a, form.side-form)")) {
-    const head = source.closest(".side-fold-head, .side-league-head, .side-group-head");
-    const key = source.dataset.pinKey || head?.parentElement.dataset.navNode || source.getAttribute("href") || "wizard";
-    if (entries.has(key)) continue;
-    const label = source.cloneNode(true);
-    label.querySelectorAll(".icon, .count, .dot, .side-badge").forEach(el => el.remove());
-    const entry = { key, source, label: (source.dataset.pinPrefix || "") + label.textContent.trim() };
-    entries.set(key, entry);
-    if (!panel.dataset.url) continue;
-    entry.button = star(entry);
-    if (head) source.after(entry.button);
-    else row(source, entry.button);
+  function adopt(sources) {
+    for (const source of sources) {
+      const head = source.closest(".side-fold-head, .side-league-head, .side-group-head");
+      const key = source.dataset.pinKey || head?.parentElement.dataset.navNode || source.getAttribute("href") || "wizard";
+      if (entries.has(key)) continue;
+      const label = source.cloneNode(true);
+      label.querySelectorAll(".icon, .count, .dot, .side-badge").forEach(el => el.remove());
+      const entry = { key, source, label: (source.dataset.pinPrefix || "") + label.textContent.trim() };
+      entries.set(key, entry);
+      if (!panel.dataset.url) continue;
+      entry.button = star(entry);
+      if (head) source.after(entry.button);
+      else row(source, entry.button);
+    }
+    render();
   }
-  render();
+  adopt(document.querySelectorAll("#app-sidebar [data-nav-node] :is(a, form.side-form)"));
+  // nav.js drew a league again after a save in place: its links are new elements without stars.
+  document.addEventListener("nav:redrawn", function (e) {
+    for (const [key, entry] of entries) {
+      if (!entry.source.isConnected) entries.delete(key);
+    }
+    adopt(e.detail.root.querySelectorAll("a"));
+  });
 })();

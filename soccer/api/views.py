@@ -18,7 +18,7 @@ from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.ratelimit import client_ip
 from inspection.checklists import notices_for_league
-from inspection.rules import block_message
+from inspection.rules import block_message, played_message
 from inspection.service import robots_per_team
 from soccer.api.auth import (
     ADDRESS_RATE,
@@ -512,7 +512,7 @@ class MatchResultAPIView(View):
 
         match = token.match
         # Informational only: the app may still send a score for a blocked robot's team.
-        warning = block_message(KIND.block(match))
+        warning = played_message(KIND.block(match))
         payload = completion_payload(
             match,
             sub.home,

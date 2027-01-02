@@ -87,6 +87,15 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     form.sync_eligibility(old)
     row.refresh_from_db()
     assert row.wants is False
+    # Unticking a wanted league under "Can referee" alone takes it out of both lists.
+    form = RefereeCardForm(
+        data=_data(leagues=[in_league.pk, ev3.pk], wanted_leagues=[vis.pk, ev3.pk]),
+        instance=wanting,
+        tournament=tour,
+    )
+    assert form.is_valid(), form.errors
+    form.sync_eligibility(wanting)
+    assert _wants(wanting) == {"IR": False, "EV3": True}
     # The form prefills the wanted leagues from the wants flag.
     prefilled = RefereeFactory(tournament=tour)
     RefereeLeagueEligibilityFactory(referee=prefilled, league=in_league, wants=True)

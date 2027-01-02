@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if not saves %}<meta http-equiv="refresh" content="{{ seconds }}">{% endif %}
+<link rel="icon" href="/favicon.ico">
+<title>Too many requests &middot; RCJ Scoreboard</title>
+{# core.visitor_limits renders this before Django sees the request: no request, user or language. #}
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: #f6f7f9; color: #1c2430; }
+  main { max-width: 460px; margin: 12vh auto 0; padding: 0 16px; }
+  .eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #5b6573; }
+  h1 { font-size: 24px; margin: 4px 0 8px; }
+  p { line-height: 1.5; }
+  .btn { display: inline-block; margin-top: 8px; padding: 8px 16px; border: 0; border-radius: 6px;
+         font: inherit; background: #1f5fbf; color: #fff; text-decoration: none; cursor: pointer; }
+  .plain { background: none; color: inherit; text-decoration: underline; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #14181f; color: #e6e9ee; }
+    .eyebrow { color: #9aa4b2; }
+    .btn { background: #5b9bf5; color: #0b1220; }
+    .plain { background: none; color: inherit; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">429 &middot; too many requests</div>
+  {% if saves %}
+  <h1>Not saved yet</h1>
+  <p>Too many requests came from you in a short time, so this one was not carried out. Wait {{ seconds }} seconds, then send the form again from this page. Your browser asks you to confirm, and sends everything you entered.</p>
+  <p>If you go back to the form instead, your browser may show it without your changes.</p>
+  <button class="btn" type="button" onclick="location.reload()">Send the form again</button>
+  <button class="btn plain" type="button" onclick="history.back()">Back to the form</button>
+  {% else %}
+  <h1>Please wait a moment</h1>
+  <p>Too many requests came from you in a short time. This page tries again by itself in {{ seconds }} seconds.</p>
+  <a class="btn" href="">Try again</a>
+  {% endif %}
+</main>
+</body>
+</html>

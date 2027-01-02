@@ -102,6 +102,7 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
 
     report_match(second, 1, 0)
     feed.pass_time(AN_ASK)
-    expect(page.locator(".overlay-plate")).to_have_count(0)
+    # Its result and the next match stand there now; nothing in them is live.
+    expect(page.locator(".overlay-plate[data-live-row]")).to_have_count(0)
     expect(page.locator("[data-live-feed]")).to_be_hidden()
     assert_no_console_errors(page)

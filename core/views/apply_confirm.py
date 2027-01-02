@@ -43,6 +43,7 @@ from core.people.unconfirmed import (
 )
 from core.ratelimit import client_ip
 from core.views.auth import (
+    REQUEST_RATE,
     _create_user,
     _find_user,
     _new_account_ceiling_reached,
@@ -55,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 #: The hash of the token this browser's last application waits for.
 SESSION_KEY = "unconfirmed_application"
-_LIMITS = (("client", client_ip, "20/h"), ("email", _rate_limit_email_key, "5/h"))
+_LIMITS = (("client", client_ip, REQUEST_RATE), ("email", _rate_limit_email_key, "5/h"))
 #: A filled-in form is a few kilobytes; anybody can post one, and it is stored.
 _MAX_LENGTH = 100_000
 #: Someone with an application in one of these sends no second one.

@@ -372,6 +372,17 @@ def _field_window_summary(stage) -> tuple[int, float]:
     return count, seconds / 3600.0
 
 
+def _field_not_listing(league) -> Field | None:
+    """A field of ``league``'s sport when such fields exist and none may host the league: each
+    lists other leagues (``Field.usable_by``). ``None`` when a field may host it, or none
+    exists."""
+    if Field.usable_by(league).filter(is_test=False).exists():
+        return None
+    return Field.objects.filter(
+        tournament_id=league.tournament_id, group=Field.group_for(league), is_test=False
+    ).first()
+
+
 def _pending_rounds(stage) -> list[tuple[int, int]]:
     """``[(round index, matches without a time)]`` of a stage that has more than one round."""
     rows = (
@@ -484,15 +495,28 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
             fix_label="Edit tournament settings",
             fix_cap=Cap.TOURNAMENT_SETTINGS,
         )
-    checks.check(
-        windows > 0,
-        "Field hours present",
-        f"{windows} window{pluralize(windows)}.",
-        "No field hours in the stage's date range; add hours.",
-        fix_url=_fields_page(tournament),
-        fix_label="Add field hours",
-        fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
-    )
+    unlisted = None if windows else _field_not_listing(stage.league)
+    if unlisted:
+        # The fields may have hours, but none is this league's (a league added after them).
+        checks.fail(
+            "Field hours present",
+            f"No field lists {stage.league.abbrev} under “Leagues that play here”, so this "
+            f"league has no field hours. Open a field, for example {unlisted.name}, and pick "
+            "the league there.",
+            fix_url=f"{_fields_page(tournament)}&location={unlisted.pk}",
+            fix_label="Pick the leagues of a field",
+            fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
+        )
+    else:
+        checks.check(
+            windows > 0,
+            "Field hours present",
+            f"{windows} window{pluralize(windows)}.",
+            "No field hours in the stage's date range; add hours.",
+            fix_url=_fields_page(tournament),
+            fix_label="Add field hours",
+            fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
+        )
     required = plan.required_referee_count
     quiet_staffing = _no_referees_yet(tournament)
     if quiet_staffing and required:
