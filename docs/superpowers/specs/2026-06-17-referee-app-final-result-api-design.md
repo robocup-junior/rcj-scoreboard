@@ -190,7 +190,8 @@ auto-configure its screen.
     blocks only that robot; `blocked` is true only when no fielded robot of a team can
     play. `block_message` names the robots that must not play (`""` when none). The
     server never refuses a score because of it; a team that cannot meet its conditions
-    forfeits. A result response may carry `inspection_warning` (same text).
+    forfeits. A result response may carry `inspection_warning`: the same robots, worded
+    for a match that was played ("was not inspected before this match").
 
   - Inspection modes (#403): the per-league profile's "Inspection required" setting is
     `once`, `daily` or `every_game` (the default for soccer leagues; Rescue and OnStage

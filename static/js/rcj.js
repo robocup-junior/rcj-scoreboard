@@ -427,7 +427,8 @@
     });
     target.replaceWith(replacement);
     rcj.init(replacement);
-    doc.dispatchEvent(new CustomEvent("rcj:form-saved", { detail: { old: form, root: replacement } }));
+    // page: the whole answer, for what the save changed outside the block (the sidebar, nav.js).
+    doc.dispatchEvent(new CustomEvent("rcj:form-saved", { detail: { old: form, root: replacement, page: parsed } }));
     var focus = focusId && doc.getElementById(focusId);
     if (focus) focus.focus({ preventScroll: true });
     root.scrollTo(x, y);

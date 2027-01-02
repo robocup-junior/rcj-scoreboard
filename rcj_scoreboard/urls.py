@@ -6,6 +6,7 @@ from django.urls import include, path
 from django.utils.functional import lazy
 from django.views.generic import RedirectView
 
+from core import auth_urls
 from core.health import healthz, metrics
 from documents import urls as documents_urls
 from inspection import urls as inspection_urls
@@ -31,7 +32,9 @@ urlpatterns = [
     path("metrics/", metrics, name="metrics"),
     path("admin/", admin.site.urls),
     path("api/v1/soccer/", include("soccer.urls_api")),
+    path("api/v1/live/", include("soccer.urls_live_api")),
     path("accounts/", include("core.auth_urls")),
+    path("accounts/", include(auth_urls.library_urlpatterns)),
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
     path("t/<slug:slug>/", include("rescue.urls")),

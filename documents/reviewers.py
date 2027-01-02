@@ -68,18 +68,16 @@ class AssignmentActions:
         return redirect(reviewers_path(self.tournament, document=document, sport=self.sport))
 
     def _document(self, raw) -> Document:
-        """The posted document: 404 for none, 403 for one of a league the caller does not
+        """The posted document: 404 for none and for one of a league the caller does not
         configure."""
         if parse_pk(raw) is None:
             raise Http404
-        config = get_object_or_404(
+        return get_object_or_404(
             Document.objects.select_related("league__tournament"),
             pk=raw,
             tournament=self.tournament,
+            league__in=self.leagues(all_sports=True),
         )
-        if config.league_id not in {league.pk for league in self.leagues(all_sports=True)}:
-            raise PermissionDenied
-        return config
 
     def assignment_action(self, request, action):
         """The response for a posted assignment ``action``, ``None`` for any other."""

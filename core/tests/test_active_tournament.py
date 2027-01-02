@@ -7,7 +7,7 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from core.tests.auth_views_helpers import LOGIN_URL, _challenge, _verify
+from core.tests.auth_views_helpers import LOGIN_URL, mailed_link
 from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
@@ -44,7 +44,7 @@ def _member(tournament, user=None):
 def _sign_in(client, user, **post):
     cache.clear()  # the login rate limit
     client.post(LOGIN_URL, {"email": user.email, **post})
-    return _verify(client, user, _challenge(client))["Location"]
+    return client.get(mailed_link())["Location"]
 
 
 def test_sign_in_and_root_land_in_the_tournament_and_home_stays_reachable(client):

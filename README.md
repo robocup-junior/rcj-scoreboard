@@ -43,8 +43,9 @@ referees, inspectors, reviewers) who run the event day-to-day:
   Assignments autosave from a table or grid, with staffing statistics; manual
   entry or CSV import (template, preview-then-confirm, an `id` column updates
   instead of duplicating).
-- **Auth & audit** — passwordless magic-link login
-  ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
+- **Auth & audit** — sign-in without a password, by an e-mail with a link
+  ([django-sesame](https://github.com/aaugustin/django-sesame)) and a code
+  ([django-allauth](https://allauth.org)), site/region
   admins and tournament hosts, plus six hardcoded staff roles granted per
   tournament (Rescue committee, judge and document reviewer; Soccer committee,
   referee and robot inspector), and
@@ -55,7 +56,9 @@ The full product spec lives in
 [`docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md`](docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md);
 the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md). Existing
 CatiGoal tournaments can be imported wholesale — the operator's guide
-is [`docs/catigoal.md`](docs/catigoal.md). What the app keeps about
+is [`docs/catigoal.md`](docs/catigoal.md). How a game controller
+sends live scores is in [`docs/game-controllers.md`](docs/game-controllers.md).
+What the app keeps about
 people, and the open questions on retention, are in
 [`docs/data-protection.md`](docs/data-protection.md).
 

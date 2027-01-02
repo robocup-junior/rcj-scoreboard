@@ -10,9 +10,9 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Screen, ScreenConfig, TodoDismissal, tournament_tz
+from core.models import ReminderRule, Screen, ScreenConfig, TodoDismissal, tournament_tz
 from core.scopes import staff_snapshot
-from core.setup.todo import State, Urgency, tournament_todo
+from core.setup.todo import State, Urgency, tournament_todo, visible_items
 from core.tests.factories import FieldFactory, LeagueFactory
 from tests.helpers import make_caller
 
@@ -50,7 +50,10 @@ def _load(screen, client=None):
 
 def _dead(tournament, user):
     grouped = tournament_todo(tournament, staff=staff_snapshot(user, tournament), user=user)
-    return [i for items in grouped.values() for i in items if i.step == "dead_screen"]
+    items = [i for items in grouped.values() for i in items]
+    return [
+        i for i in visible_items(items, staff_snapshot(user, tournament)) if i.step == "dead_screen"
+    ]
 
 
 def test_a_silent_tv_is_a_todo_until_it_loads_again(at, hall, host):
@@ -90,6 +93,21 @@ def test_no_todo_outside_the_hours_or_for_a_tv_that_was_not_on_today(at, hall, h
     at(10)
     Screen.objects.filter(pk=hall.pk).update(last_seen_at=timezone.now() - timedelta(minutes=30))
     assert _dead(t, host) == []
+
+
+def test_the_tournament_says_how_long_a_tv_may_be_silent(at, hall, host):
+    rule = ReminderRule.objects.create(
+        tournament=hall.tournament, category="todo.dead_screen", reminders=[{"after_s": 1200}]
+    )
+    at(10)
+    _load(hall)
+    at(10, 12)
+    assert _dead(hall.tournament, host) == []
+    at(10, 21)
+    assert len(_dead(hall.tournament, host)) == 1
+    rule.reminders = []  # off
+    rule.save()
+    assert _dead(hall.tournament, host) == []
 
 
 def test_no_todo_while_the_tournament_is_private(at, hall, host):

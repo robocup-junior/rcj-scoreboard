@@ -24,7 +24,7 @@ from core.scopes import leagues_for
 from core.setup.todo import TodoContext, league_todo, tournament_next_step
 from core.teams.reach import attach_reach
 from core.web.widgets import league_label
-from inspection.rules import block_message
+from inspection.rules import played_message
 from inspection.service import (
     day_bounds,
     tournament_today,
@@ -316,7 +316,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         body = result_body(match, propagation_failed)
         body["unlocked"] = self._enterable_codes(request.user, unlocked)
         if blocks:
-            body["inspection_warning"] = block_message(blocks)
+            body["inspection_warning"] = played_message(blocks)
         return JsonResponse(body)
 
     @staticmethod
