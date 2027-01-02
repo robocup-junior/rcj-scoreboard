@@ -270,7 +270,6 @@ def _personal(facts, rules, now, make, *, dismissed, only=None) -> dict[int, lis
                 due=due,
                 done=False,
                 step="interview_score_own",
-                own_dismissal=True,
                 during_event=True,
             )
         )

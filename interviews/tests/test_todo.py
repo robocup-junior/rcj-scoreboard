@@ -127,7 +127,18 @@ def test_a_missing_score_is_asked_from_the_interviewer_first_and_the_organizers_
         "interviews:score", kwargs={"slug": tournament.slug, "pk": interview.pk, "team_pk": one.pk}
     )
     assert [item.key for item in _items(first, tournament, minutes(10))] == [mine.key]
-    assert not can_dismiss(staff_snapshot(first, tournament), mine)
+
+    # Dismissing takes the right to set up this league: neither the interviewer has it nor a
+    # committee of another sport who interviews here.
+    def may_dismiss(user):
+        return can_dismiss(staff_snapshot(user, tournament), mine)
+
+    other = "rescue" if league.league_type == "soccer" else "soccer"
+    assert not may_dismiss(first)
+    give_permission(first, tournament, f"{other}.committee")
+    assert not may_dismiss(first)
+    give_permission(first, tournament, f"{league.league_type}.committee")
+    assert may_dismiss(first) and may_dismiss(host)
     assert not _found(_titles(host, tournament, minutes(59)), "missing after")
     assert _found(_titles(host, tournament, minutes(60)), "missing after") == [
         "2 interview scores in IR are missing after the interview"
