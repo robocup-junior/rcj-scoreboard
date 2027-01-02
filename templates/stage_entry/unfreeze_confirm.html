@@ -20,6 +20,9 @@
         No matches to delete.
       {% endif %}
     </li>
+    {% if kept_waiting %}
+      <li><strong>{{ kept_waiting }} sent result{{ kept_waiting|pluralize }} still wait{{ kept_waiting|pluralize:"s," }} for a decision.</strong> Deleting the matches deletes {{ kept_waiting|pluralize:"it,them" }} too.</li>
+    {% endif %}
     <li>The team list unlocks ({{ frozen_count }} team{{ frozen_count|pluralize }}), so you can change teams, groups and seeds and generate the fixtures again.</li>
     <li>To change the teams of one match, use its match page instead.</li>
     <li>The action is audit-logged ({{ request.user.email }}).</li>

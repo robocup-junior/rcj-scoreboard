@@ -434,7 +434,8 @@ its own after the refused write, so it survives that one's rollback. Unique per 
 Using a kept result over a saved one tells the person who entered the replaced one, as reopening a
 match does.
 
-Deleting the match deletes its kept results; the audit log keeps what they said. Deleting the
+Deleting the match deletes its kept results; the audit log keeps what they said. The "Delete all
+matches" page of a stage says how many of them still wait for a decision. Deleting the
 referee's account deletes the link but not the kept result.
 
 ## 6. Reliability story

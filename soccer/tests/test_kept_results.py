@@ -228,3 +228,20 @@ def test_a_cancelled_later_match_is_not_to_be_reopened(refused, decide, semi, fi
     kept.refresh_from_db()
     final.refresh_from_db()
     assert (kept.state, final.status, final.home_team_id) == ("same", "cancelled", None)
+
+
+def test_deleting_all_matches_says_what_still_waits(refused, semi, host_client):
+    url = reverse(
+        "tournament:stage_unfreeze",
+        args=[semi.stage.league.tournament.slug, semi.stage.league.abbrev, semi.stage.pk],
+    )
+    assert "for a decision" not in host_client.get(url).content.decode()
+    minted = mint_scorer_token(semi)
+    kept = refused(semi, minted=minted)
+    assert "1 sent result still waits for a decision" in host_client.get(url).content.decode()
+    minted[0].delete()  # the link alone goes: the result stays, and that is logged
+    kept.refresh_from_db()
+    assert kept.token_id is None
+    refused(semi, 4, 1)
+    host_client.post(url)  # the audit guard checks that what goes with the match is logged
+    assert not KeptResult.objects.exists()
