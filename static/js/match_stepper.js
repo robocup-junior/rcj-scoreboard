@@ -22,8 +22,8 @@
   });
 
   function init() {
-    // Delegated, so steppers inserted later (the Ctrl+K match popup) work too. Several
-    // pages and the base template can load this file; the first copy wires the page.
+    // Delegated, so steppers inserted later (the Enter results page's match popup) work too.
+    // A page may load this file twice; the first copy wires the page.
     if (!document.documentElement.dataset.stepperWired) {
       document.documentElement.dataset.stepperWired = "1";
       document.addEventListener("click", function (event) {

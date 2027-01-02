@@ -50,7 +50,7 @@ roll your own layout.
   .topbar            ← grid-column: 1/-1, 48px tall, sticky top
     .brand           ← R mark + "rcj" + "/scoreboard"
     .crumbs          ← {% block topbar_crumbs %}{% endblock %}
-    .kbar            ← match-code jump form (staff, tournament pages)
+    .kbar            ← match-number jump form (staff, tournament pages); opens the match page at its score
     .avatar + logout
   .sidebar           ← authenticated users only, scroll-y, sticky
     {% include "_sidebar.html" %}

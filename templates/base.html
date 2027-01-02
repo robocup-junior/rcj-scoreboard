@@ -72,9 +72,7 @@
             {% if nav_show_results_desk or nav_jump_runs %}
               {% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug as jump_url %}
               <form class="kbar" role="search" translate="no" aria-label="Jump to {{ nav_jump_target }}" method="get"
-                    action="{{ jump_url }}"
-                    {% if nav_show_results_desk and nav_jump_runs %}data-popup-url="{{ jump_url }}?popup=1&amp;code=__CODE__" data-jump-target="{{ nav_jump_target }}"
-                    {% elif nav_show_results_desk %}data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}"{% endif %}>
+                    action="{{ jump_url }}">
                 {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
                 {% if request.method == "GET" %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -178,17 +176,6 @@
     </div>
 
     <script src="{% static 'js/rcj-behaviors.js' %}" defer></script>
-    {% if nav_show_results_desk %}
-      {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
-      {# home score, away score, Save; the close button comes last in the DOM. #}
-      <dialog id="match-popup" class="match-popup" aria-labelledby="match-popup-title">
-        <h2 id="match-popup-title" class="match-popup-title" tabindex="-1">{% translate "Match" %}</h2>
-        <div id="match-popup-body" class="match-popup-body"></div>
-        <button type="button" class="match-popup-close" data-popup-close aria-label="{% translate "Close" %}">&times;</button>
-      </dialog>
-      <script src="{% static 'js/match_stepper.js' %}" defer></script>
-      <script src="{% static 'js/match_results_entry.js' %}" defer></script>
-    {% endif %}
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'vendor/sortablejs/Sortable.min.js' %}" defer></script>
     <script src="{% static 'js/reorder.js' %}" defer></script>

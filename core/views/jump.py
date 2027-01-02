@@ -2,7 +2,6 @@
 
 from django.contrib import messages
 from django.db.models import Q
-from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.views.generic import View
 
@@ -61,17 +60,13 @@ class JumpView(RoleRequiredMixin, View):
 
     def _jump(self, request, params):
         ref = (params.get("number") or params.get("code") or "").strip()
-        popup = params.get("popup") == "1"
         if ref and (self.rescue or self.judge) and (url := self._run_url(ref)):
-            return JsonResponse({"run": url}) if popup else redirect(url)
+            return redirect(url)
         if self.soccer and ref:
             match = find_match(self.tournament, ref)
             if match and match.number is not None:
-                if popup:
-                    return redirect(self.url("soccer:match_entry_row", ref=match.number))
-                return redirect(self.url("soccer:match_edit", number=match.number))
-        if popup:
-            raise Http404
+                # "#result": the match page scrolls to the score and focuses the home goals.
+                return redirect(self.url("soccer:match_edit", number=match.number) + "#result")
         runs = (self.rescue or self.judge) and (
             not self.soccer or self.tournament.leagues.filter(league_type=Sport.RESCUE).exists()
         )

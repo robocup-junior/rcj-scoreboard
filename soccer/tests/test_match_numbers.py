@@ -92,7 +92,7 @@ def facet_the_jump_box_takes_a_number_and_says_so_in_place(stage, host_client):
     url = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": stage.league.tournament.slug})
     ok = host_client.get(url, {"code": str(match.number)})
     assert ok.status_code == 302
-    assert ok["Location"] == _url("match_edit", match)
+    assert ok["Location"] == _url("match_edit", match) + "#result"
     miss = host_client.get(url, {"code": "9999"}, follow=True)
     assert "There is no match 9999" in miss.content.decode()
 

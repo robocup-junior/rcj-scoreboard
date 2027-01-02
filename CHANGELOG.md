@@ -6,6 +6,9 @@
 - **To-dos** New to-dos: a team has no contact with an e-mail address, a soccer team has no match although matches are planned, the tournament starts soon and is still private or has no go-live date, and calendar items start soon that are not published. OnStage leagues are asked for their teams, too. Choose which ones show, and how early, on To-do settings, linked from Notification settings.
 - **Dashboard** When the live score of a running match stops coming in for a minute, hosts and the soccer committee get a to-do at the top of Needs you. It appears without a reload. Hosts can set after how long it appears, or switch it off, in the To-do settings.
 
+### Changed
+- **Results** A match number typed into the top bar's Jump to box opens the match page at the score, with the home goals ready to type. The small score box no longer opens over the page you were on; the field on the Enter results page still opens it.
+
 ## 2027-01-01
 
 ### Added

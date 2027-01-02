@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static tz picklist_tags %}
+{% load static tz picklist_tags i18n %}
 
 {% block title %}Enter Results · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -53,7 +53,7 @@
 
   <div class="mre-toolbar-spacer"></div>
 
-  {# The top-bar box is hidden on phones, so this field stays. Both open the match popup. #}
+  {# The top-bar box is hidden on phones, so this field stays. It opens the match popup below. #}
   <form method="post" action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}" class="mre-jump"
         data-popup-url="{% url 'soccer:match_entry_row' slug=tournament.slug ref='__CODE__' %}">
     {% csrf_token %}
@@ -125,6 +125,17 @@
     </form>
   {% endif %}{% endfor %}{% endfor %}
 </div>
+
+{# The match popup (match_popup.js): a results-entry row for one match. Its Tab order is #}
+{# home score, away score, Save; the close button comes last in the DOM. #}
+<dialog id="match-popup" class="match-popup" aria-labelledby="match-popup-title">
+  <h2 id="match-popup-title" class="match-popup-title" tabindex="-1">{% translate "Match" %}</h2>
+  <div id="match-popup-body" class="match-popup-body"></div>
+  <button type="button" class="match-popup-close" data-popup-close aria-label="{% translate "Close" %}">&times;</button>
+</dialog>
+<script src="{% static 'js/match_stepper.js' %}" defer></script>
+<script src="{% static 'js/match_results_entry.js' %}" defer></script>
+<script src="{% static 'js/match_popup.js' %}" defer></script>
 
 {% endblock %}
 

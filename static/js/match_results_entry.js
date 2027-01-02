@@ -1,10 +1,10 @@
 // Results-entry grid: per-row JSON submit, a saved row stays in its slot (and
 // stays listed until reload), a live "N of M left to score" counter and
 // Enter-moves-to-next-row. The handlers are delegated on `document`, so they
-// also drive rows inside the Ctrl+K match popup (kbar.js). Text from JSON
+// also drive rows inside the page's match popup (match_popup.js). Text from JSON
 // responses and the DOM only ever goes through textContent and every href
 // passes through safeUrl(). The one HTML insertion is the popup's row fragment
-// (kbar.js): same-origin, text/html only, rendered and escaped by Django.
+// (match_popup.js): same-origin, text/html only, rendered and escaped by Django.
 (function () {
   "use strict";
 

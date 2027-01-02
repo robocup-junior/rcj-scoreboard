@@ -1,4 +1,5 @@
-{# Body of the Ctrl+K match popup: one results-entry row plus its referee-app form. #}
+{# One results-entry row plus its referee-app form: the body of the Enter results page's match #}
+{# popup, and what that page fetches to swap in a row that became playable. #}
 {% include "soccer/_match_results_entry_row.html" %}
 {% if m.row_state == "enterable" %}
   <form id="{{ refapp_prefix }}{{ m.code }}" method="post" hidden

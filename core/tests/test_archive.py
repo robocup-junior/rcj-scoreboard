@@ -83,8 +83,10 @@ def test_json_callers_get_a_json_lock_and_the_match_jump_still_works(
     jump = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
     response = scorer_client.post(jump, {"number": match.number})
     assert response.status_code == 302
-    assert response.url == reverse(
-        "soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number}
+    assert (
+        response.url
+        == reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number})
+        + "#result"
     )
 
 
