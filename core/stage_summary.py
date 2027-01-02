@@ -44,6 +44,8 @@ class FixtureSummary:
     changed_count: int = 0
     first_start: datetime | None = None
     oldest_unscored_start: datetime | None = None
+    #: When the newest result was entered.
+    last_result: datetime | None = None
 
     @property
     def rounds_left(self) -> int:
@@ -137,7 +139,9 @@ def _summarise(stage, rows, round_ids, planned_round_ids=frozenset()) -> Fixture
         fields["round_count"] = _se_round_count(rows)
     elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
         fields["round_count"] = _rr_round_count(rows)
+    results = [row["reported_at"] for row in played if row["reported_at"]]
     return FixtureSummary(
+        last_result=max(results, default=None),
         match_count=len(rows),
         reported_count=sum(row["status"] in Match.REPORTED_STATUSES for row in played),
         outstanding_count=sum(row["status"] == Match.Status.SCHEDULED for row in played),
@@ -199,6 +203,7 @@ def fixture_summaries(stages, *, with_changes: bool = True) -> dict[int, Fixture
             "status",
             "is_bye",
             "scheduled_start",
+            "reported_at",
             "visibility",
             *(("published_snapshot",) if with_changes else ()),
             "duration",

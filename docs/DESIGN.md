@@ -465,7 +465,7 @@ Every filtered list and every table behaves the same way:
   never `form.submit()`. A layout switch (the Table/Grid links on Everyone and On site) marks its links
   `data-view-swap`: they fetch the same page in the other layout and swap only the
   `[data-swap-part]` element around the list, pushing the URL.
-- **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams". The To-do settings page (`static/js/todo_settings.js`) does the same for the same reason: search and "Changed from the default" hide lines, groups by area are folded, and the count reads "x of y to-dos".
+- **The team-access table** (`documents/teams.html`) is the exception: it filters client-side with `static/js/team_access_filter.js`, because its rows are live forms a swapped page would lose. The count reads "x of y teams". The To-do settings page (`static/js/todo_settings.js`) does the same for the same reason: search and "Changed from the default" hide lines, groups by area are folded, and the count reads "x of y to-dos". Its save bar stays in view and counts the unsaved lines; "Use the default" fills a line in, and Save stores it.
 - **Multi-select** is `_league_filter.html` (leagues) or the pick list (§ 7 Forms, Choosers)
   inside a `data-auto-submit` form: a tick filters at once, no Apply.
 - **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");

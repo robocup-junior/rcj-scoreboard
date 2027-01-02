@@ -30,19 +30,19 @@ KINDS = (
         "live_mismatch",
         "The live score ends on another result",
         RESULTS,
-        help="When a live score after the result differs from it.",
+        since="the last live score arrived",
     ),
     TodoKind(
         "late_goal",
         "A goal of a replaced phone arrived late",
         RESULTS,
-        help="As soon as it arrives.",
+        since="the goal arrived",
     ),
     TodoKind(
         "double_goal",
         "Two goals of one team within seconds",
         RESULTS,
-        help="As soon as the second goal arrives.",
+        since="the second goal",
     ),
     TodoKind(
         "controller_final",
@@ -64,7 +64,7 @@ KINDS = (
         "changed_qualifiers",
         "A corrected result changes who goes on",
         RESULTS,
-        help="As soon as the result is corrected.",
+        since="the result was corrected",
     ),
 )
 
@@ -81,6 +81,7 @@ def live_mismatch_items(league, ctx, matches) -> list:
             stage=match.stage,
             phase=PHASE_STAGES,
             step="live_mismatch",
+            since=match.live_received,
             title=f"Check the result of match {match.code}",
             hint=(
                 f"The saved result is {match.home_goals}:{match.away_goals}. What the "
@@ -112,6 +113,7 @@ def late_goal_items(league, ctx, matches) -> list:
             stage=match.stage,
             phase=PHASE_STAGES,
             step="late_goal",
+            since=match.late_goals[-1].received_at,
             title=f"A goal of match {match.code} arrived late",
             hint=(
                 "Another phone had gone on with the match without it: "
@@ -154,6 +156,7 @@ def double_goal_items(league, ctx, pairs) -> list:
             stage=later.match.stage,
             phase=PHASE_STAGES,
             step="double_goal",
+            since=later.received_at,
             title=f"Check two goals in match {later.match.code}",
             hint=(
                 f"The {later.data['side']} team scored twice within "
@@ -335,6 +338,7 @@ def changed_qualifier_items(league, ctx, changes) -> list:
             stage=change.stage,
             phase=PHASE_STAGES,
             step="changed_qualifiers",
+            since=change.reported_at,
             title=f"Check the teams of {change.stage.name}: a result of {change.source.name} changed",
             hint=(
                 f"{_names(change.missing)} now {'qualify' if len(change.missing) > 1 else 'qualifies'}"

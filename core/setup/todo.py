@@ -100,6 +100,8 @@ class TodoItem:
     clearance: bool = field(default=False, compare=False, repr=False)
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
+    #: When what it is about happened ("a goal arrived"); None: not known.
+    since: datetime | None = field(default=None, compare=False, repr=False)
     #: Due within this long counts as "now": the tournament's setting.
     now_window: timedelta = field(default=timedelta(hours=4), compare=False, repr=False)
     #: Switched off, or not there yet, by the tournament's settings (``core.setup.todo_rules``): no
@@ -314,7 +316,12 @@ class TodoContext:
             tz=self.tz,
             now_window=self.rules.now_window(step, league),
             hidden=not self.rules.on(step, league)
-            or not (done or self.rules.appears(step, league, kwargs.get("due"), self.now)),
+            or not (
+                done
+                or self.rules.appears(
+                    step, league, kwargs.get("due"), self.now, kwargs.get("since")
+                )
+            ),
             dismissed=dismissed,
             **kwargs,
         )
