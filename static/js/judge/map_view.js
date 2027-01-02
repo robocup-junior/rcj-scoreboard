@@ -11,7 +11,7 @@
  * a check box, and a stepper for each number. The tile shows ticked/total (e.g. "2/3 ✓") and the
  * count entered. Tiles are real buttons: Enter and Space tap, Esc closes the list and gives the tile
  * the focus back (renderer.js). The design preview draws the tiles of its map and no taps. Read only
- * (Review and sign, the captain's step): the same marks, every tile off, no list and no frame.
+ * (Review and sign): the same marks, every tile off, no list and no frame.
  *
  * Browser: window.RCJJudge.maps.view(ctx, readOnly).
  */

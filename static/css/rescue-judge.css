@@ -207,18 +207,17 @@
 .rj-input, .rj-area { width: 100%; font: inherit; padding: 10px 12px; border: 1.5px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--ink); min-height: 48px; }
 .rj-area { min-height: 90px; resize: vertical; }
 .rj-time-in { width: 140px; }
-.rj-pad { display: block; width: 100%; height: 230px; border: 2px dashed var(--line-2); border-radius: 10px; background: var(--surface); touch-action: none; cursor: crosshair; }
-.rj-pad.is-big { height: 260px; }
+.rj-pad { display: block; width: 100%; height: 260px; border: 2px dashed var(--line-2); border-radius: 10px; background: var(--surface); touch-action: none; cursor: crosshair; }
 .rj-pad-none { display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
 .rj-typed { font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 40px; padding: 14px; border: 2px dashed var(--line-2); border-radius: 10px; min-height: 90px; background: var(--surface); overflow-wrap: anywhere; }
+/* typed mode is as tall as the pad it stands in for (with its input), so switching does not move the page */
+.rj-typed[aria-live] { display: flex; align-items: center; min-height: 204px; }
+/* a tablet held sideways: judge and captain side by side, Submit under both */
+.rj-zone-sign[data-device="land"] .rj-sigs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--rj-card-gap); }
 .rj-sigimg { display: block; max-width: 100%; max-height: 140px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .rj-req { color: var(--danger); font-weight: 600; font-size: 14px; }
 .rj-check { display: flex; align-items: center; gap: 10px; min-height: 48px; font-weight: 600; }
 .rj-check input { width: 24px; height: 24px; }
-.rj-cap { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow: auto; padding: 24px 16px 120px; }
-.rj-cap-in { max-width: 760px; margin: 0 auto; }
-.rj-cap ol { font-size: 20px; line-height: 1.5; margin: 12px 0; padding-left: 22px; }
-.rj-cap .rj-big { font-size: 80px; }
 .rj-lines { width: 100%; border-collapse: collapse; font-size: 15px; }
 .rj-lines td { padding: 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .rj-lines td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -260,7 +259,9 @@
 .rj-viewport { position: relative; display: flex; flex-direction: column; overflow: clip; background: var(--bg); border-radius: 14px; }
 .rj-viewport > * { flex-shrink: 0; }
 .rj-try .rj-zone-score { flex: 1 0 auto; }
-.rj-try .rj-zone-sign { display: none; }
+/* Review's two zones take turns in Try it's window: Next: sign and ↑ Scoring switch (renderer.js) */
+.rj-try .rj-viewport[data-zone="score"] > .rj-zone-sign, .rj-try .rj-viewport[data-zone="sign"] > .rj-zone-score { display: none; }
+.rj-try .rj-zone-sign { padding-inline: var(--rj-screen-side); }
 .rj-try .rj-mapscroll { overflow: hidden; }
 .rj-try:not([data-fit]) .rj-viewport { overflow-y: auto; scrollbar-width: none; } /* a phone scrolls; no bar in the preview */
 
@@ -278,7 +279,7 @@
 .rj-grid[data-fit] .rj-mapscroll { overflow: visible; }
 .rj-grid[data-fit] .rj-tilepop { max-height: min(480px, 100cqh); }
 /* a map's buttons are its cells: a minimum would lay them over each other on a small map */
-.rj-grid[data-fit] .rj-maptile, .rj-cap .rj-maptile { min-width: 0; min-height: 0; }
+.rj-grid[data-fit] .rj-maptile { min-width: 0; min-height: 0; }
 /* a tile shown smaller keeps its controls at touch size while it can (fitTile) */
 .rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-btn, .rj-icon, .rj-sq, .rj-dot, .rj-x) { min-height: var(--rj-target); }
 .rj .rj-grid[data-fit] .rj-tile-body[data-held] :is(.rj-icon, .rj-sq, .rj-dot, .rj-x) { min-width: var(--rj-target); }

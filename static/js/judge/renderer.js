@@ -43,7 +43,8 @@
  * content, pushes the ones below down, and the page scrolls. design: inside a device frame at the designed size,
  * the tile bodies show their real content with sample values and are inert (the designer's overlay takes every
  * pointer and key). try: the frame like design (a fixed frame at the reference width, so the flow is at scale 1), the
- * page like the judge's, taps change a private sample state (renderer_try.js).
+ * page like the judge's, taps and signatures change a private sample state (renderer_try.js).
+ * Review's two zones take turns in Try it's window, the signing section scaled to fit a tablet's.
  *
  * Needs model.js and renderer_ui.js first. Browser: window.RCJJudge.Renderer.
  */
@@ -217,7 +218,7 @@
     const ctx = {
       b: bundle, s: o.state || sampleState(bundle), design, frame: o.mode !== "judge", mode: o.mode,
       library: !!o.library && o.mode !== "judge", ro: o.mode === "judge" && !!(bundle.run && bundle.run.locked), device: o.device, page: o.page,
-      act: o.act, shown: o.shown || {}, map: bundle.map || (o.mode !== "judge" ? J.maps.FAKE : null), run: bundle.run || DEMO,
+      act: o.act, shown: o.shown || {}, map: bundle.map || (o.mode !== "judge" ? J.maps.FAKE : null), run: o.state && o.state.submitted ? { ...DEMO, locked: true } : bundle.run || DEMO,
       nowMs: o.nowMs || (() => Date.now()), undoLabel: o.undoLabel || null, redoLabel: o.redoLabel || null,
       corrected: M.correctedPaths((o.state || {}).events), grid: gridHtml, screen: (html) => screenHtml(ctx, html),
       esc, mmss: U.mmss, btn: U.btn, linkBtn: U.linkBtn, pill: U.pill, head: U.head, runSub: U.runSub, lockedBanner: U.lockedBanner, syncPill: U.syncPill,
@@ -275,21 +276,23 @@
       nextFocus = null;
       const caret = active && "selectionStart" in active && active.tagName !== "BUTTON" ? [active.selectionStart, active.selectionEnd] : null;
       const y = window.scrollY;
-      // The boxes that scroll by themselves (the captain's screen, a tile's list) are drawn anew: keep their place.
-      const scrolled = [...rootEl.querySelectorAll(".rj-cap, .rj-tilepop")].map((n) => [n.dataset.tile ? `.rj-tilepop[data-tile="${n.dataset.tile}"]` : ".rj-cap", n.scrollTop]);
+      // A tile's list and Try it's phone window scroll by themselves and are drawn anew: keep their place.
+      const scrolled = [...rootEl.querySelectorAll(".rj-tilepop, .rj-viewport")].map((n) => [n.dataset.tile ? `.rj-tilepop[data-tile="${n.dataset.tile}"]` : `.rj-viewport[data-zone="${n.dataset.zone}"]`, n.scrollTop]);
       const c = ctx();
       const draw = J.pages[page];
       const html = draw ? draw(c) : "";
       if (mode === "try") {
         const v = viewport();
         const cap = Math.round(MAX_SCALE * bundle.tiles.grid.width[v.device] + 2 * metric(bundle, "screen-side"));
-        rootEl.innerHTML = `<div class="rj rj-try"${v.device === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px"><div class="rj-stage"><div class="rj-dev rj-dev-${v.device}" style="width:${v.w + 2 * metric(bundle, "frame-pad")}px"><div class="rj-viewport" style="width:${v.w}px;height:${v.h}px">${html}</div></div></div></div>`;
+        rootEl.innerHTML = `<div class="rj rj-try"${v.device === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px"><div class="rj-stage"><div class="rj-dev rj-dev-${v.device}" style="width:${v.w + 2 * metric(bundle, "frame-pad")}px"><div class="rj-viewport" data-zone="${state.zone || "score"}" style="width:${v.w}px;height:${v.h}px">${html}</div></div></div></div>`;
         fit();
       } else if (framed()) {
         const height = (page === "review" ? bundle.tiles.grid.review_height : bundle.tiles.grid.height)[device];
         rootEl.innerHTML = `<div class="rj rj-${mode}" style="${cssVars(bundle)}"><div class="rj-stage"><div class="rj-dev rj-dev-${device}" style="--gh:${height}px"><div class="rj-scr rj-page-${page}">${html}</div></div></div></div>`;
         fit();
       } else {
+        // The new screen is short until it is laid out: hold the height, or the browser clamps the scroll.
+        rootEl.style.minHeight = `${rootEl.offsetHeight}px`;
         const cap = Math.round(MAX_SCALE * bundle.tiles.grid.width[windowDevice()] + 2 * metric(bundle, "screen-side"));
         rootEl.innerHTML = `<div class="rj rj-judge"${windowDevice() === "phone" ? "" : ` data-fit="1"`} style="${cssVars(bundle)};--rj-max-w:${cap}px">${html}</div>`;
       }
@@ -310,7 +313,11 @@
         if (first) first.focus({ preventScroll: true });
       }
       lastSel = sel;
-      if (!framed()) window.scrollTo(0, y);
+      if (!framed()) {
+        rootEl.style.minHeight = "";
+        // "instant": the page's own scroll-behavior is smooth, which would show the way back
+        if (window.scrollY !== y) window.scrollTo({ top: y, behavior: "instant" });
+      }
       if (opts.onRender) opts.onRender(rootEl);
     }
 
@@ -346,6 +353,13 @@
       frame();
       rootEl.querySelectorAll(".rj-grid[data-flow]").forEach(flowGrid);
       rootEl.querySelectorAll(".rj-grid[data-fit] > .rj-tile").forEach(fitTile);
+      // Try it's tablet never scrolls: the signing section is scaled into its window.
+      const sign = rootEl.querySelector('.rj-try[data-fit] .rj-viewport[data-zone="sign"] > .rj-zone-sign');
+      if (sign) {
+        sign.style.cssText = "";
+        const s = Math.min(1, sign.parentElement.clientHeight / sign.scrollHeight);
+        sign.style.cssText = `width:${100 / s}%;transform:scale(${s});transform-origin:0 0`;
+      }
     }
     // Lays out every grid now, and again (a frame later) whenever its size or a stacked tile's content changes: the window
     // resized, a font arrived, a text wrapped. Only what changed is written, so the second pass is a no-op.
@@ -366,6 +380,12 @@
     function scrollZone(sel) {
       const zone = rootEl.querySelector(sel);
       if (!zone) return;
+      if (mode === "try") { // its window shows one zone at a time
+        state.zone = sel === ".rj-zone-sign" ? "sign" : "score";
+        render();
+        rootEl.querySelector(sel).focus({ preventScroll: true });
+        return;
+      }
       const calm = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches;
       zone.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
       zone.focus({ preventScroll: true });
@@ -394,8 +414,8 @@
     }
     function onInput(e) {
       const n = e.target.closest("[data-in]");
-      if (!n || mode !== "judge" || !opts.onAction) return;
-      opts.onAction({ type: "input", key: n.dataset.in, value: n.type === "checkbox" ? n.checked : n.value, kind: e.type });
+      if (!n || mode === "design") return;
+      dispatch({ type: "input", key: n.dataset.in, value: n.type === "checkbox" ? n.checked : n.value, kind: e.type });
     }
 
     rootEl.addEventListener("click", onClick);
