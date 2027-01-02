@@ -50,6 +50,9 @@
   font-size: 12px;
 }
 .home-task-more { margin-left: auto; font-size: 12.5px; }
+.home-site-task-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 320px; min-width: 0; }
+.home-task-hidden { margin-top: 8px; }
+.home-task-hidden summary { cursor: pointer; font-size: 13px; }
 
 /* Card grid */
 .t-grid {

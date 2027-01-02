@@ -30,7 +30,7 @@
 
 <div class="page home-page">
   {% if request.user.is_authenticated %}
-    {% if review_todo or interview_todo or next_match or pending_requests or requests_to_review or backup_problems %}
+    {% if review_todo or interview_todo or next_match or pending_requests or requests_to_review or site_tasks or site_tasks_hidden %}
       <section class="home-tasks" aria-labelledby="home-tasks">
         <h2 class="home-section-title" id="home-tasks">{% translate "Your tasks" %}</h2>
         <ul class="home-task-list">
@@ -78,14 +78,21 @@
               <a href="{% url 'core:organizer_request_list' %}">{% blocktranslate trimmed count count=requests_to_review %}{{ count }} tournament request awaiting your review{% plural %}{{ count }} tournament requests awaiting your review{% endblocktranslate %}</a>
             </li>
           {% endif %}
-          {% if backup_problems %}
-            <li data-backup-problems>
-              {# Site admins only; the backup page itself is in English. #}
-              <span class="pill danger" translate="no">Backups</span>
-              <a href="{% url 'core:backup_status' %}">{{ backup_problems|first }}</a>
-            </li>
-          {% endif %}
+          {# Site admins only, in English like the pages they link (core.site_tasks). #}
+          {% for item in site_tasks %}
+            {% include "_site_task.html" %}
+          {% endfor %}
         </ul>
+        {% if site_tasks_hidden %}
+          <details class="home-task-hidden" data-site-tasks-hidden translate="no">
+            <summary class="muted">{{ site_tasks_hidden|length }} acknowledged site task{{ site_tasks_hidden|length|pluralize }}</summary>
+            <ul class="home-task-list">
+              {% for item in site_tasks_hidden %}
+                {% include "_site_task.html" %}
+              {% endfor %}
+            </ul>
+          </details>
+        {% endif %}
       </section>
     {% endif %}
   {% endif %}

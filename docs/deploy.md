@@ -232,7 +232,7 @@ stay as they are (AGENTS.md § Migrations).
   `python manage.py migrate core 0014_artwork_files`, then deploy the previous image. Do not
   archive in between: the running code reads the site settings table that reversing drops.
   Reversing 0015 drops the site settings table (the switch setting is gone), removes the
-  tournament field `archived_without_deletion` (which archives were made without deletion is
+  tournament field `archived_without_deletion` (which archives may still hold personal data is
   no longer recorded), and reinstalls the dietary and symposium triggers without the policy
   check. From then on every archive clears unretained dietary and symposium answers, and the
   previous code deletes personal data on every archive, as before #753.

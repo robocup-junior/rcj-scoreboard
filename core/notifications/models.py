@@ -244,6 +244,27 @@ class NotifierStatus(models.Model):
         return ""
 
 
+class TimedWorkStreak(models.Model):
+    """The failed runs in a row of one tournament's timed work (``generate_regular_notifications``):
+    the row exists while the last run of it had a step that failed, and a run where every step
+    worked deletes it. Each run counts, the scheduler's and "Run now"'s alike: both run the same
+    steps on the same data. Written outside the steps' transactions, so it survives their
+    rollback; the site admins' start page reads it (``core.site_tasks.timed_work``)."""
+
+    tournament = models.OneToOneField(
+        "core.Tournament", on_delete=models.CASCADE, related_name="timed_work_streak"
+    )
+    #: The first failed run of the streak: a new streak is a new problem.
+    started_at = models.DateTimeField()
+    failed_runs = models.PositiveIntegerField(default=1)
+    last_failed_at = models.DateTimeField()
+    #: The last step that failed, as ``STEPS`` names it ("bed changes").
+    last_step = models.CharField(max_length=40)
+
+    def __str__(self):
+        return f"Timed work of tournament {self.tournament_id}: {self.failed_runs} failed runs"
+
+
 def _new_manage_token() -> str:
     return secrets.token_urlsafe(32)
 

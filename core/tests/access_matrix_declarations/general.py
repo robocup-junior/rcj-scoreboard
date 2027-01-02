@@ -761,6 +761,8 @@ GLOBAL = {
     "core:catigoal_import_confirm": G_REGION_ADMIN,
     "core:backup_status": G_SITE_ADMIN,
     "core:backup_start": G_SITE_ADMIN,
+    "core:site_task_ack": G_SITE_ADMIN,  # acknowledge a site task on the start page
+    "core:site_task_undo": G_SITE_ADMIN,
     "core:contact": G_PUBLIC,
     "core:profile": G_SIGNED_IN,
     "core:question_list": G_SITE_ADMIN,  # questions sent without a tournament

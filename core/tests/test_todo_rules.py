@@ -33,10 +33,13 @@ KINDS = (
 
 
 def _sources():
-    """Every module that builds a to-do: it calls ``ctx.item`` (without a step that raises)."""
+    """Every module that builds a to-do: it calls ``ctx.item`` (without a step that raises), or
+    builds a site admin's task (``SiteTask``, whose step is its kind)."""
     for app in ("core", "soccer", "rescue", "documents", "interviews", "inspection"):
         for path in (settings.BASE_DIR / app).rglob("*.py"):
-            if "tests" not in path.parts and "ctx.item(" in (text := path.read_text()):
+            if "tests" not in path.parts and (
+                "ctx.item(" in (text := path.read_text()) or "SiteTask(" in text
+            ):
                 yield text
 
 

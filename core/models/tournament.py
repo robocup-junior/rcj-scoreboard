@@ -77,7 +77,9 @@ class Tournament(models.Model):
     award_scoring = models.JSONField(default=dict, blank=True)
     goes_live_on = models.DateField(null=True, blank=True)
     is_archived = models.BooleanField(default=False)
-    # The policy used at the last archive, not whether any personal data remains today.
+    # The archive may still hold personal data: set when it was archived without deleting, cleared
+    # once nothing is left to delete ("Delete kept data", the scheduler's daily check). The
+    # database's archive triggers skip their clearing when archiving sets it.
     archived_without_deletion = models.BooleanField(default=False, db_default=False, editable=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(

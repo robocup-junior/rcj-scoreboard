@@ -121,6 +121,7 @@ __all__ = [
     "TeamEventUser",
     "TeamFollow",
     "TimeWindow",
+    "TimedWorkStreak",
     "TodoDismissal",
     "Tournament",
     "TournamentMembership",
@@ -148,10 +149,11 @@ for _model, _path in (
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
     (TournamentMembership, "tournament"),
-    (TodoDismissal, "tournament"),
 ):
     audit_register(_model, tournament=_path)
 audit_register(Team, tournament="league__tournament")
+# A row without a tournament is a site admin's acknowledgement of a site task: a site entry.
+audit_register(TodoDismissal, tournament="tournament", site_rows=True)
 audit_register(ContactKind, tournament="tournament")
 # A contact's Discord handle and phone are masked: the trail says they were set, changed or
 # cleared, never what they were (#384). The email stays readable, for tracing.
@@ -202,6 +204,7 @@ from core.notifications.models import (  # noqa: E402
     NotifierStatus,
     ReminderRule,
     TeamFollow,
+    TimedWorkStreak,
 )
 from core.people.accommodation_models import (  # noqa: E402
     AccommodationBlock,
@@ -305,6 +308,13 @@ audit_register(Mailing, tournament="tournament")
 audit_scope(OutboundEmail, tournament="tournament")
 # A to-do setting of the whole site has no tournament.
 audit_register(ReminderRule, tournament="tournament", site_rows=True)
+# A streak of failed timed work runs: its start and its end are logged; each further failed run
+# is the scheduler's count, not a change.
+audit_register(
+    TimedWorkStreak,
+    tournament="tournament",
+    exclude_fields=["failed_runs", "last_failed_at", "last_step"],
+)
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
 audit_register(

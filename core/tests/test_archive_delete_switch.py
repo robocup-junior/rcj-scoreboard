@@ -8,10 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.admin.sites import site
 from django.urls import reverse
 from django.utils import timezone
 
 from core.activity.audit import log_change, site_entries
+from core.admin import TournamentModelAdmin
 from core.enquiries import service
 from core.enquiries.models import Enquiry
 from core.mail.models import MailTemplate
@@ -21,6 +23,7 @@ from core.models import (
     OutboundEmail,
     SiteSettings,
     TeamFollow,
+    Tournament,
 )
 from core.notifications.optin import forget_pending_for_address
 from core.people.accommodation_models import AccommodationRequest
@@ -169,6 +172,7 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     _assert_deleted(kept)
     tournament.refresh_from_db()
     assert tournament.is_archived
+    assert not tournament.archived_without_deletion, "nothing left: the flag goes"
 
     # The planner's item and recipient state hold addresses too: left alone, they still make
     # "Delete kept data" show, and each address counts once.
@@ -185,6 +189,24 @@ def test_with_the_switch_off_an_archive_keeps_everything_until_the_switch_goes_o
     assert not NotifiedItemState.objects.filter(tournament=tournament).exists()
     assert not NotificationRecipientState.objects.filter(tournament=tournament).exists()
     assert "Delete kept data" not in _text(response), "nothing left to delete: no button"
+
+
+@pytest.mark.usefixtures("archive_deletes_data")
+def test_a_partial_deletion_keeps_the_flag(host_client, tournament, monkeypatch):
+    tournament.is_archived = True
+    tournament.archived_without_deletion = True
+    tournament.save()
+    NotifiedItemState.objects.create(tournament=tournament, email=VISITOR, item_key="m1")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("core.teams.contact_retention.forget_planner_state", lambda tournament: 0)
+        host_client.post(_delete_kept_url(tournament))
+    tournament.refresh_from_db()
+    assert tournament.archived_without_deletion
+
+    host_client.post(_delete_kept_url(tournament))
+    tournament.refresh_from_db()
+    assert not tournament.archived_without_deletion
 
 
 def _admin_archive(admin_client, tournament):
@@ -273,3 +295,18 @@ def test_a_site_admin_switches_deleting_in_django_admin_and_each_change_is_logge
     latest = site_entries().filter(content_type__model="sitesettings").first()
     assert latest.action == LogEntry.Action.UPDATE
     assert latest.changes_dict["archive_deletes_data"] == ["True", "False"]
+
+
+def test_a_stale_django_admin_save_keeps_the_kept_data_flag(tournament):
+    stale = Tournament.objects.get(pk=tournament.pk)  # loaded while the tournament was live
+    tournament.is_archived = True
+    tournament.archived_without_deletion = True
+    tournament.save()
+    stale.is_archived = True
+
+    TournamentModelAdmin(Tournament, site).save_model(
+        None, stale, SimpleNamespace(changed_data=["is_archived"]), change=True
+    )
+
+    tournament.refresh_from_db()
+    assert tournament.archived_without_deletion

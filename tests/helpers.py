@@ -628,3 +628,15 @@ def emptied_filter_bar(response) -> dict:
     """What a page's saved filter bar sends with no box ticked: only its hidden inputs."""
     bar = re.search(r'<form class="fbar-row".*?</form>', response.content.decode(), re.S)[0]
     return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', bar))
+
+
+def site_rules(*off, **numbers):
+    """The site's to-do settings with the steps ``off`` switched off and ``numbers`` set
+    (``mail_refused=3``), stored as the site admins' settings page stores them."""
+    from core.setup.todo_rules import TodoRules, Value, kinds, save_rule
+
+    for step in off:
+        save_rule(None, step, Value(False, kinds()[step].default), by=None)
+    for step, number in numbers.items():
+        save_rule(None, step, Value(True, number, kinds()[step].urgent), by=None)
+    return TodoRules.load(None)

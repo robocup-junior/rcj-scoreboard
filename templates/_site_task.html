@@ -1,0 +1,19 @@
+{% load tz %}{# One site task on the start page (core.site_tasks): what is wrong, what to do, the link. Site admins only, in English. #}
+<li class="home-site-task" data-site-task="{{ item.key }}" translate="no">
+  <span class="pill {{ item.level }}">Site</span>
+  <span class="home-site-task-text">
+    <strong>{{ item.title }}</strong>
+    <span>{{ item.action }} <a href="{{ item.url }}">{{ item.link_text }}</a></span>
+    {% if item.acked %}<span class="muted small" data-site-task-acked>Acknowledged{% if item.acked_by %} by {{ item.acked_by }}{% endif %}, {% timezone "UTC" %}{{ item.acked_at|date:"D j M H:i T" }}{% endtimezone %}{% if item.stays %}; it stays here until it is fixed{% endif %}.</span>{% endif %}
+  </span>
+  <form method="post" action="{% if item.acked %}{% url 'core:site_task_undo' %}{% else %}{% url 'core:site_task_ack' %}{% endif %}" class="home-task-more">
+    {% csrf_token %}
+    <input type="hidden" name="key" value="{{ item.key }}">
+    {% for case in item.keys %}<input type="hidden" name="case" value="{{ case }}">{% endfor %}
+    {% if item.acked %}
+      <button type="submit" class="btn btn-sm btn-link" title="Show it to every site admin as not yet seen">Undo</button>
+    {% else %}
+      <button type="submit" class="btn btn-sm btn-link" title="{% if item.stays %}Tell the other site admins you have seen it; it stays here until it is fixed{% else %}Hide it for every site admin; it comes back if it happens again{% endif %}">Acknowledge</button>
+    {% endif %}
+  </form>
+</li>

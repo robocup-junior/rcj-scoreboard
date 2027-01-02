@@ -194,6 +194,7 @@ TAGS: dict[str, Tags] = {
     "core.MailTemplate": _none(SETUP, "a message text is kept for the tournament, not one league"),
     "core.TeamFollow": Tags(SETUP, teams=("team_id",)),
     "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
+    "core.TimedWorkStreak": _none(SETUP, "the timed work runs for the whole tournament"),
     # Planning rows (#435). Their links are set after the insert, so a new event names its
     # leagues, teams and fields through the link entries, as a field does; its staff through
     # their own seat rows (core.TeamEventReferee / TeamEventUser).

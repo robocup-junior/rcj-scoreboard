@@ -211,6 +211,34 @@ def purge_kept_data(tournament, actor=None) -> Purged | None:
     )
 
 
+def may_still_hold(tournament, purged: Purged | None) -> bool:
+    """``Tournament.archived_without_deletion`` for an archive whose ``purge_kept_data``
+    returned ``purged``."""
+    return purged is None or any(kept_data(tournament))
+
+
+def clear_kept_flag(tournament) -> None:
+    """Clear ``archived_without_deletion`` if nothing is left that ``purge_kept_data`` would
+    delete. The caller holds the tournament row lock."""
+    if tournament.archived_without_deletion and not any(kept_data(tournament)):
+        tournament.archived_without_deletion = False
+        tournament.save(update_fields=["archived_without_deletion", "updated_at"])
+
+
+def flag_kept_data(tournament) -> None:
+    """Set ``archived_without_deletion`` on an archived tournament that holds something
+    ``purge_kept_data`` would delete: call after a write an archive still takes that can make
+    such data (a volunteer withdrawing "Retain my data"). The caller holds the tournament row
+    lock."""
+    if (
+        tournament.is_archived
+        and not tournament.archived_without_deletion
+        and any(kept_data(tournament))
+    ):
+        tournament.archived_without_deletion = True
+        tournament.save(update_fields=["archived_without_deletion", "updated_at"])
+
+
 def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
     """Set ``is_archived`` under the tournament lock; archiving also drops the queued mail
     and runs ``purge_kept_data``.
@@ -228,7 +256,7 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
             lock_replies_for_archive(tournament)
             drop_queued_mail(tournament)
             purged = purge_kept_data(tournament, actor)
-            tournament.archived_without_deletion = purged is None
+            tournament.archived_without_deletion = may_still_hold(tournament, purged)
         tournament.is_archived = archived
         tournament.save(update_fields=["is_archived", "archived_without_deletion", "updated_at"])
     return tournament, purged

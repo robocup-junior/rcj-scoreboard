@@ -12,6 +12,7 @@ from core.forms.consent import ConsentForm
 from core.forms.profile import ProfileForm
 from core.mixins import OwnRecordVisibleMixin
 from core.people.consent import record_answers
+from core.teams.contact_retention import flag_kept_data
 from core.views.profile import ProfileView
 
 
@@ -55,6 +56,8 @@ class VolunteerDataView(OwnRecordVisibleMixin, View):
                 # Disabled boxes are not an answer. Only a withdrawal can change an archive.
                 if form.is_valid() and (not tournament.is_archived or form.has_changed()):
                     changed = record_answers(person, **form.consent_answers())
+                    if changed:  # a withdrawal can leave an archive with data to delete
+                        flag_kept_data(tournament)
         if form is not None and form.errors:
             # Its one error: the notice changed while the page was open. The page comes back
             # with the new text and the choices as posted, and nothing is saved.

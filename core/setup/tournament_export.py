@@ -189,6 +189,7 @@ _LEFT_OUT = {
     "core.ApprovalGroupMember": SETUP,
     "core.NotificationRecipientState": MAIL,
     "core.NotifiedItemState": MAIL,
+    "core.TimedWorkStreak": "the scheduler's failed runs on this server, not a competition record",
     "core.OrganizerRequest": "a user's request to create the tournament, with their message",
     "core.UserPreference": UI_STATE,
     "documents.DocumentType": TEMPLATE,

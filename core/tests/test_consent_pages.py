@@ -144,6 +144,8 @@ class TestYourData:
         _save(client, public_tournament)
         person.refresh_from_db()
         assert person.retain_data_at is None
+        public_tournament.refresh_from_db()
+        assert public_tournament.archived_without_deletion, "their data can be deleted again"
 
     def test_a_prefixed_form_still_sees_a_new_box_on_an_archived_tournament(
         self, volunteer, public_tournament

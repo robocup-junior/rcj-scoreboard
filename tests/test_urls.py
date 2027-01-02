@@ -644,6 +644,8 @@ EXPECTED_GATES = {
         "core:checkin_points",
         "core:backup_start",
         "core:backup_status",
+        "core:site_task_ack",
+        "core:site_task_undo",
         "core:mail_sending",
         "core:todo_settings",
         "core:question_list",
