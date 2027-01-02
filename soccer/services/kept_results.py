@@ -225,10 +225,10 @@ def refusal(kept: KeptResult, match) -> str:
             )
             codes = " and ".join(dep.code for dep in stuck)
             return (
-                f"This result sends another team on to {codes}, but {states} and cannot be "
-                "reopened, so the sent result cannot be used. If the committee wants this result "
-                "anyway, enter it by hand: the score is then saved, but the site moves no team on "
-                "from it. Set the teams of any other later match on its match page."
+                f"This result would send another team on to {codes}, but {states} and cannot be "
+                "reopened. So you cannot use the sent result. You can still enter the score by "
+                "hand. The site then saves it, but moves no team on. If other later matches need a "
+                "team from this one, set it on their match pages."
             )
         codes = " and ".join(dep.code for dep in closed)
         one = len(closed) == 1
