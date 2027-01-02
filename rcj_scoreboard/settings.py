@@ -43,6 +43,8 @@ INSTALLED_APPS = [
     "django_countries",
     "django_prometheus",
     "auditlog",
+    "allauth",
+    "allauth.account",
     "core.apps.CoreConfig",
     "soccer.apps.SoccerConfig",
     "rescue.apps.RescueConfig",
@@ -72,6 +74,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Answers ``core.sign_in.SignInRequired`` with the sign-in page (or a 401 for fetch).
     "core.sign_in.SignInRequiredMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
     "django_prometheus.middleware.PrometheusAfterMiddleware",
     # Innermost, so it sees the messages a view queued (the wizard's background save).
     "core.setup.middleware.WizardSaveMiddleware",
@@ -152,9 +155,24 @@ AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
     "sesame.backends.ModelBackend",
 ]
+# The link of the sign-in e-mail (django-sesame) and its code (django-allauth): core/views/auth.py.
 SESAME_MAX_AGE = 3600
 SESAME_ONE_TIME = True
+SESAME_INVALIDATE_ON_EMAIL_CHANGE = True
 SESAME_TOKEN_NAME = "token"
+ACCOUNT_ADAPTER = "core.views.auth.SignInAdapter"
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*"]
+ACCOUNT_USER_MODEL_USERNAME_FIELD = None
+ACCOUNT_EMAIL_VERIFICATION = "none"
+ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
+# No e-mail to an address without an account. The page shows every address the same.
+ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False
+ACCOUNT_AUTHENTICATED_LOGIN_REDIRECTS = False
+ACCOUNT_LOGIN_BY_CODE_ENABLED = True
+ACCOUNT_LOGIN_BY_CODE_MAX_ATTEMPTS = 5
+ACCOUNT_LOGIN_BY_CODE_TIMEOUT = 15 * 60
+ACCOUNT_RATE_LIMITS = False  # ours are on the views, with the client address of core/ratelimit.py
 
 SESSION_COOKIE_AGE = 14 * 24 * 3600
 SESSION_SAVE_EVERY_REQUEST = True

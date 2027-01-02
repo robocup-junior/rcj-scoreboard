@@ -36,6 +36,10 @@
 - **Referees** On a person's page, a league unticked under "Can referee" is unticked under "Wants to referee" too when you save. Before, the league came back.
 - **Fixtures** Generate next round says how many matches of the round before have no result. It used to call them "scheduled", also when they had no time.
 
+### Changed
+- **Sign in** Opened the sign-in link on another device? The page there now tells you to type the code from the same e-mail where you asked for it. The code works on the page that waits, so you can read the e-mail on your phone and sign in on a computer.
+- **Sign in** From one internet address, 200 sign-in e-mails and 200 volunteer applications without signing in can be sent each hour, up from 20, so a hall with shared Wi-Fi no longer runs out.
+
 ## 2026-12-30
 
 ### Added

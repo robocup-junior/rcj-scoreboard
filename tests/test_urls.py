@@ -690,6 +690,9 @@ EXPECTED_GATES = {
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).
     "ungated": {
+        "account_confirm_login_code",  # the sign-in pages, under the library's names
+        "account_login",
+        "account_request_login_code",
         "accounts:login",
         "accounts:login_sent",
         "accounts:logout",
