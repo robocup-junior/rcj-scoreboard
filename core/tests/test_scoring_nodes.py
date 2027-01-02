@@ -97,6 +97,26 @@ def test_per_question_columns_of_different_length_are_refused_in_either_order(or
     )
 
 
+def test_the_trial_scoring_accepts_nodes_that_store_different_numbers_of_questions():
+    """A node keeps the questions its rubric dropped, so the stored number can exceed the real one."""
+
+    def item(node_id, *keys):
+        return (node_id, *questions_item(*keys)[1:])
+
+    g = make(
+        "ranking",
+        [item("a", "1", "2"), item("b", "1", "2", "3"), ("ca", "avg", None),
+         ("cb", "avg", None), ("best", "max", None), ("s", "sum", None), ("r", "result", None)],
+        "a.scores > ca.scores",
+        "b.scores > cb.scores",
+        "ca.value > best.values",
+        "cb.value > best.values",
+        "best.out > s.in",
+        "s.out > r.score",
+    )  # fmt: skip
+    assert codes(g, "error") == set()
+
+
 def test_nothing_can_be_wired_into_a_typed_in_score():
     assert [p.dir for p in catalogue.ports_of({"type": "hand", "settings": {}})] == ["out", "out"]
     g = make(

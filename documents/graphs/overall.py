@@ -460,7 +460,8 @@ def _length_problems(graph, parts) -> list[Problem]:
             source = nodes[sources[0]["node"]]
             if source["type"] != "assessed":
                 continue
-            part = by_key.get(source["settings"].get("part"))
+            key = source["settings"].get("part")
+            part = by_key.get(key) if isinstance(key, str) else None  # a forged list is no key
             if sources[0]["port"] != "scores":
                 rows = 1
             else:

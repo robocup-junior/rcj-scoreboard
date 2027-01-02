@@ -167,7 +167,10 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             and Match.Status.COMPLETED in offered
         ):
             # A scheduled match keeps no score: never drop a typed one without asking.
-            self.typed_score_unanswered = True
+            if self.lacks_teams:
+                self.add_error("status", self.NO_TEAMS)  # "Completed" would be refused
+            else:
+                self.typed_score_unanswered = True
         if self.lacks_teams and status in Match.REPORTED_STATUSES:
             self.add_error("status", self.NO_TEAMS)
         if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):

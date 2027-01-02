@@ -104,10 +104,19 @@ def _top(question) -> Fraction:
         return Fraction(_SYNTHETIC_QUESTIONS)
 
 
-def _synthetic_assessed(node, team: int) -> dict:
-    """The item's own questions (else three) filled by 3 judges, 5 judges, none for team 0, 1, 2."""
-    rows = catalogue.form_questions(node) or [
+def _stored_rows(node) -> list[dict]:
+    return catalogue.form_questions(node) or [
         {"key": f"q{i}", "top": _SYNTHETIC_QUESTIONS} for i in range(_SYNTHETIC_QUESTIONS)
+    ]
+
+
+def _synthetic_assessed(node, team: int, width: int) -> dict:
+    """The item's own questions (else three) filled by 3 judges, 5 judges, none for team 0, 1, 2,
+    and padded to ``width``: a node's stored questions can differ from the rubric (they keep the
+    removed ones), so their number says nothing about what can be combined."""
+    rows = _stored_rows(node)
+    rows = rows + [
+        {"key": f"pad{i}", "top": _SYNTHETIC_QUESTIONS} for i in range(width - len(rows))
     ]
     judges = (3, 5, 0)[team]
     questions = [
@@ -125,11 +134,11 @@ def _synthetic_assessed(node, team: int) -> dict:
     }
 
 
-def _synthetic_value(node, team: int):
+def _synthetic_value(node, team: int, width: int):
     """What one input holds for team 0, 1 or 2 of the scoring dry run."""
     kind = node["type"]
     if kind == "assessed":
-        return _synthetic_assessed(node, team)
+        return _synthetic_assessed(node, team, width)
     if kind == "competition":
         return {"score": Fraction(team * 40), "max": Fraction(100)}
     if kind == "hand":
@@ -140,7 +149,10 @@ def _synthetic_value(node, team: int):
 def scoring_runs(graph) -> list[dict]:
     """Three teams with a filled item (3 judges, 5 judges, none) and values; then every input unrecorded."""
     inputs = _inputs(graph)
-    filled = {team: {n["id"]: _synthetic_value(n, team) for n in inputs} for team in range(3)}
+    width = max((len(_stored_rows(n)) for n in inputs if n["type"] == "assessed"), default=0)
+    filled = {
+        team: {n["id"]: _synthetic_value(n, team, width) for n in inputs} for team in range(3)
+    }
     return [filled, {team: {} for team in range(3)}]
 
 

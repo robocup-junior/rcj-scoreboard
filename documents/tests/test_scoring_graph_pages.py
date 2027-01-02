@@ -18,6 +18,7 @@ from documents.tests.factories import (
     add_document,
     login_host,
 )
+from documents.tests.scoring_helpers import _scored_document
 from interviews.tests.factories import InterviewFactory
 from tests.world import module_world
 
@@ -352,3 +353,44 @@ def test_update_from_library_gives_the_library_graph_apart_from_the_binding(
     # The binding is all that differs: the league's one document and its interview; the other
     # roles stay as they are, unlinked.
     assert bound == {"document#1": f"document:{poster.pk}", "interview#1": f"interview:{talk.pk}"}
+
+
+def test_the_tab_shows_and_save_refuses_documents_combined_once_their_lengths_differ(
+    host_client, tournament, ir_league
+):
+    team = TeamFactory(league=ir_league)
+    draft = _scored_document(ir_league, "TDP draft", {team: 8})
+    final = _scored_document(ir_league, "TDP final", {team: 6})
+    graph = bundled.new_graph("Best")
+    for n, document in enumerate((draft, final)):
+        graph["nodes"] += [
+            bundled.node_of(
+                f"d{n}", "assessed", 0, n, document.name, part=f"document:{document.pk}"
+            ),
+            bundled.node_of(f"avg{n}", "avg", 1, n),
+        ]
+        bundled.connect(graph, f"d{n}.scores", f"avg{n}.scores")
+    graph["nodes"] += [
+        bundled.node_of("best", "max", 2, 0),
+        bundled.node_of("sum", "sum", 3, 0),
+        bundled.node_of("result", "result", 4, 0),
+    ]
+    for link in ("avg0.value best.values", "avg1.value best.values", "best.out sum.in"):
+        bundled.connect(graph, *link.split())
+    bundled.connect(graph, "sum.out", "result.score")
+    url = tab_url(tournament, ir_league)
+    stored = library.ensure_graph(ir_league)
+    assert save(host_client, url, graph, stored.definition).status_code == 302
+
+    draft.counts_toward_ranking = False
+    draft.save()
+    message = (
+        "“Highest” combines “TDP draft” with 0 questions and “TDP final” with 1; "
+        "they must have the same questions."
+    )
+    shown = host_client.get(url)
+    assert message in [p["message"] for p in shown.context["problems"]]
+    stored.refresh_from_db()
+    refused = save(host_client, url, stored.definition, stored.definition)
+    assert refused.status_code == 400
+    assert message in [line["text"] for line in refused.context["summary_lines"]]

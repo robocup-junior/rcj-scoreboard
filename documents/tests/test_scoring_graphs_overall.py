@@ -226,6 +226,10 @@ def test_the_check_refuses_documents_combined_per_question_once_their_lengths_di
 
     assert errors(check(graph)) == []
     assert found() == []  # one question each
+    forged = copy.deepcopy(graph)
+    forged["nodes"][-7]["settings"]["part"] = ["x"]
+    assert forged["nodes"][-7]["type"] == "assessed"
+    overall.part_problems(forged, parts_of(league))  # no TypeError: the check reports the setting
     draft.counts_toward_ranking = False
     draft.save()
     assert found() == [

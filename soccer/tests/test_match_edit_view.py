@@ -619,6 +619,7 @@ def _refused(response):
         (("home",), {"status": "forfeited", "forfeit_side": "home"}),
         (("home", "away"), {"status": "scheduled", "typed_score": "complete"}),
         (("away",), {"resolution": "keep_mine"}),
+        (("home", "away"), {"status": "scheduled"}),  # typed goals: no "Completed" offer
     ],
 )
 def test_no_result_is_saved_without_both_teams(host_client, match, sides, posted):
