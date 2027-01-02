@@ -108,7 +108,7 @@ def facet_add_person_by_email_with_roles(client, host_client, tournament, vocabu
     assert permission_assignments(tournament, bea.user).get().granted_by == chair
 
 
-def facet_add_person_asks_before_adding_a_second_person_of_a_name(host_client, tournament):
+def facet_add_person_asks_before_adding_a_second_person_of_a_name(client, host_client, tournament):
     url = _url("person_create", tournament)
     assert host_client.get(url).context["form"]["external_id"].value() in (None, "")
     first = PersonFactory(tournament=tournament, first_name="Sample", last_name="Helper")
@@ -135,6 +135,19 @@ def facet_add_person_asks_before_adding_a_second_person_of_a_name(host_client, t
     assert host_client.post(_url("person_edit", tournament, pk=first.pk), data).status_code == 302
     first.refresh_from_db()
     assert first.notes == "seen"
+
+    # A sport's committee is asked only about a person whose page it may open: nothing tells
+    # it that another sport has someone of the name it typed, and the link it gets opens.
+    _committee(client, tournament, "soccer")
+    for sport, last_name in (("rescue", "Marshal"), ("soccer", "Scorer")):
+        PersonFactory(
+            tournament=tournament, first_name="Sample", last_name=last_name, league_type=sport
+        )
+    assert client.post(url, {"first_name": "Sample", "last_name": "Marshal"}).status_code == 302
+    held = client.post(url, {"first_name": "Sample", "last_name": "Scorer"})
+    assert held.status_code == 400
+    link = re.search(r'href="([^"]+)"', str(held.context["form"].errors["confirm_same_name"]))
+    assert client.get(link[1]).status_code == 200
 
 
 def facet_a_committee_cannot_add_a_person_with_a_role_it_cannot_give(

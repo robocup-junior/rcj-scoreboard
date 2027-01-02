@@ -112,8 +112,9 @@ def _previous_round_check(stage, target_round_index, checks):
     elif prev.state == "incomplete":
         checks.fail(
             label,
-            f"Round {prev.previous_index} has {prev.outstanding} scheduled "
-            f"match{pluralize(prev.outstanding, 'es')} outstanding.",
+            # "Scheduled" is the status of a match without a result, with or without a time.
+            f"Round {prev.previous_index} has {prev.outstanding} "
+            f"match{pluralize(prev.outstanding, 'es')} without a result.",
             **fix_link(stage, "soccer:stage_progress", "Open stage progress"),
         )
     elif prev.withdrawn_open:
@@ -127,6 +128,15 @@ def _previous_round_check(stage, target_round_index, checks):
         )
     else:
         checks.ok(label)
+
+
+def _bye_name(preview, drawn) -> str | None:
+    """Who the bye sentence names: the team in the preview's bye row, which the host may have
+    swapped; without a preview (a failed check), the team the draw gives the bye."""
+    if preview is not None:
+        bye_match = next((m for m in preview.proposal.matches if m.is_bye), None)
+        drawn = preview.proposal.team_at(bye_match.home_seat) if bye_match else None
+    return drawn.name if drawn is not None else None
 
 
 def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
@@ -220,7 +230,7 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
         swiss_rounds_max=rounds_max,
         active_entry_count=active,
         predicted_match_count=(active + 1) // 2 if active >= 2 else 0,
-        bye_recipient_name=bye.name if bye is not None else None,
+        bye_recipient_name=_bye_name(preview, bye),
         top_standings=[
             _StandingsLine(rank=row.rank, team_name=row.team.name, points=row.points)
             for row in active_rows[:3]

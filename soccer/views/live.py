@@ -7,13 +7,13 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.cache import never_cache
 
-from core.mixins import PublicOrMemberMixin
 from soccer.services import live_socket
 from soccer.services.live_push import states_of
+from soccer.views.overlay import OverlayKeyMixin
 
 
 @method_decorator(never_cache, name="dispatch")
-class LiveScoresView(PublicOrMemberMixin, View):
+class LiveScoresView(OverlayKeyMixin, View):
     """The same message a page gets first on its WebSocket, and a new pass for it."""
 
     def get(self, request, *args, **kwargs):

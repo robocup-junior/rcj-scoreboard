@@ -1,4 +1,4 @@
-"""Migration ``core.0032_volunteer_groups`` on a database that already has the two-sided approval:
+"""Migration ``core.0033_volunteer_groups`` on a database that already has the two-sided approval:
 what becomes of its groups, applications, beds and mail texts."""
 
 import hashlib
@@ -18,7 +18,7 @@ from core.scopes import junior_execs
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 from core.views.applications import tab_people
 
-BEFORE = [("core", "0031_screen_last_seen_at")]
+BEFORE = [("core", "0032_todo_settings")]
 
 
 def forward():
@@ -49,7 +49,7 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     places = [TournamentFactory(approval_mode="international").pk, TournamentFactory().pk]
     past = TournamentFactory(approval_mode="international", is_archived=True).pk
     TournamentMembershipFactory(tournament_id=places[0], user_id=organizer)
-    migration = importlib.import_module("core.migrations.0032_volunteer_groups")
+    migration = importlib.import_module("core.migrations.0033_volunteer_groups")
     old = {"subject": "Old subject", "html_body": "<p>Old text</p>"}
     digest = hashlib.sha256(f"{old['subject']}\n{old['html_body']}".encode()).hexdigest()
     monkeypatch.setitem(migration.OLD_TEXTS, "accepted", digest[:20])
@@ -141,7 +141,7 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     assert [row.user_id for row in place.memberships.all()] == [organizer]
     assert not Tournament.objects.get(pk=home.pk).memberships.exists()
     entry = LogEntry.objects.get(
-        object_id=abroad.pk, additional_data__migration="core.0032_volunteer_groups"
+        object_id=abroad.pk, additional_data__migration="core.0033_volunteer_groups"
     )
     assert entry.changes["approval steps"] == ["none", "all three on"]
     juniors = ApprovalGroup.objects.filter(kind=ApprovalGroup.Kind.JUNIOR_EXECS)

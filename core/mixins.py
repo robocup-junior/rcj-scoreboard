@@ -235,6 +235,7 @@ PUBLIC_PAGES = frozenset(
         "soccer:league_standings",
         "soccer:live_scores",
         "soccer:field_overlay",
+        "soccer:overlays",  # how the overlay gets into OBS
         "soccer:next_matches",
         "soccer:league_next_matches",
     }

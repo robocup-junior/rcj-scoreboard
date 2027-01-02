@@ -10,7 +10,7 @@ from django.db.models import Q
 import core.regions
 from core.activity.migration_audit import summary
 
-MIGRATION = "core.0032_volunteer_groups"
+MIGRATION = "core.0033_volunteer_groups"
 
 #: The app's own mail texts until now, by purpose: a digest of subject and HTML.
 OLD_TEXTS = {
@@ -148,7 +148,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-        ('core', '0031_screen_last_seen_at'),
+        ('core', '0032_todo_settings'),
     ]
 
     operations = [

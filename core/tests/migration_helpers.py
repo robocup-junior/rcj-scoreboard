@@ -3,7 +3,7 @@
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-#: The columns ``core`` 0032 dropped.
+#: The columns ``core`` 0033 dropped.
 DROPPED = {
     "person": ("held_side", "hold_until", "vetoed_side"),
     "role": ("beds_loc_only",),

@@ -68,6 +68,7 @@ from core.views import (
     volunteer_sections,
     volunteer_steps,
 )
+from core.views.todo_settings import TodoSettingsView
 from soccer.views import autoplace, fixtures, live_feed, swiss
 
 app_name = "tournament"
@@ -760,6 +761,7 @@ urlpatterns = [
         notification_views.NotificationSettingsView.as_view(),
         name="notification_settings",
     ),
+    path("notifications/to-dos/", TodoSettingsView.as_view(), name="todo_settings"),
     path(
         "notifications/reminders/",
         notification_views.NotificationRemindersView.as_view(),

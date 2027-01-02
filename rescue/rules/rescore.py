@@ -18,16 +18,18 @@ signing"."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from core.activity.audit import audit_context
 from core.people.seats import user_names
 from rescue.judge import log as judge_log
 from rescue.models import RescueRun
-from rescue.rules.models import version_hash
+from rescue.rules.models import RescueStageRules, version_hash
 from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,
@@ -89,10 +91,46 @@ def older_counts(stage) -> int:
     return sum(1 for run in runs if run.rule_version.content_hash != current)
 
 
+@dataclass(frozen=True)
+class OldRules:
+    """The runs of a stage that were scored with other rules than the current ones."""
+
+    current: str  # the content hash of the current rules
+    count: int
+
+
+def old_rules(stage_ids) -> dict[int, OldRules]:
+    """``{stage id: OldRules}`` of the stages with a run that "Re-score with the current rules"
+    would score again. For the to-do list: two queries and no scoring, as versions are compared by
+    hash. So it counts a run whose judge log no longer fits its map, which :func:`plan` lists as
+    kept."""
+    scored = defaultdict(list)
+    for run in (
+        RescueRun.objects.filter(stage_id__in=stage_ids, rule_version__isnull=False)
+        .filter(status__in=(RescueRun.Status.RUNNING, RescueRun.Status.SCORED))
+        .annotate(used=F("rule_version__content_hash"), earned=F("judge_log__earned"))
+        .only("stage_id", "score", "time_seconds")
+    ):
+        if not _corrected(run, run.earned):
+            scored[run.stage_id].append(run.used)
+    found = {}
+    links = RescueStageRules.objects.filter(stage_id__in=scored).select_related("rule_set")
+    for link in links:
+        rules = link.rule_set
+        current = version_hash(rules.definition, rules.layout)
+        count = sum(used != current for used in scored[link.stage_id])
+        if count and not unusable_reason(rules.definition):
+            found[link.stage_id] = OldRules(current, count)
+    return found
+
+
 def _corrected_by_hand(run) -> bool:
     """Whether the run's score or time is not what the rules gave it when it was scored (the judge
     log keeps that as ``earned``): somebody set it in the run form afterwards."""
-    earned = (run.judge_log or {}).get("earned")
+    return _corrected(run, (run.judge_log or {}).get("earned"))
+
+
+def _corrected(run, earned) -> bool:
     if not earned:
         return False
     return earned["score"] != run.score or (

@@ -83,6 +83,8 @@ TEMPLATES = (
     "accounts/login_invalid.html",
     "accounts/login_sent.html",
     "accounts/_account_row.html",
+    "account/email/login_code_message.txt",
+    "account/email/login_code_subject.txt",
     "home.html",
     "join/form.html",
     "join/invalid.html",

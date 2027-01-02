@@ -123,6 +123,8 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:documents:teams.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "tpl:templates/_library_name_filter.html:q": "shared free-text name search in library filter bars (Templates, user OK 2026-11-13; Checklists, user OK 2026-11-14)",
     "route:documents:tournament_types.q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "tpl:templates/todo/_settings_form.html:todo-set-q": "text search over the lines of the To-do settings page, which picks nothing (user OK 2027-01-01)",
+    "route:tournament:todo_settings.todo-set-q": "text search over the lines of the To-do settings page, which picks nothing (user OK 2027-01-01)",
     "route:inspection:checklists.q": "checklist-name search in the Checklists filter bar (user OK 2026-11-14), like the Templates filter bar",
     "tpl:templates/documents/_answers_controls.html:q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
     "route:documents:answers.q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
@@ -179,6 +181,8 @@ ALLOWED_JS: dict[str, str] = {
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
     "js:past_tournaments.js": _PAST,
+    "js:todo_settings.js": "hides the lines of the To-do settings page that do not match; the lines "
+    "are a form with unsaved edits (user OK 2027-01-01)",
 }
 
 

@@ -70,6 +70,7 @@ from core.people.rejection_notice import open_rejection_notices
 from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
 from core.setup.todo import PHASE_SETUP, TodoContext, TodoItem
+from core.setup.todo_rules import VOLUNTEERS, TodoKind
 from core.web.saved_filters import ONCE_PARAM
 
 _PREFIX = "volunteers:"
@@ -86,6 +87,46 @@ CATEGORIES = (
     ("changes", "Changed applications"),
     ("blocks", "Bed blocks to check"),
     ("requirements", "Unmet role requirements"),
+)
+
+
+_RESPONSE = "its response time ends"
+KINDS = (
+    TodoKind(
+        "volunteer_applications", "An application waits for a decision", VOLUNTEERS, due=_RESPONSE
+    ),
+    TodoKind(
+        "volunteer_held",
+        "A held application waits for a confirmation",
+        VOLUNTEERS,
+        due="its hold ends",
+    ),
+    TodoKind("volunteer_enquiries", "A question waits for a reply", VOLUNTEERS, due=_RESPONSE),
+    TodoKind("volunteer_notices", "A rejection notice is not sent", VOLUNTEERS, due=_RESPONSE),
+    TodoKind(
+        "volunteer_retractions",
+        "Somebody asks to retract their application",
+        VOLUNTEERS,
+        due=_RESPONSE,
+    ),
+    TodoKind(
+        "volunteer_changes",
+        "An accepted volunteer changed their application",
+        VOLUNTEERS,
+        due=_RESPONSE,
+    ),
+    TodoKind(
+        "volunteer_blocks",
+        "A bed block no longer matches the roles",
+        VOLUNTEERS,
+        help="As soon as the roles change.",
+    ),
+    TodoKind(
+        "volunteer_requirements",
+        "A volunteer does not meet the requirements of a role",
+        VOLUNTEERS,
+        help="As soon as it applies.",
+    ),
 )
 
 
@@ -117,7 +158,7 @@ def open_count(tournament, staff, user) -> int:
     """How many volunteer items ``user`` has open (not dismissed): the number next to the
     dashboard link on the Volunteer applications page."""
     ctx = TodoContext.load(tournament, staff=staff, leagues=[], setup=False, user=user)
-    return sum(1 for item in items(ctx) if not item.dismissed)
+    return sum(1 for item in items(ctx) if not (item.dismissed or item.hidden))
 
 
 class _Viewer:

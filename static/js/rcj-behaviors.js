@@ -10,9 +10,13 @@
   if (summary) summary.focus();
 
   // ---- Scroll restoration across server-form submits --------------------------------------
+  // One position, for the page the submit opens. The next page shown takes it out, whichever
+  // it is, and scrolls to it only when it is the page the position was saved for: a save that
+  // redirects elsewhere opens that page at its top, where its message is.
   (function () {
-    function key(url) { return "rcj-scroll:" + new URL(url || location.href, location.href).pathname; }
-    function save(url) { try { sessionStorage.setItem(key(url), JSON.stringify([scrollX, scrollY])); } catch (e) {} }
+    var KEY = "rcj-scroll";
+    function path(url) { return new URL(url || location.href, location.href).pathname; }
+    function save(url) { try { sessionStorage.setItem(KEY, JSON.stringify([path(url), scrollX, scrollY])); } catch (e) {} }
     // What the server said is at the top of the page: it moves to a toast when that is out of view.
     function sayAgain() {
       doc.querySelectorAll(".messages-wrap > .alert").forEach(function (alert) {
@@ -28,13 +32,13 @@
     doc.addEventListener("submit", function (e) { if (!e.defaultPrevented) save(); });
     window.addEventListener("pageshow", function () {
       try {
-        var value = sessionStorage.getItem(key());
+        var value = sessionStorage.getItem(KEY);
         if (!value) return;
-        sessionStorage.removeItem(key());
-        if (doc.querySelector("[data-error-summary], .messages-wrap > .alert-danger")) return;
-        var xy = JSON.parse(value);
+        sessionStorage.removeItem(KEY);
+        var saved = JSON.parse(value);
+        if (saved[0] !== path() || doc.querySelector("[data-error-summary], .messages-wrap > .alert-danger")) return;
         requestAnimationFrame(function () {
-          scrollTo({ left: xy[0], top: xy[1], behavior: "instant" });
+          scrollTo({ left: saved[1], top: saved[2], behavior: "instant" });
           sayAgain();
         });
       } catch (e) {}

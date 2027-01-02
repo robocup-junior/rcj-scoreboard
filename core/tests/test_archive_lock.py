@@ -119,6 +119,7 @@ READ_ONLY = frozenset(
         "soccer:schedule",
         "soccer:live_scores",
         "soccer:field_overlay",
+        "soccer:overlays",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:league_standings",
@@ -287,6 +288,7 @@ LOCKED = frozenset(
         "tournament:setup_breaks_add",
         "inspection:setup",
         "tournament:notification_reminders",
+        "tournament:todo_settings",
         "tournament:join_link_action",
         "tournament:join_link_create",
         "tournament:setup_reminders",
@@ -546,8 +548,13 @@ ROOT = {
     "core:apply_sent": R_NONE,
     "core:apply_confirm": R_JOIN,  # posts to the volunteer form or the join page
     "accounts:logout": R_NONE,
+    # The sign-in pages, under the names django-allauth looks for.
+    "account_login": R_NONE,
+    "account_request_login_code": R_NONE,
+    "account_confirm_login_code": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
+    "core:todo_settings": R_NONE,
     # An archived tournament is not among the choices, and writing to one takes its lock
     # (core/enquiries/tests).
     "core:profile": R_NONE,  # your account's answers; an application keeps its own
