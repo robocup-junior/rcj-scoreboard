@@ -37,7 +37,7 @@ from core.csv_io import (
 from core.csv_safe import csv_unsafe
 from core.models import League, PersonAvailability, Team
 from core.notifications.wording import fmt_when
-from core.people.availability import check_window_in_tournament, format_window
+from core.people.availability import check_window_in_tournament, format_window, within_hours
 from core.people.service import new_referee_joins, referee_email_holder
 from core.referees.windows import (
     parse_windows,
@@ -825,7 +825,7 @@ def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict)
         start = match.scheduled_start
         if start is not None:
             end = start + effective_match_duration(match)
-            if not any(w_start <= start and w_end >= end for w_start, w_end in windows):
+            if not within_hours(windows, start, end):
                 tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
                 # Volunteers read this one too, when they send their form again.
                 text = gettext(

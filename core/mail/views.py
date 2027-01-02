@@ -50,6 +50,7 @@ from django.utils.html import escape
 from django.views.generic import View
 
 from core.enquiries.mailboxes import mailbox_of
+from core.mail import scope as mail_scope
 from core.mail.html_text import html_to_text
 from core.mail.models import TEST_MODE_REASON
 from core.mixins import CapabilityRequiredMixin
@@ -303,34 +304,15 @@ class _MailScopeMixin(CapabilityRequiredMixin):
 
     def mail_sports(self) -> list[str]:
         """Sports (``League.Type`` values) in which the caller holds ``mail.send``."""
-        return [
-            sport for sport in League.Type.values if Cap.MAIL_SEND in self.staff.caps(sport=sport)
-        ]
+        return mail_scope.mail_sports(self.staff)
 
     def mail_emails(self):
-        """Keep ordinary recipient grants on sent history; follows grant hosts access only."""
-        emails = OutboundEmail.objects.filter(tournament=self.tournament)
-        if self.staff.everything:
-            return emails
-        sports = self.mail_sports()
-        recipient = Q(pk__in=[])
-        for sport in sports:
-            recipient |= Q(**{f"payload__recipient_sports__{sport}": True})
-        if self.sees_referees():
-            recipient |= Q(for_referee=True)
-        notification = (
-            Q(kind__in=OutboundEmail.NOTIFICATION_KINDS)
-            & ~Q(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
-            & recipient
-        )
-        ordinary = ~Q(kind__in=OutboundEmail.NOTIFICATION_KINDS) & Q(sport__in=sports)
-        return emails.filter(ordinary | notification)
+        """The stored mail the caller sees (``core.mail.scope.visible_emails``)."""
+        return mail_scope.visible_emails(self.tournament, self.staff)
 
     def sees_referees(self) -> bool:
         """Referee notifications are read by those who manage soccer referees."""
-        from core.roles import Sport
-
-        return self.staff.everything or Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
+        return mail_scope.sees_referees(self.staff)
 
     def detail_emails(self):
         """Use the same recipient boundary for the table, details and row actions."""

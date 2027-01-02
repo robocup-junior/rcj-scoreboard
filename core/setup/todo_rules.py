@@ -37,6 +37,8 @@ MODULES = (
     "interviews.todo",
     "inspection.todo",
     "core.people.todo",
+    "core.people.duty_todo",
+    "core.mail.todo",
     "core.calendar.screen_todo",
 )
 
