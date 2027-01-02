@@ -7,6 +7,7 @@
 - **To-do list** New to-dos for Rescue: a run that starts soon has no judge, its map is not marked ready or its stage is still a draft; a judge lost the judge role; runs clash or lie outside the hours; runs have no time or a team has no run in a round; runs were scored with older rules; a scored round is not public.
 - **To-do list** When every Rescue run of a league has a score, the to-do asks to publish the Overall ranking, and it is done once the ranking is public.
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
+- **Site** Requests per visitor are limited, so pages stay quick for everybody when one visitor sends very many. Someone over the limit sees a page that says when to try again; a form that was not saved can be sent again from there.
 
 ### Fixed
 - **Setup wizard** A page that the wizard opens after a save starts at its top, so the message about the save is in view. It could open scrolled down to where an earlier save on that page had left it.
