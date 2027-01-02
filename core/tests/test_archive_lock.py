@@ -119,6 +119,7 @@ READ_ONLY = frozenset(
         "tournament:mail_template_list",
         "soccer:schedule",
         "soccer:live_scores",
+        "soccer:live_dropouts",
         "soccer:field_overlay",
         "soccer:overlays",
         "soccer:next_matches",
