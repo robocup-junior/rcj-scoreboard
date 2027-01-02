@@ -11,6 +11,9 @@
 - **Displays** The live score of a soccer field gets into OBS by dragging a link from the new page "Score for OBS". The page shows the steps with pictures and the pixel sizes for Full HD and Ultra HD. Organizers can copy its link for volunteers, who need no account; it works until the tournament ends, also while the tournament is private.
 - **Displays** Between two matches, the overlay for livestreams shows the last result and the next match on the field.
 
+### Changed
+- **Matches** Live scores show a goal within a second also where a network does not let the page's usual connection through, and within about 3 seconds in the worst case. Before, it could take 20 seconds.
+
 ## 2026-12-31
 
 ### Added

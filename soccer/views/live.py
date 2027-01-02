@@ -1,4 +1,5 @@
-"""The live scores as JSON, for a page whose WebSocket (``soccer.services.live_socket``) does not connect."""
+"""The live scores as Django gives them: a page comes here for a new pass, and under a server without
+``rcj_scoreboard.asgi`` (runserver) for the scores themselves."""
 
 import time
 
@@ -14,7 +15,8 @@ from soccer.views.overlay import OverlayKeyMixin
 
 @method_decorator(never_cache, name="dispatch")
 class LiveScoresView(OverlayKeyMixin, View):
-    """The same message a page gets first on its WebSocket, and a new pass for it."""
+    """The same message a page gets first on its WebSocket, and a new pass for it. Here the page's
+    access is checked again."""
 
     def get(self, request, *args, **kwargs):
         return JsonResponse(
