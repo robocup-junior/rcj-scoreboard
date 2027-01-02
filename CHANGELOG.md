@@ -40,6 +40,10 @@
 - **Sign in** Opened the sign-in link on another device? The page there now tells you to type the code from the same e-mail where you asked for it. The code works on the page that waits, so you can read the e-mail on your phone and sign in on a computer.
 - **Sign in** From one internet address, 200 sign-in e-mails and 200 volunteer applications without signing in can be sent each hour, up from 20, so a hall with shared Wi-Fi no longer runs out.
 
+### Changed
+- **Fixtures** In a Swiss round that is not paired yet, the match page lets you set one or both teams of a match by hand, and empty a seat again. Generate round then asks what to do with them: keep the pairs set by hand and draw the rest, or draw the whole round again. The pairings it shows mark the kept teams as set by hand. Automatic pairing keeps them.
+- **Fixtures** The match page of a bracket planned ahead says why its teams cannot be set there. If such a bracket already holds a team, Generate says which match, and that seat can be emptied on the match page.
+
 ## 2026-12-30
 
 ### Added

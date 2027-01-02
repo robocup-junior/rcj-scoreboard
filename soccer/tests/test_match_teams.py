@@ -70,8 +70,42 @@ def _the_same_team_twice(stage):
 
 def _planned_ahead(stage):
     a, b = _entered(stage, 2)
-    match, _ = (MatchFactory(stage=stage, home_team=None, away_team=None) for _ in range(2))
+    match, _ = (
+        MatchFactory(
+            stage=stage,
+            home_team=None,
+            away_team=None,
+            home_placeholder=f"Seed {seed}",
+            away_placeholder=f"Seed {seed + 2}",
+        )
+        for seed in (1, 2)
+    )
     return match, (a, b), "planned ahead: Generate sets its teams"
+
+
+def _unpaired_round(stage, count=3):
+    """A Swiss stage with ``count`` teams and two matches of a round not paired yet."""
+    swiss = StageFactory(league=stage.league, stage_type="swiss")
+    round_ = StageRoundFactory(stage=swiss, index=2, paired_at=None)
+    waiting = {
+        "home_team": None,
+        "away_team": None,
+        "home_placeholder": "Round 2 pairing",
+        "away_placeholder": "Round 2 pairing",
+    }
+    one, two = (MatchFactory(stage=swiss, stage_round=round_, **waiting) for _ in range(2))
+    return _entered(swiss, count), one, two
+
+
+def _twice_in_a_round_not_paired_yet(stage):
+    (a, _b, c), one, two = _unpaired_round(stage)
+    _change(one, a, None)
+    return two, (a, c), "is already in"
+
+
+def _emptying_a_seat_nothing_fills_again(stage):
+    a, b = _entered(stage, 2)
+    return MatchFactory(stage=stage, home_team=a, away_team=b), (None, b), "Pick a home team"
 
 
 def facet_a_refused_change_writes_nothing(stage, case):
@@ -88,6 +122,16 @@ def facet_a_change_from_a_stale_page_is_refused(stage):
     with pytest.raises(TeamChangeError, match="changed meanwhile"):
         change_teams(match, a, c, version=match.version - 1)
     assert _teams(match) == (a, b)
+
+
+def facet_a_match_of_a_round_not_paired_yet_takes_teams_by_hand_and_gives_them_back(stage):
+    (a, b, _c), one, _two = _unpaired_round(stage)
+    _change(one, a, None)  # one seat, the other left open
+    assert _teams(one) == (a, None) and one.away_label == "Round 2 pairing"
+    _change(one, a, b)
+    assert _teams(one) == (a, b)
+    _change(one, None, b)  # a seat can be emptied again
+    assert _teams(one) == (None, b) and one.home_label == "Round 2 pairing"
 
 
 # --- "Change anyway" ---------------------------------------------------------------------
@@ -277,10 +321,23 @@ def facet_a_published_placeholder_filled_by_its_feeder_keeps_the_result(world):
 def test_scenarios(request, stage):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
     for p0 in cases(
-        "case", [_played, _bye, _outside_the_group, _the_same_team_twice, _planned_ahead]
+        "case",
+        [
+            _played,
+            _bye,
+            _outside_the_group,
+            _the_same_team_twice,
+            _planned_ahead,
+            _twice_in_a_round_not_paired_yet,
+            _emptying_a_seat_nothing_fills_again,
+        ],
     ):
         with facet(request, stage) as get:  # a_refused_change_writes_nothing
             facet_a_refused_change_writes_nothing(stage=stage, **p0)
+    with facet(
+        request, stage
+    ) as get:  # a_match_of_a_round_not_paired_yet_takes_teams_by_hand_and_gives_them_back
+        facet_a_match_of_a_round_not_paired_yet_takes_teams_by_hand_and_gives_them_back(stage=stage)
     with facet(request, stage) as get:  # a_change_from_a_stale_page_is_refused
         facet_a_change_from_a_stale_page_is_refused(stage=stage)
     for p0 in cases("case", [_busy, _interview, _swiss_rematch, _feeder_side]):

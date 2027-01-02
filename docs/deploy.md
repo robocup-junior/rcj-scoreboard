@@ -861,6 +861,22 @@ the check-in, food voucher and dietary question switches, every volunteer's diet
 and notes, and all check-in points, check-ins and voucher records. Neither going back nor
 unarchiving restores cleared answers.
 
+## Notes for teams set by hand before a Swiss round is paired (Prehistoriq shape 89)
+
+- **Going back:** revert the pull request; there is no migration. Teams that were set by hand
+  in a round not paired yet stay in their matches. The older code's "Generate round N" replaces
+  them with its draw, but for that draw it counts two teams set into one match as having
+  played, so it never pairs them. Its match page cannot empty those seats. To empty them before
+  the round is generated, open a console on `web` and run this; it prints how many matches it
+  changed:
+
+  ```sh
+  python manage.py shell -c "from soccer.models import Match; print(Match.objects.filter(stage_round__paired_at__isnull=True, status='scheduled').exclude(home_team=None, away_team=None).update(home_team=None, away_team=None))"
+  ```
+
+  A match that was published with such a team then shows as changed until it is published
+  again.
+
 ## Notes for the live scores release (#909, migration soccer 0004)
 
 - **Going back:** roll forward, as AGENTS.md § Migrations says. The revert PR's migration drops

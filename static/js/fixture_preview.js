@@ -79,9 +79,25 @@
     var first = a.value;
     seat(a.name, b.value);
     seat(b.name, first);
+    moveHandMarks(chipA, chipB);
     var names = label(a) + " and " + label(b);
     clear();
     announce("Swapped " + names + ". Generate to confirm, or Update preview to re-check warnings.");
+  }
+
+  // "set by hand" marks a team the organizers put into this match before the round was
+  // paired. Turning the pair around takes the mark along; a swap with another match ends it.
+  function moveHandMarks(chipA, chipB) {
+    var a = chipA.parentNode.querySelector("[data-by-hand]");
+    var b = chipB.parentNode.querySelector("[data-by-hand]");
+    if (a && b && chipA.closest("tr") === chipB.closest("tr")) {
+      var hidden = a.hidden;
+      a.hidden = b.hidden;
+      b.hidden = hidden;
+      return;
+    }
+    if (a) a.hidden = true;
+    if (b) b.hidden = true;
   }
 
   function addDrag(chip) {

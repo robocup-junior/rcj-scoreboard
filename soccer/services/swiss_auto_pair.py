@@ -12,6 +12,7 @@ import logging
 
 from core.models import StageRound
 from soccer.fixtures import generate_swiss_round
+from soccer.fixtures.edits import HAND_SET_KEEP, FixtureEdits
 from soccer.models import STAGE_TYPE_SWISS, Match
 
 logger = logging.getLogger(__name__)
@@ -41,12 +42,14 @@ def auto_pair_next_round(match: Match, *, actor) -> StageRound | None:
         # Imported here: the view module imports the services layer.
         from soccer.views.swiss import build_next_round_plan
 
-        plan = build_next_round_plan(stage)
+        # Nobody is there to ask: pairs the organizers set by hand in the next round stay.
+        edits = FixtureEdits(hand_set=HAND_SET_KEEP)
+        plan = build_next_round_plan(stage, edits)
         if not plan.can_run:  # outstanding matches, no feasible pairing, round limit, ...
             return None
         # Pairs "whatever the stage plans now": the preview is not shown to anyone. Planned
         # rows are filled and kept: nothing is deleted or unassigned where nobody looks.
-        return generate_swiss_round(stage, actor=actor, keep_planned=True)
+        return generate_swiss_round(stage, actor=actor, keep_planned=True, edits=edits)
     except Exception:
         logger.exception("Automatic pairing of the next Swiss round failed for stage %s", stage.pk)
         return None

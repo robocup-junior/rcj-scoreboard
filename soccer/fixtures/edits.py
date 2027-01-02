@@ -20,6 +20,11 @@ from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM
 
 SEAT_PREFIX = "seat-"
 RENDERED_ROSTER = "rendered-roster"
+# What "Generate round N" does with pairs set by hand in a Swiss round not paired yet: the
+# request parameter and its two answers.
+HAND_SET = "hand-set"
+HAND_SET_KEEP = "keep"
+HAND_SET_REDRAW = "redraw"
 
 
 def _ids(values) -> frozenset[int]:
@@ -42,6 +47,9 @@ class FixtureEdits:
     # Team ids of the roster the form was rendered with (``None``: not sent). Seat values
     # are only meaningful against that roster; see ``review``.
     rendered_roster: frozenset[int] | None = None
+    # The answer to "pairs set by hand" (``HAND_SET_KEEP`` / ``HAND_SET_REDRAW``); "" when
+    # not asked or not answered, which draws the whole round. Not an edit: see ``__bool__``.
+    hand_set: str = ""
 
     def __bool__(self):
         return bool(self.assignment or self.bench or self.bring)
@@ -64,6 +72,11 @@ class FixtureEdits:
                 _ids(v for v in params.get(RENDERED_ROSTER, "").split(",") if v)
                 if RENDERED_ROSTER in params
                 else None
+            ),
+            hand_set=(
+                answer
+                if (answer := params.get(HAND_SET, "")) in (HAND_SET_KEEP, HAND_SET_REDRAW)
+                else ""
             ),
         )
 

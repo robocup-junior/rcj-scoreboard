@@ -17,6 +17,7 @@ from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     StageEntryFactory,
+    StageRoundFactory,
     TeamFactory,
 )
 from soccer.api.auth import LIVE_RATE, LIVE_TOKEN_RATE
@@ -370,6 +371,30 @@ def test_changing_the_teams_asks_whether_the_live_score_follows(
     assert _public(match) == (None, 2, 1)
     set_visibility(tournament, [match.pk], "publish")
     assert _public(match) == (None if asked else [old.name, away.name], 2, 1)
+
+
+@pytest.mark.parametrize("pick", ["another team", "no team"])
+def test_a_round_not_paired_yet_asks_about_the_live_score_only_for_a_new_team(
+    client, host_client, tournament, feed, match, carol, pick
+):
+    # Teams set by hand before the round is paired: the question about Generate and the one
+    # about the live score share a page. An emptied seat leaves nothing to show live.
+    match.stage.stage_type = "swiss"
+    match.stage.save()
+    match.stage_round = StageRoundFactory(stage=match.stage, index=2, paired_at=None)
+    match.home_placeholder = match.away_placeholder = "Round 2 pairing"
+    match.save()
+    for team in (carol, match.home_team, match.away_team):
+        StageEntryFactory(stage=match.stage, team=team)
+    send(client, feed[1], body(match, 1, score={"home": 2, "away": 1}))
+    url = reverse("soccer:match_teams", args=[tournament.slug, match.number])
+    home = carol.pk if pick == "another team" else ""
+    picks = {"home_team": home, "away_team": match.away_team_id, "version": match.version}
+
+    context = host_client.post(url, picks).context
+
+    assert context["unpaired_round"] == 2
+    assert context["asks_live"] == (pick == "another team")
 
 
 def test_the_score_follows_teams_that_an_organizer_swaps(client, feed, match, host, pushed):

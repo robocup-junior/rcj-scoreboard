@@ -1,6 +1,7 @@
 // The Teams card of the match page: drag a team from "All teams" onto Home or Away, or one
 // seat onto the other to swap them. The pick lists stay what the form posts; nothing is sent
-// until "Change teams". The red warning shows while a pick differs from the saved team.
+// until "Change teams". The red warning shows while a pick differs from the saved team; a
+// match of a round not paired yet has none.
 (function () {
   "use strict";
 
@@ -23,9 +24,11 @@
 
   function mark() {
     var picked = seats.map(value);
-    warning.hidden = seats.every(function (seat, i) {
-      return picked[i] === seat.getAttribute("data-original");
-    });
+    if (warning) {
+      warning.hidden = seats.every(function (seat, i) {
+        return picked[i] === seat.getAttribute("data-original");
+      });
+    }
     chips.forEach(function (chip) {
       var on = picked.indexOf(chip.getAttribute("data-team")) !== -1;
       chip.classList.toggle("is-selected", on);

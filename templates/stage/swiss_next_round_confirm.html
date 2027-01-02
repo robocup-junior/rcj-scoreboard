@@ -1,7 +1,11 @@
 {% extends "stage/action_confirm.html" %}
 
+{% block above_summary %}
+  {% include "stage/_hand_set_question.html" %}
+{% endblock %}
+
 {% block before_preconditions %}
-  {% if plan.bye_recipient_name %}
+  {% if plan.bye_recipient_name and not plan.asks_hand_set %}{# who takes the bye depends on the answer #}
     <div class="alert alert-info" role="status">
       Odd team count: <strong data-bye-recipient>{{ plan.bye_recipient_name }}</strong>
       will receive an auto-bye (created and auto-completed for this round).

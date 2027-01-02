@@ -1,8 +1,11 @@
 """Changing the teams of a paired match by hand: the Teams card on the match page (PA-01).
 
-Refused: a match no longer to play (Reopen a played one first), a bye, a Swiss round that is
-not paired yet (the pairing fills its rows), the same team on both sides, a team that is not an
-active team of the stage (of the match's group, in a group stage), and a stale version.
+Refused: a match no longer to play (Reopen a played one first), a bye, a bracket planned ahead
+(Generate seeds it), the same team on both sides, a team that is not an active team of the stage
+(of the match's group, in a group stage), a team that already sits in another match of the same
+Swiss round not paired yet, emptying a seat that has nothing to wait for, and a stale version.
+A match of a Swiss round not paired yet takes one or both teams by hand; "Generate round N"
+then asks whether to keep them (``soccer.fixtures.swiss.plan_swiss_round``).
 Every change is asked first ("Change anyway"). The question also names what the change breaks:
 a new team busy at that time (another match, a Rescue run, or a calendar item such as its
 interview), a Swiss rematch, and a knockout side that stops following its feeder. The change
@@ -14,12 +17,18 @@ conflict of interest are unassigned, and changing the teams back does not reassi
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Q
 
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.busy import holds
 from core.models import StageEntry, Team
 from core.team_events.service import events_overlapping
-from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX, is_planned_row, planned_rows
+from soccer.fixtures.single_elim import (
+    RUNNERUP_PREFIX,
+    WINNER_PREFIX,
+    is_planned_row,
+    waits_for_seeds,
+)
 from soccer.fixtures.swiss import _played_pairs
 from soccer.models import Match
 from soccer.referees.assignments import unassign_conflicted_referees
@@ -59,18 +68,64 @@ def match_refusal(match) -> str | None:
         status = match.get_status_display().lower()
         reopen = " Reopen it first." if match.is_reopenable else ""
         return f"{match.code} is {status}: only a match still to play can change teams.{reopen}"
-    if match.stage_round_id is not None and match.stage_round.paired_at is None:
-        return f"Round {match.stage_round.index} is not paired yet: the pairing sets its teams."
-    if is_planned_row(match) and planned_rows(match.stage):
-        return f"{match.stage.name} is a bracket planned ahead: Generate sets its teams."
+    if is_planned_bracket_row(match):
+        return (
+            f"{match.stage.name} is a bracket planned ahead: Generate sets its teams by seed. "
+            "To seat a team elsewhere, swap it in the pairings Generate shows."
+        )
     return None
+
+
+def is_planned_bracket_row(match) -> bool:
+    """A row without teams of a knockout bracket planned ahead that Generate has not seeded."""
+    return match.stage_round_id is None and is_planned_row(match) and waits_for_seeds(match.stage)
+
+
+def in_unpaired_round(match) -> bool:
+    """A match of a Swiss round planned ahead and not paired yet."""
+    return match.stage_round_id is not None and match.stage_round.paired_at is None
+
+
+def unpaired_round(match) -> int | None:
+    """The index of the match's Swiss round while that round waits for its pairing."""
+    return match.stage_round.index if in_unpaired_round(match) else None
+
+
+def card_context(match) -> dict:
+    """What the match page needs for its Teams card; empty when it shows none.
+
+    ``team_options`` are the teams the match may take; ``home_options`` / ``away_options``
+    add a "No team" row in front where the seat can be emptied; ``unpaired_round`` is the
+    index of the match's Swiss round while it waits for its
+    pairing; ``teams_note`` says why a bracket planned ahead has no card.
+    """
+    if match_refusal(match) is not None:
+        if is_planned_bracket_row(match):
+            return {"teams_note": match_refusal(match)}
+        return {}
+    options = [(team.pk, team.name) for team in team_choices(match)]
+    if not options:
+        return {}
+    context = {"team_options": options, "unpaired_round": unpaired_round(match)}
+    for side in SIDES:
+        blank = [("", "No team")] if can_empty(match, side) else []
+        context[f"{side}_options"] = blank + options
+    return context
+
+
+def can_empty(match, side) -> bool:
+    """A seat can be emptied when it then reads what it waits for again ("Round 3 pairing",
+    "Seed 4"). A seat a feeder filled or would fill cannot: nothing would fill it again."""
+    placeholder = getattr(match, f"{side}_placeholder")
+    return bool(placeholder) and not placeholder.startswith(FEEDER_PREFIXES)
 
 
 def _refusal(match, picks: dict) -> str | None:
     if refusal := match_refusal(match):
         return refusal
     for side, team in picks.items():
-        if team is None and getattr(match, f"{side}_team_id") is not None:
+        filled = getattr(match, f"{side}_team_id") is not None
+        if team is None and filled and not can_empty(match, side):
             return f"Pick a {side} team."
     home, away = picks["home"], picks["away"]
     if home is not None and home == away:
@@ -80,6 +135,20 @@ def _refusal(match, picks: dict) -> str | None:
     for team in (home, away):
         if team is not None and team.pk not in allowed:
             return f"{team.name} is not an active team of {where}."
+    if in_unpaired_round(match):
+        # One match per team and round: the draw around pairs set by hand relies on it.
+        others = Match.objects.filter(stage_round_id=match.stage_round_id).exclude(
+            Q(pk=match.pk) | Q(status=Match.Status.CANCELLED)
+        )
+        for team in (home, away):
+            if team is None:
+                continue
+            other = others.filter(Q(home_team=team) | Q(away_team=team)).first()
+            if other is not None:
+                return (
+                    f"{team.name} is already in {other.code} of round "
+                    f"{match.stage_round.index}. Take it out there first."
+                )
     return None
 
 

@@ -9,23 +9,30 @@
 <section class="card mb-3" id="match-teams">
   <div class="card-header">Teams</div>
   <div class="card-body">
+    {% if teams_note %}
+    <p class="mb-0">{{ teams_note }}</p>
+    {% else %}
+    {% if unpaired_round %}
+    <p class="alert alert-info py-2 mb-3">{% include "soccer/_match_teams_unpaired.html" %}</p>
+    {% else %}
     <div role="alert" data-teams-warning>
       <p class="alert alert-danger py-2 mb-3" hidden>{% include "soccer/_match_teams_warning.html" %}</p>
     </div>
+    {% endif %}
     <form method="post" class="d-flex flex-wrap gap-2 align-items-end" action="{% url 'soccer:match_teams' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
       <input type="hidden" name="version" value="{{ match.version }}">
       <div data-seat="home" data-original="{{ match.home_team_id|default:'' }}">
         <span class="seat-handle" draggable="true" data-seat-handle aria-hidden="true" hidden>&#x283f;</span>
         <span class="form-label small mb-0" aria-hidden="true">Home team</span>
-        {% picklist "home_team" team_options selected=match.home_team_id single=True label="Home team" id="teams-home" %}
+        {% picklist "home_team" home_options selected=match.home_team_id single=True label="Home team" id="teams-home" %}
       </div>
       <div data-seat="away" data-original="{{ match.away_team_id|default:'' }}">
         <span class="seat-handle" draggable="true" data-seat-handle aria-hidden="true" hidden>&#x283f;</span>
         <span class="form-label small mb-0" aria-hidden="true">Away team</span>
-        {% picklist "away_team" team_options selected=match.away_team_id single=True label="Away team" id="teams-away" %}
+        {% picklist "away_team" away_options selected=match.away_team_id single=True label="Away team" id="teams-away" %}
       </div>
-      <button type="submit" class="btn btn-sm btn-danger">Change teams</button>
+      <button type="submit" class="btn btn-sm {% if unpaired_round %}btn-outline-secondary{% else %}btn-danger{% endif %}">Change teams</button>
     </form>
     <p class="form-text mb-0" aria-live="polite" data-teams-status></p>
     <details class="mt-2">
@@ -37,5 +44,6 @@
         {% endfor %}
       </div>
     </details>
+    {% endif %}
   </div>
 </section>

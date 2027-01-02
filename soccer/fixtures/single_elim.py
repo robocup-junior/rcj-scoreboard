@@ -5,6 +5,7 @@ import zoneinfo
 from typing import NamedTuple
 
 from django.db import transaction
+from django.db.models import Q
 
 from soccer.fixtures.common import (
     FixtureGenerationError,
@@ -89,8 +90,34 @@ def is_planned_row(match) -> bool:
     )
 
 
+#: What a seat of a bracket planned ahead reads until Generate seeds it ("Seed 4").
+SEED_PREFIX = "Seed "
+
+
 def _seed_label(seed) -> str:
-    return f"Seed {seed}"
+    return f"{SEED_PREFIX}{seed}"
+
+
+def seated_by_hand(match) -> list[str]:
+    """The sides of ``match`` that hold a team although the seat still waits for its seed.
+
+    Generate clears "Seed N" when it seeds a bracket planned ahead, so such a team was put
+    there some other way, and it keeps Generate from filling the bracket.
+    """
+    return [
+        side
+        for side in ("home", "away")
+        if getattr(match, f"{side}_team_id") is not None
+        and getattr(match, f"{side}_placeholder").startswith(SEED_PREFIX)
+    ]
+
+
+def waits_for_seeds(stage) -> bool:
+    """The bracket was planned ahead and Generate has not seeded it yet."""
+    return Match.objects.filter(
+        Q(home_placeholder__startswith=SEED_PREFIX) | Q(away_placeholder__startswith=SEED_PREFIX),
+        stage=stage,
+    ).exists()
 
 
 def planned_rows(stage) -> list:
