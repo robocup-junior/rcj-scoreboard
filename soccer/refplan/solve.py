@@ -6,6 +6,9 @@ import os
 from contextlib import contextmanager
 
 from django.db import connection
+from django.utils import translation
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from soccer.models import RefereePlanDraft
 from soccer.refplan import model as planner
@@ -38,18 +41,28 @@ def one_solve_at_a_time(tournament_id: int):
         yield
         return
     with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_try_advisory_lock(%s, %s)", [ADVISORY_NAMESPACE, tournament_id])
+        sql = "SELECT pg_try_advisory_lock(%s, %s)"  # not translated
+        cursor.execute(sql, [ADVISORY_NAMESPACE, tournament_id])
         if not cursor.fetchone()[0]:
-            raise PlanBusy("Another referee plan is being calculated. Try again in a moment.")
+            raise PlanBusy(_("Another referee plan is being calculated. Try again in a moment."))
     try:
         yield
     finally:
         with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_unlock(%s, %s)", [ADVISORY_NAMESPACE, tournament_id])
+            sql = "SELECT pg_advisory_unlock(%s, %s)"  # not translated
+            cursor.execute(sql, [ADVISORY_NAMESPACE, tournament_id])
 
 
 def _name(referee) -> str:
     return referee.person.full_name.strip()
+
+
+def unrated_warning(n: int) -> str:
+    return ngettext(
+        "%(n)s referee has no experience level, so they count as newcomers.",
+        "%(n)s referees have no experience level, so they count as newcomers.",
+        n,
+    ) % {"n": n}
 
 
 def result_json(snapshot: Snapshot, result: planner.PlanResult, mode: str) -> dict:
@@ -101,10 +114,8 @@ def result_json(snapshot: Snapshot, result: planner.PlanResult, mode: str) -> di
         }
     warnings = []
     if snapshot.unrated:
-        warnings.append(
-            f"{snapshot.unrated} referee{'s have' if snapshot.unrated != 1 else ' has'} no "
-            "experience level, so they count as newcomers."
-        )
+        with translation.override("en"):  # stored; the preview words ``unrated`` itself
+            warnings.append(unrated_warning(snapshot.unrated))
     return {
         "matches": matches,
         "referees": stats,
@@ -113,6 +124,7 @@ def result_json(snapshot: Snapshot, result: planner.PlanResult, mode: str) -> di
             for m, have, need in result.understaffed
         ],
         "moves": moves,
+        "unrated": snapshot.unrated,
         "warnings": warnings,
         "objective": result.objective,
         "seconds": round(result.seconds, 2),
@@ -136,8 +148,11 @@ def run_plan(
     snapshot = build_snapshot(tournament, scope, mode)
     if len(snapshot.input.matches) > MAX_SCOPE_MATCHES:
         raise PlanTooBig(
-            f"That is {len(snapshot.input.matches)} matches; the planner takes up to "
-            f"{MAX_SCOPE_MATCHES} in one run. Choose a single day or a smaller stage."
+            _(
+                "That is %(n)s matches; the planner takes up to %(max)s in one run. Choose a "
+                "single day or a smaller stage."
+            )
+            % {"n": len(snapshot.input.matches), "max": MAX_SCOPE_MATCHES}
         )
     snapshot.input.deterministic_limit = deterministic_limit
     snapshot.input.workers = workers if workers is not None else min(4, os.cpu_count() or 1)

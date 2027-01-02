@@ -8,6 +8,8 @@ from __future__ import annotations
 from urllib.parse import urlencode
 
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.models import League
 from core.roles import Cap
@@ -60,15 +62,28 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     starts = [row.next_occasion.starts_at for row in found if row.next_occasion.starts_at]
     noun = hooks_for(league.league_type).noun
     count = len(waiting)
-    robots = "robot needs" if count == 1 else "robots need"
+    if noun == "run":
+        title = ngettext(
+            "%(count)s robot needs an inspection before their next run",
+            "%(count)s robots need an inspection before their next run",
+            count,
+        )
+        hint = _("Inspect them on the Inspections tab, for their next run.")
+    else:
+        title = ngettext(
+            "%(count)s robot needs an inspection before their next match",
+            "%(count)s robots need an inspection before their next match",
+            count,
+        )
+        hint = _("Inspect them on the Inspections tab, for their next match.")
     return [
         ctx.item(
             key=f"league:{league.pk}:inspection_due",
             league=league,
             stage=None,
             phase=PHASE_STAGES,
-            title=f"{count} {robots} an inspection before their next {noun}",
-            hint=f"Inspect them on the Inspections tab, for their next {noun}.",
+            title=title % {"count": count},
+            hint=hint,
             url=reverse("inspection:hub", kwargs={"slug": ctx.tournament.slug})
             + "?"
             # For this visit only: never saved over the hub's own filter.

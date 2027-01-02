@@ -27,7 +27,9 @@
     });
 
     if (emptyRow) emptyRow.hidden = visible !== 0;
-    if (countEl) countEl.textContent = visible === total ? String(total) : visible + " of " + total + " teams";
+    if (countEl) countEl.textContent = visible === total ? String(total) : interpolate(
+      ngettext("%(shown)s of %(total)s team", "%(shown)s of %(total)s teams", total),
+      { shown: visible, total: total }, true);
   }
 
   searchInput.addEventListener("input", apply);

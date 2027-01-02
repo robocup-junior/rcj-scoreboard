@@ -1,33 +1,33 @@
 {% extends "ranking/base.html" %}
-{% load ui %}{# The Overall tab of the Rescue Ranking page: per league how the score is made and the ranking. #}
+{% load i18n ui %}{# The Overall tab of the Rescue Ranking page: per league how the score is made and the ranking. #}
 
-{% block ranking_title %}Overall{% endblock %}
+{% block ranking_title %}{% translate "Overall" %}{% endblock %}
 
 {% block ranking_content %}
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" overall=card.overall %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
   {% if "tournament.settings" in nav_caps %}{% card_actions %}
-    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:overall_standings_pdf' slug=tournament.slug abbrev=card.league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:overall_standings_pdf' slug=tournament.slug abbrev=card.league.abbrev %}?next={{ request.get_full_path|urlencode }}">{% translate "Export PDF" %}</a>
   {% endcard_actions %}{% endif %}
-  {% if forloop.first %}<p class="card-intro">A team with no runs, score, scored document or interview score in a part that counts gets 0 for it and is marked incomplete. <strong>Override place</strong> changes the place staff see here and in the staff PDF. Totals and published places stay as computed.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">{% blocktranslate %}A team with no runs, score, scored document or interview score in a part that counts gets 0 for it and is marked incomplete. <strong>Override place</strong> changes the place staff see here and in the staff PDF. Totals and published places stay as computed.{% endblocktranslate %}</p>{% endif %}
   {% include "ranking/_overall_summary.html" with summary=card.summary %}
-  <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3" aria-label="Publish the overall ranking of {{ card.league.abbrev }}">{% csrf_token %}
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3" aria-label="{% blocktranslate with league=card.league.abbrev %}Publish the overall ranking of {{ league }}{% endblocktranslate %}">{% csrf_token %}
     <input type="hidden" name="action" value="{% if card.published %}unpublish_overall{% else %}publish_overall{% endif %}">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
-    <button type="submit" class="btn btn-sm {% if card.published %}btn-outline-secondary{% else %}btn-primary{% endif %}"{% if tournament.is_archived %} disabled{% endif %}>{% if card.published %}Unpublish{% else %}Publish overall ranking{% endif %}</button>
-    {% if card.published %}<span class="pill ok">Public</span>{% else %}<span class="pill mute">Not public</span>{% endif %}
-    <span class="muted small">The public sees rank, team and total of the Overall ranking on the league's standings page{% if card.published %}.{% else %}, once published.{% endif %}</span>
+    <button type="submit" class="btn btn-sm {% if card.published %}btn-outline-secondary{% else %}btn-primary{% endif %}"{% if tournament.is_archived %} disabled{% endif %}>{% if card.published %}{% translate "Unpublish" context "button" %}{% else %}{% translate "Publish overall ranking" %}{% endif %}</button>
+    {% if card.published %}<span class="pill ok">{% translate "Public" %}</span>{% else %}<span class="pill mute">{% translate "Not public" %}</span>{% endif %}
+    <span class="muted small">{% if card.published %}{% translate "The public sees rank, team and total of the Overall ranking on the league's standings page." %}{% else %}{% translate "The public sees rank, team and total of the Overall ranking on the league's standings page, once published." %}{% endif %}</span>
   </form>
   {% if not overall.defined %}{% include "ranking/_undefined_note.html" with league=card.league graph_url=card.summary.graph_url error=overall.error %}{% endif %}
   {% if overall.rows %}
   <div class="table-responsive">
-    <table class="table table-sm" data-sortable id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="Overall ranking of {{ card.league.abbrev }}">
+    <table class="table table-sm" data-sortable id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="{% blocktranslate with league=card.league.abbrev %}Overall ranking of {{ league }}{% endblocktranslate %}">
       <thead><tr>
         <th scope="col" class="text-end">#</th>
-        <th scope="col" data-sort-type="text">Team</th>
+        <th scope="col" data-sort-type="text">{% translate "Team" %}</th>
         {% for part in overall.parts %}<th scope="col" class="text-end">{{ part.label }}</th>{% endfor %}
-        <th scope="col" class="text-end">Total</th>
+        <th scope="col" class="text-end">{% translate "Total" %}</th>
       </tr></thead>
       <tbody>
       {% for row in overall.rows %}
@@ -35,15 +35,15 @@
           <td class="text-end" data-sort-value="{{ row.rank|default_if_none:'' }}">{{ row.rank|default_if_none:"&mdash;" }}{% include "rescue/ranking_page/_place_override.html" with league=card.league %}</td>
           <th scope="row">{{ row.team.name }}</th>
           {% for part_key, value in row.values.items %}<td class="text-end" data-sort-value="{{ value|floatformat:'4u' }}">{{ value|floatformat:2 }}</td>{% endfor %}
-          <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{% if row.total is None %}&mdash;{% else %}{{ row.total|floatformat:2 }}{% endif %}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}</td>
+          <td class="text-end" data-sort-value="{{ row.total|floatformat:'4u' }}"><strong>{% if row.total is None %}&mdash;{% else %}{{ row.total|floatformat:2 }}{% endif %}</strong>{% if row.incomplete %} <span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">{% translate "incomplete" %}</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
-  <p class="muted small mb-0" data-tie-rule>Ties: higher run score, then less run time. A team that is incomplete or has a total of 0 has no rank. While no score is worked out (the scoring graph's Score node has nothing wired in), no team has a total or a rank.</p>
+  <p class="muted small mb-0" data-tie-rule>{% translate "Ties: higher run score, then less run time. A team that is incomplete or has a total of 0 has no rank. While no score is worked out (the scoring graph's Score node has nothing wired in), no team has a total or a rank." %}</p>
   {% else %}
-    {% card_empty "This league has no teams." %}
+    {% card_empty _("This league has no teams.") %}
   {% endif %}
 {% endcard %}
 {% endwith %}

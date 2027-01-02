@@ -18,6 +18,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from django.urls import reverse
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
 
 from core.models import Stage, StageEntry
 from core.roles import Cap
@@ -31,16 +34,22 @@ from soccer.stages.sections import sections as _sections
 
 def _internal_matches(stage: Stage, matches: list[Match]) -> list[str]:
     n = sum(1 for m in matches if not m.is_published and m.status != Match.Status.CANCELLED)
-    return (
-        [f"{plural(n, 'match is', 'matches are')} still internal (teams cannot see them)."]
-        if n
-        else []
+    text = ngettext(
+        "%(count)s match is still internal (teams cannot see them).",
+        "%(count)s matches are still internal (teams cannot see them).",
+        n,
     )
+    return [text % {"count": n}] if n else []
 
 
 def _unpublished_changes(stage: Stage, matches: list[Match]) -> list[str]:
     n = sum(1 for m in matches if m.is_published and m.publish_state == CHANGED)
-    return [f"{plural(n, 'match has', 'matches have')} changes not published."] if n else []
+    text = ngettext(
+        "%(count)s match has changes not published.",
+        "%(count)s matches have changes not published.",
+        n,
+    )
+    return [text % {"count": n}] if n else []
 
 
 #: ``(stage, matches) -> [text]``: further things Continue should mention.
@@ -48,10 +57,6 @@ EXTRA_CHECKS: list[Callable[[Stage, list[Match]], list[str]]] = [
     _internal_matches,
     _unpublished_changes,
 ]
-
-
-def plural(n: int, one: str, many: str) -> str:
-    return f"{n} {one if n == 1 else many}"
 
 
 def next_destination(stage: Stage) -> tuple[str, str]:
@@ -91,29 +96,42 @@ def continue_checks(stage: Stage, matches: list[Match] | None = None) -> list[st
     matches = stage_matches(stage) if matches is None else matches
     found: list[str] = []
     if not matches:
-        found.append("No fixtures have been generated for this stage yet.")
+        found.append(_("No fixtures have been generated for this stage yet."))
     unplaced = sum(1 for m in matches if m.is_unscheduled)
     if unplaced:
-        found.append(
-            f"{plural(unplaced, 'match is', 'matches are')} not scheduled on the calendar yet."
+        text = ngettext(
+            "%(count)s match is not scheduled on the calendar yet.",
+            "%(count)s matches are not scheduled on the calendar yet.",
+            unplaced,
         )
+        found.append(text % {"count": unplaced})
     empty = sum(1 for m in matches if has_empty_slot(m))
     if empty:
-        found.append(f"{plural(empty, 'fixture has', 'fixtures have')} an empty slot.")
+        text = ngettext(
+            "%(count)s fixture has an empty slot.", "%(count)s fixtures have an empty slot.", empty
+        )
+        found.append(text % {"count": empty})
     problems = [
         p for p in schedule_problems.detect(stage.league.tournament) if p.match.stage_id == stage.pk
     ]
     errors = sum(1 for p in problems if p.severity == "error")
     warnings = len(problems) - errors
     if errors:
-        found.append(
-            f"{plural(errors, 'scheduling clash is', 'scheduling clashes are')} still open "
-            "(a team, field or referee twice, or a time outside the hours)."
+        text = ngettext(
+            "%(count)s scheduling clash is still open "
+            "(a team, field or referee twice, or a time outside the hours).",
+            "%(count)s scheduling clashes are still open "
+            "(a team, field or referee twice, or a time outside the hours).",
+            errors,
         )
+        found.append(text % {"count": errors})
     if warnings:
-        found.append(
-            f"{plural(warnings, 'scheduling warning is', 'scheduling warnings are')} left."
+        text = ngettext(
+            "%(count)s scheduling warning is left.",
+            "%(count)s scheduling warnings are left.",
+            warnings,
         )
+        found.append(text % {"count": warnings})
     for check in EXTRA_CHECKS:
         found.extend(check(stage, matches))
     return found
@@ -164,6 +182,11 @@ def _first_codes(rows) -> dict[int, str]:
     return out
 
 
+def _plays_in(code: str | None) -> str:
+    """A team's note: the first match it plays in."""
+    return _("in %(match)s") % {"match": code} if code else _("in a fixture")
+
+
 def _team_rows(stage, preview, entries, matches, *, withdraw_link: bool) -> list[TeamRow]:
     # Only an active entry of this stage can be withdrawn (tournament:entry_withdraw).
     active = {e.team_id: e.pk for e in entries if e.status == StageEntry.Status.ACTIVE}
@@ -188,17 +211,22 @@ def _team_rows(stage, preview, entries, matches, *, withdraw_link: bool) -> list
         codes = _first_codes(preview.rows())
         for team, _benched in preview.bench_rows:
             if team.pk in benched:
-                rows.append(TeamRow(team, False, "benched", "left out", True, withdraw_url(team)))
+                note = pgettext("team in a stage", "left out")
+                rows.append(TeamRow(team, False, "benched", note, True, withdraw_url(team)))
             else:
-                note = f"in {codes.get(team.pk, 'a fixture')}"
+                note = _plays_in(codes.get(team.pk))
                 rows.append(TeamRow(team, True, "seated", note, True, withdraw_url(team)))
         for team in preview.review.brought:
-            note = f"in {codes.get(team.pk, 'a fixture')}"
+            note = _plays_in(codes.get(team.pk))
             rows.append(TeamRow(team, True, "seated", note, False, withdraw_url(team)))
         withdrawn = {e.team_id for e in entries if e.status == StageEntry.Status.WITHDRAWN}
         for team in preview.bring_candidates:
             if team.pk not in brought:
-                note = "withdrawn" if team.pk in withdrawn else "not in this stage"
+                note = (
+                    pgettext("team in a stage", "withdrawn")
+                    if team.pk in withdrawn
+                    else _("not in this stage")
+                )
                 rows.append(TeamRow(team, False, "outside", note, False, withdraw_url(team)))
         return rows
     played: dict[int, str] = {}
@@ -208,12 +236,17 @@ def _team_rows(stage, preview, entries, matches, *, withdraw_link: bool) -> list
                 played[team_id] = m.code
     for entry in entries:
         if entry.status == StageEntry.Status.WITHDRAWN:
-            rows.append(TeamRow(entry.team, False, "withdrawn", "withdrawn", True))
+            note = pgettext("team in a stage", "withdrawn")
+            rows.append(TeamRow(entry.team, False, "withdrawn", note, True))
             continue
-        if entry.status != StageEntry.Status.ACTIVE:
-            note = entry.get_status_display().lower()
+        if entry.status == StageEntry.Status.ADVANCED:
+            note = pgettext("team in a stage", "advanced")
+        elif entry.status == StageEntry.Status.ELIMINATED:
+            note = pgettext("team in a stage", "eliminated")
+        elif entry.team_id in played:
+            note = _plays_in(played[entry.team_id])
         else:
-            note = f"in {played[entry.team_id]}" if entry.team_id in played else "waiting"
+            note = pgettext("team in a stage", "waiting")
         rows.append(TeamRow(entry.team, True, "locked", note, True, withdraw_url(entry.team)))
     return rows
 
@@ -222,7 +255,8 @@ def _placement_label(match: Match, tz) -> str:
     if match.scheduled_start is None:
         return ""
     local = match.scheduled_start.astimezone(tz)
-    return f"{local:%a %H:%M %Z} {match.field.name if match.field_id else ''}".strip()
+    when = date_format(local, "D H:i T")
+    return f"{when} {match.field.name if match.field_id else ''}".strip()
 
 
 def _match_sections(stage, matches, tz, *, can_move: bool) -> list[tuple[str, list[dict]]]:
@@ -262,54 +296,71 @@ def _steps(page: FixturesPage) -> list[dict]:
     playing = sum(1 for t in page.teams if t.checked)
     left_out = sum(1 for t in page.teams if t.state == "benched")
     if page.generated:
-        fixtures = plural(page.total, "fixture", "fixtures")
+        fixtures = ngettext("%(count)s fixture", "%(count)s fixtures", page.total) % {
+            "count": page.total
+        }
         if page.empty_slots:
-            fixtures += ", " + plural(page.empty_slots, "empty slot", "empty slots")
+            empty = ngettext("%(count)s empty slot", "%(count)s empty slots", page.empty_slots)
+            fixtures += ", " + empty % {"count": page.empty_slots}
         fixtures_state = "warn" if page.empty_slots else "done"
     elif preview is not None:
-        fixtures = plural(preview.proposal.match_count, "fixture", "fixtures") + " proposed"
+        n = preview.proposal.match_count
+        text = ngettext("%(count)s fixture proposed", "%(count)s fixtures proposed", n)
+        fixtures = text % {"count": n}
         fixtures_state = "todo"
     else:
-        fixtures, fixtures_state = "Not generated", "todo"
+        fixtures, fixtures_state = _("Not generated"), "todo"
     # A played match without a time is not one still to schedule (``Match.is_unscheduled``).
     scheduling = page.placed + page.unplaced
     if not page.total:
-        placement, placement_state = "Nothing to schedule yet", "todo"
+        placement, placement_state = _("Nothing to schedule yet"), "todo"
     elif not scheduling:
-        placement, placement_state = "Nothing to schedule", "done"
+        placement, placement_state = _("Nothing to schedule"), "done"
     else:
-        placement = f"{page.placed} of {scheduling} scheduled"
+        placement = _("%(placed)s of %(total)s scheduled") % {
+            "placed": page.placed,
+            "total": scheduling,
+        }
         placement_state = "warn" if page.unplaced else "done"
+    teams = ngettext("%(count)s team in", "%(count)s teams in", playing) % {"count": playing}
+    if left_out:
+        teams += ", " + _("%(count)s left out") % {"count": left_out}
+    if page.checks:
+        text = ngettext(
+            "to %(name)s: %(count)s thing to check",
+            "to %(name)s: %(count)s things to check",
+            len(page.checks),
+        )
+        onward = text % {"name": page.next_label, "count": len(page.checks)}
+    else:
+        onward = _("to %(name)s") % {"name": page.next_label}
     return [
         {
             "key": "teams",
-            "title": "Teams",
+            "title": _("Teams"),
             "state": "done" if playing >= 2 else "todo",
-            "text": plural(playing, "team", "teams")
-            + " in"
-            + (f", {left_out} left out" if left_out else ""),
+            "text": teams,
             "href": "#fx-teams",
         },
         {
             "key": "fixtures",
-            "title": "Fixtures",
+            "title": _("Fixtures"),
             "state": fixtures_state,
             "text": fixtures,
             "href": "#fx-fixtures",
         },
         {
             "key": "placement",
-            "title": "Scheduling",
+            "title": _("Scheduling"),
             "state": placement_state,
             "text": placement,
             "href": "#fx-calendar",
         },
         {
             "key": "continue",
-            "title": "Continue",
+            "title": pgettext("button", "Continue"),
             "state": "warn" if page.checks else "done",
-            "text": f"to {page.next_label}"
-            + (f": {plural(len(page.checks), 'thing', 'things')} to check" if page.checks else ""),
+            "text": onward,
             "href": "#fx-continue",
         },
     ]

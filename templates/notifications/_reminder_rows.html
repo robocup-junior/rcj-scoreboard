@@ -7,27 +7,29 @@
   named "<name>__unit.<row>" (the server reads them in page order, core.notifications.reminders
   .parse_rows); the template row says NEWROW, which reminder_rows.js replaces on Add.
 {% endcomment %}
-{% load picklist_tags form_extras %}
+{% load i18n picklist_tags form_extras %}
 <div class="reminder-rows" data-reminder-rows data-name="{{ name }}">
   <ul class="list-unstyled mb-1" data-reminder-list>
     {% for row in rows %}
       {% with i=forloop.counter|stringformat:"s" %}
       <li class="d-flex gap-2 align-items-center mb-1" data-reminder-row>
-        <input type="number" min="1" name="{{ name }}__value" value="{{ row.value }}" class="form-control form-control-sm" style="width: 5.5rem" aria-label="{{ label }}, reminder {{ forloop.counter }}, number">
-        {% picklist name|add:"__unit."|add:i units|as_choices selected=row.unit single=True submit=False label=label|add:", reminder "|add:i|add:", unit" id=name|add:"-unit-"|add:i %}
-        <span>before</span>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove aria-label="Remove {{ label }}, reminder {{ forloop.counter }}">Remove</button>
+        <input type="number" min="1" name="{{ name }}__value" value="{{ row.value }}" class="form-control form-control-sm" style="width: 5.5rem" aria-label="{% blocktranslate trimmed with n=forloop.counter %}{{ label }}, reminder {{ n }}, number{% endblocktranslate %}">
+        {% blocktranslate trimmed with n=forloop.counter asvar unit_label %}{{ label }}, reminder {{ n }}, unit{% endblocktranslate %}
+        {% picklist name|add:"__unit."|add:i units|as_choices selected=row.unit single=True submit=False label=unit_label id=name|add:"-unit-"|add:i %}
+        <span>{% translate "before" %}</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove aria-label="{% blocktranslate trimmed with n=forloop.counter %}Remove {{ label }}, reminder {{ n }}{% endblocktranslate %}">{% translate "Remove" context "button" %}</button>
       </li>
       {% endwith %}
     {% endfor %}
   </ul>
-  <button type="button" class="btn btn-sm" data-reminder-add aria-label="Add a reminder to {{ label }}">Add</button>
+  <button type="button" class="btn btn-sm" data-reminder-add aria-label="{% blocktranslate trimmed %}Add a reminder to {{ label }}{% endblocktranslate %}">{% translate "Add" context "button" %}</button>
   <template data-reminder-template>
     <li class="d-flex gap-2 align-items-center mb-1" data-reminder-row>
-      <input type="number" min="1" name="{{ name }}__value" value="10" class="form-control form-control-sm" style="width: 5.5rem" aria-label="{{ label }}, new reminder, number">
-      {% picklist name|add:"__unit.NEWROW" units|as_choices selected="minutes" single=True submit=False label=label|add:", new reminder, unit" id=name|add:"-unit-NEWROW" %}
-      <span>before</span>
-      <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove aria-label="Remove this new {{ label }} reminder">Remove</button>
+      <input type="number" min="1" name="{{ name }}__value" value="10" class="form-control form-control-sm" style="width: 5.5rem" aria-label="{% blocktranslate trimmed %}{{ label }}, new reminder, number{% endblocktranslate %}">
+      {% blocktranslate trimmed asvar unit_label %}{{ label }}, new reminder, unit{% endblocktranslate %}
+      {% picklist name|add:"__unit.NEWROW" units|as_choices selected="minutes" single=True submit=False label=unit_label id=name|add:"-unit-NEWROW" %}
+      <span>{% translate "before" %}</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove aria-label="{% blocktranslate trimmed %}Remove this new {{ label }} reminder{% endblocktranslate %}">{% translate "Remove" context "button" %}</button>
     </li>
   </template>
 </div>

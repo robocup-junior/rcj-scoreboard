@@ -83,7 +83,7 @@ def opponent_of(match, team_id) -> tuple[str, bool]:
     # last known state must not read as changed just because the wording of the page changed.
     # Readable text is made where it is shown (``display_opponent``).
     if match.hide_placeholders or not placeholder:
-        return "to be decided", False
+        return "to be decided", False  # not translated: compared in the fingerprint
     return placeholder, False
 
 
@@ -241,7 +241,7 @@ def _referee_side(match, side: str) -> str:
     if team is not None:
         return team.name
     if match.hide_placeholders:
-        return "Opponent to be decided"
+        return "Opponent to be decided"  # not translated: compared in the fingerprint
     return getattr(match, f"{side}_placeholder") or "TBD"
 
 

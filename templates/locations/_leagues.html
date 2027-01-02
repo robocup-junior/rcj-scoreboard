@@ -1,4 +1,4 @@
-{% load picklist_tags %}
+{% load i18n picklist_tags %}
 {% comment %}
   "Leagues that play here" for one sport's fields (the edit card and the Add fields page): the
   calendar's compact Leagues drop-down. Context: sport ("soccer" / "rescue"), choices, id, and
@@ -6,16 +6,16 @@
   names the picks on the button.
 {% endcomment %}
 <fieldset class="mb-3" data-loc-leagues="{{ sport }}">
-  <legend class="form-label mb-1">Leagues that play here</legend>
+  <legend class="form-label mb-1">{% translate "Leagues that play here" %}</legend>
   <div class="d-flex flex-wrap align-items-center gap-2">
     <details class="cal2-drop loc-leagues-drop" data-drop data-loc-leagues-drop data-sport="{{ sport }}">
-      <summary>Leagues: every {{ sport }} league</summary>
+      <summary>{% if sport == "soccer" %}{% translate "Leagues: every soccer league" %}{% else %}{% translate "Leagues: every rescue league" %}{% endif %}</summary>
       <div class="cal2-dropbox cal2-teambox">
-        {% picklist "leagues" choices group="all" noun="leagues picked" id=id rows=8 %}
-        <p class="form-text">None picked: every {{ sport }} league may play here.</p>
+        {% picklist "leagues" choices group="all" noun=_("leagues picked") id=id rows=8 %}
+        <p class="form-text">{% if sport == "soccer" %}{% translate "None picked: every soccer league may play here." %}{% else %}{% translate "None picked: every rescue league may play here." %}{% endif %}</p>
       </div>
     </details>
-    {% if reset %}<button type="button" class="btn btn-sm btn-outline-secondary" data-loc-reset>Reset to the type's leagues</button>{% endif %}
+    {% if reset %}<button type="button" class="btn btn-sm btn-outline-secondary" data-loc-reset>{% translate "Reset to the type's leagues" %}</button>{% endif %}
   </div>
   {% if note %}<p class="form-text mb-0">{{ note }}</p>{% endif %}
 </fieldset>

@@ -7,7 +7,8 @@ import enum
 from collections import Counter
 from dataclasses import dataclass, field
 
-from django.utils.translation import gettext, gettext_noop
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
 
 from core.models import TIEBREAK_CRITERIA, League, Stage, StageEntry
 from soccer.fixtures.single_elim import is_planned_row
@@ -104,41 +105,44 @@ def target_block_reason(
 ) -> tuple[IneligibilityReason, str] | None:
     """Shared target-stage readiness gates for ``run_state`` and ``advance_state``."""
     if target is None:
-        return IneligibilityReason.NO_NEXT_STAGE, "No next stage."
+        return IneligibilityReason.NO_NEXT_STAGE, _("No next stage.")
     config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
     if config is None:
-        return IneligibilityReason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig."
+        return IneligibilityReason.TARGET_NO_CONFIG, _("Target stage has no SoccerStageConfig.")
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        return IneligibilityReason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set."
+        return (
+            IneligibilityReason.TARGET_NO_BRACKET_SIZE,
+            _("Target stage has no bracket size set."),
+        )
     if config.seed_source_stage_id is None:
-        return IneligibilityReason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source."
+        return IneligibilityReason.TARGET_NO_SEED_SOURCE, _("Target stage has no seed source.")
     if expected_source is not None and config.seed_source_stage_id != expected_source.id:
         return (
             IneligibilityReason.TARGET_SEED_SOURCE_OTHER_STAGE,
-            "Target stage seeds from a different stage.",
+            _("Target stage seeds from a different stage."),
         )
     if config.seed_source_stage.league_id != target.league_id:
         return (
             IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN,
-            "Source and target are in different leagues.",
+            _("Source and target are in different leagues."),
         )
     # A bracket planned ahead (rows without teams) is filled by Advance.
     if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
         return (
             IneligibilityReason.TARGET_HAS_MATCHES,
-            "Target already has fixtures. Cannot re-advance.",
+            _("Target already has fixtures. Cannot re-advance."),
         )
     if target.entries.filter(
         status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
     ).exists():
         return (
             IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES,
-            "Target already has advanced/eliminated entries.",
+            _("Target already has advanced/eliminated entries."),
         )
     if target.entries.filter(frozen_at__isnull=False).exists():
         return (
             IneligibilityReason.TARGET_FROZEN,
-            "Target has locked teams. Delete all matches of the target stage first.",
+            _("Target has locked teams. Delete all matches of the target stage first."),
         )
     return None
 
@@ -168,7 +172,10 @@ def fewer_qualify_hint(source, target, rows) -> str:
     plan = selection_plan(target, source)
     if not plan.capacity or len(plan.suggested) >= plan.capacity:
         return ""
-    return f"Fewer qualify than planned: {len(plan.suggested)} of {plan.capacity}."
+    return _("Fewer qualify than planned: %(count)s of %(places)s.") % {
+        "count": len(plan.suggested),
+        "places": plan.capacity,
+    }
 
 
 def _is_rank_ascending(rows: list[standings.Row]) -> bool:
@@ -217,7 +224,7 @@ def _cut_decider(rows, capacity) -> str:
     if capacity < 1 or len(rows) <= capacity:
         return ""
     name = _CRITERION_NAMES.get(rows[capacity - 1].separated_by)
-    return gettext(name) if name else ""
+    return _(name) if name else ""
 
 
 def _ui_standings_for(

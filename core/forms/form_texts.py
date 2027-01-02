@@ -27,12 +27,12 @@ from core.people.form_text_models import FORM_TEXT_MAX, FormText
 INTRODUCTION = "introduction"
 NOTICE = "availability.notice"
 TITLE, LABEL, HELP, NOTE = "title", "label", "help", "note"
-#: What the organizers' pages call each kind (English like the rest of those pages).
+#: What the organizers' pages call each kind.
 KIND_LABELS = {
-    TITLE: "Heading",  # not translated
-    LABEL: "Question",  # not translated
-    HELP: "Help text",  # not translated
-    NOTE: "Note",  # not translated
+    TITLE: _("Heading"),
+    LABEL: _("Question"),
+    HELP: _("Help text"),
+    NOTE: _("Note"),
 }
 #: The longest text of each kind; the others may be as long as a text can be.
 SHORT = {TITLE: 120, LABEL: 300}

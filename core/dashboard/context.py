@@ -1,6 +1,9 @@
 """The context of the staff dashboard's timeline: which moment of the tournament it is, and the
 sections of that moment."""
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
+
 from core.dashboard.needs import needs_you
 from core.dashboard.podiums import podiums
 from core.dashboard.progress import rings
@@ -8,7 +11,11 @@ from core.dashboard.schedule import day_view, digest, weeks_view
 from core.models import tournament_tz
 from core.web.landing import tournament_status
 
-PROGRESS_TITLES = {"upcoming": "Progress", "live": "Progress today", "past": "Final tally"}
+PROGRESS_TITLES = {
+    "upcoming": gettext_lazy("Progress"),
+    "live": gettext_lazy("Progress today"),
+    "past": gettext_lazy("Final tally"),
+}
 
 
 def phase_of(tournament, now) -> tuple[str, str]:
@@ -16,12 +23,14 @@ def phase_of(tournament, now) -> tuple[str, str]:
     today = now.astimezone(tournament_tz(tournament)).date()
     phase, days = tournament_status(tournament, today)
     if phase == "upcoming":
-        return phase, f"{days} day{'s' if days != 1 else ''} to go"
+        return phase, ngettext("%(count)s day to go", "%(count)s days to go", days) % {
+            "count": days
+        }
     if phase == "live":
         number = (today - tournament.start_date).days + 1
         total = (tournament.end_date - tournament.start_date).days + 1
-        return phase, f"Day {number} of {total}"
-    return phase, "Finished"
+        return phase, _("Day %(number)s of %(total)s") % {"number": number, "total": total}
+    return phase, _("Finished")
 
 
 def timeline_context(

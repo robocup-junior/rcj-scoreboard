@@ -20,19 +20,23 @@ from dataclasses import dataclass
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext_noop
 
 from core.archive import TournamentArchived
 from core.enquiries import imap
 from core.enquiries.inbound import NoReader, Unprocessable, receive
 from core.enquiries.mailboxes import accounts, live_readers, read_addresses
+from core.mail import reasons
 
 logger = logging.getLogger(__name__)
 
-NOT_MARKED_READ = "The mailbox did not mark an e-mail read. The next run will try again."
-READ_FAILED = "The mailbox could not be read."
-NOT_HANDED_OVER = "The e-mail server did not hand the e-mail over."
-NOT_STORED = "The e-mail could not be stored ({error})."
-NOT_SET_ASIDE = (
+# Kept with the mailbox in English; its page translates them.
+NOT_MARKED_READ = gettext_noop(
+    "The mailbox did not mark an e-mail read. The next run will try again."
+)
+READ_FAILED = gettext_noop("The mailbox could not be read.")
+NOT_HANDED_OVER = gettext_noop("The e-mail server did not hand the e-mail over.")
+NOT_SET_ASIDE = gettext_noop(
     "An e-mail could not be processed, and the mailbox did not take the flag that sets it aside."
 )
 
@@ -72,7 +76,7 @@ def fetch(address: str) -> Run:
                 except Exception as exc:
                     # The reason names the error's type: never its text, which may quote the
                     # e-mail.
-                    reason = NOT_STORED.format(error=type(exc).__name__)
+                    reason = reasons.NOT_STORED % {"error": type(exc).__name__}
                 else:
                     run.stored += message is not None
                     if not mailbox.mark_read(uid):

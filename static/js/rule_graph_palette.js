@@ -52,7 +52,7 @@
   RG.helpTip = function (type) {
     var help = types[type] && types[type].help;
     if (!help) return null;
-    var label = "About " + types[type].label;
+    var label = interpolate(gettext("About %(name)s"), { name: types[type].label }, true);
     var tip = el("details", "info-tip");
     var summary = el("summary", "", "i");
     summary.setAttribute("aria-label", label);
@@ -60,10 +60,11 @@
     var body = el("div", "info-tip-body rg-info");
     body.appendChild(el("strong", "", types[type].label));
     body.appendChild(el("p", "mb-2", help.what));
-    body.appendChild(paragraph("In", help.inputs));
-    body.appendChild(paragraph("Out", help.output));
+    body.appendChild(paragraph(pgettext("rule graph", "In"), help.inputs));
+    body.appendChild(paragraph(pgettext("rule graph", "Out"), help.output));
     help.examples.forEach(function (example, index) {
-      body.appendChild(el("strong", "", help.examples.length > 1 ? "Example " + (index + 1) : "Example"));
+      body.appendChild(el("strong", "", help.examples.length > 1
+        ? interpolate(gettext("Example %(number)s"), { number: index + 1 }, true) : gettext("Example")));
       body.appendChild(exampleTable(example));
     });
     tip.appendChild(summary);
@@ -89,11 +90,12 @@
     byGroup[group].push(type);
   });
 
-  ((RG.palette && RG.palette.groups) || []).forEach(function (group, index) {
+  ((RG.palette && RG.palette.groups) || []).forEach(function (heading, index) {
+    var group = heading.key;
     if (!byGroup[group]) return;
     var box = el("div", "rg-pgroup");
     box.setAttribute("role", "group");
-    var title = el("h3", "rg-palette-title", group);
+    var title = el("h3", "rg-palette-title", heading.label);
     title.id = "rg-palette-group-" + index;
     box.setAttribute("aria-labelledby", title.id);
     var items = el("div", "rg-palette-items");
@@ -131,7 +133,8 @@
     finals.forEach(function (f) {
       var there = RG.state.graph.nodes.some(function (n) { return n.type === f.type; });
       f.button.disabled = there;
-      f.button.title = there ? "The graph already has its " + types[f.type].label.toLowerCase() : types[f.type].blurb;
+      f.button.title = !there ? types[f.type].blurb
+        : f.type === "result" ? gettext("The graph already has its score") : gettext("The graph already has its final score");
     });
   }
   syncFinals();
@@ -140,9 +143,9 @@
   // ---- the legend of the link colours --------------------------------------------------------------
   // At the bottom of the palette: the kinds of link this graph's catalogue can make (the server lists them).
   var legendBox = el("div", "rg-pgroup rg-legend-box", "");
-  legendBox.appendChild(el("h3", "rg-palette-title", "Links"));
+  legendBox.appendChild(el("h3", "rg-palette-title", pgettext("rule graph", "Links")));
   var legend = el("ul", "rg-legend list-unstyled", "");
-  legend.setAttribute("aria-label", "Link colors");
+  legend.setAttribute("aria-label", gettext("Link colors"));
   Object.keys(linkTypes).forEach(function (type) {
     var item = document.createElement("li");
     var swatch = el("span", "rg-swatch" + (/_rows$/.test(type) ? " is-rows" : ""), "");

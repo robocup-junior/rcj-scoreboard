@@ -11,6 +11,8 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView
 
 from core.archive import lock_tournament
@@ -18,6 +20,7 @@ from core.enquiries import access, imap, service
 from core.enquiries.forms import EnquiryMailboxForm, EnquiryUpdateForm, MessageForm
 from core.enquiries.mailboxes import accounts_for, live_readers, mailbox_of
 from core.enquiries.models import Enquiry, EnquiryMailbox
+from core.mail.reasons import shown_reason
 from core.mixins import CapabilityRequiredMixin
 from core.people.checklist import step_label
 from core.roles import Cap
@@ -84,7 +87,7 @@ class EnquiryListView(CapabilityRequiredMixin, TemplateView):
             category=category,
             assigned=assigned,
             categories=Enquiry.Category.choices,
-            assigned_choices=[("me", "Me"), ("nobody", "Nobody")],
+            assigned_choices=[("me", _("Me")), ("nobody", _("Nobody"))],
             mailbox=mailbox_of(self.tournament),
             is_organizer=access.sees_all(self.staff),
         )
@@ -110,18 +113,20 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
             .first()
         )
         if enquiry is None:
-            raise Http404("No such enquiry.")
+            raise Http404("No such enquiry.")  # not translated: the 404 page shows its own words
         return enquiry
 
     def _reply_form(self, enquiry, data=None):
         form = MessageForm(data, prefix="reply")
-        form.fields["body"].label = f"Reply by e-mail to {enquiry.from_email}"
+        form.fields["body"].label = _("Reply by e-mail to %(email)s") % {
+            "email": enquiry.from_email
+        }
         return form
 
     @staticmethod
     def _note_form(data=None):
         form = MessageForm(data, prefix="note")
-        form.fields["body"].label = "Staff note, not sent"
+        form.fields["body"].label = _("Staff note, not sent")
         form.fields["body"].widget.attrs["rows"] = 3
         return form
 
@@ -156,13 +161,13 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
                         response.status_code = 409
                     return response
                 form.save()
-                messages.success(request, "Saved.")
+                messages.success(request, _("Saved."))
             elif action == "note":
                 form = self._note_form(request.POST)
                 if not form.is_valid():
                     return self._page(enquiry, note_form=form)
                 service.add_note(enquiry, request.user, form.cleaned_data["body"])
-                messages.success(request, "Added the note. It was not sent.")
+                messages.success(request, _("Added the note. It was not sent."))
             else:
                 form = self._reply_form(enquiry, request.POST)
                 if not form.is_valid():
@@ -175,12 +180,15 @@ class EnquiryDetailView(CapabilityRequiredMixin, TemplateView):
                 )
         if reply is not None:
             if service.deliver_reply(reply):
-                messages.success(request, f"Sent the reply to {enquiry.from_email}.")
+                sent = _("Sent the reply to %(email)s.")
+                messages.success(request, sent % {"email": enquiry.from_email})
             else:
                 messages.error(
                     request,
-                    "The reply was not sent. It is kept here, "
-                    "marked as not sent. To try again, write the reply again.",
+                    _(
+                        "The reply was not sent. It is kept here, "
+                        "marked as not sent. To try again, write the reply again."
+                    ),
                 )
         if not access.visible(self.tournament, self.staff).filter(pk=enquiry.pk).exists():
             return redirect(self.url("tournament:mail_enquiries"))  # handed to another league
@@ -236,7 +244,7 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
                 mailbox.last_fetched = mailbox.set_aside = 0
                 mailbox.last_error = mailbox.set_aside_reason = ""
             form.save()
-        messages.success(request, "Saved the enquiry mailbox.")
+        messages.success(request, _("Saved the enquiry mailbox."))
         return redirect(self.url("tournament:mail_enquiry_mailbox"))
 
     def _test(self, request):
@@ -245,19 +253,24 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
         mailbox = self._mailbox()
         account = accounts_for(self.tournament.pk).get(mailbox.address)
         if not mailbox.address:
-            messages.error(request, "Choose a mailbox and save first.")
+            messages.error(request, _("Choose a mailbox and save first."))
         elif account is None:
-            messages.error(request, "This mailbox is unavailable for this tournament.")
+            messages.error(request, _("This mailbox is unavailable for this tournament."))
         else:
             try:
                 with imap.open_mailbox(account) as opened:
                     unread = len(opened.unread_uids())
             except imap.MailboxError as exc:
-                messages.error(request, f"The test failed. {exc}")
+                failed = _("The test failed. %(reason)s")
+                messages.error(request, failed % {"reason": shown_reason(str(exc))})
             else:
                 messages.success(
                     request,
-                    f"The mailbox {mailbox.address} answers. It holds {unread} unread "
-                    f"e-mail{'' if unread == 1 else 's'}.",
+                    ngettext(
+                        "The mailbox %(address)s answers. It holds %(count)s unread e-mail.",
+                        "The mailbox %(address)s answers. It holds %(count)s unread e-mails.",
+                        unread,
+                    )
+                    % {"address": mailbox.address, "count": unread},
                 )
         return redirect(self.url("tournament:mail_enquiry_mailbox"))

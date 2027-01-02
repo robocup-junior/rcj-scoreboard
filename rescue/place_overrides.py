@@ -83,7 +83,7 @@ def apply(rows, overrides: dict[int, tuple[int, str]]):
 def set_overall(league, team, place: int, reason: str, user) -> RescueOverallOverride:
     """Set or change the team's Overall place; the reason is in the audit entry."""
     reason = reason.strip()[:MAX_REASON]
-    note = f"{team.name}: Overall place {place} ({reason})"
+    note = f"{team.name}: Overall place {place} ({reason})"  # not translated
     with audit_context(additional_data={"override": note}):
         override, _created = RescueOverallOverride.objects.update_or_create(
             league=league, team=team, defaults={"place": place, "reason": reason, "set_by": user}
@@ -96,7 +96,9 @@ def reset_overall(league, team) -> bool:
     if existing is None:
         return False
     with audit_context(
-        additional_data={"override": f"reset {team.name} Overall place to computed"}
+        additional_data={
+            "override": f"reset {team.name} Overall place to computed"  # not translated
+        }
     ):
         existing.delete()
     return True

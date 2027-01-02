@@ -1,5 +1,7 @@
 """Internal Rescue standings for the tournament ZIP."""
 
+from django.utils import translation
+
 from core.setup.tournament_export import ACCOUNT, BOOKKEEPING, PRIVATE_NOTE
 from rescue import place_overrides
 from rescue.models import (
@@ -102,9 +104,9 @@ def _set_by_hand(row):
 
 def tables(league, evaluation=None):
     """The staff's Rescue rankings: places set by hand are in, marked as in the soccer tables."""
-    overall = place_overrides.apply(
-        compute_overall(league, evaluation).rows, place_overrides.overall_overrides(league)
-    )
+    with translation.override("en"):  # the files are in English: ``incomplete`` is sentences
+        rows = compute_overall(league, evaluation).rows
+    overall = place_overrides.apply(rows, place_overrides.overall_overrides(league))
     yield (
         None,
         [

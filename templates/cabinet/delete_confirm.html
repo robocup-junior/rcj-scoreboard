@@ -1,10 +1,11 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 
-{% block tournament_heading %}Delete {{ file.original_name }}{% endblock %}
+{% block tournament_heading %}{% blocktranslate with name=file.original_name %}Delete {{ name }}{% endblocktranslate %}{% endblock %}
 
 {% block tournament_content %}
 <div class="alert alert-danger" role="alert">
-  <p class="mb-1"><strong>{{ file.original_name }} is linked from {{ items|length }} item{{ items|length|pluralize }}.</strong> Deleting it breaks the link in:</p>
+  <p class="mb-1">{% blocktranslate count count=items|length with name=file.original_name %}<strong>{{ name }} is linked from {{ count }} item.</strong> Deleting it breaks the link in:{% plural %}<strong>{{ name }} is linked from {{ count }} items.</strong> Deleting it breaks the link in:{% endblocktranslate %}</p>
   <ul class="mb-0">
     {% for item in items %}<li><a href="{% url 'documents:settings' slug=tournament.slug abbrev=item.league.abbrev pk=item.pk %}">{{ item.name }}</a> ({{ item.league.abbrev }})</li>{% endfor %}
   </ul>
@@ -12,7 +13,7 @@
 <form method="post">{% csrf_token %}
   <input type="hidden" name="delete" value="{{ file.pk }}">
   <input type="hidden" name="confirm" value="1">
-  <button type="submit" class="btn btn-danger">Delete the file anyway</button>
-  <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+  <button type="submit" class="btn btn-danger">{% translate "Delete the file anyway" %}</button>
+  <a href="{{ cancel_url }}" class="btn btn-outline-secondary">{% translate "Cancel" context "button" %}</a>
 </form>
 {% endblock %}

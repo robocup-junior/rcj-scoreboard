@@ -26,6 +26,11 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from django.utils import translation
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
+
+from core.i18n.catalogs import ENGLISH
 from rescue.maps import targets_pdf
 from rescue.maps.targets_pdf import _num, _text
 from rescue.maps.tile_library import drawing
@@ -57,25 +62,29 @@ class Format:
 
 SHEET = Format(
     "sheet",
-    "Overview on A4",
-    "Many small tiles to a page with their names: shelf labels, or the set for the local organizer.",
+    gettext_lazy("Overview on A4"),
+    gettext_lazy(
+        "Many small tiles to a page with their names: shelf labels, or the set for the local organizer."
+    ),
     (210, 297),
     "",
 )
 FULL = Format(
     "full",
-    "Full size, 30 × 30 cm pages",  # noqa: RUF001
-    "One tile a page at 100 %, edge to edge: for a print shop with square paper.",
+    gettext_lazy("Full size, 30 × 30 cm pages"),  # noqa: RUF001
+    gettext_lazy("One tile a page at 100 %, edge to edge: for a print shop with square paper."),
     (SIZE, SIZE),
     "-full-size",
     top=0,
 )
 A3 = Format(
     "a3",
-    "Full size on A3, borderless",
-    "One tile a page at 100 %, for a pattern to tape along. A3 is 29.7 cm wide, so 1.5 mm of the tile is "
-    "lost left and right; cut top and bottom along the marks. Print borderless with the expansion set to "
-    "its minimum, then check the 100 mm ruler.",
+    gettext_lazy("Full size on A3, borderless"),
+    gettext_lazy(
+        "One tile a page at 100 %, for a pattern to tape along. A3 is 29.7 cm wide, so 1.5 mm of the tile is "
+        "lost left and right; cut top and bottom along the marks. Print borderless with the expansion set to "
+        "its minimum, then check the 100 mm ruler."
+    ),
     (297, 420),
     "-full-size-a3",
     top=A3_TOP,
@@ -171,7 +180,9 @@ def parse(key: str | None, scale: str | None) -> Layout:
     ValueError, with a sentence, when it asks for something this does not print."""
     chosen = {f.key: f for f in FORMATS}.get(key or SHEET.key)
     if chosen is None:
-        raise ValueError(f"The format is one of {', '.join(f.key for f in FORMATS)}.")
+        raise ValueError(
+            _("The format is one of %(formats)s.") % {"formats": ", ".join(f.key for f in FORMATS)}
+        )
     if chosen is not SHEET:
         return Layout(chosen)
     try:
@@ -180,7 +191,8 @@ def parse(key: str | None, scale: str | None) -> Layout:
         n = 0
     if n not in SCALES:
         raise ValueError(
-            f"The scale is a whole number from {SCALES[0]} to {SCALES[-1]} (1:{SCALES[0]} to 1:{SCALES[-1]})."
+            _("The scale is a whole number from %(low)s to %(high)s (1:%(low)s to 1:%(high)s).")
+            % {"low": SCALES[0], "high": SCALES[-1]}
         )
     return Layout(chosen, n)
 
@@ -306,7 +318,7 @@ def _page(chunk: list[RescueTileDesign], layout: Layout, number: int, pages: int
             out += _a3_extras(design, layout, height)
     if layout.format is SHEET:
         note = (
-            f"Rescue Line tiles, scale 1:{layout.scale} (a tile is 30 cm, {round(layout.tile / 10, 1):g} cm here). "
+            f"Rescue Line tiles, scale 1:{layout.scale} (a tile is 30 cm, {round(layout.tile / 10, 1):g} cm here). "  # not translated
             f"Page {number} of {pages}."
         )
         out.append(_text("F1", 8, MARGIN * MM_PT, MARGIN * MM_PT / 2, note))
@@ -314,12 +326,16 @@ def _page(chunk: list[RescueTileDesign], layout: Layout, number: int, pages: int
 
 
 def render(designs: Iterable[RescueTileDesign], layout: Layout | None = None) -> bytes:
-    """The PDF of ``designs``, in their order, laid out as ``layout``; one empty page when there are none."""
+    """The PDF of ``designs``, in their order, laid out as ``layout``; one empty page when there are none.
+    Printed in English, like every PDF."""
     designs = list(designs)
     layout = layout or Layout()
     n = layout.per_page
     chunks = [designs[i : i + n] for i in range(0, len(designs), n)] or [[]]
-    streams = [_page(chunk, layout, number, len(chunks)) for number, chunk in enumerate(chunks, 1)]
+    with translation.override(ENGLISH):  # the names of the roles
+        streams = [
+            _page(chunk, layout, number, len(chunks)) for number, chunk in enumerate(chunks, 1)
+        ]
     return targets_pdf.assemble(
         streams, page=(layout.format.page[0] * MM_PT, layout.format.page[1] * MM_PT)
     )

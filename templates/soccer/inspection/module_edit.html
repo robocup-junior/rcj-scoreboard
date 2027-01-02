@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static ui form_extras %}
+{% load i18n static ui form_extras %}
 {% comment %}
   Edit one module (soccer.views.inspection.ModuleEditView): a General card and the Save / Cancel
   bar, like the checklist editor. Context from core.web.crud.FormPageMixin plus next_url.
@@ -7,7 +7,7 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Edit</span>
+  <span class="cur">{% translate "Edit" context "button" %}</span>
 {% endblock %}
 
 {% block page_title %}{{ form_title }} · {% endblock %}
@@ -19,15 +19,15 @@
 <form method="post" novalidate>
   {% csrf_token %}{{ form.token }}
   {% include "_next_field.html" %}
-  {% card title="General" %}
-    <p class="card-intro">A module keeps its robot when you change its MAC, team or label.</p>
+  {% card title=_("General") %}
+    <p class="card-intro">{% translate "A module keeps its robot when you change its MAC, team or label." %}</p>
     <div class="d-flex flex-wrap gap-3 align-items-end">
       {% include "soccer/inspection/_module_fields.html" %}
     </div>
   {% endcard %}
   <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
     <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
-    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">{% translate "Cancel" context "button" %}</a>
   </div>
 </form>
 <script src="{% static 'js/mac_input.js' %}" defer></script>

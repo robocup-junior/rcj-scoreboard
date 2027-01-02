@@ -1,46 +1,46 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras nav_extras static ui %}
+{% load i18n form_extras nav_extras static ui %}
 {% comment %}
   Soccer's Modules tool: a "Register a module" card (the committee), the saved filter bar and the
   table of modules (docs/DESIGN.md, Template library tab).
 {% endcomment %}
 
-{% block page_title %}Modules · {% endblock %}
-{% block tournament_heading %}Modules{% endblock %}
+{% block page_title %}{% translate "Modules" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Modules" %}{% endblock %}
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
 {% if "soccer.modules.manage" in caps %}
-{% card title="Register a module" %}
-  <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Register a module" novalidate>
+{% card title=_("Register a module") %}
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="{% translate "Register a module" %}" novalidate>
     {% csrf_token %}
     {% include "soccer/inspection/_module_fields.html" with show_scan=True %}
-    <button type="submit" class="btn btn-primary btn-field">Register module</button>
+    <button type="submit" class="btn btn-primary btn-field">{% translate "Register module" %}</button>
   </form>
 {% endcard %}
 {% else %}
-<p class="muted">The soccer committee registers modules; assign them to robots from a robot's inspection page.</p>
+<p class="muted">{% translate "The soccer committee registers modules; assign them to robots from a robot's inspection page." %}</p>
 {% endif %}
 
 {% include "_saved_filter_bar.html" with controls="soccer/inspection/_module_filter_controls.html" live=1 %}
 
-{% card title="Modules" count=modules|length flush=True %}
+{% card title=_("Modules") count=modules|length flush=True %}
   {% if modules %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Modules">
-      <thead><tr><th>MAC</th><th>Team</th><th>Label or robot number</th><th>Robot</th>{% if "soccer.modules.manage" in caps %}<th></th>{% endif %}</tr></thead>
+    <table class="table table-sm table-borderless" aria-label="{% translate "Modules" %}">
+      <thead><tr><th>{% translate "MAC" %}</th><th>{% translate "Team" %}</th><th>{% translate "Label or robot number" %}</th><th>{% translate "Robot" %}</th>{% if "soccer.modules.manage" in caps %}<th></th>{% endif %}</tr></thead>
       <tbody>
         {% for module in modules %}
         <tr data-module="{{ module.pk }}">
           <td>{{ module.mac_address }}</td>
           <td>{% if module.team %}{{ module.team.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
           <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
-          <td>{% if module.robot %}{{ module.robot.team.name }} #{{ module.robot.number }}{% else %}<span class="muted">unassigned</span>{% endif %}</td>
+          <td>{% if module.robot %}{{ module.robot.team.name }} #{{ module.robot.number }}{% else %}<span class="muted">{% translate "unassigned" %}</span>{% endif %}</td>
           {% if "soccer.modules.manage" in caps %}
           <td class="d-flex flex-wrap gap-2 align-items-center">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
-            <form method="post" class="d-inline" action="{% url 'soccer:module_delete' slug=tournament.slug pk=module.pk %}" data-confirm="Delete module {{ module.mac_address }}?{% if module.robot %} {{ module.robot.team.name }} #{{ module.robot.number }} loses this module.{% endif %}" data-confirm-label="Delete the module" data-confirm-danger>{% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">{% translate "Edit" context "button" %}</a>
+            <form method="post" class="d-inline" action="{% url 'soccer:module_delete' slug=tournament.slug pk=module.pk %}" data-confirm="{% if module.robot %}{% blocktranslate with mac=module.mac_address team=module.robot.team.name number=module.robot.number %}Delete module {{ mac }}? {{ team }} #{{ number }} loses this module.{% endblocktranslate %}{% else %}{% blocktranslate with mac=module.mac_address %}Delete module {{ mac }}?{% endblocktranslate %}{% endif %}" data-confirm-label="{% translate "Delete the module" %}" data-confirm-danger>{% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button>
             </form>
           </td>
           {% endif %}
@@ -50,9 +50,9 @@
     </table>
   </div>
   {% elif state.values %}
-    {% card_empty "No modules match." %}
+    {% card_empty _("No modules match.") %}
   {% else %}
-    {% card_empty "No modules registered yet." %}
+    {% card_empty _("No modules registered yet.") %}
   {% endif %}
 {% endcard %}
 

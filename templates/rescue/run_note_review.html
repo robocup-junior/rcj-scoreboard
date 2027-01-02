@@ -1,16 +1,16 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load i18n static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Runs</a>
+  <a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Runs" %}</a>
   <span class="sep">/</span>
-  <span class="cur">Review run note</span>
+  <span class="cur">{% translate "Review run note" %}</span>
 {% endblock %}
 
-{% block page_title %}Review run note {{ run.reference }} · {% endblock %}
-{% block tournament_heading %}Review run note {{ run.reference }} &middot; {{ run.team.name|default:"Unassigned" }}{% endblock %}
+{% block page_title %}{% blocktranslate with number=run.reference %}Review run note {{ number }}{% endblocktranslate %} · {% endblock %}
+{% block tournament_heading %}{% blocktranslate with number=run.reference %}Review run note {{ number }}{% endblocktranslate %} &middot; {{ run.team.name|default:_("Unassigned") }}{% endblock %}
 
 {% block tournament_content %}
-{% include "inspection/_note_review.html" with occasion=run comment_title="Run comment" marked_label="" %}
+{% include "inspection/_note_review.html" with occasion=run comment_title=_("Run comment") marked_label="" %}
 {% endblock %}

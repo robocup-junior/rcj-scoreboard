@@ -9,10 +9,10 @@ class PendingToast(models.Model):
     """Cross-user flash message, drained on the recipient's next request."""
 
     class Level(models.TextChoices):
-        INFO = "info", "Info"
-        SUCCESS = "success", "Success"
-        WARNING = "warning", "Warning"
-        ERROR = "error", "Error"
+        INFO = "info", "Info"  # not translated: on no page
+        SUCCESS = "success", "Success"  # not translated: on no page
+        WARNING = "warning", "Warning"  # not translated: on no page
+        ERROR = "error", "Error"  # not translated: on no page
 
     recipient = models.ForeignKey(
         "core.User", on_delete=models.CASCADE, related_name="pending_toasts"
@@ -33,7 +33,7 @@ class PendingToast(models.Model):
 
     def __str__(self):
         return (
-            f"PendingToast({self.recipient.email}, {self.level}, "
+            f"PendingToast({self.recipient.email}, {self.level}, "  # not translated
             f"created={self.created_at:%Y-%m-%d %H:%M})"
         )
 
@@ -67,7 +67,7 @@ class UserPreference(models.Model):
         ]
 
     def __str__(self):
-        return f"UserPreference({self.user_id}, {self.tournament_id}, {self.key})"
+        return f"UserPreference({self.user_id}, {self.tournament_id}, {self.key})"  # not translated
 
 
 class TodoDismissal(models.Model):
@@ -93,4 +93,4 @@ class TodoDismissal(models.Model):
         ]
 
     def __str__(self):
-        return f"TodoDismissal({self.tournament_id}, {self.key})"
+        return f"TodoDismissal({self.tournament_id}, {self.key})"  # not translated

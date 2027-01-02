@@ -16,7 +16,7 @@ from inspection.sports import view_prefixes
 
 class Section(NamedTuple):
     key: str
-    label: str
+    label: str  # English; the trail shows ``gettext(label)``
     landing: str | None
 
 
@@ -24,27 +24,27 @@ _DASHBOARD = Section("dashboard", gettext_noop("Dashboard"), "tournament:dashboa
 # The list sends those who manage leagues to Choose leagues, everyone else to the dashboard.
 _LEAGUES = Section("leagues", gettext_noop("Leagues"), "tournament:league_list")
 _TEAMS = Section("teams", gettext_noop("Teams"), "tournament:team_list_all")
-_REFEREES = Section("referees", "Referees", "tournament:referee_list")
-_MY_MATCHES = Section("my_matches", "My schedule", "tournament:my_matches")
-_MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
-_MY_INTERVIEWS = Section("my_interviews", "My interviews", "interviews:my_interviews")
-_PEOPLE = Section("people", "People", "tournament:people")
-_VOLUNTEER_FORM = Section("volunteer_form", "Volunteer", None)
-_RESCUE = Section("rescue", "Rescue", "rescue:landing")
-_SOCCER = Section("soccer", "Soccer", "soccer:landing")
-_ONSTAGE = Section("onstage", "OnStage", "onstage:landing")
-_DOCUMENTS = Section("documents", "Documents", "documents:hub")
-_CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
-_MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
-_ACTIVITY = Section("activity", "Activity", "tournament:activity")
-_FIELDS = Section("fields", "Fields & rooms", "tournament:locations")
-_DISPLAYS = Section("displays", "Displays", "tournament:screens")
-_INSPECTION = Section("inspection", "Inspection", "inspection:hub")
-_INTERVIEWS = Section("interviews", "Interviews", "interviews:hub")
-_MODULES = Section("modules", "Modules", "soccer:modules")
-_RESULTS = Section("results", "Enter results", "soccer:results_entry")
-_SETTINGS = Section("settings", "Settings", "tournament:edit")
-_CALENDAR = Section("calendar", "Calendar", "tournament:calendar")
+_REFEREES = Section("referees", gettext_noop("Referees"), "tournament:referee_list")
+_MY_MATCHES = Section("my_matches", gettext_noop("My schedule"), "tournament:my_matches")
+_MY_REVIEWS = Section("my_reviews", gettext_noop("My reviews"), "documents:my_reviews")
+_MY_INTERVIEWS = Section("my_interviews", gettext_noop("My interviews"), "interviews:my_interviews")
+_PEOPLE = Section("people", gettext_noop("People"), "tournament:people")
+_VOLUNTEER_FORM = Section("volunteer_form", gettext_noop("Volunteer"), None)
+_RESCUE = Section("rescue", "Rescue", "rescue:landing")  # not translated
+_SOCCER = Section("soccer", "Soccer", "soccer:landing")  # not translated
+_ONSTAGE = Section("onstage", "OnStage", "onstage:landing")  # not translated
+_DOCUMENTS = Section("documents", gettext_noop("Documents"), "documents:hub")
+_CABINET = Section("cabinet", gettext_noop("Cabinet"), "cabinet:browse")
+_MAIL = Section("mail", gettext_noop("Messages"), "tournament:mail_outgoing")
+_ACTIVITY = Section("activity", gettext_noop("Activity"), "tournament:activity")
+_FIELDS = Section("fields", gettext_noop("Fields & rooms"), "tournament:locations")
+_DISPLAYS = Section("displays", gettext_noop("Displays"), "tournament:screens")
+_INSPECTION = Section("inspection", gettext_noop("Inspection"), "inspection:hub")
+_INTERVIEWS = Section("interviews", gettext_noop("Interviews"), "interviews:hub")
+_MODULES = Section("modules", gettext_noop("Modules"), "soccer:modules")
+_RESULTS = Section("results", gettext_noop("Enter results"), "soccer:results_entry")
+_SETTINGS = Section("settings", gettext_noop("Settings"), "tournament:edit")
+_CALENDAR = Section("calendar", gettext_noop("Calendar"), "tournament:calendar")
 
 # Exact names that their prefix would file under the wrong section.
 _EXACT: dict[str, Section] = {

@@ -17,6 +17,7 @@ from datetime import datetime
 from functools import cached_property
 
 from django.db.models import Prefetch
+from django.utils.translation import override
 
 from core.people.models import Person, Role, RoleAssignment
 from core.people.role_edit import committee_sports
@@ -39,6 +40,8 @@ class Shortfall:
     roles: list[Role] = field(default_factory=list)
     #: The warnings of ``roles`` (``core.people.role_rules.warnings_for``).
     texts: list[str] = field(default_factory=list)
+    #: The same warnings in English, for a key that is the same in every language.
+    keys: list[str] = field(default_factory=list)
     #: When they were given the first of ``roles``.
     since: datetime | None = None
 
@@ -82,6 +85,8 @@ class RoleShortfalls:
                 if decides(role) and (texts := warnings_for(person, role, given_only=True)):
                     short.roles.append(role)
                     short.texts += texts
+                    with override("en"):
+                        short.keys += warnings_for(person, role, given_only=True)
                     short.since = min(short.since or assignment.created_at, assignment.created_at)
             if short.texts:
                 found[person.pk] = short

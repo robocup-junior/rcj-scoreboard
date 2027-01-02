@@ -15,6 +15,8 @@ from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView
 
 from core.mixins import (
@@ -32,8 +34,8 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from rescue.elements import copies, icons, library
-from rescue.elements.forms import PLACEMENT_LABELS, ElementTypeForm
-from rescue.elements.schema import BUILTIN_TYPES, EFFECTS, ROLES
+from rescue.elements.forms import ElementTypeForm
+from rescue.elements.schema import BUILTIN_TYPES, EFFECTS, PLACEMENT_LABELS, ROLES
 from rescue.maps.tile_library import stage_tiles
 from rescue.models import RescueElementType, RescueMap
 from rescue.views.guards import _is_maze_stage, _require_map_stage, _require_rescue_stage
@@ -42,6 +44,12 @@ SITE_KEY = "rescue_elements_site"
 # The Group filter's value for "No group": the bar's empty field means nothing is picked.
 NO_GROUP = "__none__"
 LEAGUES = dict(RescueElementType.League.choices)
+
+
+def _known(labels: dict[str, str], name: str) -> str:
+    """The translated label of an effect or role; one this site does not know by its name."""
+    label = labels.get(name)
+    return _(label) if label else name
 
 
 def _summary(row_or_doc, names: dict[str, str]) -> dict:
@@ -61,8 +69,8 @@ def _summary(row_or_doc, names: dict[str, str]) -> dict:
             else ""
         ),
         "effects": [
-            *([ROLES.get(doc["role"], doc["role"])] if doc.get("role") else []),
-            *(EFFECTS.get(n, n) for n, on in doc["effects"].items() if on),
+            *([_known(ROLES, doc["role"])] if doc.get("role") else []),
+            *(_known(EFFECTS, n) for n, on in doc["effects"].items() if on),
         ],
         "fields": len(doc["fields"]),
     }
@@ -81,7 +89,7 @@ def _filtered(request, tournament, key, rows, *, with_league, extra_groups=()):
     ``extra_groups``: groups to offer that no row is in yet. ``picked_groups`` is the groups picked
     (``None``: no group filter)."""
     names = sorted({*(r.group for r in rows), *extra_groups})
-    groups = {g or NO_GROUP: g or "No group" for g in names}
+    groups = {g or NO_GROUP: g or _("No group") for g in names}
     fields = {"group": multi_cleaner(set(groups))}
     multi = {"group"}
     if with_league:
@@ -96,8 +104,8 @@ def _filtered(request, tournament, key, rows, *, with_league, extra_groups=()):
         shown = [r for r in shown if r.group in picked]
     if "league" in state.values:
         shown = [r for r in shown if r.league in state.values["league"]]
-    choices = [("group", "Group", groups)] + (
-        [("league", "League", LEAGUES)] if with_league else []
+    choices = [("group", _("Group"), groups)] + (
+        [("league", _("League"), LEAGUES)] if with_league else []
     )
     bar = filter_bar_context(
         spec,
@@ -173,7 +181,9 @@ class TypeEditMixin:
                 raise Http404
             name = row.name
             row.delete()
-            messages.success(request, f"Deleted {name}. Maps keep the types they embed.")
+            messages.success(
+                request, _("Deleted %(name)s. Maps keep the types they embed.") % {"name": name}
+            )
             return redirect(self.back_url())
         form = ElementTypeForm(row, request.POST, request.FILES)
         if form.is_valid():
@@ -182,7 +192,7 @@ class TypeEditMixin:
             except IntegrityError:
                 pass
             else:
-                messages.success(request, f"Saved {form.row.name}.")
+                messages.success(request, _("Saved %(name)s.") % {"name": form.row.name})
                 return redirect(self.back_url())
         return self.render_to_response(self.get_context_data(form=form), status=400)
 
@@ -213,9 +223,12 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") != "load":
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest("Unknown action.")  # not translated
         written = library.load_bundled()
-        messages.success(request, f"Loaded the bundled types ({written} added or restored).")
+        messages.success(
+            request,
+            _("Loaded the bundled types (%(count)s added or restored).") % {"count": written},
+        )
         return redirect("rescue_elements:library")
 
 
@@ -247,7 +260,7 @@ class LibraryEditView(SiteAdminRequiredMixin, TypeEditMixin, TemplateView):
 
 
 def _picked(groups) -> str:
-    return ", ".join(g or "no group" for g in groups) if groups else "every group"
+    return ", ".join(g or _("no group") for g in groups) if groups else _("every group")
 
 
 class StageElementMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin):
@@ -282,7 +295,8 @@ class StageElementMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, Stag
             "league": stage.league,
             "stage": stage,
             "map": map_row,
-            "builder_title": f"{map_row.name} · {'Maze' if _is_maze_stage(stage) else 'Line'} map builder",
+            "builder_title": f"{map_row.name} · "
+            + (_("Maze map builder") if _is_maze_stage(stage) else _("Line map builder")),
             "builder_tabs": stage_tiles.builder_tabs(stage, map_row, "types"),
             "maps_url": reverse(
                 "rescue:stage_maps",
@@ -366,10 +380,15 @@ class StageElementTypesView(StageElementMixin, TemplateView):
             if made:
                 messages.success(
                     request,
-                    f"Copied {len(made)} type{'s' if len(made) != 1 else ''} of {group or 'no group'}.",
+                    ngettext(
+                        "Copied %(count)s type of %(group)s.",
+                        "Copied %(count)s types of %(group)s.",
+                        len(made),
+                    )
+                    % {"count": len(made), "group": group or _("no group")},
                 )
             else:
-                messages.info(request, "This stage has every type of that group already.")
+                messages.info(request, _("This stage has every type of that group already."))
             return back
         if action == "sync":
             groups = request.POST.getlist("group") or None
@@ -382,11 +401,13 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                 return back
             text = copies.apply(stage, actor=request.user, found=found)
             messages.success(
-                request, f"Updated this stage from the site library: {text} Maps were not changed."
+                request,
+                _("Updated this stage from the site library: %(changes)s Maps were not changed.")
+                % {"changes": text},
             )
             return back
         if action not in ("update", "copy", "delete"):
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest("Unknown action.")  # not translated
         pk = request.POST.get("type", "")
         row = get_object_or_404(copies.rows(stage), pk=int(pk) if pk.isdigit() else 0)
         if action == "update":
@@ -394,13 +415,20 @@ class StageElementTypesView(StageElementMixin, TemplateView):
                 raise Http404
             copies.update_from_library(row)
             messages.success(
-                request, f"{row.name} now has the library's type. Maps were not changed."
+                request,
+                _("%(name)s now has the library's type. Maps were not changed.")
+                % {"name": row.name},
             )
         elif action == "copy":
-            messages.success(request, f"Copied as {copies.duplicate(row).name}.")
+            messages.success(
+                request, _("Copied as %(name)s.") % {"name": copies.duplicate(row).name}
+            )
         elif action == "delete":
             row.delete()
-            messages.success(request, f"Deleted {row.name}. Maps keep the types they embed.")
+            messages.success(
+                request,
+                _("Deleted %(name)s. Maps keep the types they embed.") % {"name": row.name},
+            )
         return back
 
 

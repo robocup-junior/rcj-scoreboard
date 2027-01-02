@@ -8,6 +8,7 @@ them (400; 409 with the fresh page ``state``).
 from __future__ import annotations
 
 from django.http import JsonResponse
+from django.utils.translation import gettext as _
 
 
 class BadRequest(Exception):
@@ -28,7 +29,7 @@ def json_reply(payload, status=200):
 def read_confirm(body) -> dict:
     confirm = body.get("confirm") or {}
     if not isinstance(confirm, dict):
-        raise BadRequest("confirm must be an object.")
+        raise BadRequest("confirm must be an object.")  # not translated
     kinds = confirm.get("kinds") or []
     return {
         "kinds": frozenset(k for k in kinds if isinstance(k, str)),
@@ -74,8 +75,8 @@ def ask_confirm(
 
 def refuse(errors, *, stale=False):
     if stale:
-        raise StaleRefusal(errors[0] if errors else "Someone changed this. Nothing was saved.")
+        raise StaleRefusal(errors[0] if errors else _("Someone changed this. Nothing was saved."))
     return json_reply(
-        {"error": errors[0] if errors else "Refused.", "errors": list(errors), "stale": stale},
+        {"error": errors[0] if errors else _("Refused."), "errors": list(errors), "stale": stale},
         409 if stale else 400,
     )

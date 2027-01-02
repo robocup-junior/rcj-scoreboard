@@ -8,6 +8,7 @@ for nothing; saving writes, changes or deletes one
 """
 
 from django import forms
+from django.utils.translation import gettext as _
 
 from core.models import Person, Qualification, RoleRequirement
 from core.people.qualifications import MAX_NUMBER
@@ -24,9 +25,9 @@ class RequirementForm(forms.Form):
     def __init__(self, *args, qualification, **kwargs):
         super().__init__(*args, **kwargs)
         self.qualification = qualification
-        name = qualification.name
+        name = {"name": qualification.name}
         if qualification.kind == Qualification.Kind.YES_NO:
-            field = forms.BooleanField(required=False, label=f"{name}: required")
+            field = forms.BooleanField(required=False, label=_("%(name)s: required") % name)
         elif qualification.kind == Qualification.Kind.NUMBER:
             if qualification.person_field == Qualification.PersonField.AGE:
                 bounds = {"validators": Person._meta.get_field("age").validators}
@@ -34,19 +35,19 @@ class RequirementForm(forms.Form):
                 bounds = {"min_value": 0, "max_value": MAX_NUMBER}
             field = forms.IntegerField(
                 required=False,
-                label=f"{name}: at least",
-                help_text="Empty: no requirement.",
+                label=_("%(name)s: at least") % name,
+                help_text=_("Empty: no requirement."),
                 **bounds,
             )
         else:
             field = forms.ChoiceField(
                 required=False,
-                label=f"{name}: at least",
+                label=_("%(name)s: at least") % name,
                 choices=[
-                    ("", "No requirement"),
+                    ("", _("No requirement")),
                     *((level, level) for level in qualification.levels),
                 ],
-                widget=PickList(single=True, label=f"{name}: at least"),
+                widget=PickList(single=True, label=_("%(name)s: at least") % name),
             )
         # Compare with what the editor saw, not the minimum loaded afresh on POST.
         field.show_hidden_initial = True

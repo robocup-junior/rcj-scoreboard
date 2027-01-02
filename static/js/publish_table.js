@@ -15,21 +15,25 @@
   // D-V1-15: an action that replaces what teams see says what it replaces, with the names.
   function names(list) {
     var labels = list.map(function (c) { return c.dataset.label; });
-    return labels.length > 8 ? labels.slice(0, 8).join(", ") + " and " + (labels.length - 8) + " more" : labels.join(", ");
+    if (labels.length <= 8) return labels.join(", ");
+    return interpolate(gettext("%(names)s and %(count)s more"),
+      { names: labels.slice(0, 8).join(", "), count: labels.length - 8 }, true);
   }
   function confirmText(verb) {
     var ticked = boxes().filter(function (c) { return c.checked; });
     var changed = ticked.filter(function (c) { return c.dataset.state === "changed"; });
     var published = ticked.filter(function (c) { return c.dataset.state !== "internal"; });
     if (verb === "publish" && changed.length) {
-      return "Publishing replaces what teams and the public see for " + changed.length + " match" +
-        (changed.length === 1 ? "" : "es") + " (" + names(changed) + ") with their current times, fields and teams. " +
-        "Teams and followers are told about the changes.";
+      return interpolate(ngettext(
+        "Publishing replaces what teams and the public see for %(count)s match (%(names)s) with their current times, fields and teams. Teams and followers are told about the changes.",
+        "Publishing replaces what teams and the public see for %(count)s matches (%(names)s) with their current times, fields and teams. Teams and followers are told about the changes.",
+        changed.length), { count: changed.length, names: names(changed) }, true);
     }
     if (verb === "unpublish" && published.length) {
-      return "Unpublish " + published.length + " published match" + (published.length === 1 ? "" : "es") + " (" +
-        names(published) + ")? Teams and the public no longer see " + (published.length === 1 ? "it" : "them") +
-        " and the published version is dropped.";
+      return interpolate(ngettext(
+        "Unpublish %(count)s published match (%(names)s)? Teams and the public no longer see it and the published version is dropped.",
+        "Unpublish %(count)s published matches (%(names)s)? Teams and the public no longer see them and the published version is dropped.",
+        published.length), { count: published.length, names: names(published) }, true);
     }
     return "";
   }
@@ -40,7 +44,8 @@
     var name = verb ? verb.closest("[data-pl-row]").textContent.trim() : null;
     button.disabled = n === 0;
     // W-28: the button names what it will do and how many matches it covers.
-    if (name) button.textContent = n ? name + " (" + n + " selected)" : name + " (tick matches first)";
+    if (name) button.textContent = interpolate(
+      n ? gettext("%(action)s (%(count)s selected)") : gettext("%(action)s (tick matches first)"), { action: name, count: n }, true);
     button.removeAttribute("data-confirm-button");
     var ask = confirmText(verb ? verb.value : "");
     if (ask && n) button.setAttribute("data-confirm-button", ask);

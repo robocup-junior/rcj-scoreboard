@@ -48,7 +48,7 @@ class VolunteerProfile(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:
-        return f"Profile of user {self.user_id}"
+        return f"Profile of user {self.user_id}"  # not translated
 
 
 def lock_account(user):

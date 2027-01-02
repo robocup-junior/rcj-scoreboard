@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models.functions import Upper
+from django.utils.translation import gettext_lazy as _
 
 from core.models import Team, Tournament
 from soccer.modules import MAC_PATTERN, normalize_mac
@@ -16,10 +17,10 @@ class Module(models.Model):
     mac_address = models.CharField(
         max_length=17,
         validators=[
-            RegexValidator(MAC_PATTERN, "Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6).")
+            RegexValidator(MAC_PATTERN, _("Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6)."))
         ],
     )
-    label = models.CharField("Label / robot number", max_length=100, blank=True)
+    label = models.CharField(_("Label / robot number"), max_length=100, blank=True)
     robot = models.ForeignKey(
         "inspection.Robot", on_delete=models.SET_NULL, null=True, blank=True, related_name="modules"
     )
@@ -55,7 +56,7 @@ class Module(models.Model):
             and self.robot.team.league.tournament_id != self.tournament_id
         ):
             raise ValidationError(
-                {"robot": "Robot belongs to a different tournament than this module."}
+                {"robot": _("Robot belongs to a different tournament than this module.")}
             )
         if (
             self.team is not None
@@ -63,5 +64,5 @@ class Module(models.Model):
             and self.team.league.tournament_id != self.tournament_id
         ):
             raise ValidationError(
-                {"team": "Team belongs to a different tournament than this module."}
+                {"team": _("Team belongs to a different tournament than this module.")}
             )

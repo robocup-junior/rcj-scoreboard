@@ -5,6 +5,7 @@ import secrets
 
 from django.db import IntegrityError, models, transaction
 from django.utils.timezone import now
+from django.utils.translation import gettext_lazy as _
 
 from core.models.league import League
 from core.models.tournament import Tournament
@@ -18,7 +19,7 @@ _JOIN_CODE_ATTEMPTS = 5
 
 
 def generate_join_code() -> str:
-    return "".join(secrets.choice(JOIN_CODE_ALPHABET) for _ in range(JOIN_CODE_LENGTH))
+    return "".join(secrets.choice(JOIN_CODE_ALPHABET) for _i in range(JOIN_CODE_LENGTH))
 
 
 def normalize_join_code(raw) -> str | None:
@@ -38,7 +39,8 @@ class JoinLink(models.Model):
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="join_links")
     label = models.CharField(
-        max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Volunteers Saturday".'
+        max_length=100,
+        help_text='Tells the links apart, e.g. "Referees" or "Volunteers Saturday".',  # not translated
     )
     #: The texts in the tournament's other languages (core.i18n.content).
     translations = models.JSONField(default=dict, db_default={}, blank=True)
@@ -47,25 +49,29 @@ class JoinLink(models.Model):
         "core.Role",
         blank=True,
         related_name="join_links",
-        help_text="The roles pre-ticked when the request is approved. Never includes host.",
+        help_text="The roles pre-ticked when the request is approved. "  # not translated
+        "Never includes host.",
     )
     seed_discipline = models.CharField(max_length=16, blank=True, default="", editable=False)
     auto_approve = models.BooleanField(
-        "Auto-approve",
+        _("Auto-approve"),
         default=False,
         help_text=(
-            "Risky: anyone who opens this link is added at once, with the roles above and no "
+            "Risky: anyone who opens this link is added at once, "  # not translated
+            "with the roles above and no "
             "approval, so anyone the link reaches gets them. Leave it off unless the link is "
             "only shared with people you already trust."
         ),
     )
     active = models.BooleanField(
-        default=True, help_text="Off: the link and its QR code stop working."
+        default=True,
+        help_text="Off: the link and its QR code stop working.",  # not translated
     )
     revoked_at = models.DateTimeField(
         null=True,
         blank=True,
-        help_text="Set when the code was deactivated for good; the code is kept for the audit.",
+        help_text="Set when the code was deactivated for good; "  # not translated
+        "the code is kept for the audit.",
     )
     created_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -106,10 +112,10 @@ class JoinLink(models.Model):
             else:
                 sports = {
                     value
-                    for value, _ in League.Type.choices
+                    for value, _label in League.Type.choices
                     if self.label == discipline_label(value)
                 }
-        return [value for value, _ in League.Type.choices if value in sports]
+        return [value for value, _label in League.Type.choices if value in sports]
 
     @property
     def enlists_referee(self) -> bool:
@@ -124,14 +130,14 @@ class JoinLink(models.Model):
             return any(role.sport == League.Type.SOCCER for role in roles)
         if self.seed_discipline:
             return self.seed_discipline == League.Type.SOCCER
-        others = (v for v, _ in League.Type.choices if v != League.Type.SOCCER)
+        others = (v for v, _label in League.Type.choices if v != League.Type.SOCCER)
         return self.label not in {discipline_label(v) for v in others}
 
     @classmethod
     def create_for(cls, tournament, *, roles=(), **fields) -> JoinLink:
         """A new link with a fresh unused code, presetting ``roles``."""
-        fields.setdefault("label", "Referees")
-        for _ in range(_JOIN_CODE_ATTEMPTS):
+        fields.setdefault("label", "Referees")  # not translated
+        for _attempt in range(_JOIN_CODE_ATTEMPTS):
             try:
                 # Savepoint: a clash must not break a caller's surrounding transaction.
                 with transaction.atomic():
@@ -142,7 +148,7 @@ class JoinLink(models.Model):
                 continue
             link.roles.set(roles)
             return link
-        raise IntegrityError("Could not draw an unused join code.")
+        raise IntegrityError("Could not draw an unused join code.")  # not translated
 
     def deactivate(self) -> None:
         """Stop the link and its QR code for good (the code is kept for the audit). Only
@@ -153,7 +159,7 @@ class JoinLink(models.Model):
 
     def recreate(self) -> str:
         """A fresh code on a deactivated link; the link is on again."""
-        for _ in range(_JOIN_CODE_ATTEMPTS):
+        for _attempt in range(_JOIN_CODE_ATTEMPTS):
             self.code = generate_join_code()
             self.active = True
             self.revoked_at = None
@@ -163,4 +169,4 @@ class JoinLink(models.Model):
             except IntegrityError:
                 continue
             return self.code
-        raise IntegrityError("Could not draw an unused join code.")
+        raise IntegrityError("Could not draw an unused join code.")  # not translated

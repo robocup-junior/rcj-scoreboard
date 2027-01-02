@@ -21,7 +21,7 @@ def provision_catalog_league(league, entry: CatalogLeague) -> LeagueInspection |
     ).first() or seed_league_checklist(league, entry.inspection_category)
     add_point(
         league,
-        name="Before each match",
+        name="Before each match",  # not translated
         moment=InspectionPoint.Moment.BEFORE_EACH,
         checklist_id=checklist.pk,
     )

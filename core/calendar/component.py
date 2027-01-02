@@ -13,6 +13,9 @@ from types import SimpleNamespace
 
 from django.http import QueryDict
 from django.template.loader import render_to_string
+from django.utils.formats import date_format
+from django.utils.translation import gettext, pgettext
+from django.utils.translation import gettext_lazy as _
 
 from core.calendar.feed import importance_choices, minutes
 from core.calendar.filters import (
@@ -32,7 +35,7 @@ from core.numbering import natural_name_key
 from core.web.widgets import PickGroup, league_group
 
 #: The Field types pick list's groups (``fieldTypes`` in the calendar data).
-FIELD_TYPE_GROUPS = (("soccer", "Soccer fields"), ("rescue", "Rescue fields"))
+FIELD_TYPE_GROUPS = (("soccer", _("Soccer fields")), ("rescue", _("Rescue fields")))
 
 
 def without_review(return_to: str) -> str:
@@ -103,10 +106,11 @@ def scope_badge(scope, leagues, teams) -> str:
     parts = [d.upper() for d in scope["disciplines"]]
     parts += [leagues[i]["abbrev"] for i in scope["leagues"] if i in leagues]
     if len(scope["teams"]) == 1:
-        parts.append("TEAM " + teams.get(scope["teams"][0], {}).get("name", ""))
+        name = teams.get(scope["teams"][0], {}).get("name", "")
+        parts.append(gettext("TEAM %(name)s") % {"name": name})
     elif scope["teams"]:
-        parts.append(f"GROUP {len(scope['teams'])}")
-    return "+".join(parts) if parts else "ALL"
+        parts.append(gettext("GROUP %(n)s") % {"n": len(scope["teams"])})
+    return "+".join(parts) if parts else gettext("ALL")
 
 
 def first_day_of_stage(data: dict, stage_id: int) -> str:
@@ -211,7 +215,11 @@ def app_page_context(
         "slice": slice,
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
         "by": data.get("by", "location"),
-        "by_choices": [("location", "Location"), ("people", "People"), ("team", "Team")],
+        "by_choices": [
+            ("location", gettext("Location")),
+            ("people", gettext("People")),
+            ("team", gettext("Team")),
+        ],
         # The match panel's Important pick list (calendar/_match_panel.html).
         "importance_choices": importance_choices(),
         "league_groups": [
@@ -255,7 +263,7 @@ def app_page_context(
         # The tray's own Rounds pick list (the Leagues and Teams lists above apply to it too).
         "round_groups": round_groups(list_data),
         # The published chips beside the Leagues and Teams filters: (key, label, switched on).
-        "pub_chips": [(key, label, key in state.pub) for key, label in PUB_LABELS.items()],
+        "pub_chips": [(key, gettext(label), key in state.pub) for key, label in PUB_LABELS.items()],
         "return_to": without_review(return_to),
         "total_rows": sum(len(d["rows"]) for d in rows),
     }
@@ -360,7 +368,7 @@ def plan_item(tournament, start, end, location, label, level, reasons) -> dict:
         "label": label,
         "level": level,
         "reasons": reasons,
-        "when": f"{start:%a %-d %b %H:%M}-{end:%H:%M %Z}",
+        "when": f"{date_format(start, pgettext('date format', 'D j M H:i'))}-{end:%H:%M %Z}",
         "where": location.name,
     }
 

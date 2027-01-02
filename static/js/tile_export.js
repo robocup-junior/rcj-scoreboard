@@ -11,7 +11,6 @@
   const $ = (selector) => dialog.querySelector(selector);
   const scale = $('#tile-export-scale');
   const download = $('[data-download]');
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const cm = (mm) => `${+(mm / 10).toFixed(1)}`;
 
   // a bundled-looking tile: a curve of black line on white
@@ -41,7 +40,7 @@
       body += `<path d="M${x} ${y}h${length}` + Array.from({ length: 11 }, (_, i) => `M${x + i * 10} ${y}v${i % 5 ? -2.5 : -5}`).join('') + '" stroke="#111" stroke-width="1"/>';
       body += `<text x="${x}" y="${y + 9}" font-size="8" fill="#666">100 mm</text>`;
     }
-    return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="One page of the PDF"><defs><clipPath id="tile-export-page"><rect width="${w}" height="${h}"/></clipPath></defs>` +
+    return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${gettext('One page of the PDF')}"><defs><clipPath id="tile-export-page"><rect width="${w}" height="${h}"/></clipPath></defs>` +
       `<rect width="${w}" height="${h}" fill="#fff" stroke="#999"/><g clip-path="url(#tile-export-page)">${body}</g></svg>`;
   }
 
@@ -53,12 +52,16 @@
     download.toggleAttribute('aria-disabled', !fine);
     download.classList.toggle('disabled', !fine);
     if (!fine) {
-      $('[data-summary]').textContent = 'The scale is a whole number from 2 to 30.';
+      $('[data-summary]').textContent = gettext('The scale is a whole number from 2 to 30.');
       return;
     }
     $('[data-preview]').innerHTML = pageSvg(variant);
-    $('[data-caption]').textContent = `One page: ${cm(variant.page[0])} × ${cm(variant.page[1])} cm`;
-    $('[data-summary]').textContent = `${plural(count, 'tile')} shown (filters applied): ${plural(variant.pages, 'page')}.`;
+    $('[data-caption]').textContent = interpolate(
+      gettext('One page: %(width)s × %(height)s cm'), { width: cm(variant.page[0]), height: cm(variant.page[1]) }, true);
+    const pages = interpolate(ngettext('%(count)s page', '%(count)s pages', variant.pages), { count: variant.pages }, true);
+    $('[data-summary]').textContent = interpolate(
+      ngettext('%(count)s tile shown (filters applied): %(pages)s.', '%(count)s tiles shown (filters applied): %(pages)s.', count),
+      { count, pages }, true);
     $('[data-file]').textContent = variant.file;
     const query = `&format=${option.key}` + (option.scaled ? `&scale=${scale.value}` : '');
     download.href = dialog.dataset.pdfUrl + query;

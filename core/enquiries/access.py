@@ -11,18 +11,19 @@
 
 from django.db.models import F, Max, Q
 from django.db.models.functions import Coalesce
+from django.utils.translation import gettext_lazy as _
 
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.roles import Cap, Sport
 
 #: What the settings page says about it, one line per category.
 WHO_SEES = (
-    ("A volunteer's question", "Everyone who manages volunteers"),
-    ("League", "The people who manage volunteers in that league"),
-    ("Accommodation", "Everyone who manages volunteers"),
-    ("Registration", "Everyone who manages volunteers"),
-    ("Visa letter", "Everyone who manages volunteers"),
-    ("Something else", "Everyone who manages volunteers"),
+    (_("A volunteer's question"), _("Everyone who manages volunteers")),
+    (_("League"), _("The people who manage volunteers in that league")),
+    (_("Accommodation"), _("Everyone who manages volunteers")),
+    (_("Registration"), _("Everyone who manages volunteers")),
+    (_("Visa letter"), _("Everyone who manages volunteers")),
+    (_("Something else"), _("Everyone who manages volunteers")),
 )
 
 

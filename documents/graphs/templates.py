@@ -14,6 +14,9 @@ or a template the league has no single document of.
 import re
 from collections import Counter
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext
+
 from core.league_catalog import BY_KEY
 from core.rule_graph.check import Problem
 from core.rule_graph.fields import flat_choices
@@ -23,13 +26,14 @@ from documents.graphs.parts import DOCUMENT, INTERVIEW, ITEMS, parts_of
 from documents.models import Document, DocumentType
 from interviews.models import Interview, InterviewTemplate
 
-NOT_IN_LIST = " (not in the pick list)"
-NONE = "None"
-IN_GRAPH = " (in the graph)"
 #: The positions a site graph can name besides templates: the league's n-th document or interview.
 POSITIONS = ("document#1", "document#2", "document#3", "interview#1")
 PLACEHOLDER = re.compile(r"^(Document|Interview)( \d+)?$")
-KIND_NAMES = {DOCUMENT: "document", INTERVIEW: "interview"}
+
+
+def _marked(name, key, used) -> str:
+    """An option's text; one another node already stands for says so."""
+    return _("%(name)s (in the graph)") % {"name": name} if key in used else name
 
 
 def made_from(league) -> dict[tuple[str, str], list]:
@@ -71,7 +75,10 @@ def library_choices(item, node, graph) -> list:
     used = {_part(n) for n in graph["nodes"] if n["type"] == "assessed" and n["id"] != node["id"]}
     stored = _part(node)
     groups = []
-    for title, kind in (("Document templates", DOCUMENT), ("Interview templates", INTERVIEW)):
+    for title, kind in (
+        (_("Document templates"), DOCUMENT),
+        (_("Interview templates"), INTERVIEW),
+    ):
         rows = _site_templates(kind).order_by("name", "pk")
         if entry is not None:
             rows = rows.filter(audience__in=["", entry.league_type])
@@ -80,26 +87,40 @@ def library_choices(item, node, graph) -> list:
             key = f"{kind}#{row.uid}"
             year = getattr(row, "year", None)  # interview templates have none
             label = f"{row.name} ({year})" if year else row.name
-            options.append((key, label + (IN_GRAPH if key in used else "")))
+            options.append((key, _marked(label, key, used)))
         if options:
             groups.append((PickGroup(title), options))
     positions = [*POSITIONS, *([stored] if ROLE.match(stored) and stored not in POSITIONS else [])]
     groups.append(
-        (PickGroup("By position in the league"), [(r, _position_label(r, used)) for r in positions])
+        (
+            PickGroup(_("By position in the league")),
+            [(r, _position_label(r, used)) for r in positions],
+        )
     )
     known = set(flat_choices(groups))
     return [
-        ("", NONE),
-        *([] if not stored or stored in known else [(stored, stored + NOT_IN_LIST)]),
+        ("", pgettext("nothing picked in a list", "None")),
+        *(
+            []
+            if not stored or stored in known
+            else [(stored, _("%(name)s (not in the pick list)") % {"name": stored})]
+        ),
         *groups,
     ]
 
 
 def _position_label(role, used) -> str:
     kind, number = role.split("#")
-    return f"{kind.capitalize()} {number} (by order in the league)" + (
-        IN_GRAPH if role in used else ""
-    )
+    text = _POSITION_NAMES[kind] % {"number": number}
+    return _marked(text, role, used)
+
+
+_POSITION_NAMES = {
+    "run": gettext_lazy("Run %(number)s (by order in the league)"),
+    "challenge": gettext_lazy("Challenge %(number)s (by order in the league)"),
+    "document": gettext_lazy("Document %(number)s (by order in the league)"),
+    "interview": gettext_lazy("Interview %(number)s (by order in the league)"),
+}
 
 
 def apply_library_pick(node, graph, before) -> list[str]:
@@ -137,13 +158,21 @@ def library_problems(graph) -> list[Problem]:
         if match and match[2] in known:
             named.setdefault(part, []).append(node["id"])
             continue
-        what = "a template that is no longer in the site library" if match else f"“{part}”"
+        text = (
+            _(
+                "“%(name)s” names a template that is no longer in the site library: pick a template,"
+                " so a league can find its document."
+            )
+            if match
+            else _(
+                "“%(name)s” names “%(part)s”: pick a template, so a league can find its document."
+            )
+        )
         problems.append(
             Problem(
                 "note",
                 "template-unknown",
-                f"“{node.get('label') or node['id']}” names {what}: pick a template, so a league "
-                "can find its document.",
+                text % {"name": node.get("label") or node["id"], "part": part},
                 nodes=[node["id"]],
             )
         )
@@ -151,8 +180,10 @@ def library_problems(graph) -> list[Problem]:
         Problem(
             "note",
             "template-twice",
-            "Several nodes name the same template: a league cannot tell them apart, so give "
-            "each its own template.",
+            _(
+                "Several nodes name the same template: a league cannot tell them apart, so give each"
+                " its own template."
+            ),
             nodes=ids,
         )
         for ids in named.values()
@@ -161,11 +192,33 @@ def library_problems(graph) -> list[Problem]:
     return problems
 
 
-ROLE_WORDS = {
-    "run": "run stage",
-    "challenge": "Technical Challenge",
-    "document": "document",
-    "interview": "interview",
+_NO_POSITION = {
+    "run": gettext_lazy(
+        "The league has no run stage number %(number)s that counts toward the ranking."
+    ),
+    "challenge": gettext_lazy(
+        "The league has no Technical Challenge number %(number)s that counts toward the ranking."
+    ),
+    "document": gettext_lazy(
+        "The league has no document number %(number)s that counts toward the ranking."
+    ),
+    "interview": gettext_lazy(
+        "The league has no interview number %(number)s that counts toward the ranking."
+    ),
+}
+_NONE_MADE = {
+    DOCUMENT: gettext_lazy("No document of this league is made from “%(template)s”."),
+    INTERVIEW: gettext_lazy("No interview of this league is made from “%(template)s”."),
+}
+_SEVERAL_MADE = {
+    DOCUMENT: gettext_lazy(
+        "%(count)s documents of this league are made from “%(template)s” (%(names)s), so none is"
+        " linked."
+    ),
+    INTERVIEW: gettext_lazy(
+        "%(count)s interviews of this league are made from “%(template)s” (%(names)s), so none is"
+        " linked."
+    ),
 }
 
 
@@ -176,47 +229,45 @@ def _why(node, part, made, counting, named) -> tuple[str, str, str]:
     if not part:
         return (
             "unlinked-none",
-            "It is set to None.",
-            "Pick one in its pop-up, or delete the node.",
+            _("It is set to None."),
+            _("Pick one in its pop-up, or delete the node."),
         )
     if match := ROLE.match(part):
-        number = int(match[2])
-        word = ROLE_WORDS[match[1]]
         return (
             "unlinked-position",
-            f"The league has no {word} number {number} that counts toward the ranking.",
-            f"Add one, or delete “{label}”.",
+            _NO_POSITION[match[1]] % {"number": int(match[2])},
+            _("Add one, or delete “%(name)s”.") % {"name": label},
         )
     if not (match := TEMPLATE_ROLE.match(part)):
         return "", "", ""
     kind, uid = match[1], match[2]
     name = template_name(kind, uid, label)
     items = made.get((kind, uid), [])
-    word = KIND_NAMES[kind]
     if named[part] > 1:
         return (
             "template-twice",
-            f"Another node names “{name}” too, so neither is linked.",
-            ("Give each its own template, or delete one."),
+            _("Another node names “%(template)s” too, so neither is linked.") % {"template": name},
+            _("Give each its own template, or delete one."),
         )
     if not items:
         return (
             "template-none",
-            f"No {word} of this league is made from “{name}”.",
-            "Add one from that template to link this node, or delete the node.",
+            _NONE_MADE[kind] % {"template": name},
+            _("Add one from that template to link this node, or delete the node."),
         )
     if len(items) > 1:
         names = ", ".join(i.name for i in items)
         return (
             "template-several",
-            f"{len(items)} {word}s of this league are made from “{name}” ({names}), so none is linked.",
-            "Keep one, or delete this node.",
+            _SEVERAL_MADE[kind] % {"count": len(items), "template": name, "names": names},
+            _("Keep one, or delete this node."),
         )
     if (kind, items[0].pk) not in counting:
         return (
             "template-not-counting",
-            f"“{items[0].name}” is made from “{name}” but does not count toward the ranking.",
-            "Make it count, or delete this node.",
+            _("“%(item)s” is made from “%(template)s” but does not count toward the ranking.")
+            % {"item": items[0].name, "template": name},
+            _("Make it count, or delete this node."),
         )
     return "", "", ""
 
@@ -237,9 +288,9 @@ def unlinked_problems(graph, league) -> list[Problem]:
         code, what, fix = _why(node, _part(node), made, counting, named)
         if not code:
             continue
-        message = (
-            f"“{node.get('label') or node['id']}” is not linked to anything in this league. "
-            f"{what} {fix} Until then it adds 0 points for every team."
-        )
+        message = _(
+            "“%(name)s” is not linked to anything in this league. %(reason)s %(fix)s Until then it"
+            " adds 0 points for every team."
+        ) % {"name": node.get("label") or node["id"], "reason": what, "fix": fix}
         problems.append(Problem("error", code, message, nodes=[node["id"]], blocking=False))
     return problems

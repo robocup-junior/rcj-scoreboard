@@ -35,8 +35,8 @@
                   <tr>
                     <td><button type="button" class="btn btn-sm map-element-problem" data-select-tile="{{ r.tile }}">{{ r.tile }} {{ r.edge }}</button></td>
                     <td>{{ r.name }}</td>
-                    <td>{{ r.tile_kind }}</td>
-                    <td>{% if r.points is None %}<span class="muted">{% translate "not worked out" %}</span>{% else %}<strong>{{ r.points }}</strong>{% if r.other_points is not None %} <span class="muted">{% if r.tile_kind == "Linear" %}{% blocktranslate with points=r.other_points %}({{ points }} on a floating tile){% endblocktranslate %}{% else %}{% blocktranslate with points=r.other_points %}({{ points }} on a linear tile){% endblocktranslate %}{% endif %}</span>{% endif %}{% endif %}</td>
+                    <td>{% if r.linear %}{% translate "Linear" context "map tile" %}{% else %}{% translate "Floating" context "map tile" %}{% endif %}</td>
+                    <td>{% if r.points is None %}<span class="muted">{% translate "not worked out" %}</span>{% else %}<strong>{{ r.points }}</strong>{% if r.other_points is not None %} <span class="muted">{% if r.linear %}{% blocktranslate with points=r.other_points %}({{ points }} on a floating tile){% endblocktranslate %}{% else %}{% blocktranslate with points=r.other_points %}({{ points }} on a linear tile){% endblocktranslate %}{% endif %}</span>{% endif %}{% endif %}</td>
                   </tr>
                 {% endfor %}
               </tbody>

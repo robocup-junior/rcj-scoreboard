@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+from django.utils.translation import gettext as _
+
 from core.models import Team
 from core.web.actions import manage_teams_fix
 from soccer.fixtures import FixtureEdits, FixtureGenerationError, first_message_of, review_fixtures
@@ -81,15 +83,15 @@ def build_preview(stage, edits, checks) -> PreviewData | None:
     try:
         result = review_fixtures(stage, edits)
     except FixtureGenerationError as exc:
-        checks.fail("Pairings", first_message_of(exc), **manage_teams_fix(stage))
+        checks.fail(_("Pairings"), first_message_of(exc), **manage_teams_fix(stage))
         return None
     for error in result.errors:
-        checks.fail("Seat changes", error)
+        checks.fail(_("Seat changes"), error)
     for notice in result.notices:
-        checks.warn("Seat changes", notice)
+        checks.warn(_("Seat changes"), notice)
     warnings = warnings_for(stage, result)
     for _code, text in warnings:
-        checks.warn("Check this", text)
+        checks.warn(_("Check this"), text)
     playing = {row.team.pk for row in base_roster}
     brought = {t.pk for t in result.brought}
     candidates = [

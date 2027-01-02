@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext
 
 from core.activity.audit import log_bulk
 from core.archive import lock_tournament
@@ -97,9 +98,9 @@ def rounds_of(stage) -> list[tuple[str, list[Match]]]:
 
 def _skip_reason(match) -> str:
     if match.is_bye:
-        return "a bye"
+        return gettext("a bye")
     if match.status == Match.Status.CANCELLED:
-        return "cancelled"
+        return gettext("cancelled")
     return ""
 
 

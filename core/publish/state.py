@@ -24,12 +24,12 @@ from dataclasses import dataclass
 
 from django.db.models import prefetch_related_objects
 from django.utils import timezone
-from django.utils.translation import gettext_noop
+from django.utils.translation import gettext, gettext_noop
 
 DRAFT = "draft"
 PUBLISHED = "published"
 CHANGED = "changed"
-# Staff pages show them in English; ``{% publish_words %}`` translates them for a script.
+# Marked here, translated where they are shown (``label``, ``{% publish_words %}``).
 STATE_LABELS = {
     DRAFT: gettext_noop("Not published"),
     PUBLISHED: gettext_noop("Published"),
@@ -43,8 +43,9 @@ _SAME_AS = {"internal": DRAFT}
 
 
 def label(state: str) -> str:
-    """The words of a match's or calendar item's publish state."""
-    return STATE_LABELS[_SAME_AS.get(state, state)]
+    """The words of a match's or calendar item's publish state, in the reader's language."""
+    text = STATE_LABELS[_SAME_AS.get(state, state)]
+    return gettext(text)
 
 
 def tone(state: str) -> str:
@@ -105,7 +106,7 @@ def differences(item) -> list[str]:
         return []
     labels = item.SNAPSHOT_LABELS
     keys = changed_keys(published(item), item.publish_snapshot(), labels)
-    return list(dict.fromkeys(labels[key] for key in keys))
+    return list(dict.fromkeys(str(labels[key]) for key in keys))
 
 
 def discard(item) -> list[str]:

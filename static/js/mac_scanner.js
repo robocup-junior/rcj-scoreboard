@@ -22,12 +22,12 @@
     var btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn btn-sm mac-scan-btn " + (input.dataset.macScanClass || "btn-outline-secondary");
-    btn.textContent = "Scan QR";
+    btn.textContent = gettext("Scan QR");
     btn.addEventListener("click", function () {
       RCJCamera.scan({
         accept: accept,
-        hint: "Point the camera at the module's QR code.",
-        fallback: "type the MAC",
+        hint: gettext("Point the camera at the module's QR code."),
+        fallback: gettext("type the MAC"),
         onCode: function (mac) {
           input.value = mac;
           input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -53,7 +53,8 @@
       inputs.forEach(function (input) {
         var note = document.createElement("span");
         note.className = "muted small mac-scan-reason";
-        note.textContent = "Scanning is not available: " + (why || "this browser cannot open the camera") + " Type the MAC.";
+        note.textContent = interpolate(gettext("Scanning is not available: %(reason)s Type the MAC."),
+          { reason: why || gettext("this browser cannot open the camera") }, true);
         input.insertAdjacentElement("afterend", note);
       });
       return;

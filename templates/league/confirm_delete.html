@@ -1,10 +1,13 @@
 {% extends "crud/confirm_delete.html" %}
+{% load i18n %}
 {# LeagueDeleteView: ``setup`` lists what goes with the league besides itself, e.g. ["3 stages"]. #}
 
 {% block confirm_warning %}
-  <strong>This action cannot be undone.</strong>
+  <strong>{% translate "This action cannot be undone." %}</strong>
   {% if setup %}
-    Deleting {{ object.abbrev }} also removes its setup:
+    {% blocktranslate trimmed with name=object.abbrev %}
+    Deleting {{ name }} also removes its setup:
+    {% endblocktranslate %}
     <ul class="mb-0 mt-1">{% for part in setup %}<li>{{ part }}</li>{% endfor %}</ul>
   {% endif %}
 {% endblock %}

@@ -8,6 +8,8 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import TemplateView, View
 
 from core.archive import ARCHIVED_MESSAGE, locks_tournament
@@ -26,27 +28,42 @@ from documents.scoring import document_max_points, payload_max_points
 from documents.tabs import TOURNAMENT_BASE, editor_context, editor_tab, save_editor, settings_path
 from documents.types import PARTS, new_document, templates_for_league, update_from_template
 
-PART_NAMES = {"general": "general settings", "blocks": "blocks", "rubric": "rubric"}
+#: What the editor says about updating one part of a document from its template: the question of
+#: its dialog, the button and the message afterwards.
+PART_TEXTS = {
+    "general": (
+        gettext_lazy("Update the general settings of %(name)s from %(template)s?"),
+        gettext_lazy("Update general from template"),
+        gettext_lazy("Updated the general settings of %(name)s from its template."),
+    ),
+    "blocks": (
+        gettext_lazy("Update the blocks of %(name)s from %(template)s?"),
+        gettext_lazy("Update blocks from template"),
+        gettext_lazy("Updated the blocks of %(name)s from its template."),
+    ),
+    "rubric": (
+        gettext_lazy("Update the rubric of %(name)s from %(template)s?"),
+        gettext_lazy("Update rubric from template"),
+        gettext_lazy("Updated the rubric of %(name)s from its template."),
+    ),
+}
 
 
 def updated_from_template(request, config, parts=PARTS):
-    """Run "Update from template" on ``parts`` of ``config`` and say so, with the reviewer
-    assignments it removed. The editor's dialogs and the hub's confirmation page both end
-    here."""
+    """Run "Update from template" on ``parts`` of ``config`` (all, or one) and say so, with the
+    reviewer assignments it removed. The editor's dialogs and the hub's confirmation page both
+    end here."""
     removed = update_from_template(config, parts)
-    note = (
-        f" {removed} reviewer assignment(s) of blocks that are gone were removed."
-        if removed
-        else ""
-    )
     if parts == PARTS:
-        messages.success(request, f"{config.name} was updated from its template.{note}")
+        text = _("%(name)s was updated from its template.")
     else:
-        messages.success(
-            request,
-            f"Updated the {' and '.join(PART_NAMES[p] for p in parts)} of {config.name} "
-            f"from its template.{note}",
-        )
+        (part,) = parts
+        text = PART_TEXTS[part][2]
+    text = text % {"name": config.name}
+    if removed:
+        gone = _("%(count)s reviewer assignment(s) of blocks that are gone were removed.")
+        text += " " + gone % {"count": removed}
+    messages.success(request, text)
 
 
 def scope_files(config):
@@ -119,7 +136,7 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
         )
 
     def saved_message(self, config):
-        return "Document saved."
+        return _("Document saved.")
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -150,6 +167,7 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
         config = self.config
         slug = self.tournament.slug
         saved = config.pk is not None
+        type_name = config.type.name if saved and config.type_id else ""
         # An unsaved document (Add document) starts from its template's rubric, if any.
         seed = (
             rubric_seed(ReviewBlock.objects.filter(document=config))
@@ -166,7 +184,7 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             name=config.name,
             heading=f"{config.name} \u00b7 {self.league.abbrev}",
             tabs_url=self.tabs_url(),
-            tabs_label="Document editor",
+            tabs_label=_("Document editor"),
             cancel_url=self.return_url(),
             is_document=True,
             base_template=TOURNAMENT_BASE,
@@ -174,8 +192,11 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             league=self.league,
             config=config,
             read_only=self.tournament.is_archived,
-            type_name=config.type.name if saved and config.type_id else "",
-            update_parts=[(part, PART_NAMES[part]) for part in PARTS],
+            type_name=type_name,
+            update_parts=[
+                (part, question % {"name": config.name, "template": type_name}, action)
+                for part, (question, action, _done) in PART_TEXTS.items()
+            ],
             picker_url=self.item_url("files") if saved else self.url("documents:add_files"),
             hub_url=reverse("documents:hub", kwargs={"slug": slug})
             + f"?sport={self.league.league_type}",
@@ -204,7 +225,8 @@ class DocumentAddView(ItemSettingsView):
                 raise Http404  # a template that is not on offer
             # Deleted while the form was open: Save shows an error and keeps what was typed.
             self.template_gone = True
-            return new_document(self.league, None, self.request.POST.get("name") or "Document")
+            name = self.request.POST.get("name") or "Document"  # not translated
+            return new_document(self.league, None, name)
         return new_document(self.league, doc_type, self.chosen_name() or None)
 
     template_gone = False
@@ -225,7 +247,7 @@ class DocumentAddView(ItemSettingsView):
         """An empty document needs ``?name=`` (its default questions are titled after it): back
         to the hub card, saying so; None when there is a name or a template."""
         if self.config.type_id is None and not self.chosen_name():
-            messages.error(request, "Give the new document a name.")
+            messages.error(request, _("Give the new document a name."))
             return redirect(self.return_url())
         return None
 
@@ -237,7 +259,11 @@ class DocumentAddView(ItemSettingsView):
             return refused
         name = self.chosen_name()
         if name and name_taken(self.league, name):
-            messages.error(request, f"{self.league.abbrev} already has a document called {name}.")
+            messages.error(
+                request,
+                _("%(league)s already has a document called %(name)s.")
+                % {"league": self.league.abbrev, "name": name},
+            )
             return redirect(self.return_url())
         return super().get(request, *args, **kwargs)
 
@@ -246,7 +272,7 @@ class DocumentAddView(ItemSettingsView):
         if self.config and self.template_gone:
             form = DocumentForm(request.POST, instance=self.config, tournament=self.tournament)
             form.is_valid()
-            form.add_error(None, "The template was deleted; choose another or start empty.")
+            form.add_error(None, _("The template was deleted; choose another or start empty."))
             context = self._context(form, PostedRubric(request.POST))
             return render(request, self.template_name, context, status=400)
         return self._refuse_unnamed(request) or self._save(request)
@@ -258,7 +284,10 @@ class DocumentAddView(ItemSettingsView):
             sync_review_blocks(saved, deepcopy(saved.type.rubric))
 
     def saved_message(self, config):
-        return f"Added {config.name} to {self.league.abbrev}."
+        return _("Added %(name)s to %(league)s.") % {
+            "name": config.name,
+            "league": self.league.abbrev,
+        }
 
 
 class DocumentTeamsView(DocumentScopedMixin, TemplateView):
@@ -289,7 +318,9 @@ class DocumentTeamsView(DocumentScopedMixin, TemplateView):
         form = self._row_form(team, document, data=request.POST)
         if form.is_valid():
             form.save()
-            messages.success(request, f"Updated document access for {team.name}.")
+            messages.success(
+                request, _("Updated document access for %(team)s.") % {"team": team.name}
+            )
             return redirect(self._list_url())
         # Every row has the same fields, so name the team in the summary
         # links. Relabel the cached bound fields: is_valid() already built them.
@@ -388,13 +419,17 @@ class ItemFilesView(FolderRules, DocumentScopedMixin, View):
     def _folders(self):
         league = self.league
         return [
-            ("league", f"{league.abbrev} folder", self.can_use_league(league)),
+            (
+                "league",
+                _("%(league)s folder") % {"league": league.abbrev},
+                self.can_use_league(league),
+            ),
             (
                 "sport",
-                f"All {League.Type(league.league_type).label} teams",
+                _("All %(sport)s teams") % {"sport": League.Type(league.league_type).label},
                 self.can_use_sport(league.league_type),
             ),
-            ("everyone", "Everyone", self.can_use_everyone()),
+            ("everyone", _("Everyone"), self.can_use_everyone()),
         ]
 
     @staticmethod
@@ -429,9 +464,9 @@ class ItemFilesView(FolderRules, DocumentScopedMixin, View):
         allowed = {key for key, _label, can in self._folders() if can}
         folder = request.POST.get("folder")
         if folder not in {key for key, _label, _can in self._folders()}:
-            return JsonResponse({"error": "Name the folder to upload to."}, status=400)
+            return JsonResponse({"error": _("Name the folder to upload to.")}, status=400)
         if folder not in allowed:
-            return JsonResponse({"error": "You cannot upload to that folder."}, status=403)
+            return JsonResponse({"error": _("You cannot upload to that folder.")}, status=403)
         form = CabinetFileUploadForm(request.POST, request.FILES)
         if not form.is_valid():
             return JsonResponse({"error": " ".join(form.errors["file"])}, status=400)
@@ -467,7 +502,10 @@ class ItemDeleteView(DocumentScopedMixin, View):
         config = self.config
         name = config.name
         config.delete()
-        messages.success(request, f"Deleted {name} from {self.league.abbrev}.")
+        messages.success(
+            request,
+            _("Deleted %(name)s from %(league)s.") % {"name": name, "league": self.league.abbrev},
+        )
         return redirect(self.back_url())
 
     def back_url(self):

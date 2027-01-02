@@ -416,7 +416,8 @@
         var name = bar.getAttribute("data-bulk-bar");
         var n = doc.querySelectorAll('input[type="checkbox"][name="' + name + '"]:checked').length;
         bar.hidden = n === 0;
-        bar.querySelectorAll("[data-bulk-count]").forEach(function (el) { el.textContent = n + " selected"; }); // not translated
+        var said = interpolate(gettext("%(count)s selected"), { count: n }, true);
+        bar.querySelectorAll("[data-bulk-count]").forEach(function (el) { el.textContent = said; });
         doc.querySelectorAll('[data-bulk-hint="' + name + '"]').forEach(function (el) { el.hidden = n > 0; });
         bar.dispatchEvent(new CustomEvent("bulk:change", { bubbles: true, detail: { count: n } }));
       });
@@ -523,9 +524,9 @@
       button.setAttribute("aria-expanded", String(open));
       var panel = button.closest("[data-inspection-comparison]");
       panel.querySelectorAll("[data-comparison-cell]").forEach(function (cell) { cell.hidden = !open; });
-      button.textContent = open ? "Hide the comparison" : button.dataset.compareLabel; // not translated
+      button.textContent = open ? gettext("Hide the comparison") : button.dataset.compareLabel;
       panel.querySelector("[data-compare-state]").textContent = open
-        ? "The record columns did not change." : "Showing the record as recorded."; // not translated
+        ? gettext("The record columns did not change.") : gettext("Showing the record as recorded.");
     });
   });
 
@@ -535,7 +536,9 @@
     if (!links.length) return;
     var due = function (l) { return Number(l.dataset.reviewDue || Infinity); };
     var first = links.sort(function (a, b) { return due(a) - due(b); })[0];
-    var message = links.length === 1 ? "Before kickoff" : links.length + " reviews before kickoff"; // not translated
+    var message = links.length === 1
+      ? gettext("Before kickoff")
+      : interpolate(gettext("%(count)s reviews before kickoff"), { count: links.length }, true);
     var toast = window.rcj.toast(message, { level: "warning", timeout: 10000 });
     var action = doc.createElement("a");
     action.href = first.href;
@@ -675,7 +678,7 @@
       if (!bar) return;
       var button = bar.querySelector("[data-apply]");
       var n = doc.querySelectorAll('input[type="checkbox"][form="deadline-bar"]:checked').length;
-      button.textContent = "Set deadline (" + n + ")"; // not translated
+      button.textContent = interpolate(gettext("Set deadline (%(count)s)"), { count: n }, true);
       button.disabled = n === 0;
     }
     function wire() {
@@ -715,10 +718,10 @@
       paperControls.hidden = paperControls.disabled = single.checked;
       var chosen = picks.value ? picks.value.split(",").length : 0;
       open.disabled = !chosen || !form.checkValidity();
-      if (!chosen) { count.textContent = "Select at least one badge."; return; } // not translated
-      count.textContent = chosen + " of " + total + " selected"; // not translated
+      if (!chosen) { count.textContent = gettext("Select at least one badge."); return; }
+      count.textContent = interpolate(gettext("%(chosen)s of %(total)s selected"), { chosen: chosen, total: total }, true);
       if (!form.checkValidity()) {
-        count.textContent += " · Check the badge and paper dimensions."; // not translated
+        count.textContent += " · " + gettext("Check the badge and paper dimensions.");
         return;
       }
       timer = setTimeout(function () { form.requestSubmit(); }, 400);

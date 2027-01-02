@@ -1,11 +1,11 @@
 {% extends "tournament/_base_confirm.html" %}
-{% load tz %}
+{% load i18n tz %}
 
 {% block page_title %}{{ heading }} · {% endblock %}
 {% block tournament_heading %}{{ heading }}{% endblock %}
 {% block confirm_heading %}{{ heading }}: {{ event.name }}{% endblock %}
 {% block confirm_lead %}
-  <p>{% timezone tournament.timezone %}{{ event.starts_at|date:"l j F, H:i T" }}{% endtimezone %} &middot; {{ event.get_kind_display }}{% if event.place_label %} &middot; {{ event.place_label }}{% endif %}</p>
+  <p>{% timezone tournament.timezone %}{% translate "l j F, H:i T" context "date format" as start_format %}{{ event.starts_at|date:start_format }}{% endtimezone %} &middot; {{ kind_label }}{% if event.place_label %} &middot; {{ event.place_label }}{% endif %}</p>
 {% endblock %}
 {% block confirm_warning %}{{ warning }}{% endblock %}
 {% block confirm_submit %}<button type="submit"{% if stale %} disabled{% endif %} class="btn {% if danger %}btn-danger{% else %}btn-primary{% endif %}">{{ submit_label }}</button>{% endblock %}
@@ -15,10 +15,10 @@
   {% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
   {% if foreign_leagues %}
     <div class="alert {% if leagues_unconfirmed %}alert-danger{% else %}alert-warning{% endif %}" role="{% if leagues_unconfirmed %}alert{% else %}note{% endif %}">
-      <p class="mb-2">This calendar item touches {% for league in foreign_leagues %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}, whose schedule you may not edit.{% if leagues_unconfirmed %} Nothing has been changed: tick the box to go on.{% endif %}</p>
+      <p class="mb-2">{% blocktranslate trimmed with leagues=foreign_names %}This calendar item touches {{ leagues }}, whose schedule you may not edit.{% endblocktranslate %}{% if leagues_unconfirmed %} {% translate "Nothing has been changed: tick the box to go on." %}{% endif %}</p>
       <div class="form-check">
         <input class="form-check-input" type="checkbox" name="confirm_leagues" value="1" id="confirm-leagues">
-        <label class="form-check-label" for="confirm-leagues">{{ submit_label }} anyway</label>
+        <label class="form-check-label" for="confirm-leagues">{{ anyway_label }}</label>
       </div>
     </div>
   {% endif %}

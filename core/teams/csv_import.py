@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import IO
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext as _
 
 from core.csv_io import (
     EXTRA_CELLS_KEY,
@@ -71,9 +72,12 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
     # Unknown columns are left out, so a stray column cannot turn a contact line into a team.
     data_rows = [{k: v for k, v in raw.items() if k not in ignored} for raw in data_rows]
     rows = _validate_and_classify(data_rows, league)
-    warnings = (
-        [f"Ignored column(s) this import does not use: {', '.join(ignored)}."] if ignored else []
-    )
+    warnings = []
+    if ignored:
+        warnings.append(
+            _("Ignored column(s) this import does not use: %(columns)s.")
+            % {"columns": ", ".join(ignored)}
+        )
     return ParsedImport(rows=rows, file_errors=[], summary=summarize(rows), file_warnings=warnings)
 
 
@@ -86,7 +90,7 @@ def _optional_non_negative_int(value: str, field_name: str, errors: dict, data: 
         if parsed < 0:
             raise ValueError
     except ValueError:
-        errors[field_name] = f"Not a non-negative integer: {value!r}"
+        errors[field_name] = _("Not a non-negative integer: %(value)s") % {"value": repr(value)}
     else:
         data[field_name] = parsed
 
@@ -99,7 +103,7 @@ def _parse_row(raw: dict, row_number: int, kinds=None) -> ParsedRow:
         return (raw.get(key) or "").strip()
 
     if any((extra or "").strip() for extra in raw.get(EXTRA_CELLS_KEY) or []):
-        errors["__all__"] = "Row has extra cells beyond the header columns."
+        errors["__all__"] = _("Row has extra cells beyond the header columns.")
 
     data = {
         "name": cell("name"),
@@ -108,7 +112,7 @@ def _parse_row(raw: dict, row_number: int, kinds=None) -> ParsedRow:
         "members": cell("members"),
     }
     if not data["name"]:
-        errors["name"] = "Required."
+        errors["name"] = _("Required.")
     check_length(data["name"], "name", 120, errors)
 
     country = cell("country")
@@ -127,7 +131,9 @@ def _parse_row(raw: dict, row_number: int, kinds=None) -> ParsedRow:
         try:
             email_validator(data["mentor_email"])
         except ValidationError:
-            errors["mentor_email"] = f"Not a valid email: {data['mentor_email']!r}"
+            errors["mentor_email"] = _("Not a valid email: %(value)s") % {
+                "value": repr(data["mentor_email"])
+            }
     check_length(data["members"], "members", 4000, errors)
     if cell("contacts"):
         try:
@@ -138,14 +144,16 @@ def _parse_row(raw: dict, row_number: int, kinds=None) -> ParsedRow:
     warnings = {}
     if country:
         if "regions" in data:
-            warnings["country"] = f"Country {country!r} ignored: the regions column decides."
+            warnings["country"] = _("Country %(country)s ignored: the regions column decides.") % {
+                "country": repr(country)
+            }
         elif country_region is not None:
             data["regions"] = [country_region]
         else:
-            warnings["country"] = (
-                f"Country {country!r} is not in any RCJ region and was ignored. "
+            warnings["country"] = _(
+                "Country %(country)s is not in any RCJ region and was ignored. "
                 "Add the team's regions in the regions column."
-            )
+            ) % {"country": repr(country)}
 
     return ParsedRow(
         row_number=row_number,
@@ -190,7 +198,9 @@ def _add_line_contact(row: ParsedRow, entered: dict, team_contacts: list[dict], 
     else:
         row.contacts.append(contact)
         if any(c["email"] == contact["email"] for c in team_contacts):
-            row.errors["contact"] = f"duplicate email {contact['email']} for this team."
+            row.errors["contact"] = _("duplicate email %(email)s for this team.") % {
+                "email": contact["email"]
+            }
         else:
             team_contacts.append(contact)
     if row.errors:
@@ -213,11 +223,11 @@ def _parse_lines(data_rows, kinds=None) -> list[ParsedRow]:
             teams.append((row, []))
         elif not any(entered.values()):
             row = ParsedRow(row_number, "error", {"name": ""})
-            row.errors["__all__"] = "Row has neither team nor contact data."
+            row.errors["__all__"] = _("Row has neither team nor contact data.")
         elif not teams:
             row = ParsedRow(row_number, "error", {"name": ""})
             row.contacts.append(entered)
-            row.errors["__all__"] = "Contact line before any team row."
+            row.errors["__all__"] = _("Contact line before any team row.")
         else:
             row = ParsedRow(row_number, "contact", {"team": teams[-1][0].data["name"]})
         rows.append(row)
@@ -228,9 +238,11 @@ def _parse_lines(data_rows, kinds=None) -> list[ParsedRow]:
         if not contacts:
             continue
         if "contacts" in team.data or "contacts" in team.errors:
-            team.errors["contacts"] = "Use the contacts cell or contact lines, not both."
+            team.errors["contacts"] = _("Use the contacts cell or contact lines, not both.")
         elif len(contacts) > MAX_CONTACTS:
-            team.errors["contacts"] = f"At most {MAX_CONTACTS} contacts per team."
+            team.errors["contacts"] = _("At most %(max)s contacts per team.") % {
+                "max": MAX_CONTACTS
+            }
         else:
             team.data["contacts"] = contacts
         if team.errors:
@@ -252,10 +264,17 @@ def _validate_and_classify(data_rows, league):
             if row.existing_pk is not None and row.action == "create":
                 row.action = "update"
 
-    _flag_duplicates(rows, "name", lambda _, others: f"Duplicate of row(s) {others} in this file.")
+    _flag_duplicates(
+        rows,
+        "name",
+        lambda _name, others: _("Duplicate of row(s) %(rows)s in this file.") % {"rows": others},
+    )
     _flag_duplicates(
         rows,
         "start_number",
-        lambda sn, others: f"Duplicate start_number {sn} with row(s) {others} in this file.",
+        lambda number, others: (
+            _("Duplicate start_number %(number)s with row(s) %(rows)s in this file.")
+            % {"number": number, "rows": others}
+        ),
     )
     return rows

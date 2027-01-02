@@ -10,7 +10,6 @@ from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
 from django.views.generic import TemplateView
 
-from core.i18n import choice
 from core.mixins import PublicOrMemberMixin
 from core.models import League, tournament_tz
 from core.numbering import natural_name_key
@@ -110,8 +109,6 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
     capability_sport = Sport.SOCCER
 
     def get_context_data(self, **kwargs):
-        if Cap.LEAGUE_CONFIGURE in self.staff.caps(sport=Sport.SOCCER):
-            choice.keep_english(self.request)  # the schedule settings are not translated yet
         tournament = self.tournament
         tz = tournament_tz(tournament)
         # The Soccer schedule: only soccer leagues are offered; another ?league= is ignored.

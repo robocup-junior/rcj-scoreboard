@@ -3,11 +3,10 @@ preview of a picked audience."""
 
 from __future__ import annotations
 
-from core.audience import Directory, discipline_name, from_values, resolve
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
-
-def _plural(n: int, word: str) -> str:
-    return f"{n} {word}{'' if n == 1 else 's'}"
+from core.audience import Directory, describe, discipline_name, from_values, resolve
 
 
 def tree_choices(directory: Directory, *, mode: str = "full") -> list:
@@ -30,7 +29,7 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
         for league_id in leagues:
             if league_id is not None:
                 vols_of.setdefault(league_id, []).append(volunteer_id)
-    choices: list = [("everyone", "Everyone in the tournament")]
+    choices: list = [("everyone", _("Everyone in the tournament"))]
     for discipline, leagues in directory.by_discipline.items():
         title = discipline_name(discipline)
         sections: list = []
@@ -40,14 +39,10 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
                 (f"t:{t}", name) for t, name in sorted(teams_of.get(lg.pk, ()), key=lambda r: r[1])
             ]
             if rows:
+                count = ngettext("%(count)s team", "%(count)s teams", len(rows))
+                count %= {"count": len(rows)}
                 league_groups.append(
-                    (
-                        PickGroup(
-                            f"{lg.name} ({lg.abbrev}) · {_plural(len(rows), 'team')}",
-                            f"l:teams:{lg.pk}",
-                        ),
-                        rows,
-                    )
+                    (PickGroup(f"{lg.name} ({lg.abbrev}) · {count}", f"l:teams:{lg.pk}"), rows)
                 )
         if where:
             # The league headings stand directly under the discipline.
@@ -55,7 +50,8 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
                 choices.append((PickGroup(title, f"d:{discipline}"), league_groups))
             continue
         if league_groups:
-            sections.append((PickGroup(f"{title} teams", f"s:teams:{discipline}"), league_groups))
+            teams = _("%(sport)s teams") % {"sport": title}
+            sections.append((PickGroup(teams, f"s:teams:{discipline}"), league_groups))
         if discipline == "soccer":  # referees are a soccer model
             groups = []
             for lg in leagues:
@@ -73,9 +69,8 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
                         )
                     )
             if groups:
-                sections.append(
-                    (PickGroup(f"{title} referees", f"s:referees:{discipline}"), groups)
-                )
+                referees = _("%(sport)s referees") % {"sport": title}
+                sections.append((PickGroup(referees, f"s:referees:{discipline}"), groups))
         groups = []
         for lg in leagues:
             ids = vols_of.get(lg.pk, [])
@@ -90,14 +85,13 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
                     )
                 )
         if groups:
-            sections.append(
-                (PickGroup(f"{title} volunteers", f"s:volunteers:{discipline}"), groups)
-            )
+            volunteers = _("%(sport)s volunteers") % {"sport": title}
+            sections.append((PickGroup(volunteers, f"s:volunteers:{discipline}"), groups))
         if sections:
             choices.append((PickGroup(title, f"d:{discipline}"), sections))
     if not where:
         general = sum(1 for leagues in directory.volunteer_leagues.values() if None in leagues)
-        choices.append(("g:volunteers", f"General Volunteers · {general}"))
+        choices.append(("g:volunteers", f"{_('General Volunteers')} · {general}"))
     return choices
 
 
@@ -130,28 +124,24 @@ def people_choices(directory: Directory) -> list:
         (f"u:{i}", label(users[i])) for i in sorted(set(host_ids), key=lambda i: label(users[i]))
     ]
     if hosts:
-        groups.append((PickGroup(f"Organizers · {len(hosts)}"), hosts))
+        groups.append((PickGroup(f"{_('Organizers')} · {len(hosts)}"), hosts))
     for discipline, ids in sorted(directory.grants.items()):
         rows = [(f"u:{i}", label(users[i])) for i in sorted(ids, key=lambda i: label(users[i]))]
         if rows:
-            groups.append(
-                (
-                    PickGroup(f"{discipline_name(discipline)} committee and roles · {len(rows)}"),
-                    rows,
-                )
-            )
+            heading = _("%(sport)s committee and roles") % {"sport": discipline_name(discipline)}
+            groups.append((PickGroup(f"{heading} · {len(rows)}"), rows))
     refs = [
         (f"r:{pk}", row["name"])
         for pk, row in directory.referees.items()
         if row["user_id"] or row["email"]
     ]
     if refs:
-        groups.append((PickGroup(f"Referees · {len(refs)}"), refs))
+        groups.append((PickGroup(f"{_('Referees')} · {len(refs)}"), refs))
     vols = [
         (f"u:{i}", label(users[i])) for i in sorted(volunteer_users, key=lambda i: label(users[i]))
     ]
     if vols:
-        groups.append((PickGroup(f"Volunteers · {len(vols)}"), vols))
+        groups.append((PickGroup(f"{_('Volunteers')} · {len(vols)}"), vols))
     return groups
 
 
@@ -161,7 +151,7 @@ def preview(tournament, values, directory: Directory | None = None) -> dict:
     d = directory or Directory(tournament)
     a = from_values(values, directory=d)
     reached = resolve(tournament, a, d)
-    lines = [line for line in reached.lines if "named" not in line]
+    lines = describe(tournament, reached, a, lambda: d.contact_names, named=False)
     # Who the ticked sections reach without the named people, to grey them in the list.
     bare = {**a, "people": [], "sections": [dict(sec) for sec in a["sections"]]}
     for sec in bare["sections"]:

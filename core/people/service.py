@@ -23,8 +23,11 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
+from core.people.names import shown_role_label
 from core.people.referee_loss import check_referee_free
 from core.people.retract import clear_retraction_on_decline
 from core.roles import REVIEWER_ROLE_KEYS, ROLES, Sport
@@ -33,8 +36,8 @@ from core.roles import REVIEWER_ROLE_KEYS, ROLES, Sport
 #: Soccer roles ("Soccer: Robot inspector", ``core.roles.Role.display_label``): a built-in role
 #: with no permission set (a referee edits only the matches they referee, which their referee
 #: add-on gives; results for every match belong to the Soccer committee).
-REFEREE_ROLE = "Soccer: Referee"
-REFEREE_SUMMARY = (
+REFEREE_ROLE = "Soccer: Referee"  # not translated
+REFEREE_SUMMARY = gettext_lazy(
     "Referees matches (My schedule): enters the result of their own matches, no other permissions."
 )
 
@@ -42,7 +45,9 @@ REFEREE_SUMMARY = (
 BUILTIN_BY_LABEL = {
     name.lower(): role for role in ROLES.values() for name in (role.label, role.display_label)
 }
-LINKED_ELSEWHERE = "{email}'s sign-in account is already linked to another volunteer here."
+LINKED_ELSEWHERE = gettext_lazy(
+    "%(email)s's sign-in account is already linked to another volunteer here."
+)
 
 
 # -- what a person may do -----------------------------------------------------------
@@ -197,9 +202,11 @@ def review_drop_warning(person) -> str:
             reviewer_id=person.user_id, submission__document__league_id__in=league_ids
         ).count()
     )
-    return f"This drops {person.full_name}'s document review assignments" + (
-        f"; {counted}." if counted else "."
-    )
+    if counted:
+        text = _("This drops %(name)s's document review assignments; %(counted)s.")
+    else:
+        text = _("This drops %(name)s's document review assignments.")
+    return text % {"name": person.full_name, "counted": counted}
 
 
 def referee_email_holder(
@@ -289,8 +296,11 @@ def link_account(person):
     email = (person.email or "").strip().lower()
     if not email:
         raise ValidationError(
-            f"{person.full_name} needs an email address first: staff roles are given "
-            "to a sign-in account, which is keyed on it."
+            _(
+                "%(name)s needs an email address first: staff roles are given to a sign-in "
+                "account, which is keyed on it."
+            )
+            % {"name": person.full_name}
         )
     user = account_for_email(email)
     if (
@@ -298,7 +308,7 @@ def link_account(person):
         .exclude(pk=person.pk)
         .exists()
     ):
-        raise ValidationError(LINKED_ELSEWHERE.format(email=email))
+        raise ValidationError(LINKED_ELSEWHERE % {"email": email})
     set_account(person, user)
     return user
 
@@ -326,8 +336,8 @@ def permission_role(tournament, key: str) -> Role:
         role = Role.objects.filter(tournament=tournament, permission=key).first()
         if role is None:
             raise ValidationError(
-                f"A role named {preset.display_label!r} already exists here without its "
-                "permissions."
+                _("A role named %(role)s already exists here without its permissions.")
+                % {"role": repr(preset.display_label)}
             ) from None
         return role
 
@@ -507,10 +517,9 @@ def may_edit_roles(user, tournament) -> bool:
 
 
 def refused_message(labels) -> str:
-    return (
-        f"You cannot give or take away {', '.join(sorted(labels))}: People shows "
-        "the roles you can grant."
-    )
+    return _("You cannot give or take away %(roles)s: People shows the roles you can grant.") % {
+        "roles": ", ".join(sorted(labels))
+    }
 
 
 # -- giving and taking --------------------------------------------------------------
@@ -547,10 +556,11 @@ def check_referee_role_free(person, leaving) -> None:
         .exists()
     ):
         return
-    several = len(leaving_pks) > 1
-    check_referee_free(
-        person, f"{'their referee roles' if several else 'the referee role'} cannot be taken away"
-    )
+    # English keys: ``check_referee_free`` says the whole sentence for each.
+    if len(leaving_pks) > 1:
+        check_referee_free(person, "their referee roles cannot be taken away")  # not translated
+    else:
+        check_referee_free(person, "the referee role cannot be taken away")  # not translated
 
 
 def take_role(person, role: Role) -> bool:
@@ -566,7 +576,7 @@ def take_role(person, role: Role) -> bool:
 
 
 def _drop_role(person, role: Role) -> bool:
-    deleted, _ = RoleAssignment.objects.filter(person=person, role=role).delete()
+    deleted = RoleAssignment.objects.filter(person=person, role=role).delete()[0]
     if deleted and role.is_referee:
         _remove_referee(person)
     return bool(deleted)
@@ -582,7 +592,9 @@ def give_referee_role(referee, *, by) -> list[Role]:
 
 def _gate(person, role: Role, by) -> None:
     if not assignable_roles(by, person.tournament).filter(pk=role.pk).exists():
-        raise PermissionDenied(f"You cannot give or take away {role.label}.")
+        raise PermissionDenied(
+            _("You cannot give or take away %(role)s.") % {"role": shown_role_label(role)}
+        )
 
 
 def assign_role(person, role: Role, *, by) -> bool:

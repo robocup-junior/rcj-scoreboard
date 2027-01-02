@@ -1,5 +1,5 @@
 {% extends "crud/form.html" %}
-{% load static tz ui role_marks %}
+{% load i18n static tz ui role_marks %}
 {% comment %}
   The one page of a person (core.views.person_page.PersonUpdateView) and the Add person page: one <form>, one card per
   section, Save and Cancel at the end. Header (name, status, who decided and when, the count of updated fields),
@@ -15,53 +15,54 @@
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <div class="person-page">
+{% translate "j M" context "date format" as day_format %}{% translate "j M Y" context "date format" as date_format %}{% translate "j M, H:i T" context "date format" as when_format %}
 {% if object.pk %}
   <header class="person-header">
     <h2 class="h4 mb-1">{{ object.full_name }}{% role_mark object %}
       <span class="person-pills">
-        {% if object.status == "approved" %}<span class="pill ok">Approved</span>
-        {% elif object.status == "applied" %}<span class="pill accent">Waiting for approval</span>
-        {% elif object.status == "held" %}<span class="pill accent">Held</span>
-        {% elif object.status == "waitlist" %}<span class="pill warn">Waiting list</span>
-        {% else %}<span class="pill mute">Declined</span>{% endif %}
-        {% if is_referee %}<span class="pill mute">{% if is_referee.active %}Referee{% else %}Referee, not active{% endif %}</span>{% endif %}
-        {% if updated %}<span class="pill warn">Updated</span>{% endif %}
+        {% if object.status == "approved" %}<span class="pill ok">{% translate "Approved" %}</span>
+        {% elif object.status == "applied" %}<span class="pill accent">{% translate "Waiting for approval" %}</span>
+        {% elif object.status == "held" %}<span class="pill accent">{% translate "Held" %}</span>
+        {% elif object.status == "waitlist" %}<span class="pill warn">{% translate "Waiting list" %}</span>
+        {% else %}<span class="pill mute">{% translate "Declined" %}</span>{% endif %}
+        {% if is_referee %}<span class="pill mute">{% if is_referee.active %}{% translate "Referee" %}{% else %}{% translate "Referee, not active" %}{% endif %}</span>{% endif %}
+        {% if updated %}<span class="pill warn">{% translate "Updated" %}</span>{% endif %}
       </span>
     </h2>
     <p class="form-text mt-0 mb-2">
       {% if object.email %}{{ object.email }}{% endif %}
-      {% if object.join_link %}&middot; via {{ object.join_link.label }}{% endif %}
-      {% if object.applied_at %}&middot; applied {{ object.applied_at|date:"j M" }}{% endif %}
-      {% if object.decided_at and object.status != "applied" and object.status != "held" %}&middot; {% if object.status == "approved" %}approved{% elif object.status == "waitlist" %}put on the waiting list{% else %}declined{% endif %}{% if object.decided_by %} by {{ object.decided_by.email }}{% endif %}, {{ object.decided_at|date:"j M, H:i T" }}{% endif %}
+      {% if object.join_link %}&middot; {% blocktranslate trimmed with label=object.join_link.label %}via {{ label }}{% endblocktranslate %}{% endif %}
+      {% if object.applied_at %}&middot; {% blocktranslate trimmed with date=object.applied_at|date:day_format %}applied {{ date }}{% endblocktranslate %}{% endif %}
+      {% if object.decided_at and object.status != "applied" and object.status != "held" %}&middot; {% if object.decided_by %}{% if object.status == "approved" %}{% blocktranslate trimmed with date=object.decided_at|date:when_format email=object.decided_by.email %}approved by {{ email }}, {{ date }}{% endblocktranslate %}{% elif object.status == "waitlist" %}{% blocktranslate trimmed with date=object.decided_at|date:when_format email=object.decided_by.email %}put on the waiting list by {{ email }}, {{ date }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed with date=object.decided_at|date:when_format email=object.decided_by.email %}declined by {{ email }}, {{ date }}{% endblocktranslate %}{% endif %}{% else %}{% if object.status == "approved" %}{% blocktranslate trimmed with date=object.decided_at|date:when_format %}approved, {{ date }}{% endblocktranslate %}{% elif object.status == "waitlist" %}{% blocktranslate trimmed with date=object.decided_at|date:when_format %}put on the waiting list, {{ date }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed with date=object.decided_at|date:when_format %}declined, {{ date }}{% endblocktranslate %}{% endif %}{% endif %}{% endif %}
     </p>
     {% if object.retraction_requested_at %}
       <div class="alert alert-danger py-2" role="status" data-retraction-request>
-        <div>Asked on {{ object.retraction_requested_at|date:"j M, H:i T" }} to retract their application{% if is_organizer and not object.retraction_reason %}, with no reason given{% endif %}.</div>
-        {% if is_organizer and object.retraction_reason %}<div data-retraction-reason>Their reason: &ldquo;{{ object.retraction_reason }}&rdquo;</div>{% endif %}
-        <div>{% if delete_application_url %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% else %}The organizers delete it.{% endif %}</div>
+        <div>{% if is_organizer and not object.retraction_reason %}{% blocktranslate trimmed with when=object.retraction_requested_at|date:when_format %}Asked on {{ when }} to retract their application, with no reason given.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with when=object.retraction_requested_at|date:when_format %}Asked on {{ when }} to retract their application.{% endblocktranslate %}{% endif %}</div>
+        {% if is_organizer and object.retraction_reason %}<div data-retraction-reason>{% blocktranslate trimmed with reason=object.retraction_reason %}Their reason: &ldquo;{{ reason }}&rdquo;{% endblocktranslate %}</div>{% endif %}
+        <div>{% if delete_application_url %}{% blocktranslate trimmed %}Only organizers delete it: <a href="{{ delete_application_url }}">Delete application</a>.{% endblocktranslate %}{% else %}{% translate "The organizers delete it." %}{% endif %}</div>
       </div>
     {% endif %}
     {% for marker in application_markers %}
       <div class="alert alert-warning py-2" role="status" data-application-marker>
-        {{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}.{% if marker.reason %} Reason: &ldquo;{{ marker.reason }}&rdquo;{% endif %}
+        {% if marker.kind == "no_show" %}{% blocktranslate trimmed with date=marker.created_at|date:date_format %}Did not show up on {{ date }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with date=marker.created_at|date:date_format %}Retracted an application on {{ date }}.{% endblocktranslate %}{% endif %}{% if marker.reason %} {% blocktranslate trimmed with reason=marker.reason %}Reason: &ldquo;{{ reason }}&rdquo;{% endblocktranslate %}{% endif %}
       </div>
     {% endfor %}
     {% if object.application_changed_at %}
-      <p class="small text-muted mb-2" data-changed>They last changed their application on {% timezone tournament.timezone %}{{ object.application_changed_at|date:"j M Y, H:i T" }}{% endtimezone %}{% if change_line %}: {{ change_line }}{% endif %}.</p>
+      <p class="small text-muted mb-2" data-changed>{% translate "j M Y, H:i T" context "date format" as change_format %}{% timezone tournament.timezone %}{% if change_line %}{% blocktranslate trimmed with when=object.application_changed_at|date:change_format what=change_line %}They last changed their application on {{ when }}: {{ what }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with when=object.application_changed_at|date:change_format %}They last changed their application on {{ when }}.{% endblocktranslate %}{% endif %}{% endtimezone %}</p>
     {% endif %}
     {% if object.status == "applied" or object.status == "held" %}
-      <div class="alert alert-info py-2" role="status">Waiting for approval: decide on <a href="{% url 'tournament:applications' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a>.</div>
+      <div class="alert alert-info py-2" role="status">{% url 'tournament:applications' slug=tournament.slug as applications_url %}{% blocktranslate trimmed with pk=object.pk %}Waiting for approval: decide on <a href="{{ applications_url }}#person-{{ pk }}">Volunteer applications</a>.{% endblocktranslate %}</div>
     {% elif object.status == "waitlist" %}
-      <div class="alert alert-info py-2" role="status">On the waiting list: approve them on <a href="{% url 'tournament:applications_waitlist' slug=tournament.slug %}#person-{{ object.pk }}">Volunteer applications</a> when a place opens.</div>
+      <div class="alert alert-info py-2" role="status">{% url 'tournament:applications_waitlist' slug=tournament.slug as waitlist_url %}{% blocktranslate trimmed with pk=object.pk %}On the waiting list: approve them on <a href="{{ waitlist_url }}#person-{{ pk }}">Volunteer applications</a> when a place opens.{% endblocktranslate %}</div>
     {% endif %}
     {% if delete_application_url and not object.retraction_requested_at %}
-      <p class="mb-2"><a class="btn btn-outline-danger btn-sm" href="{{ delete_application_url }}">Delete application</a></p>
+      <p class="mb-2"><a class="btn btn-outline-danger btn-sm" href="{{ delete_application_url }}">{% translate "Delete application" %}</a></p>
     {% endif %}
     {% if updated %}
       <div class="alert alert-warning py-2" role="status" id="updates">
-        Updated their application{% if object.wishes_changed_at %} on {{ object.wishes_changed_at|date:"j M, H:i T" }}{% endif %}.
-        {% if update_count %}{{ update_count }} field{{ update_count|pluralize }} below show{{ update_count|pluralize:"s," }} what changed.
-          <a href="#{% if first_update %}{{ first_update.dom_id }}{% else %}note-update{% endif %}" class="alert-link">Go to the first</a>{% endif %}
+        {% if object.wishes_changed_at %}{% blocktranslate trimmed with when=object.wishes_changed_at|date:when_format %}Updated their application on {{ when }}.{% endblocktranslate %}{% else %}{% translate "Updated their application." %}{% endif %}
+        {% if update_count %}{% blocktranslate trimmed count n=update_count %}{{ n }} field below shows what changed.{% plural %}{{ n }} fields below show what changed.{% endblocktranslate %}
+          <a href="#{% if first_update %}{{ first_update.dom_id }}{% else %}note-update{% endif %}" class="alert-link">{% translate "Go to the first" %}</a>{% endif %}
       </div>
     {% endif %}
   </header>
@@ -73,12 +74,12 @@
 {% if form.stale %}
   <div class="alert alert-warning" role="status">
     {% if form.stale_changes %}
-      <p class="mb-1">Values on this page that differ from what is stored now (some may be what you left as it was):</p>
-      <ul class="mb-0">{% for label, value in form.stale_changes %}<li>{{ label }}: {{ value|default:"(empty)" }}</li>{% endfor %}</ul>
+      <p class="mb-1">{% translate "Values on this page that differ from what is stored now (some may be what you left as it was):" %}</p>
+      <ul class="mb-0">{% for label, value in form.stale_changes %}<li>{{ label }}: {{ value|default:_("(empty)") }}</li>{% endfor %}</ul>
     {% endif %}
   </div>
 {% endif %}
-{% if referee_form.errors %}{% include "_error_summary.html" with form=referee_form title="Referee card not saved" %}{% endif %}
+{% if referee_form.errors %}{% include "_error_summary.html" with form=referee_form title=_("Referee card not saved") %}{% endif %}
 
 <form method="post" id="person-form" novalidate>
   {% csrf_token %}
@@ -86,18 +87,18 @@
   {% if object.pk %}<input type="hidden" name="shown_wishes" value="{{ shown.wishes }}"><input type="hidden" name="shown_answers" value="{{ shown.answers }}"><input type="hidden" name="shown_note" value="{{ shown.note }}">{{ form.token }}{{ referee_form.token }}{% endif %}
   <input type="hidden" name="shown_roles" value="">{% for token in form.shown_roles %}<input type="hidden" name="shown_roles" value="{{ token }}">{% endfor %}
 
-  {% card title="Roles" id="roles" %}
+  {% card title=_("Roles") id="roles" %}
     <div class="person-grid">
       {% if object.pk %}
       <div>
-        <h3 class="h6">Their wishes <span class="text-muted fw-normal">(best first)</span></h3>
+        <h3 class="h6">{% translate "Their wishes" %} <span class="text-muted fw-normal">{% translate "(best first)" %}</span></h3>
         {% if wishes %}
           <ol class="ps-3 mb-1 person-wishes">
-            {% for wish in wishes %}<li>{{ wish.label }}{% if wish.league %} <span class="text-muted">&middot; {{ wish.league }}</span>{% endif %}{% if wish.new %} <span class="pill warn">New<span class="visually-hidden"> wish</span></span>{% endif %}</li>{% endfor %}
+            {% for wish in wishes %}<li>{{ wish.label }}{% if wish.league %} <span class="text-muted">&middot; {{ wish.league }}</span>{% endif %}{% if wish.new %} <span class="pill warn">{% blocktranslate trimmed %}New<span class="visually-hidden"> wish</span>{% endblocktranslate %}</span>{% endif %}</li>{% endfor %}
           </ol>
-          {% if update_rows.wishes %}<p class="form-text mt-1" id="{{ update_rows.wishes.dom_id }}">New wishes are marked. To give a role, tick it in Assigned roles and save.</p>{% endif %}
-        {% else %}<p class="form-text mt-0">None.</p>{% endif %}
-        {% if requested_roles %}<p class="form-text">Asked for through {{ object.join_link.label }}: {{ requested_roles|join:", " }}.</p>{% endif %}
+          {% if update_rows.wishes %}<p class="form-text mt-1" id="{{ update_rows.wishes.dom_id }}">{% translate "New wishes are marked. To give a role, tick it in Assigned roles and save." %}</p>{% endif %}
+        {% else %}<p class="form-text mt-0">{% translate "None." %}</p>{% endif %}
+        {% if requested_roles %}<p class="form-text">{% blocktranslate trimmed with link=object.join_link.label roles=requested_roles|join:", " %}Asked for through {{ link }}: {{ roles }}.{% endblocktranslate %}</p>{% endif %}
       </div>
       {% endif %}
       <div>
@@ -108,31 +109,31 @@
       </div>
     </div>
     {% if form.review_documents %}
-      <h3 class="h6 mt-3">Documents they can review</h3>
-      <p class="form-text mt-0">How many teams' hand-ins of each document they can review. Auto-assign gives them no more than that, and none of a document left blank.</p>
+      <h3 class="h6 mt-3">{% translate "Documents they can review" %}</h3>
+      <p class="form-text mt-0">{% translate "How many teams' hand-ins of each document they can review. Auto-assign gives them no more than that, and none of a document left blank." %}</p>
       <ul class="review-counts-list mb-2">
         {% for doc, field in form.review_rows %}{% include "people/_review_count_row.html" %}{% endfor %}
       </ul>
     {% endif %}
   {% endcard %}
 
-  {% card title="Days they can help" id="availability" %}
+  {% card title=_("Days they can help") id="availability" %}
     {% include "people/_availability_times.html" %}
     {% if form.confirm_availability.errors or form.confirm_availability.value %}{% include "tournament/_form_field.html" with field=form.confirm_availability %}<input type="hidden" name="unassign_shown" value="{{ form.unassign_shown }}">{% endif %}
-    {% if object.availability_note %}<p class="mt-3 mb-0" id="availability-note"><span class="text-muted">{{ object.first_name }} about the days:</span> {{ object.availability_note|linebreaksbr }}</p>{% endif %}
+    {% if object.availability_note %}<p class="mt-3 mb-0" id="availability-note"><span class="text-muted">{% blocktranslate trimmed with name=object.first_name %}{{ name }} about the days:{% endblocktranslate %}</span> {{ object.availability_note|linebreaksbr }}</p>{% endif %}
   {% endcard %}
 
   {% if referee_form %}
-    {% card title="Referee" id="referee" %}
+    {% card title=_("Referee") id="referee" %}
       {% card_actions %}
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:calendar' slug=tournament.slug %}?by=people&amp;referee={{ referee.pk }}">Show in the People view</a>
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:calendar' slug=tournament.slug %}?by=people&amp;referee={{ referee.pk }}">{% translate "Show in the People view" %}</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">{% translate "View schedule" %}</a>
       {% endcard_actions %}
       <div data-referee-card>{% include "people/_referee_card_form.html" %}</div>
     {% endcard %}
   {% endif %}
 
-  {% card title="About them" id="about" %}
+  {% card title=_("About them") id="about" %}
     <div class="person-grid">
       {% include "tournament/_form_field.html" with field=form.first_name %}
       {% include "tournament/_form_field.html" with field=form.last_name %}
@@ -155,45 +156,45 @@
   {% endcard %}
 
   {% if object.travelling_with_team or object.visa_letter or object.arrival_at or object.arrival_unknown or object.departure_at or object.departure_unknown %}
-    {% card title="Travel" id="travel" %}
+    {% card title=_("Travel") id="travel" %}
       <dl class="kv mb-0">
-        {% if object.travelling_with_team %}<dt>Travels with team</dt><dd>{{ object.team_name|default:"—" }}{% if object.staying_with_team %}, stays with them{% elif object.staying_with_team is False %}, stays elsewhere{% endif %}</dd>{% endif %}
-        {% if object.arrival_at or object.arrival_unknown or object.departure_at or object.departure_unknown %}<dt>Journey</dt><dd>{% include "people/_travel_answer.html" with person=object %}</dd>{% endif %}
-        {% if object.visa_letter %}<dt>Visa invitation letter</dt><dd>Needed</dd>{% endif %}
+        {% if object.travelling_with_team %}<dt>{% translate "Travels with team" %}</dt><dd>{% firstof object.team_name "—" as team %}{% if object.staying_with_team %}{% blocktranslate trimmed %}{{ team }}, stays with them{% endblocktranslate %}{% elif object.staying_with_team is False %}{% blocktranslate trimmed %}{{ team }}, stays elsewhere{% endblocktranslate %}{% else %}{{ team }}{% endif %}</dd>{% endif %}
+        {% if object.arrival_at or object.arrival_unknown or object.departure_at or object.departure_unknown %}<dt>{% translate "Journey" %}</dt><dd>{% include "people/_travel_answer.html" with person=object %}</dd>{% endif %}
+        {% if object.visa_letter %}<dt>{% translate "Visa invitation letter" %}</dt><dd>{% translate "Needed" %}</dd>{% endif %}
       </dl>
     {% endcard %}
   {% endif %}
 
   {% if object.pk %}
-    {% card title="Note from the volunteer" id="note" %}
-      <p class="form-text mt-0">Written by {{ object.first_name }} on the volunteer page, any time. Only they change it.</p>
-      {% if object.application_note %}<p class="mb-2">{{ object.application_note|linebreaksbr }}</p>{% else %}<p class="form-text mt-0">None.</p>{% endif %}
+    {% card title=_("Note from the volunteer") id="note" %}
+      <p class="form-text mt-0">{% blocktranslate trimmed with name=object.first_name %}Written by {{ name }} on the volunteer page, any time. Only they change it.{% endblocktranslate %}</p>
+      {% if object.application_note %}<p class="mb-2">{{ object.application_note|linebreaksbr }}</p>{% else %}<p class="form-text mt-0">{% translate "None." %}</p>{% endif %}
       {% if note_unread %}
         <div class="form-text field-update" role="group" aria-labelledby="note-update-label" id="note-update">
           <span class="field-update-text">
-            <span class="pill warn" id="note-update-label">Updated</span>
-            {% if seen_note %}<span class="diff-old"><span class="visually-hidden">earlier note: </span>{{ seen_note }}</span> &rarr;
-              <span class="diff-new"><span class="visually-hidden">new note: </span>{{ object.application_note|default:"(cleared)" }}</span>
-            {% else %}New note, not read yet.{% endif %}
+            <span class="pill warn" id="note-update-label">{% translate "Updated" %}</span>
+            {% if seen_note %}<span class="diff-old"><span class="visually-hidden">{% translate "earlier note:" %} </span>{{ seen_note }}</span> &rarr;
+              <span class="diff-new"><span class="visually-hidden">{% translate "new note:" %} </span>{{ object.application_note|default:_("(cleared)") }}</span>
+            {% else %}{% translate "New note, not read yet." %}{% endif %}
           </span>
-          <span class="field-update-actions"><button type="submit" form="note-read-form" name="mark_note_read" value="1" class="btn btn-sm btn-outline-secondary">Mark as read</button></span>
+          <span class="field-update-actions"><button type="submit" form="note-read-form" name="mark_note_read" value="1" class="btn btn-sm btn-outline-secondary">{% translate "Mark as read" %}</button></span>
         </div>
       {% endif %}
     {% endcard %}
   {% endif %}
 
-  {% if "notes" in form.fields %}{% card title="Organizer notes" id="notes" %}
-    <p class="form-text mt-0">Only organizers see this.</p>
+  {% if "notes" in form.fields %}{% card title=_("Organizer notes") id="notes" %}
+    <p class="form-text mt-0">{% translate "Only organizers see this." %}</p>
     {% include "tournament/_form_field.html" with field=form.notes %}
     {% include "tournament/_form_field.html" with field=form.preferences %}
     {% include "tournament/_form_field.html" with field=form.past_tournaments %}
-  {% endcard %}{% else %}{% card title="Preferences and experience" id="notes" %}
+  {% endcard %}{% else %}{% card title=_("Preferences and experience") id="notes" %}
     {% include "tournament/_form_field.html" with field=form.preferences %}
     {% include "tournament/_form_field.html" with field=form.past_tournaments %}
   {% endcard %}{% endif %}
 
   {% if "link_account" in form.fields or known_accounts %}
-    {% card title="Sign-in account" id="account" %}
+    {% card title=_("Sign-in account") id="account" %}
       {% if "link_account" in form.fields %}{% include "people/_check.html" with field=form.link_account %}<p class="form-text mt-0">{{ form.link_account.help_text }}</p>{% endif %}
       {% if form.confirm_reviews.errors or form.confirm_reviews.value %}{% include "tournament/_form_field.html" with field=form.confirm_reviews %}{% endif %}
       {% if known_accounts %}{% include "people/_known_accounts.html" %}{% endif %}
@@ -201,15 +202,15 @@
   {% endif %}
 
   {% if consent %}
-    {% card title="Privacy and consent" id="consent" %}
+    {% card title=_("Privacy and consent") id="consent" %}
       {% include "people/_consent_record.html" %}
-      <p class="form-text mb-0 mt-2">Only the volunteer changes these answers, on their page "Your data".</p>
+      <p class="form-text mb-0 mt-2">{% translate 'Only the volunteer changes these answers, on their page "Your data".' %}</p>
     {% endcard %}
   {% endif %}
 
   <div class="d-flex flex-wrap gap-2 mb-4 person-actions">
     <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
-    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">{% translate "Cancel" context "button" %}</a>
   </div>
 </form>
 

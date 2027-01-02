@@ -5,7 +5,6 @@ import math
 from collections import Counter
 from fractions import Fraction
 from itertools import groupby, pairwise
-from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import transaction
@@ -17,6 +16,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views import View
 from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, UpdateView
@@ -26,7 +27,6 @@ from core.calendar.hours import TournamentHours, tournament_days
 from core.calendar.page import build_calendar_data, league_only
 from core.calendar.public import page_context
 from core.forms.league import LeagueForm
-from core.i18n import choice
 from core.league_catalog import CatalogLeague
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -133,7 +133,7 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
     form_class = LeagueForm
     template_name = "league/form.html"
     integrity_error_field = "abbrev"
-    integrity_error_message = (
+    integrity_error_message = gettext_lazy(
         "A league with this name or abbrev already exists. Try a different value."
     )
 
@@ -169,10 +169,10 @@ class LeagueCreateView(
     """
 
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
-    submit_label = "Add league"
+    submit_label = gettext_lazy("Add league")
 
     def get_form_title(self):
-        return "Add league"
+        return _("Add league")
 
     def _sport(self):
         # ``?sport=``: opened from that sport's overview, the new league plays it.
@@ -223,7 +223,7 @@ class LeagueCreateView(
             (
                 key,
                 [
-                    ("", "Own league (empty)"),
+                    ("", _("Own league (empty)")),
                     *((r.entry.key, f"{r.entry.abbrev} — {r.entry.name}") for r in rs),
                 ],
             )
@@ -249,7 +249,7 @@ class LeagueCreateView(
         entry = self.template_entry()
         if self.request.POST.get("template") and entry is None:
             # Taken since the page loaded: a catalog league is never added twice.
-            form.add_error(None, "This standard league is already in the tournament.")
+            form.add_error(None, _("This standard league is already in the tournament."))
             return self.form_invalid(form)
         data = form.cleaned_data
         if entry and (data["league_type"], data.get("rescue_subleague") or "") == (
@@ -274,7 +274,10 @@ class LeagueCreateView(
             # In the wizard, a new league counts as the Leagues step's save: carry on, as
             # Continue does (W-14).
             return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
-        messages.success(self.request, f"Added {self.object.abbrev}, {self.object.name}.")
+        messages.success(
+            self.request,
+            _("Added %(code)s, %(name)s.") % {"code": self.object.abbrev, "name": self.object.name},
+        )
         return response
 
 
@@ -295,13 +298,12 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             # The public view keeps its schedule and standings panels, not the open tools.
             open_tools=not ctx["public_view"],
         )
-        if not ctx["public_view"] or ctx["tools"]:
-            choice.keep_english(self.request)  # the workspace and the tools are not translated yet
         if ctx["public_view"]:
             # The Schedule panel: the league's items on the read-only calendar (#178).
             url = reverse("tournament:public_calendar", kwargs={"slug": self.tournament.slug})
-            query = {"league": self.league.abbrev, **choice.same_language(self.request)}
-            ctx["public_calendar"] = page_context(self.tournament, f"{url}?{urlencode(query)}")
+            ctx["public_calendar"] = page_context(
+                self.tournament, f"{url}?league={self.league.abbrev}"
+            )
         elif Cap.SCHEDULE_VIEW in self.staff.caps(self.league):
             ctx["league_calendar_html"] = self._calendar_html()
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
@@ -578,7 +580,7 @@ class LeagueUpdateView(
         )
 
     def get_form_title(self):
-        return f"Edit {self.object.abbrev}"
+        return _("Edit %(name)s") % {"name": self.object.abbrev}
 
 
 class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
@@ -589,13 +591,16 @@ class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
 
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     template_name = "league/confirm_delete.html"
-    submit_label = "Delete league"
+    submit_label = gettext_lazy("Delete league")
 
     def get_object(self, queryset=None):
         return self.league
 
     def get_confirm_heading(self):
-        return f"Delete league: {self.object.abbrev} — {self.object.name}"
+        return _("Delete league: %(code)s — %(name)s") % {
+            "code": self.object.abbrev,
+            "name": self.object.name,
+        }
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(setup=_setup_summary(self.object), **kwargs)
@@ -605,7 +610,8 @@ class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         # cascade.
         reason = _in_use(_with_usage(League.objects.filter(pk=self.object.pk)).get())
         if reason:
-            return f"{reason} A league can be deleted only while it has none of these."
+            only = _("A league can be deleted only while it has none of these.")
+            return f"{reason} {only}"
         return None
 
     def ask_first(self):

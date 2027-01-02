@@ -40,7 +40,7 @@ def derived_conflicts(tournament, referee) -> list[dict]:
     rows = []
     for team in teams:
         kinds = found.get(team.pk, frozenset())
-        notes = [KIND_NOTE[kind] for kind in KIND_NOTE if kind in kinds]
+        notes = [str(KIND_NOTE[kind]) for kind in KIND_NOTE if kind in kinds]
         if notes:
             rows.append({"team": team, "why": ", ".join(notes)})
     return rows

@@ -14,6 +14,8 @@ from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView
 
 from core.mixins import (
@@ -44,10 +46,6 @@ from rescue.views.guards import _require_rescue_stage, _require_run_stage
 
 SITE_RULE_SETS_LIST = "rescue_rule_sets_site"
 LEAGUE_TYPES = [(value, label) for value, label in RescueRuleSet.League.choices]
-#: Why a rule set that scored runs stays (the Delete refusal and the list's disabled Delete).
-SCORED_RUNS_REASON = (
-    "scored runs, so it cannot be deleted. Those runs keep the rules they were scored with."
-)
 
 
 def posted_pk(request) -> int:
@@ -110,12 +108,12 @@ class RuleSetListMixin:
         )
         here = self.request.get_full_path()
         return {
-            "scored_reason": SCORED_RUNS_REASON,
             "rows": [
                 {
                     "rule_set": r,
                     "url": append_next(self.edit_url(r), here),
                     "users": used.get(r.pk, []),
+                    "user_names": ", ".join(u["name"] for u in used.get(r.pk, [])),
                     "scored_runs": r.pk in scored,
                 }
                 for r in rows
@@ -158,7 +156,7 @@ class RuleSetListMixin:
                 shown=len(rows),
                 total=everything.count(),
                 noun="rule set",
-                choices=(("type", "League", types),),
+                choices=(("type", _("League"), types),),
             ),
         }
 
@@ -181,7 +179,9 @@ class RuleSetListMixin:
         if action == "copy_library":
             site = get_object_or_404(library_rows().filter(**self.fixed), pk=pk)
             copy = library.copy_to_tournament([site], self.tournament)[0]
-            messages.success(request, f"Copied {site.name} as {copy.name}.")
+            messages.success(
+                request, _("Copied %(name)s as %(copy)s.") % {"name": site.name, "copy": copy.name}
+            )
             return back
         # Only a rule set this page lists: the stage's league type, variant and kind.
         row = get_object_or_404(
@@ -191,7 +191,7 @@ class RuleSetListMixin:
             copy = library.copy_one(row, self.tournament, link=False)
             copy.source = row.source
             copy.save(update_fields=["source"])
-            messages.success(request, f"Copied as {copy.name}.")
+            messages.success(request, _("Copied as %(name)s.") % {"name": copy.name})
         elif action == "update":
             if row.source is None:
                 raise Http404
@@ -199,22 +199,37 @@ class RuleSetListMixin:
             if reason:  # a stage scores with this rule set: never swap in rules that cannot score
                 messages.error(
                     request,
-                    f"{row.name} is used by a stage and the library's rules cannot score runs "
-                    f"yet: {reason}. It was left as it is.",
+                    _(
+                        "%(name)s is used by a stage and the library's rules cannot score runs "
+                        "yet: %(reason)s. It was left as it is."
+                    )
+                    % {"name": row.name, "reason": reason},
                 )
             else:
                 library.update_from_library(row)
                 messages.success(
-                    request, f"{row.name} now has the library's rules. Nothing was re-scored."
+                    request,
+                    _("%(name)s now has the library's rules. Nothing was re-scored.")
+                    % {"name": row.name},
                 )
         elif action == "delete":
             if library.used_by(row):
-                messages.error(request, f"{row.name} is used by a stage and cannot be deleted.")
+                messages.error(
+                    request,
+                    _("%(name)s is used by a stage and cannot be deleted.") % {"name": row.name},
+                )
             elif RescueRun.objects.filter(rule_version__rule_set=row).exists():
-                messages.error(request, f"{row.name} {SCORED_RUNS_REASON}")
+                messages.error(
+                    request,
+                    _(
+                        "%(name)s scored runs, so it cannot be deleted. Those runs keep the rules "
+                        "they were scored with."
+                    )
+                    % {"name": row.name},
+                )
             else:
                 row.delete()
-                messages.success(request, "Rule set deleted.")
+                messages.success(request, _("Rule set deleted."))
         else:
             raise Http404
         return back
@@ -223,14 +238,19 @@ class RuleSetListMixin:
         name = " ".join((request.POST.get("name") or "").split())[:120]
         league_type = self.fixed.get("league_type") or request.POST.get("league_type")
         if not name or league_type not in dict(LEAGUE_TYPES):
-            messages.error(request, "Give the new rule set a name and a league.")
+            messages.error(request, _("Give the new rule set a name and a league."))
             return None
         taken = RescueRuleSet.objects.filter(tournament=tournament, name=name, archived=False)
         if tournament is None and name in library.bundled_names():
-            messages.error(request, f"{name} is a bundled rule set's name. Choose another name.")
+            messages.error(
+                request,
+                _("%(name)s is a bundled rule set's name. Choose another name.") % {"name": name},
+            )
             return None
         if taken.exists():
-            messages.error(request, f"There is already a rule set called {name}.")
+            messages.error(
+                request, _("There is already a rule set called %(name)s.") % {"name": name}
+            )
             return None
         row = RescueRuleSet.objects.create(
             tournament=tournament,
@@ -241,7 +261,7 @@ class RuleSetListMixin:
             year=datetime.date.today().year,
             definition=graph_model.empty_graph(league_type, name),
         )
-        messages.success(request, f"Created the rule set {row.name}.")
+        messages.success(request, _("Created the rule set %(name)s.") % {"name": row.name})
         return row
 
 
@@ -266,21 +286,24 @@ class LibraryView(SiteAdminRequiredMixin, RuleSetListMixin, TemplateView):
                 return redirect("rescue_rules:library_edit", pk=row.pk)
         elif action == "load":
             written = library.load_bundled()
-            messages.success(request, f"Loaded the bundled rule sets ({written} added or updated).")
+            messages.success(
+                request,
+                _("Loaded the bundled rule sets (%(count)s added or updated).")
+                % {"count": written},
+            )
         elif action == "delete":
             row = get_object_or_404(library_rows(), pk=posted_pk(request))
             copies = library.delete_row(row)
-            messages.success(
-                request,
-                f"Deleted {row.name}."
-                + (
-                    f" {copies} tournament cop{'y keeps its' if copies == 1 else 'ies keep their'} rules."
-                    if copies
-                    else ""
-                ),
-            )
+            text = _("Deleted %(name)s.") % {"name": row.name}
+            if copies:
+                text += " " + ngettext(
+                    "%(count)s tournament copy keeps its rules.",
+                    "%(count)s tournament copies keep their rules.",
+                    copies,
+                ) % {"count": copies}
+            messages.success(request, text)
         else:
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest(_("Unknown action."))
         return redirect("rescue_rules:library")
 
 
@@ -299,7 +322,7 @@ class RescueEditorMixin(EditorMixin):
         return preview.try_it(item, graph, run)
 
     def saved_message(self):
-        return "Saved. Runs already scored keep the rules they were scored with."
+        return _("Saved. Runs already scored keep the rules they were scored with.")
 
 
 class RuleSetEditView(
@@ -437,8 +460,8 @@ class StageRulesView(
         if self.with_lists:
             ctx.update(
                 self.list_context(),
-                tournament_title="From this tournament",
-                library_title="From the library",
+                tournament_title=_("From this tournament"),
+                library_title=_("From the library"),
                 usable_type=stage.stage_type,
             )
         if current:
@@ -468,12 +491,18 @@ class StageRulesView(
         if reason := unusable_reason(row.definition):
             messages.error(
                 request,
-                f"{row.name} cannot score runs yet: {reason}. Open it in the editor and fix it first.",
+                _(
+                    "%(name)s cannot score runs yet: %(reason)s. Open it in the editor and fix it "
+                    "first."
+                )
+                % {"name": row.name, "reason": reason},
             )
             return redirect(self.page_url())
         RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": row})
         messages.success(
-            request, f"{stage.name} now scores with {row.name}. Nothing was re-scored."
+            request,
+            _("%(stage)s now scores with %(name)s. Nothing was re-scored.")
+            % {"stage": stage.name, "name": row.name},
         )
         return redirect(self.page_url())
 
@@ -540,7 +569,7 @@ class StageRescoreView(StageRulesView):
             if request.POST.get("rules_hash") != version_hash(current.definition, current.layout):
                 messages.error(
                     request,
-                    "The rules changed since this page was opened; check the list again.",
+                    _("The rules changed since this page was opened; check the list again."),
                 )
                 return redirect(request.path)
             reason = request.POST.get("reason", "").strip()
@@ -548,27 +577,29 @@ class StageRescoreView(StageRulesView):
                 return self.render_to_response(
                     self.get_context_data(
                         reason=reason,
-                        reason_error=f"Say why, in at most {rescore.REASON_MAX} characters.",
+                        reason_error=_("Say why, in at most %(count)s characters.")
+                        % {"count": rescore.REASON_MAX},
                     ),
                     status=400,
                 )
             options = self._options()
             count = rescore.apply(stage, user=request.user, reason=reason, **options)
         except NoRuleSet:
-            messages.error(request, "This stage has no scoring rules yet.")
+            messages.error(request, _("This stage has no scoring rules yet."))
             return redirect(self.page_url())
         updated = [u["map"] for u in self.map_updates if u["chosen"]]
         for map_row in updated:  # the map keeps its geometry and elements; only its types change
             embed.save_updated_types(map_row, user=request.user, reason=reason)
-        messages.success(
-            request,
-            f"Re-scored {count} run{'s' if count != 1 else ''}."
-            + (
-                f" Updated the types of {len(updated)} map{'s' if len(updated) != 1 else ''}."
-                if updated
-                else ""
-            ),
-        )
+        text = ngettext("Re-scored %(count)s run.", "Re-scored %(count)s runs.", count) % {
+            "count": count
+        }
+        if updated:
+            text += " " + ngettext(
+                "Updated the types of %(count)s map.",
+                "Updated the types of %(count)s maps.",
+                len(updated),
+            ) % {"count": len(updated)}
+        messages.success(request, text)
         return redirect(
             "rescue:stage", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
         )

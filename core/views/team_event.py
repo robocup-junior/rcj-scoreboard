@@ -19,11 +19,15 @@ from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.dateparse import parse_datetime
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext
 from django.views import View
 from django.views.generic import TemplateView
 
 from core import audience as audience_module
 from core import audience_readers
+from core.calendar.hours import day_time
 from core.concurrency import FORM_STALE, posted_token_matches, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import (
@@ -33,7 +37,7 @@ from core.mixins import (
 )
 from core.roles import Cap
 from core.team_events import categories as cats
-from core.team_events.models import SEAT_ROWS, TeamEvent
+from core.team_events.models import SCHEDULING_CHOICES, SEAT_ROWS, TeamEvent
 from core.team_events.overlaps import summarise
 from core.team_events.service import (
     TeamEventError,
@@ -114,13 +118,13 @@ def _category_info(tournament) -> dict:
     """What the screen says about each category: its label and colour, its default Scheduling and
     Public, and the values its default audience ticks in the tree (the screen presets them until
     the user picks)."""
-    labels = {"": "Normal", "try": "Try to avoid", "avoid": "Avoid", "info": "Info only"}
+    labels = dict(SCHEDULING_CHOICES)
     return {
         c.key: {
-            "label": c.label,
+            "label": c.shown,
             "colour": c.colour,
             "scheduling": c.default_scheduling,
-            "schedulingLabel": labels.get(c.default_scheduling, "Normal"),
+            "schedulingLabel": labels.get(c.default_scheduling, labels[""]),
             "public": c.default_public,
             "who": audience_module.to_values(c.default_who),
         }
@@ -153,6 +157,7 @@ class _ScreenMixin:
             warning_count=len(warnings),
             service_errors=list(errors),
             foreign_leagues=list(foreign),
+            foreign_names=", ".join(league.abbrev for league in foreign),
             leagues_confirmed=leagues_ok,
             cancel_url=safe_next_url(self.request) or self.url("tournament:calendar"),
             next_url=safe_next_url(self.request) or "",
@@ -318,8 +323,14 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             touched=touched,
             do_save=lambda confirm: save_team_events(self.tournament, data, items, confirm=confirm),
             success_message=lambda created: (
-                f"Added {len(created)} calendar item{'s' if len(created) != 1 else ''}, not "
-                "published yet. Publish them when they are final."
+                ngettext(
+                    "Added %(n)s calendar item, not published yet. Publish them when they are "
+                    "final.",
+                    "Added %(n)s calendar items, not published yet. Publish them when they are "
+                    "final.",
+                    len(created),
+                )
+                % {"n": len(created)}
             ),
         )
 
@@ -349,7 +360,7 @@ class _EventObjectMixin:
         state = publish_state.state(event)
         line = {
             "state": state,
-            "label": publish_state.STATE_LABELS[state],
+            "label": publish_state.label(state),
             "tone": publish_state.STATE_TONES[state],
             "publish_url": self.url("tournament:team_event_publish") + f"?event={event.pk}",
             "take_back_url": self.url("tournament:team_event_take_back", pk=event.pk),
@@ -359,13 +370,17 @@ class _EventObjectMixin:
         if state == publish_state.CHANGED:
             changes = change_lines(event, tz)
             replaces, by = discard_texts(event, tz)
-            moved = any(c.startswith("moved ") for c in changes)
+            seen_start = event.published_snapshot.get("start")
+            moved = seen_start != event.publish_snapshot()["start"]
             line.update(
-                since=f"{event.updated_at.astimezone(tz):%a %H:%M %Z}",
+                since=day_time(event.updated_at.astimezone(tz)),
                 changes=changes,
                 still=(
-                    f"{still_seen_by(event)} still see "
-                    f"{parse_datetime(event.published_snapshot['start']).astimezone(tz):%H:%M %Z}"
+                    _("%(people)s still see %(time)s")
+                    % {
+                        "people": still_seen_by(event),
+                        "time": f"{parse_datetime(seen_start).astimezone(tz):%H:%M %Z}",
+                    }
                     if moved
                     else ""
                 ),
@@ -389,7 +404,7 @@ class TeamEventUpdateView(
 
     @property
     def form_title(self):
-        return f"Edit calendar item: {self.event.name}"
+        return _("Edit calendar item: %(name)s") % {"name": self.event.name}
 
     def get_form(self):
         offered = list(self.tournament.leagues.order_by("order", "abbrev"))
@@ -439,11 +454,14 @@ class TeamEventUpdateView(
             self.tournament, (r for r in rules if sel and reminders.matches(r, sel[0].target))
         )
         if eff is None:
-            return {"text": "none", "rows": [], "at": [], "token": token}
+            return {"text": _("none"), "rows": [], "at": [], "token": token}
         return {
             "token": token,
-            "text": f"{reminders_describe._words(eff.befores, eff.fixed_times, tz)} · from "
-            f"{reminders_describe._source(eff)}",
+            "text": _("%(reminders)s · from %(source)s")
+            % {
+                "reminders": reminders_describe._words(eff.befores, eff.fixed_times, tz),
+                "source": reminders_describe._source(eff),
+            },
             "rows": reminders.rows(eff.befores),
             "at": [reminders_describe.local_iso(m, tz) for m in eff.fixed_times],
             "befores": eff.befores,
@@ -457,7 +475,8 @@ class TeamEventUpdateView(
         event = self.event
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         starts = event.starts_at.astimezone(tz)
-        lead = f"{starts:%A} {starts.day} {starts:%B, %H:%M %Z} \u00b7 {event.get_kind_display()}"
+        when = date_format(starts, pgettext("date format", "l j F, H:i T"))
+        lead = f"{when} \u00b7 {cats.shown_label(event)}"
         if event.place_label:
             lead += f" \u00b7 {event.place_label}"
         foreign = unschedulable_leagues(
@@ -500,12 +519,13 @@ class TeamEventUpdateView(
             form_title=self.form_title,
             status_line=self.status_line(),
             item_box=self.item_box(),
+            kind_label=cats.shown_label(self.event),
             reminder_now=now["text"],
             reminder_token=form.data.get("reminder_token", "") if form.is_bound else now["token"],
             reminder_own=now.get("own", False),
             reminder_rows=rows,
             reminder_at=at,
-            reminder_units=[name for name, _ in reminders.UNITS],
+            reminder_units=reminders.unit_choices(),
             mini=self.mini(),
         )
         response = self.render_to_response(ctx)
@@ -556,7 +576,7 @@ class TeamEventUpdateView(
             form,
             touched=touched,
             do_save=_save,
-            success_message=lambda event: f"Saved {event.name}.",
+            success_message=lambda event: _("Saved %(name)s.") % {"name": event.name},
         )
 
     def save_reminders(self, event, befores, at):
@@ -595,20 +615,21 @@ class TeamEventDiscardView(_EventObjectMixin, _EventAccessMixin, View):
         except TeamEvent.DoesNotExist:
             raise Http404 from None
         if words:
-            messages.success(request, f"Discarded the change: {', '.join(words)}.")
+            text = _("Discarded the change: %(what)s.") % {"what": ", ".join(words)}
+            messages.success(request, text)
         else:
-            messages.info(request, "There was no change to discard.")
+            messages.info(request, _("There was no change to discard."))
         return redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
 
 
-CANCEL_WARNING = (
+CANCEL_WARNING = gettext_lazy(
     "A cancelled calendar item stays on the calendar and on the team's schedule as cancelled, and it "
     "stops blocking the teams' time and its field. You can reinstate it on this page."
 )
-REINSTATE_WARNING = (
+REINSTATE_WARNING = gettext_lazy(
     "The calendar item is scheduled again and blocks the teams' time and its field again."
 )
-DELETE_WARNING = (
+DELETE_WARNING = gettext_lazy(
     "The calendar item disappears for good (the change stays in the Activity log). If it was "
     "published to teams or the public, the people who were told about it and have schedule "
     'change notices on get a "No longer on your schedule" notice (drafts, lunch and '

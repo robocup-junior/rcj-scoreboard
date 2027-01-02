@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from django.db.models import F
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, override, pgettext
 
 from core.models import tournament_tz
 from inspection.occasions import OccasionKind
@@ -33,7 +35,10 @@ def run_labels(runs) -> dict[int, str]:
         stages = mine.get(run.team_id, {})
         in_stage = stages.get(run.stage_id, [])
         number = in_stage.index(run.pk) + 1 if run.pk in in_stage else len(in_stage) + 1
-        label = f"run #{run.reference} (team run {number})"
+        label = _("run #%(reference)s (team run %(number)s)") % {
+            "reference": run.reference,
+            "number": number,
+        }
         if any(stage_id != run.stage_id for stage_id in stages):
             label = f"{run.stage.name} {label}"
         out[run.pk] = label
@@ -48,14 +53,14 @@ def run_label(run) -> str:
 def run_error(robot, setup, run, *, correcting=False) -> str | None:
     """Why a full inspection cannot be recorded for ``run`` (None when it can)."""
     if setup.mode != setup.Mode.EVERY_GAME:
-        return "This league does not inspect before every run."
+        return _("This league does not inspect before every run.")
     # Checked before the status: the key may be another tournament's run.
     if run.team_id != robot.team_id:
-        return "That is not a run of this team."
+        return _("That is not a run of this team.")
     if not correcting and run.status not in RescueRun.OPEN_STATUSES:
-        return "That is not an upcoming run."
+        return _("That is not an upcoming run.")
     if robot.number > robots_per_team(setup):
-        return "This robot does not play that run."
+        return _("This robot does not play that run.")
     return None
 
 
@@ -65,14 +70,12 @@ class RescueOccasions(OccasionKind):
     sport = "rescue"
     model = RescueRun
     noun = "run"
-    noun_plural = "runs"
     start_field = "start_time"
     open_statuses = RescueRun.OPEN_STATUSES
-    pregame_word = "pre-run"
     names_single_robot = True
     panel_id = "before-run"
-    panel_title = "Before the run"
-    other_link_label = "Open the team inspection page"
+    panel_title = gettext_lazy("Before the run")
+    other_link_label = gettext_lazy("Open the team inspection page")
     # A rescue league: one robot, fixed; a missing inspection only warns.
     defaults = SportDefaults(1, "warn", robots_fixed=True)
 
@@ -89,7 +92,8 @@ class RescueOccasions(OccasionKind):
         return run_labels(runs)
 
     def code(self, run) -> str:
-        return run_label(run)
+        with override("en"):  # stored in the activity log
+            return run_label(run)
 
     def error(self, robot, setup, run, *, correcting=False) -> str | None:
         return run_error(robot, setup, run, correcting=correcting)
@@ -106,6 +110,13 @@ class RescueOccasions(OccasionKind):
         ).count()
         return self.warning_text(count) if count else None
 
+    def warning_text(self, count) -> str:
+        return ngettext(
+            "%(count)s run today needs a pre-run inspection.",
+            "%(count)s runs today will need a pre-run inspection.",
+            count,
+        ) % {"count": count}
+
     def confirm_url(self, run) -> str:
         league = run.stage.league
         return reverse(
@@ -120,23 +131,23 @@ class RescueOccasions(OccasionKind):
 
     def block_pill(self, block):
         if block.blocked:
-            return "danger", "Cannot be judged"
-        return "warn", "Not inspected"
+            return "danger", _("Cannot be judged")
+        return "warn", pgettext("inspection", "Not inspected")
 
     def robot_line(self, block, robot):
         if block.blocked:
-            return block.message, "Scoring is off until that is sorted out.", "text-danger"
+            return block.message, _("Scoring is off until that is sorted out."), "text-danger"
         return (
             block.message,
-            "This league only warns, so the run can still be scored.",
+            _("This league only warns, so the run can still be scored."),
             "muted",
         )
 
     def inspect_label(self, robot) -> str:
-        return "Inspect the robot now"
+        return _("Inspect the robot now")
 
     def clear_prompt(self, robot) -> str:
-        return "Committee: why clear the robot?"
+        return _("Committee: why clear the robot?")
 
 
 KIND = RescueOccasions()

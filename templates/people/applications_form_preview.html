@@ -3,7 +3,7 @@
 {# The volunteer form inside the frame of applications_form.html. There is no <form> around it, and the frame's sandbox blocks sending and links to other pages. #}
 
 {% block title %}{{ join_tournament.name }}{% endblock %}
-{% block app_class %} nosidebar form-preview{% endblock %}
+{% block app_class %}{{ " nosidebar form-preview" }}{% endblock %}
 {% block sidebar %}{% endblock %}
 
 {% block content %}

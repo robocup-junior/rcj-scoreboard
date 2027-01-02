@@ -5,6 +5,8 @@ import re
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.functions import Lower
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 
 from core.affiliation import home_region, validate_organizations, validate_regions
 from core.models.league import League
@@ -26,8 +28,8 @@ class Team(models.Model):
         default=list,
         blank=True,
         validators=[validate_organizations],
-        verbose_name="Organizations / schools",
-        help_text=(
+        verbose_name=_("Organizations / schools"),
+        help_text=_(
             "Schools or clubs the team belongs to (several allowed). Staff only, never shown "
             "publicly."
         ),
@@ -36,7 +38,7 @@ class Team(models.Model):
         default=list,
         blank=True,
         validators=[validate_regions],
-        help_text=(
+        help_text=_(
             "The team's RCJ regions, home region first (several allowed). Staff only, never "
             "shown publicly."
         ),
@@ -72,7 +74,7 @@ def normalize_discord(value: str, *, strict: bool = False) -> str:
     value = (value or "").strip().removeprefix("@").lower()
     if strict and value and not _DISCORD_RE.fullmatch(value):
         raise ValidationError(
-            "Enter a Discord username: 2 to 32 letters, digits, underscores or dots."
+            gettext("Enter a Discord username: 2 to 32 letters, digits, underscores or dots.")
         )
     return value
 
@@ -83,7 +85,9 @@ def normalize_phone(value: str, *, strict: bool = False) -> str:
     if value.startswith("00"):
         value = "+" + value[2:]
     if strict and value and not _PHONE_RE.fullmatch(value):
-        raise ValidationError("Enter the number with its country code, e.g. +49 151 2345678.")
+        raise ValidationError(
+            gettext("Enter the number with its country code, e.g. +49 151 2345678.")
+        )
     return value
 
 
@@ -124,13 +128,14 @@ class TeamContact(models.Model):
         """The two kinds every tournament starts with (their keys); a host may add more
         (``ContactKind``), so this is no longer the list of valid kinds."""
 
-        MENTOR = "mentor", "Mentor"
-        MEMBER = "member", "Member"
+        # Printed on badges and the names a tournament's kinds start with, so in English.
+        MENTOR = "mentor", "Mentor"  # not translated
+        MEMBER = "member", "Member"  # not translated
 
     class ConsentSource(models.TextChoices):
-        REGISTRATION = "registration", "Registration"
-        CSV_IMPORT = "csv_import", "CSV import"
-        IN_PERSON = "in_person", "In person"
+        REGISTRATION = "registration", "Registration"  # not translated: on no page
+        CSV_IMPORT = "csv_import", "CSV import"  # not translated: on no page
+        IN_PERSON = "in_person", "In person"  # not translated: on no page
 
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="contacts")
     email = models.EmailField()
@@ -141,7 +146,11 @@ class TeamContact(models.Model):
     # in the audit log; purged on archive unless ``keep_after_archive``.
     discord_handle = models.CharField(max_length=40, blank=True, default="")
     phone = models.CharField(
-        "Phone / WhatsApp", max_length=20, blank=True, default="", help_text="With country code."
+        _("Phone / WhatsApp"),
+        max_length=20,
+        blank=True,
+        default="",
+        help_text=_("With country code."),
     )
     consent_at = models.DateTimeField(null=True, blank=True)
     consent_by = models.ForeignKey(
@@ -152,7 +161,7 @@ class TeamContact(models.Model):
     )
     keep_after_archive = models.BooleanField(
         default=False,
-        help_text="Keep the Discord handle and phone after the tournament is archived.",
+        help_text=_("Keep the Discord handle and phone after the tournament is archived."),
     )
 
     class Meta:
@@ -193,10 +202,12 @@ class TeamContact(models.Model):
             raise ValidationError(errors)
         if self.has_messaging and not self.consent_at:
             raise ValidationError(
-                {"consent_at": "Tick the consent box to store a Discord handle or phone."}
+                {"consent_at": gettext("Tick the consent box to store a Discord handle or phone.")}
             )
         if self.team_id and not self.kind_exists():
-            raise ValidationError({"kind": "Choose one of the contact kinds of this tournament."})
+            raise ValidationError(
+                {"kind": gettext("Choose one of the contact kinds of this tournament.")}
+            )
 
     def kind_exists(self) -> bool:
         """Whether ``kind`` is a kind of the team's tournament (the two built-in ones always)."""

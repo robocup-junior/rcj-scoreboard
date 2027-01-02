@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 
 from django.db.models import Count, Min, Q
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
 
 from core.models import Field, League
 from core.roles import Cap
@@ -115,8 +117,9 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         league=None,
         stage=None,
         phase=PHASE_SETUP,
-        title="Rescue fields",
-        hint=f"{data.fields} field{'s' if data.fields != 1 else ''} so far.",
+        title=_("Rescue fields"),
+        hint=ngettext("%(count)s field so far.", "%(count)s fields so far.", data.fields)
+        % {"count": data.fields},
         url=reverse("tournament:locations", kwargs={"slug": slug}) + "?sport=rescue",
         cap=Cap.TOURNAMENT_SETTINGS,  # a host's to-do; the committee has Fields & rooms in its sidebar
         cap_sport="rescue",
@@ -130,8 +133,9 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         key=f"league:{league.pk}:teams",
         stage=None,
         phase=PHASE_SETUP + 2,
-        title="Add the teams",
-        hint=f"{team_count} team{'s' if team_count != 1 else ''} so far.",
+        title=_("Add the teams"),
+        hint=ngettext("%(count)s team so far.", "%(count)s teams so far.", team_count)
+        % {"count": team_count},
         url=reverse("tournament:team_list", kwargs=league_kw),
         cap=Cap.LEAGUE_CONFIGURE,
         required=True,
@@ -159,8 +163,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         stage_item(
             "ranking_settings",
             0,
-            title=f"Ranking settings for {stage.name}",
-            hint="Defaults are used until you change them.",
+            title=_("Ranking settings for %(stage)s") % {"stage": stage.name},
+            hint=_("Defaults are used until you change them."),
             url=reverse("rescue:stage", kwargs=kw),
             cap=Cap.LEAGUE_CONFIGURE,
             required=False,
@@ -171,8 +175,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             stage_item(
                 "map",
                 1,
-                title=f"Finish a map for {stage.name}",
-                hint="Runs need a finished map.",
+                title=_("Finish a map for %(stage)s") % {"stage": stage.name},
+                hint=_("Runs need a finished map."),
                 url=reverse("rescue:stage_maps", kwargs=kw),
                 cap=Cap.LEAGUE_CONFIGURE,
                 required=True,
@@ -182,8 +186,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         stage_item(
             "schedule_runs",
             2,
-            title=f"Schedule the runs of {stage.name}",
-            hint="" if stage.pk in data.rounds else "Set up the rounds first.",
+            title=_("Schedule the runs of %(stage)s") % {"stage": stage.name},
+            hint="" if stage.pk in data.rounds else _("Set up the rounds first."),
             url=reverse("rescue:stage_runs", kwargs=kw),
             cap=Cap.SCHEDULE_EDIT,
             required=True,
@@ -193,11 +197,11 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         stage_item(
             "enter_results",
             3,
-            title=f"Score the runs of {stage.name}",
+            title=_("Score the runs of %(stage)s") % {"stage": stage.name},
             hint=(
-                f"{stats.unscored_past} run(s) started without a score."
+                _("%(count)s run(s) started without a score.") % {"count": stats.unscored_past}
                 if stats.unscored_past
-                else ("" if stats.total else "Schedule the runs first.")
+                else ("" if stats.total else _("Schedule the runs first."))
             ),
             url=reverse("rescue:stage_runs", kwargs=kw),
             cap=Cap.RESULTS_ENTER,
@@ -217,8 +221,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 stage=last,
                 phase=PHASE_STAGES + len(run_stages) * PHASE_STAGE_STEP,
                 step="final_ranking",
-                title="Ranking",
-                hint="Open the ranking." if ready else "When every run has a score.",
+                title=pgettext("page title", "Ranking"),
+                hint=_("Open the ranking.") if ready else _("When every run has a score."),
                 url=reverse("rescue:stage_ranking", kwargs={**league_kw, "pk": last.pk}),
                 cap=Cap.RANKING_VIEW,
                 required=True,
@@ -235,8 +239,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             stage=run.stage,
             phase=PHASE_STAGES,
             step="run_note",
-            title=f"Review the note on run {run.reference}",
-            hint=f"{run.team.name}. Decide what the next judges should see.",
+            title=_("Review the note on run %(number)s") % {"number": run.reference},
+            hint=_("%(team)s. Decide what the next judges should see.") % {"team": run.team.name},
             url=reverse(
                 "rescue:stage_run_note_review",
                 kwargs={**league_kw, "pk": run.stage_id, "run_pk": run.pk},

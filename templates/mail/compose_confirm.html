@@ -1,41 +1,43 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Compose</a>
+  <a href="{% url 'tournament:mail_compose' slug=tournament.slug %}">{% translate "Compose" %}</a>
   <span class="sep">/</span>
-  <span class="cur">Confirm</span>
+  <span class="cur">{% translate "Confirm" %}</span>
 {% endblock %}
 
-{% block page_title %}Confirm: {{ action_label|default:"Send now" }} · {% endblock %}
-{% block tournament_heading %}Confirm: {{ action_label|default:"Send now" }}{% endblock %}
+{% block page_title %}{% blocktranslate trimmed with action=action_label|default:_("Send now") %}Confirm: {{ action }}{% endblocktranslate %} · {% endblock %}
+{% block tournament_heading %}{% blocktranslate trimmed with action=action_label|default:_("Send now") %}Confirm: {{ action }}{% endblocktranslate %}{% endblock %}
 
 {% block tournament_content %}
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Send to {{ recipient_count }} recipient{{ recipient_count|pluralize }}?</div>
+    <div class="panel-title">{% blocktranslate trimmed count n=recipient_count %}Send to {{ n }} recipient?{% plural %}Send to {{ n }} recipients?{% endblocktranslate %}</div>
   </div>
   <div class="panel-body">
     {% if action_text %}<p><strong>{{ action_text }}</strong></p>{% endif %}
     <p>
-      This email goes to <strong>{{ recipient_count }}</strong> recipient{{ recipient_count|pluralize }}
-      ({{ address_count }} distinct address{{ address_count|pluralize:"es" }}) across
-      <strong>{{ teams|length }}</strong> team{{ teams|length|pluralize }}{% if others %} and {{ others }} other address{{ others|pluralize:"es" }}{% endif %}. It cannot be recalled once sent.
+      {% blocktranslate trimmed count n=recipient_count asvar recipients_text %}<strong>{{ n }}</strong> recipient{% plural %}<strong>{{ n }}</strong> recipients{% endblocktranslate %}
+      {% blocktranslate trimmed count n=address_count asvar addresses_text %}{{ n }} distinct address{% plural %}{{ n }} distinct addresses{% endblocktranslate %}
+      {% blocktranslate trimmed count n=teams|length asvar teams_text %}<strong>{{ n }}</strong> team{% plural %}<strong>{{ n }}</strong> teams{% endblocktranslate %}
+      {% if others %}{% blocktranslate trimmed count n=others asvar others_text %}{{ n }} other address{% plural %}{{ n }} other addresses{% endblocktranslate %}{% blocktranslate trimmed %}This email goes to {{ recipients_text }} ({{ addresses_text }}) across {{ teams_text }} and {{ others_text }}. It cannot be recalled once sent.{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}This email goes to {{ recipients_text }} ({{ addresses_text }}) across {{ teams_text }}. It cannot be recalled once sent.{% endblocktranslate %}{% endif %}
     </p>
     {% if skipped %}
-      <p class="muted">{{ skipped }} selected team{{ skipped|pluralize }} ha{{ skipped|pluralize:"s,ve" }} no matching contact and will be skipped.</p>
+      <p class="muted">{% blocktranslate trimmed count n=skipped %}{{ n }} selected team has no matching contact and will be skipped.{% plural %}{{ n }} selected teams have no matching contact and will be skipped.{% endblocktranslate %}</p>
     {% endif %}
-    <p class="mb-1"><strong>Subject:</strong> {{ form.cleaned_data.subject }}</p>
+    <p class="mb-1"><strong>{% translate "Subject:" %}</strong> {{ form.cleaned_data.subject }}</p>
     {% if languages %}
-    <p class="mb-1">Languages of the recipients:</p>
+    <p class="mb-1">{% translate "Languages of the recipients:" %}</p>
     <ul>
-      {% for language in languages %}<li>{{ language.name }}: {{ language.count }}{% if language.instead %} <span class="badge text-bg-warning">No current translation</span> They get the {{ language.instead }} text.{% endif %}</li>{% endfor %}
+      {% for language in languages %}<li>{{ language.name }}: {{ language.count }}{% if language.instead %} <span class="badge text-bg-warning">{% translate "No current translation" %}</span> {% blocktranslate trimmed with language=language.instead %}They get the {{ language }} text.{% endblocktranslate %}{% endif %}</li>{% endfor %}
     </ul>
     {% endif %}
     {% for sample in samples %}{% if sample.team %}
-    <section class="mb-3" aria-label="Sample{% if sample.language %} in {{ sample.language_name }}{% endif %}">
-      <p class="muted mb-1">As {{ sample.team.name }} would receive it{% if sample.language %} in {{ sample.language_name }}{% endif %}:</p>
-      <p class="mb-1"><strong>Subject:</strong> <span{% if sample.language %} lang="{{ sample.language }}"{% endif %}>{{ sample.subject }}</span></p>
+    <section class="mb-3" aria-label="{% if sample.language %}{% blocktranslate trimmed with language=sample.language_name %}Sample in {{ language }}{% endblocktranslate %}{% else %}{% translate "Sample" %}{% endif %}">
+      <p class="muted mb-1">{% if sample.language %}{% blocktranslate trimmed with team=sample.team.name language=sample.language_name %}As {{ team }} would receive it in {{ language }}:{% endblocktranslate %}{% else %}{% blocktranslate trimmed with team=sample.team.name %}As {{ team }} would receive it:{% endblocktranslate %}{% endif %}</p>
+      <p class="mb-1"><strong>{% translate "Subject:" %}</strong> <span{% if sample.language %} lang="{{ sample.language }}"{% endif %}>{{ sample.subject }}</span></p>
       <div class="border rounded p-2 mb-1"{% if sample.language %} lang="{{ sample.language }}"{% endif %}>{{ sample.html|safe }}</div>
       <pre class="border rounded p-2 mb-0" style="white-space: pre-wrap">{{ sample.plain }}</pre>
     </section>
@@ -47,8 +49,8 @@
       {% csrf_token %}
       {% for key, value in hidden_fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
       <input type="hidden" name="{{ confirm_field }}" value="{{ recipient_count }}">
-      <button type="submit" class="btn btn-primary">{{ action_label|default:"Send now" }} ({{ recipient_count }} recipient{{ recipient_count|pluralize }})</button>
-      <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}" onclick="history.back(); return false;">Back to edit</a>
+      <button type="submit" class="btn btn-primary">{% blocktranslate trimmed with action=action_label|default:_("Send now") count n=recipient_count %}{{ action }} ({{ n }} recipient){% plural %}{{ action }} ({{ n }} recipients){% endblocktranslate %}</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}" onclick="history.back(); return false;">{% translate "Back to edit" %}</a>
     </form>
   </div>
 </div>

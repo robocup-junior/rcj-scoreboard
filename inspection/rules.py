@@ -26,6 +26,9 @@ import datetime
 from dataclasses import dataclass
 from enum import StrEnum
 
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
+
 from inspection.service import robots_per_team
 from inspection.sports import NEUTRAL_NOUN, hooks_for, occasion_starts
 
@@ -39,12 +42,23 @@ class Need(StrEnum):
 
 
 NEED_TEXT = {
-    Need.INSPECTION: "not inspected",
-    Need.INSPECTION_TODAY: "not inspected today",
-    Need.FAILED: "failed its inspection",
-    Need.CONDITIONS: "has open conditions",
-    Need.PREGAME_INSPECTION: "needs an inspection before this {noun}",
+    Need.INSPECTION: _("not inspected"),
+    Need.INSPECTION_TODAY: _("not inspected today"),
+    Need.FAILED: _("failed its inspection"),
+    Need.CONDITIONS: _("has open conditions"),
 }
+#: The text of ``Need.PREGAME_INSPECTION`` by the sport's ``OccasionKind.noun``.
+PREGAME_TEXT = {
+    "match": _("needs an inspection before this match"),
+    "run": _("needs an inspection before this run"),
+    NEUTRAL_NOUN: _("needs an inspection before this occasion"),
+}
+
+
+def need_text(need: Need, noun: str) -> str:
+    """What a robot still needs, for a sport whose occasions are ``noun``."""
+    return str(PREGAME_TEXT[noun] if need == Need.PREGAME_INSPECTION else NEED_TEXT[need])
+
 
 # Worst first, for the team rollup.
 STATUS_RANK = ("missing", "failed", "conditional", "pregame", "ok")
@@ -78,7 +92,7 @@ class RobotClearance:
 
     def reasons_for(self, noun: str) -> str:
         """The needs in words; ``noun`` names the occasion (the sport's: "match", "run")."""
-        return ", ".join(NEED_TEXT[need].format(noun=noun) for need in self.needs)
+        return ", ".join(need_text(need, noun) for need in self.needs)
 
 
 @dataclass(frozen=True)
@@ -94,7 +108,9 @@ class TeamClearance:
     single_robot: bool = False  # one robot per team, sport opted in: "the robot", not "robot 1"
 
     def robot_name(self, robot) -> str:
-        return "the robot" if self.single_robot else f"robot {robot.number}"
+        if self.single_robot:
+            return gettext("the robot")
+        return gettext("robot %(number)s") % {"number": robot.number}
 
     @property
     def can_play(self) -> bool:
@@ -137,13 +153,13 @@ class TeamClearance:
             return ""
         if self.warns:
             if any(Need.CONDITIONS in robot.needs for robot in self.cant_play):
-                return "Confirm conditions"
-            return f"Inspection due: {self._robots()}"
+                return gettext("Confirm conditions")
+            return gettext("Inspection due: %(robots)s") % {"robots": self._robots()}
         if self.can_play:
-            return f"Robot {self.cant_play[0].number} blocked"
+            return gettext("Robot %(number)s blocked") % {"number": self.cant_play[0].number}
         if any(Need.CONDITIONS in robot.needs for robot in self.cant_play):
-            return "Blocked: confirm conditions"
-        return f"Inspection due: {self._robots()}"
+            return gettext("Blocked: confirm conditions")
+        return gettext("Inspection due: %(robots)s") % {"robots": self._robots()}
 
     def _robots(self) -> str:
         return ", ".join(self.robot_name(robot) for robot in self.cant_play)
@@ -153,13 +169,21 @@ class TeamClearance:
         if not self.cant_play:
             return ""
         parts = "; ".join(
-            f"{self.robot_name(r)} {r.reasons_for(self.occasion_noun)}" for r in self.cant_play
+            (
+                gettext("the robot %(reasons)s")
+                if self.single_robot
+                else gettext("robot %(number)s %(reasons)s")
+            )
+            % {"number": r.number, "reasons": r.reasons_for(self.occasion_noun)}
+            for r in self.cant_play
         )
         if self.blocked:
-            return f"{self.team.name} cannot play: {parts}."
-        if self.warns or not self.can_play:
-            return f"{self.team.name}: {parts}."
-        return f"{self.team.name}: {parts}; it may not play."
+            text = gettext("%(team)s cannot play: %(reasons)s.")
+        elif self.warns or not self.can_play:
+            text = gettext("%(team)s: %(reasons)s.")
+        else:
+            text = gettext("%(team)s: %(reasons)s; it may not play.")
+        return text % {"team": self.team.name, "reasons": parts}
 
 
 @dataclass(frozen=True)

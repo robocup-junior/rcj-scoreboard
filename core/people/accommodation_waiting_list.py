@@ -2,6 +2,7 @@
 a request leaves it, is in ``core.people.accommodation``."""
 
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import send_now
@@ -19,7 +20,9 @@ def waitlist(request, *, side, by) -> bool:
     with transaction.atomic():
         request = AccommodationRequest.objects.select_for_update().get(pk=request.pk)
         if request.state not in LISTABLE:
-            state = request.get_state_display()
-            raise Refused(f"This request cannot go on the waiting list. Its state is: {state}.")
+            raise Refused(
+                _("This request cannot go on the waiting list. Its state is: %(state)s.")
+                % {"state": request.get_state_display()}
+            )
         decide(request, State.WAITLISTED, side=side, by=by)
     return send_now(bed_mail(request, MailTemplate.Purpose.BED_WAITLISTED))

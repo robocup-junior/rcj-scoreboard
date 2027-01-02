@@ -14,17 +14,24 @@ import uuid
 import zoneinfo
 from collections import defaultdict
 from collections.abc import Iterable
+from contextlib import nullcontext
 from dataclasses import replace
 
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.functional import lazy
+from django.utils.text import format_lazy
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, override, pgettext
 
 from core import audience as audience_module
 from core import audience_readers
 from core.activity.audit import log_change
 from core.archive import lock_tournament
-from core.calendar.hours import move_text
+from core.calendar.hours import day_time, move_text
+from core.i18n.sentences import joined
 from core.models import Field, Team, Tournament
 from core.team_events.categories import default_scheduling
 from core.team_events.models import INFO, VENUE_KINDS, TeamEvent
@@ -107,31 +114,36 @@ def _check(tournament, data, *, event=None) -> list[str]:
     errors = []
     starts, ends = data["starts_at"], data["ends_at"]
     if starts is None or ends is None or timezone.is_naive(starts) or timezone.is_naive(ends):
-        errors.append("Enter a start and an end time.")
+        errors.append(_("Enter a start and an end time."))
     elif ends <= starts:
-        errors.append("The calendar item must end after it starts.")
+        errors.append(_("The calendar item must end after it starts."))
     pitches = list(data.get("fields", ()))
     if any(p.tournament_id != tournament.pk for p in pitches):
-        errors.append("Choose a location of this tournament.")
-    for name, label in (("leagues", "league"), ("teams", "team")):
+        errors.append(_("Choose a location of this tournament."))
+    for name, outside in (
+        ("leagues", _("A league outside this tournament cannot be added.")),
+        ("teams", _("A team outside this tournament cannot be added.")),
+    ):
         for row in data.get(name, ()):
             owner = row.tournament_id if name == "leagues" else row.league.tournament_id
             if owner != tournament.pk:
-                errors.append(f"A {label} outside this tournament cannot be added.")
+                errors.append(outside)
                 break
     for row in data.get("staff_referees", ()):
         if row.tournament_id != tournament.pk:
-            errors.append("A referee outside this tournament cannot be added.")
+            errors.append(_("A referee outside this tournament cannot be added."))
             break
     kind = data.get("kind", getattr(event, "kind", TeamEvent.Kind.OTHER))
     if kind in ("blocked", "lunch", "soft") and data.get("teams"):
         errors.append(
-            "An Avoid or Try to avoid calendar item applies to the whole tournament, to Soccer, Rescue "
-            "or OnStage, or to a league, not to single teams."
+            _(
+                "An Avoid or Try to avoid calendar item applies to the whole tournament, to "
+                "Soccer, Rescue or OnStage, or to a league, not to single teams."
+            )
         )
     for name in data.get("disciplines", ()):
         if name not in TeamEvent.Discipline.values:
-            errors.append("Unknown choice of Soccer, Rescue or OnStage.")
+            errors.append(_("Unknown choice of Soccer, Rescue or OnStage."))
             break
     if kind == TeamEvent.Kind.LUNCH and starts is not None and not timezone.is_naive(starts):
         errors += _lunch_clash(tournament, data, event)
@@ -162,13 +174,22 @@ def _lunch_clash(tournament, data, event) -> list[str]:
         theirs = scope_league_ids(other, leagues)
         shared = chosen & (theirs or set())
         if (wanted_all and theirs is None) or shared:
-            where = (
-                ", ".join(sorted(lg.abbrev for lg in leagues if lg.pk in shared))
-                if shared
-                else "all leagues"
-            )
-            return [f"There is already a lunch window on this day for {where}."]
+            if not shared:
+                return [_("There is already a lunch window on this day for all leagues.")]
+            names = ", ".join(sorted(lg.abbrev for lg in leagues if lg.pk in shared))
+            return [
+                _("There is already a lunch window on this day for %(leagues)s.")
+                % {"leagues": names}
+            ]
     return []
+
+
+def _short_date(day: datetime.date) -> str:
+    return date_format(day, pgettext("date format", "j M"))
+
+
+#: Like the warnings' texts: in the language it is read in.
+_short_date_lazy = lazy(_short_date, str)
 
 
 def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
@@ -179,8 +200,11 @@ def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
         return [
             EventWarning(
                 OUTSIDE_DATES,
-                f"This is outside the tournament's dates "
-                f"({tournament.start_date:%-d %b} to {tournament.end_date:%-d %b}).",
+                format_lazy(
+                    gettext_lazy("This is outside the tournament's dates ({first} to {last})."),
+                    first=_short_date_lazy(tournament.start_date),
+                    last=_short_date_lazy(tournament.end_date),
+                ),
             )
         ]
     return []
@@ -193,7 +217,12 @@ def table_warnings(data) -> list[EventWarning]:
         return [
             EventWarning(
                 MANY_TABLES,
-                f"Calendar items rarely use more than one location: this one holds {count}.",
+                format_lazy(
+                    gettext_lazy(
+                        "Calendar items rarely use more than one location: this one holds {count}."
+                    ),
+                    count=count,
+                ),
             )
         ]
     return []
@@ -251,8 +280,15 @@ _PLAIN = (
 )
 
 
+def _language_of_warnings(confirm: bool):
+    """Confirmed warnings are only logged, in English; others are shown to whoever saves."""
+    return override("en") if confirm else nullcontext()
+
+
 def _confirmation_note(warnings) -> str:
-    return "; ".join(summarise(warnings, 5))
+    """For the Activity log, which is kept in English."""
+    with override("en"):
+        return "; ".join(summarise(warnings, 5))
 
 
 # --- Writers ---------------------------------------------------------------------------
@@ -280,11 +316,12 @@ def save_team_event(
         if errors := _check(tournament, data, event=event):
             raise TeamEventError(errors)
         warnings = []
-        if data.get("status", getattr(event, "status", None)) != TeamEvent.Status.CANCELLED:
-            probe = _probe(tournament, data, key="one", exclude_pk=event.pk if event else None)
-            warnings = overlap_warnings(tournament, [probe])["one"]
-            warnings += date_warnings(tournament, data["starts_at"], data["ends_at"])
-        warnings += table_warnings(data)
+        with _language_of_warnings(confirm):
+            if data.get("status", getattr(event, "status", None)) != TeamEvent.Status.CANCELLED:
+                probe = _probe(tournament, data, key="one", exclude_pk=event.pk if event else None)
+                warnings = overlap_warnings(tournament, [probe])["one"]
+                warnings += date_warnings(tournament, data["starts_at"], data["ends_at"])
+            warnings += table_warnings(data)
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         return _write_event(tournament, data, event, warnings)
@@ -337,20 +374,20 @@ def band_warnings(
     from core.team_events.models import AVOID, TRY_TO_AVOID
 
     bands = [
-        (AVOID_BAND, "Avoid period", e, lg)
+        (AVOID_BAND, gettext_lazy("Inside the Avoid period {name}"), e, lg)
         for e, lg in labelled_events(tournament, AVOID, without=without)
     ] + [
-        (TRY_BAND, "Try to avoid period", e, lg)
+        (TRY_BAND, gettext_lazy("Inside the Try to avoid period {name}"), e, lg)
         for e, lg in labelled_events(tournament, TRY_TO_AVOID, without=without)
     ]
     found: dict[object, list[EventWarning]] = {item["key"]: [] for item in items}
     for item in items:
         mine = league_ids_of(item)
-        for kind, word, band, league_id in bands:
+        for kind, sentence, band, league_id in bands:
             if league_id is not None and league_id not in mine:
                 continue
             if _clash(item["starts_at"], item["ends_at"], band.starts_at, band.ends_at):
-                text = f"Inside the {word} {band.name}"
+                text = format_lazy(sentence, name=band.name)
                 if EventWarning(kind, text) not in found[item["key"]]:
                     found[item["key"]].append(EventWarning(kind, text))
     return found
@@ -424,7 +461,7 @@ def save_team_events(
     ``TeamEventError`` for a hard error. Nothing is written then ("Cancel writes none").
     Items of one batch share a ``series`` id when there are several."""
     if not items:
-        raise TeamEventError(["There is nothing to add."])
+        raise TeamEventError([_("There is nothing to add.")])
     with transaction.atomic():
         lock_tournament(tournament.pk)
         form_data = with_audience(tournament, {**form_data})
@@ -439,9 +476,8 @@ def save_team_events(
             if item.get("name"):
                 data["name"] = item["name"]
             elif item.get("team") is not None:
-                data["name"] = f"{form_data.get('name', 'Calendar item')}: {item['team'].name}"[
-                    :120
-                ]
+                name = form_data.get("name", "Calendar item")  # not translated
+                data["name"] = f"{name}: {item['team'].name}"[:120]
             if item.get("team") is not None:
                 data["teams"] = [item["team"]]
                 data["leagues"], data["disciplines"] = [], []
@@ -452,17 +488,18 @@ def save_team_events(
             if errors := _check(tournament, data):
                 raise TeamEventError(errors)
             datas.append(data)
-        flat = probe_items(tournament, form_data, items)
         warnings: list[EventWarning] = []
-        for i in sorted(flat):
-            warnings += [w for w in flat[i] if w not in warnings]
-        for data in datas:
-            warnings += [w for w in table_warnings(data) if w not in warnings]
-            warnings += [
-                w
-                for w in date_warnings(tournament, data["starts_at"], data["ends_at"])
-                if w not in warnings
-            ]
+        with _language_of_warnings(confirm):
+            flat = probe_items(tournament, form_data, items)
+            for i in sorted(flat):
+                warnings += [w for w in flat[i] if w not in warnings]
+            for data in datas:
+                warnings += [w for w in table_warnings(data) if w not in warnings]
+                warnings += [
+                    w
+                    for w in date_warnings(tournament, data["starts_at"], data["ends_at"])
+                    if w not in warnings
+                ]
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         series = str(uuid.uuid4()) if len(datas) > 1 else ""
@@ -554,24 +591,30 @@ def change_lines(event: TeamEvent, tz) -> list[str]:
     now = event.publish_snapshot()
     lines = []
     if snap.get("name") != now["name"]:
-        lines.append(f"renamed {snap.get('name')} -> {now['name']}")
+        lines.append(
+            _("renamed %(old)s -> %(new)s") % {"old": snap.get("name"), "new": now["name"]}
+        )
     if "categories" in snap and snap["categories"] != now["categories"]:
-        lines.append("category changed")
+        lines.append(_("category changed"))
     if snap.get("start") != now["start"]:
-        lines.append(f"moved {move_text(local(snap['start']), local(now['start']))}")
+        lines.append(
+            _("moved %(move)s") % {"move": move_text(local(snap["start"]), local(now["start"]))}
+        )
     if snap.get("end") != now["end"]:
-        lines.append(f"now ends {local(now['end']):%H:%M %Z}")
+        lines.append(_("now ends %(time)s") % {"time": f"{local(now['end']):%H:%M %Z}"})
     if snap.get("tables") != now["tables"]:
-        lines.append("location changed")
+        lines.append(_("location changed"))
     if snap.get("status") != now["status"]:
-        lines.append("cancelled" if now["status"] == TeamEvent.Status.CANCELLED else "reinstated")
+        lines.append(
+            _("cancelled") if now["status"] == TeamEvent.Status.CANCELLED else _("reinstated")
+        )
     if snap.get("public") != now["public"]:
-        lines.append("now public" if now["public"] else "no longer public")
+        lines.append(_("now public") if now["public"] else _("no longer public"))
     if (snap.get("audience") is not None and snap.get("audience") != now["audience"]) or (
         snap.get("audience") is None
         and (snap.get("scope") != now["scope"] or snap.get("people") != now["people"])
     ):
-        lines.append("who it is for changed")
+        lines.append(_("who it is for changed"))
     return lines
 
 
@@ -579,17 +622,21 @@ def still_seen_by(event: TeamEvent) -> str:
     """Who still sees the published values: the kinds of people the published audience names."""
     a = (event.published_snapshot or {}).get("audience") or {}
     if a.get("everyone") and not a.get("teams_only"):
-        return "Everyone"
+        return _("Everyone")
     words = []
     kinds = {sec.get("kind") for sec in a.get("sections", ())} | (
         {"teams"} if a.get("disciplines") or a.get("everyone") else set()
     )
-    for kind, word in (("teams", "Teams"), ("referees", "Referees"), ("volunteers", "Volunteers")):
+    for kind, word in (
+        ("teams", _("Teams")),
+        ("referees", _("Referees")),
+        ("volunteers", _("Volunteers")),
+    ):
         if kind in kinds:
             words.append(word)
     if a.get("people"):
-        words.append("The people named")
-    return " and ".join(words) or "People"
+        words.append(_("The people named"))
+    return joined(words) or _("People")
 
 
 def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
@@ -647,39 +694,41 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
     )
 
     def when(raw):
-        return f"{parse_datetime(raw).astimezone(tz):%a %H:%M %Z}"
+        return day_time(parse_datetime(raw).astimezone(tz))
 
     def tables(ids):
-        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no location"
+        return ", ".join(table_names.get(i, str(i)) for i in ids) or _("no location")
 
     def people(audience_json):
         if not audience_json:
-            return "nobody"
+            return _("nobody")
         lines = audience_module.resolve(event.tournament, audience_json, directory).lines
-        return "; ".join(lines) or "nobody"
+        return "; ".join(lines) or _("nobody")
 
+    statuses = {"scheduled": _("scheduled"), "cancelled": _("cancelled")}
     fields = [
-        ("name", "name", lambda v: f"“{v}”"),
-        ("categories", "category", lambda v: ", ".join(v or ())),
-        ("start", "start", when),
-        ("end", "end", when),
-        ("tables", "location", tables),
-        ("status", "status", lambda v: v),
-        ("public", "public", lambda v: "yes" if v else "no"),
+        ("name", _("name “%(value)s”"), lambda v: v),
+        ("categories", _("category %(value)s"), lambda v: ", ".join(v or ())),
+        ("start", _("start %(value)s"), when),
+        ("end", _("end %(value)s"), when),
+        ("tables", _("location %(value)s"), tables),
+        ("status", _("status %(value)s"), lambda v: statuses.get(v, v)),
+        ("public", _("public %(value)s"), lambda v: _("yes") if v else _("no")),
     ]
     replaces, by = [], []
-    for key, label, fmt in fields:
+    for key, text, fmt in fields:
         if key in snap and snap.get(key) != now[key]:
-            replaces.append(f"{label} {fmt(now[key])}")
-            by.append(f"{label} {fmt(snap.get(key))}")
+            replaces.append(text % {"value": fmt(now[key])})
+            by.append(text % {"value": fmt(snap.get(key))})
     old = snap.get("audience") or audience_readers.seen(event, directory)
     if seated := event.seat_keys():  # a legacy snapshot's seen audience has today's seats
         from core.people.audience import without_people
 
         old = without_people(old, seated)
     if old != now["audience"]:
-        replaces.append(f"who it is for: {people(now['audience'])}")
-        by.append(f"who it is for: {people(old)}")
+        text = _("who it is for: %(people)s")
+        replaces.append(text % {"people": people(now["audience"])})
+        by.append(text % {"people": people(old)})
     return "; ".join(replaces), "; ".join(by)
 
 
@@ -710,7 +759,7 @@ def location_warning(event: TeamEvent) -> str:
     (PB-01): a warning, never a refusal. ``""`` when there is nothing to warn about."""
     if event.is_venue or event.field_ids:
         return ""
-    return f"{event.name} does not have a location set."
+    return _("%(name)s does not have a location set.") % {"name": event.name}
 
 
 def publish_events(
@@ -733,7 +782,9 @@ def publish_events(
         if action != publish_state.UNPUBLISH:
             for row in rows:
                 if not event_can_publish(row):
-                    errors.append(f"{row.name}: a cancelled draft cannot be published.")
+                    errors.append(
+                        _("%(name)s: a cancelled draft cannot be published.") % {"name": row.name}
+                    )
         if errors:
             raise TeamEventError(errors)
         changed = publish_state.set_published(rows, action)

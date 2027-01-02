@@ -10,15 +10,15 @@ import unicodedata
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.regions import REGIONS, region_choices
 from core.web.widgets import PickList
 
 MAX_ORGANIZATIONS = 10
 ORGANIZATION_MAX_LENGTH = 120
-ORGANIZATIONS_HELP = (
-    "Schools or clubs, separated by semicolons. "  # not translated
-    "Matching ignores case and extra spaces."
+ORGANIZATIONS_HELP = gettext_lazy(
+    "Schools or clubs, separated by semicolons. Matching ignores case and extra spaces."
 )
 
 
@@ -79,7 +79,7 @@ class OrganizationsField(forms.Field):
 
     def __init__(self, **kwargs):
         kwargs.setdefault("required", False)
-        kwargs.setdefault("label", "Organizations / schools")  # not translated
+        kwargs.setdefault("label", gettext_lazy("Organizations / schools"))
         kwargs.setdefault("help_text", ORGANIZATIONS_HELP)
         super().__init__(**kwargs)
 
@@ -104,7 +104,11 @@ MAX_REGIONS = 5
 
 
 def region_name(slug: str) -> str:
-    return REGIONS[slug].name if slug in REGIONS else ""
+    """As the reader sees it; imports and requests keep the English name."""
+    if slug not in REGIONS:
+        return ""
+    name = REGIONS[slug].name
+    return _(name)
 
 
 def normalize_regions(values) -> list[str]:
@@ -166,7 +170,7 @@ def add_regions_fields(form, instance_regions) -> None:
         choices=[("", _("No home region")), *choices],
         widget=PickList(single=True, rows=6, label=_("Home region")),
         initial=home_region(instance_regions),
-        help_text="Used for grouping and counting. Staff only.",  # not translated
+        help_text=_("Used for grouping and counting. Staff only."),
     )
     form.fields["other_regions"] = forms.MultipleChoiceField(
         required=False,
@@ -174,8 +178,8 @@ def add_regions_fields(form, instance_regions) -> None:
         choices=choices,
         initial=list(instance_regions[1:]),
         widget=PickList(rows=6),
-        help_text="Optional. Tick any number; "  # not translated
-        f"at most {MAX_REGIONS} regions in all.",
+        help_text=_("Optional. Tick any number; at most %(max)s regions in all.")
+        % {"max": MAX_REGIONS},
     )
 
 
@@ -214,7 +218,7 @@ def _region_key(text: str) -> str:
 __all__ = [
     "MAX_ORGANIZATIONS",
     "MAX_REGIONS",
-    "OrganizationsField",
+    "OrganizationsField",  # not translated
     "add_regions_fields",
     "clean_organization",
     "clean_regions_fields",

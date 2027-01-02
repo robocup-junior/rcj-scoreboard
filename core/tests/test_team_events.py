@@ -6,6 +6,7 @@ import zoneinfo
 import pytest
 from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
+from django.utils import translation
 
 from core.fields.locations import room
 from core.models import TeamEvent
@@ -193,14 +194,15 @@ def test_save_warns_about_games_runs_events_tables_and_dates_then_confirms(
     texts = " | ".join(w.text for w in error.value.warnings)
     assert match.code in texts and "Presentation" in texts and "Alpha" in texts
     assert TeamEvent.objects.count() == 1
-    saved = save_team_event(tournament, data(tournament, teams=[team]), confirm=True)
+    with translation.override("de"):  # the log stays in English
+        saved = save_team_event(tournament, data(tournament, teams=[team]), confirm=True)
     assert saved.pk != other.pk
     logged = LogEntry.objects.filter(
         object_pk=str(saved.pk),
         content_type__model="teamevent",
         changes__has_key="confirmed_overlap",
     )
-    assert logged.count() == 1
+    assert logged.get().changes["confirmed_overlap"][1].split("; ") == texts.split(" | ")
 
     # An event is not warned against itself, and cancelled ones are silent.
     own = make(tournament, teams=[team], **slot(tournament, 12))

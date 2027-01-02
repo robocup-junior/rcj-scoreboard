@@ -1,18 +1,18 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static ui %}{# A sport's Ranking page: the tab bar, the league filter, then the tab's cards (``cards``). #}
+{% load i18n static ui %}{# A sport's Ranking page: the tab bar, the league filter, then the tab's cards (``cards``). #}
 
-{% block page_title %}{% block ranking_title %}{% endblock %} · Ranking · {% endblock %}
-{% block tournament_heading %}Ranking{% endblock %}
+{% block page_title %}{% block ranking_title %}{% endblock %} · {% translate "Ranking" context "page title" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Ranking" context "page title" %}{% endblock %}
 
 {% block tournament_content %}
-{% page_tabs tabs label="Ranking" %}
+{% translate "Ranking" context "page title" as ranking_title %}{% page_tabs tabs label=ranking_title %}
 
 {% include "_saved_filter_bar.html" with controls="ranking/_controls.html" live=1 %}
 
 {% block ranking_content %}{% endblock %}
 
 {% if not cards %}
-  {% card title="Ranking" flush=True %}{% card_empty "No leagues match these filters." %}{% endcard %}
+  {% card title=ranking_title flush=True %}{% card_empty _("No leagues match these filters.") %}{% endcard %}
 {% endif %}
 
 <script src="{% static 'js/ranking_page.js' %}" defer></script>

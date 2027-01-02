@@ -1,17 +1,17 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Replace deadlines</span>
+  <span class="cur">{% translate "Replace deadlines" %}</span>
 {% endblock %}
 
-{% block tournament_heading %}Documents{% endblock %}
+{% block tournament_heading %}{% translate "Documents" %}{% endblock %}
 
 {% block tournament_content %}
-{% page_tabs tabs label="Documents" %}
+{% page_tabs tabs label=_("Documents") %}
 <div class="alert alert-danger" role="alert">
-  <p class="mb-1"><strong>Replaces {{ replaced|length }} deadline{{ replaced|length|pluralize }}:</strong></p>
+  <p class="mb-1"><strong>{% blocktranslate count count=replaced|length %}Replaces {{ count }} deadline:{% plural %}Replaces {{ count }} deadlines:{% endblocktranslate %}</strong></p>
   <ul class="mb-0">
     {% for name, old in replaced %}<li>{{ name }} {{ old }} &rarr; {{ new }}</li>{% endfor %}
   </ul>
@@ -24,8 +24,8 @@
   <input type="hidden" name="zone" value="{{ zone }}">
   {% for league in defaults %}<input type="hidden" name="defaults" value="{{ league.pk }}">{% endfor %}
   {% for pk in ids %}<input type="hidden" name="items" value="{{ pk }}">{% endfor %}
-  <label class="d-block mb-2"><input type="checkbox" name="keep_existing" value="1"> Keep existing deadlines ({{ replaced|length }})</label>
-  <button type="submit" class="btn btn-danger">Replace</button>
-  <a href="{% url 'documents:hub' slug=tournament.slug %}{% if sport %}?sport={{ sport }}{% endif %}" class="btn btn-outline-secondary">Cancel</a>
+  <label class="d-block mb-2"><input type="checkbox" name="keep_existing" value="1"> {% blocktranslate with count=replaced|length %}Keep existing deadlines ({{ count }}){% endblocktranslate %}</label>
+  <button type="submit" class="btn btn-danger">{% translate "Replace" context "button" %}</button>
+  <a href="{% url 'documents:hub' slug=tournament.slug %}{% if sport %}?sport={{ sport }}{% endif %}" class="btn btn-outline-secondary">{% translate "Cancel" context "button" %}</a>
 </form>
 {% endblock %}

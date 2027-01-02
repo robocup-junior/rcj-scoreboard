@@ -13,6 +13,9 @@ from functools import cached_property, partial
 from operator import attrgetter
 
 from django.db.models import Q
+from django.utils.text import format_lazy
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 
 from core import audience as audience_module
 from core import audience_readers
@@ -45,6 +48,25 @@ def _clock(moment, tz) -> str:
 
 def _span_label(start, end, tz) -> str:
     return f"{start.astimezone(tz):%H:%M}-{_clock(end, tz)}"
+
+
+# The texts are lazy: the reader's language on the page, English in the Activity log.
+
+
+def _at(item, time):
+    return format_lazy(_("{item} at {time}"), item=item, time=time)
+
+
+def _also_in(team, item):
+    return format_lazy(_("{team} is also in {item}"), team=team, item=item)
+
+
+def _held_by(field, item):
+    return format_lazy(_("{field} is held by {item}"), field=field, item=item)
+
+
+def _also_runs(person, item):
+    return format_lazy(_("{person} also runs {item}"), person=person, item=item)
 
 
 def _clash(a_start, a_end, b_start, b_end) -> bool:
@@ -206,7 +228,7 @@ def overlap_warnings(
         taken += [
             _Taken(
                 other,
-                other.name or "another proposed calendar item",
+                other.name or _("another proposed calendar item"),
                 other.team_ids,
                 partial(attrgetter("staff_referee_ids", "staff_user_ids"), other),
                 probe=other,
@@ -223,15 +245,21 @@ def overlap_warnings(
         for hold in held:
             if not hold.clashes(probe.starts_at, probe.ends_at):
                 continue
-            label = f"{hold.label} at {_span_label(hold.start, hold.end, tz)}"
+            label = _at(hold.label, _span_label(hold.start, hold.end, tz))
             if hold.location_id in probe.field_ids:
-                out.append(
-                    EventWarning(FIELD_GAME, f"{field_names[hold.location_id]} is used by {label}")
+                text = format_lazy(
+                    _("{field} is used by {item}"), field=field_names[hold.location_id], item=label
                 )
+                out.append(EventWarning(FIELD_GAME, text))
+            doing = (
+                _("{person} referees {item}")
+                if hold.kind == "match"
+                else _("{person} is on {item}")
+            )
             for person in crew:
                 if person.referee_id in hold.referee_ids or person.user_id in hold.user_ids:
-                    doing = "referees" if hold.kind == "match" else "is on"
-                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} {doing} {label}"))
+                    text = format_lazy(doing, person=person.name, item=label)
+                    out.append(EventWarning(STAFF_REFEREEING, text))
         for match in (hold for hold in held if hold.kind == "match"):
             start, end = match.start, match.end
             if not _clash(probe.starts_at, probe.ends_at, start, end):
@@ -245,55 +273,71 @@ def overlap_warnings(
                         ).total_seconds()
                         // 60
                     )
-                    for team_id in sorted(close, key=names.get):
-                        out.append(
-                            EventWarning(
-                                TEAM_TRANSITION,
-                                f"{names[team_id]} has {match.label} at {_span_label(start, end, tz)}, "
-                                f"{gap} min {'after' if after else 'before'} this slot "
-                                f"(transition {int(pad.total_seconds() // 60)} min)",
-                            )
+                    sentence = (
+                        _(
+                            "{team} has {match} at {time}, {gap} min after this slot "
+                            "(transition {transition} min)"
                         )
+                        if after
+                        else _(
+                            "{team} has {match} at {time}, {gap} min before this slot "
+                            "(transition {transition} min)"
+                        )
+                    )
+                    for team_id in sorted(close, key=names.get):
+                        text = format_lazy(
+                            sentence,
+                            team=names[team_id],
+                            match=match.label,
+                            time=_span_label(start, end, tz),
+                            gap=gap,
+                            transition=int(pad.total_seconds() // 60),
+                        )
+                        out.append(EventWarning(TEAM_TRANSITION, text))
                 continue
-            label = f"{match.label} at {_span_label(start, end, tz)}"
+            label = _at(match.label, _span_label(start, end, tz))
             for team_id in sorted(probe.team_ids & match.team_ids, key=names.get):
-                out.append(EventWarning(TEAM_GAME, f"{names[team_id]} plays {label}"))
+                text = format_lazy(_("{team} plays {match}"), team=names[team_id], match=label)
+                out.append(EventWarning(TEAM_GAME, text))
             for person in crew:
                 if match.team_ids & own_teams.get(person.key, set()):
-                    out.append(EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}"))
+                    text = format_lazy(
+                        _("{person}'s team plays {match}"), person=person.name, match=label
+                    )
+                    out.append(EventWarning(STAFF_GAME, text))
         for run in (hold for hold in held if hold.kind == "run" and hold.team_ids):
             if not run.clashes(probe.starts_at, probe.ends_at):
                 continue
             (team_id,) = run.team_ids
             for person in crew:
                 if team_id in own_teams.get(person.key, ()):
-                    out.append(
-                        EventWarning(
-                            STAFF_GAME,
-                            f"{person.name}'s team {names[team_id]} has a Rescue run "
-                            f"at {_clock(run.start, tz)}",
-                        )
+                    text = format_lazy(
+                        _("{person}'s team {team} has a Rescue run at {time}"),
+                        person=person.name,
+                        team=names[team_id],
+                        time=_clock(run.start, tz),
                     )
+                    out.append(EventWarning(STAFF_GAME, text))
             if team_id in probe.team_ids:
-                out.append(
-                    EventWarning(
-                        TEAM_RUN,
-                        f"{names[team_id]} has a Rescue run at {_clock(run.start, tz)}",
-                    )
+                text = format_lazy(
+                    _("{team} has a Rescue run at {time}"),
+                    team=names[team_id],
+                    time=_clock(run.start, tz),
                 )
+                out.append(EventWarning(TEAM_RUN, text))
         for item in taken:
             if item.probe is probe or (item.pk is not None and item.pk == probe.exclude_pk):
                 continue
             if not _clash(probe.starts_at, probe.ends_at, item.start, item.end):
                 continue
-            label = f"{item.name} at {_span_label(item.start, item.end, tz)}"
+            label = _at(item.name, _span_label(item.start, item.end, tz))
             for team_id in sorted(probe.team_ids & item.team_ids, key=names.get):
-                out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
+                out.append(EventWarning(TEAM_EVENT, _also_in(names[team_id], label)))
             for shared in sorted(probe.field_ids & item.field_ids, key=field_names.get):
-                out.append(EventWarning(FIELD_EVENT, f"{field_names[shared]} is held by {label}"))
+                out.append(EventWarning(FIELD_EVENT, _held_by(field_names[shared], label)))
             for person in crew:
                 if item.has(person):
-                    out.append(EventWarning(STAFF_EVENT, f"{person.name} also runs {label}"))
+                    out.append(EventWarning(STAFF_EVENT, _also_runs(person.name, label)))
     return result
 
 
@@ -328,7 +372,7 @@ def summarise(warnings: list[EventWarning], limit: int = WARNING_LIMIT) -> list[
     for item in warnings:
         if item.text not in seen:
             seen.add(item.text)
-            lines.append(item.text)
+            lines.append(str(item.text))
     if len(lines) > limit:
-        lines = [*lines[:limit], f"... and {len(lines) - limit} more"]
+        lines = [*lines[:limit], gettext("... and %(n)s more") % {"n": len(lines) - limit}]
     return lines

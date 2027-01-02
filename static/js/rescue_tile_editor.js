@@ -13,16 +13,27 @@
   var GREEN = '#00a551', BLACK = '#000000';
   var TOOLS = { c: 'select', p: 'pen', b: 'polyline', l: 'line', a: 'arc', f: 'area', m: 'marker', e: 'eraser' };
   var HINTS = {
-    select: 'Select: click a line, or drag a box round several (Shift or Ctrl adds); then pick a colour or a width. Delete removes them, Escape lets go.',
-    pen: 'Pen: drag over the tile.',
-    polyline: 'Polyline: click each corner, the next segment follows the pointer; Enter or a double click finishes; right click or Backspace takes the last point back.',
-    line: 'Line: click the two ends.',
-    arc: 'Arc: click its start, a point on it, then its end; right click or Backspace takes the last point back.',
-    area: 'Filled area: click each corner; Enter or a double click fills it; right click or Backspace takes the last point back.',
-    marker: 'Marker: move next to a line and click: it snaps beside the line and lies along it, turned with the line.',
-    eraser: 'Eraser: click or drag over a shape to remove it.'
+    select: gettext('Select: click a line, or drag a box round several (Shift or Ctrl adds); then pick a colour or a width. Delete removes them, Escape lets go.'),
+    pen: gettext('Pen: drag over the tile.'),
+    polyline: gettext('Polyline: click each corner, the next segment follows the pointer; Enter or a double click finishes; right click or Backspace takes the last point back.'),
+    line: gettext('Line: click the two ends.'),
+    arc: gettext('Arc: click its start, a point on it, then its end; right click or Backspace takes the last point back.'),
+    area: gettext('Filled area: click each corner; Enter or a double click fills it; right click or Backspace takes the last point back.'),
+    marker: gettext('Marker: move next to a line and click: it snaps beside the line and lies along it, turned with the line.'),
+    eraser: gettext('Eraser: click or drag over a shape to remove it.')
   };
-  var WORD = { north: 'top', east: 'right', south: 'bottom', west: 'left' };
+  var WORD = {
+    north: pgettext('tile edge', 'top'),
+    east: pgettext('tile edge', 'right'),
+    south: pgettext('tile edge', 'bottom'),
+    west: pgettext('tile edge', 'left')
+  };
+  var EDGE_POINT = {
+    north: gettext('top edge, %(at)s mm'),
+    east: gettext('right edge, %(at)s mm'),
+    south: gettext('bottom edge, %(at)s mm'),
+    west: gettext('left edge, %(at)s mm')
+  };
 
   var svgEl = window.rcj.svg;
   function round2(v) { return Math.round(v * 100) / 100; }
@@ -146,7 +157,7 @@
       edges.forEach(function (e) {
         var p = edgePoint(e);
         var dot = svgEl('circle', { cx: p[0], cy: p[1], r: 5, fill: '#b54213', stroke: '#fff', 'stroke-width': 1.5, 'data-edge': e.side, 'data-at': e.at }, dotsG);
-        svgEl('title', {}, dot).textContent = WORD[e.side] + ' edge, ' + e.at + ' mm';
+        svgEl('title', {}, dot).textContent = interpolate(EDGE_POINT[e.side], { at: e.at }, true);
       });
     }
     function renderGhost() {
@@ -158,7 +169,7 @@
       svgEl('rect', { x: -MARKER / 2, y: -MARKER / 2, width: MARKER, height: MARKER, fill: spot ? GREEN : '#9ca3af' }, g);
       if (state !== ghostState) {
         ghostState = state;
-        say(spot ? HINTS.marker : 'Move next to a line.');
+        say(spot ? HINTS.marker : gettext('Move next to a line.'));
       }
     }
     // The shape being drawn as it will look: the points so far plus the pointer, in the chosen colour and
@@ -205,7 +216,7 @@
       previewEl.innerHTML = data.svg;
       joinsEl.textContent = data.joins;
       edges = data.edges;
-      edgesEl.textContent = edges.length ? edges.map(function (e) { return WORD[e.side] + ' ' + e.at + ' mm'; }).join(', ') : 'none';
+      edgesEl.textContent = edges.length ? edges.map(function (e) { return WORD[e.side] + ' ' + e.at + ' mm'; }).join(', ') : gettext('none'); // not translated: mm
       problemsEl.textContent = '';
       data.problems.forEach(function (text) {
         var li = document.createElement('li');
@@ -244,7 +255,7 @@
       future = [];
     }
     function add(shape) {
-      if (shapes.length >= MAX_SHAPES) { say('A design has at most ' + MAX_SHAPES + ' shapes.', true); return false; }
+      if (shapes.length >= MAX_SHAPES) { say(interpolate(gettext('A design has at most %(limit)s shapes.'), { limit: MAX_SHAPES }, true), true); return false; }
       record();
       shapes.push(shape);
       changed();
@@ -257,7 +268,8 @@
       styleKey = null;
       var lines = selected.filter(function (i) { return shapes[i].kind !== 'area'; });
       appliesEl.textContent = selected.length
-        ? 'Selected: ' + selected.length + (selected.length === 1 ? ' shape' : ' shapes') : 'New lines';
+        ? interpolate(ngettext('Selected: %(count)s shape', 'Selected: %(count)s shapes', selected.length), { count: selected.length }, true)
+        : gettext('New lines');
       if (selected.length) {
         var first = shapes[lines.length ? lines[0] : selected[0]];
         setColour(first.colour);
@@ -374,7 +386,9 @@
       if (tool !== 'pen' && tool !== 'polyline' && !area) { return; }
       var need = area ? 3 : 2;
       if (pending.length < need) {
-        if (pending.length) { say('A ' + (area ? 'filled area' : 'polyline') + ' needs at least ' + need + ' points.', true); }
+        if (pending.length) {
+          say(area ? gettext('A filled area needs at least 3 points.') : gettext('A polyline needs at least 2 points.'), true);
+        }
         return;
       }
       add(area ? { kind: 'area', colour: colour, width: 0, points: pending }
@@ -399,23 +413,23 @@
       if (tool === 'eraser') { recorded = false; erase(p); return; }
       if (tool === 'marker') {
         if (shapes.filter(function (s) { return s.kind === 'marker'; }).length >= MAX_MARKERS) {
-          say('A design has at most ' + MAX_MARKERS + ' markers.', true);
+          say(interpolate(gettext('A design has at most %(limit)s markers.'), { limit: MAX_MARKERS }, true), true);
           return;
         }
         var spot = window.RCJTileGeom.snapMarker(shapes, raw);
-        if (!spot) { say('Move next to a line.', true); return; }
+        if (!spot) { say(gettext('Move next to a line.'), true); return; }
         add({ kind: 'marker', colour: GREEN, points: [spot.point], angle: spot.angle });
         return;
       }
       if (pending.length && same(pending[pending.length - 1], p)) { return; }
-      if (pending.length >= MAX_POINTS) { say('A shape has at most ' + MAX_POINTS + ' points.', true); return; }
+      if (pending.length >= MAX_POINTS) { say(interpolate(gettext('A shape has at most %(limit)s points.'), { limit: MAX_POINTS }, true), true); return; }
       pending.push(p);
       if (tool === 'line' && pending.length === 2) {
         add({ kind: 'line', colour: colour, width: width(), points: pending });
         pending = [];
       } else if (tool === 'arc' && pending.length === 3) {
         if (!arcGeom(pending[0], pending[1], pending[2])) {
-          say('The three points are in a straight line: pick a point off the line.', true);
+          say(gettext('The three points are in a straight line: pick a point off the line.'), true);
           pending.pop();
         } else {
           add({ kind: 'arc', colour: colour, width: width(), points: pending });

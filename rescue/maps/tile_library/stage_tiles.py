@@ -21,9 +21,11 @@ from dataclasses import dataclass, field
 from auditlog.context import disable_auditlog
 from auditlog.models import LogEntry
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import gettext as _
 
 from core.activity.audit import log_change, summarized
+from core.i18n.catalogs import ENGLISH
 from core.web.ui import tab_list
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.maps.tile_library import library, sets
@@ -31,7 +33,7 @@ from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueStageRules
 
 #: Why the bulk writes below skip the per-row entries (``core.activity.audit.summarized``).
-SUMMARY_REASON = "loading or updating a stage's tiles, or a rule change, logs one summary entry"
+SUMMARY_REASON = "loading or updating a stage's tiles, or a rule change, logs one summary entry"  # not translated
 #: What a copy takes from its library tile; the links go through :func:`sets.link_attrs`.
 COPIED = ("name", "kind", "role", "shapes", "edges", "paths")
 
@@ -57,11 +59,11 @@ def builder_tabs(stage, map_row, active: str) -> list[dict]:
         "pk": stage.pk,
         "map_pk": map_row.pk,
     }
-    tabs = [("map", "Map", reverse("rescue:stage_map_editor", kwargs=kwargs))]
+    tabs = [("map", _("Map"), reverse("rescue:stage_map_editor", kwargs=kwargs))]
     if stage.stage_type == RESCUE_STAGE_TYPE_LINE:
-        tabs.append(("tiles", "Tile set", reverse("rescue:map_tiles", kwargs=kwargs)))
+        tabs.append(("tiles", _("Tile set"), reverse("rescue:map_tiles", kwargs=kwargs)))
     tabs.append(
-        ("types", "Element types", reverse("rescue:stage_map_element_types", kwargs=kwargs))
+        ("types", _("Element types"), reverse("rescue:stage_map_element_types", kwargs=kwargs))
     )
     return tab_list(active, tabs)
 
@@ -172,7 +174,7 @@ def copy_stage(source_stage, stage, *, actor=None) -> int:
     """Give ``stage`` a copy of every tile of ``source_stage`` with its edits (a copied tournament
     keeps its stages' tiles), in place of what it holds. One summary entry; returns how many."""
     with disable_auditlog():
-        replaced, _ = rows(stage).delete()
+        replaced = rows(stage).delete()[0]
     fields = [
         f.attname
         for f in RescueTileDesign._meta.concrete_fields
@@ -202,6 +204,8 @@ class Plan:
     add: list[RescueTileDesign] = field(default_factory=list)
     refresh: list[tuple[RescueTileDesign, RescueTileDesign]] = field(default_factory=list)
     kept: list[RescueTileDesign] = field(default_factory=list)
+    #: How many of the added and updated tiles lost links to inputs the rules lack (set by :func:`apply`).
+    lost: int = 0
 
     @property
     def changes(self) -> int:
@@ -227,6 +231,20 @@ def plan(stage, labels, kinds) -> Plan:
     return found
 
 
+def _done_text(found: Plan) -> str:
+    """What carrying out ``found`` did, without the full stop."""
+    parts = [
+        _("%(count)s added") % {"count": len(found.add)},
+        _("%(count)s updated") % {"count": len(found.refresh)},
+    ]
+    if found.kept:
+        parts.append(_("%(count)s kept with their edits") % {"count": len(found.kept)})
+    text = ", ".join(parts)
+    if found.lost:
+        text += "; " + _("%(count)s lost links to inputs the rules lack") % {"count": found.lost}
+    return text
+
+
 def apply(stage, found: Plan, filter_text: str, *, actor=None) -> str:
     """Do ``found``: add the missing tiles, update the unedited copies (the edited keep their
     edits; labels stay the stage's). One summary entry; returns the sentence for the page."""
@@ -240,15 +258,16 @@ def apply(stage, found: Plan, filter_text: str, *, actor=None) -> str:
         tile.updated_at = now
     fields = [*COPIED, "links", "lost_links", "source", "edited", "source_hash", "updated_at"]
     with summarized(SUMMARY_REASON):
-        RescueTileDesign.objects.bulk_update([t for t, _ in found.refresh], fields)
-    lost = sum(1 for t in [*added, *(t for t, _ in found.refresh)] if t.lost_links)
-    text = f"{len(added)} added, {len(found.refresh)} updated" + (
-        f", {len(found.kept)} kept with their edits" if found.kept else ""
+        RescueTileDesign.objects.bulk_update([t for t, _site in found.refresh], fields)
+    found.lost = sum(1 for t in [*added, *(t for t, _site in found.refresh)] if t.lost_links)
+    with translation.override(ENGLISH):  # the log is English for everyone
+        logged = _done_text(found)
+    summarize(
+        stage,
+        f"Update from the site library ({filter_text}): {logged}",  # not translated
+        actor=actor,
     )
-    if lost:
-        text += f"; {lost} lost links to inputs the rules lack"
-    summarize(stage, f"Update from the site library ({filter_text}): {text}", actor=actor)
-    return text + "."
+    return _done_text(found) + "."
 
 
 def update_one(tile: RescueTileDesign) -> None:

@@ -1,63 +1,63 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 
-{% block page_title %}Cabinet · {% endblock %}
-{% block tournament_heading %}Cabinet{% if sport_label %} &middot; {{ sport_label }}{% endif %}{% endblock %}
+{% block page_title %}{% translate "Cabinet" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Cabinet" %}{% if sport_label %} &middot; {{ sport_label }}{% endif %}{% endblock %}
 
 {% block tournament_content %}
 {% if everyone_folder or sport_folder %}
-{% card title="Wider folders" %}
+{% card title=_("Wider folders") %}
   <div class="card-link-grid">
     {% if everyone_folder %}
     <a class="card-link" href="{% url 'cabinet:everyone' slug=tournament.slug %}">
       <div class="card-link-icon">&#128193;</div>
-      <div class="card-link-title">Everyone</div>
-      <div class="card-link-desc">{{ everyone_count }} file{{ everyone_count|pluralize }} &middot; shared with every team of the tournament</div>
+      <div class="card-link-title">{% translate "Everyone" %}</div>
+      <div class="card-link-desc">{% blocktranslate count count=everyone_count %}{{ count }} file &middot; shared with every team of the tournament{% plural %}{{ count }} files &middot; shared with every team of the tournament{% endblocktranslate %}</div>
     </a>
     {% endif %}
     {% if sport_folder %}
     <a class="card-link" href="{% url 'cabinet:sport' slug=tournament.slug sport=sport %}">
       <div class="card-link-icon">&#128193;</div>
-      <div class="card-link-title">All {{ sport_label }} teams</div>
-      <div class="card-link-desc">{{ sport_count }} file{{ sport_count|pluralize }} &middot; shared with every {{ sport_label }} team</div>
+      <div class="card-link-title">{% blocktranslate with sport=sport_label %}All {{ sport }} teams{% endblocktranslate %}</div>
+      <div class="card-link-desc">{% blocktranslate count count=sport_count with sport=sport_label %}{{ count }} file &middot; shared with every {{ sport }} team{% plural %}{{ count }} files &middot; shared with every {{ sport }} team{% endblocktranslate %}</div>
     </a>
     {% endif %}
   </div>
 {% endcard %}
 {% endif %}
 
-{% card title="League folders" count=leagues|length %}
+{% card title=_("League folders") count=leagues|length %}
   {% if leagues %}
     <div class="card-link-grid">
       {% for league in leagues %}
         <a class="card-link" href="{% url 'cabinet:league' slug=tournament.slug abbrev=league.abbrev %}">
           <div class="card-link-icon">&#128193;</div>
           <div class="card-link-title">{{ league.abbrev }} &middot; {{ league.name }}</div>
-          <div class="card-link-desc">{{ league.cabinet_file_count }} file{{ league.cabinet_file_count|pluralize }} &middot; shared with every team in this league</div>
+          <div class="card-link-desc">{% blocktranslate count count=league.cabinet_file_count %}{{ count }} file &middot; shared with every team in this league{% plural %}{{ count }} files &middot; shared with every team in this league{% endblocktranslate %}</div>
         </a>
       {% endfor %}
     </div>
   {% else %}
-    {% card_empty "No leagues yet." %}
+    {% card_empty _("No leagues yet.") %}
   {% endif %}
 {% endcard %}
 
 {% if teams or state.values %}
   {% include "_saved_filter_bar.html" with controls="cabinet/_filter_controls.html" live=1 %}
 {% endif %}
-{% card title="Team folders" count=teams|length %}
+{% card title=_("Team folders") count=teams|length %}
   {% if teams %}
     <div class="card-link-grid">
       {% for team in teams %}
         <a class="card-link" href="{% url 'cabinet:team' slug=tournament.slug team_pk=team.pk %}">
           <div class="card-link-icon">&#128193;</div>
           <div class="card-link-title">{{ team.name }}</div>
-          <div class="card-link-desc">{{ team.league.abbrev }} &middot; {{ team.cabinet_file_count }} file{{ team.cabinet_file_count|pluralize }}</div>
+          <div class="card-link-desc">{{ team.league.abbrev }} &middot; {% blocktranslate count count=team.cabinet_file_count %}{{ count }} file{% plural %}{{ count }} files{% endblocktranslate %}</div>
         </a>
       {% endfor %}
     </div>
   {% else %}
-    {% card_empty state.values|yesno:"No team matches.,No teams yet." %}
+    {% if state.values %}{% card_empty _("No team matches.") %}{% else %}{% card_empty _("No teams yet.") %}{% endif %}
   {% endif %}
 {% endcard %}
 {% endblock %}

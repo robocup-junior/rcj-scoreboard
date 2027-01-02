@@ -242,7 +242,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .topbar-spacer { flex: 1; }
 /* The test-mode strip names itself in full on wide bars and as "Test mode" on phones (the
    title keeps the explanation), so it never pushes the page wider than the screen. */
-#test-mode-strip { flex: 0 1 auto; min-width: 0; white-space: nowrap; margin-left: 8px; }
+#test-mode-strip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 8px; }
 .test-mode-short { display: none; }
 @media (max-width: 700px) {
   .test-mode-long { display: none; }

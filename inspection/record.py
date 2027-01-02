@@ -3,10 +3,24 @@ with, and the comparison with a checklist as it is today (definitions only; read
 mints a version or evaluates anything)."""
 
 from django.db.models import Q
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext_lazy
 
 from inspection.criteria import BATTERY, CHOICE, describe_battery
 from inspection.models import ChecklistTemplate
 from inspection.points import checklist_uses, compare_choice_label
+
+#: What the comparison calls the fields of an item (``inspection.models.ITEM_FIELDS``).
+FIELD_WORDS = {
+    "kind": pgettext_lazy("checklist item field", "kind"),
+    "unit": pgettext_lazy("checklist item field", "unit"),
+    "limit": pgettext_lazy("checklist item field", "limit"),
+    "expected": pgettext_lazy("checklist item field", "expected"),
+    "rule": pgettext_lazy("checklist item field", "rule"),
+    "choices": pgettext_lazy("checklist item field", "choices"),
+    "passing": pgettext_lazy("checklist item field", "passing"),
+    "measured_allowance": pgettext_lazy("checklist item field", "measured_allowance"),
+}
 
 
 def _crit_rows(inspection, criteria):
@@ -65,21 +79,21 @@ def _compare(entry, version, choices, query):
             entry["crit_rows"].append(row)
             row["comparison_only"] = True
         if after is None:
-            changes = [f"removed in v{number}"]
+            changes = [_("removed in v%(number)s") % {"number": number}]
         elif before is None:
-            changes = [f"added in v{number}", after["label"]]
+            changes = [_("added in v%(number)s") % {"number": number}, after["label"]]
             if after["limit"] is not None:
-                changes.append(f"limit {after['limit']}")
+                changes.append(_("limit %(value)s") % {"value": after["limit"]})
         else:
             changes = []
             for field in before:
                 if field in {"key", "position", "active"} or before[field] == after[field]:
                     continue
                 if field == "label":
-                    changes.append(f'renamed: "{after[field]}"')
+                    changes.append(_('renamed: "%(label)s"') % {"label": after[field]})
                 else:
-                    changes.append(f"{field} {before[field]} → {after[field]}")
-        row["comparison"] = ", ".join(changes) or "unchanged"
+                    changes.append(f"{FIELD_WORDS[field]} {before[field]} → {after[field]}")
+        row["comparison"] = ", ".join(changes) or _("unchanged")
 
 
 def record_entry(inspection, tournament, query):

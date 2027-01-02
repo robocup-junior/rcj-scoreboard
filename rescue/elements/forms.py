@@ -35,12 +35,15 @@ import re
 
 from django import forms
 from django.db import IntegrityError
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext, pgettext_lazy
 
 from core.web.widgets import PickList
 from rescue.elements import icons, icons_upload, library
 from rescue.elements.schema import (
     EFFECTS,
     FIELD_SCOPE,
+    PLACEMENT_LABELS,
     PLACEMENTS,
     ROLES,
     ElementTypeError,
@@ -55,27 +58,22 @@ from rescue.models import RescueElementType
 
 #: The colours the form offers; a type that has another (a bundled one) keeps it as one more swatch.
 SWATCHES = (
-    ("#111827", "Black"),
-    ("#6b7280", "Grey"),
-    ("#b91c1c", "Red"),
-    ("#c2410c", "Orange"),
-    ("#a16207", "Amber"),
-    ("#4d7c0f", "Lime"),
-    ("#15803d", "Green"),
-    ("#0f766e", "Teal"),
-    ("#0e7490", "Cyan"),
-    ("#2563eb", "Blue"),
-    ("#7c3aed", "Purple"),
-    ("#be185d", "Pink"),
+    ("#111827", gettext_lazy("Black")),
+    ("#6b7280", gettext_lazy("Grey")),
+    ("#b91c1c", gettext_lazy("Red")),
+    ("#c2410c", gettext_lazy("Orange")),
+    ("#a16207", gettext_lazy("Amber")),
+    ("#4d7c0f", gettext_lazy("Lime")),
+    ("#15803d", gettext_lazy("Green")),
+    ("#0f766e", gettext_lazy("Teal")),
+    ("#0e7490", gettext_lazy("Cyan")),
+    ("#2563eb", gettext_lazy("Blue")),
+    ("#7c3aed", gettext_lazy("Purple")),
+    ("#be185d", gettext_lazy("Pink")),
 )
 PALETTE = tuple(hex_ for hex_, _name in SWATCHES)
-PLACEMENT_LABELS = {
-    "icon": "Icon in the middle of a tile",
-    "fill": "Fills the whole tile",
-    "wall": "On a tile edge",
-    "corner": "In a corner of a tile",
-}
-HAND_KINDS = (("text", "Text"), ("number", "Number"), ("tick", "Yes / no"), ("choice", "Choice"))
+#: The kinds of the hand field editor (rescue_element_form.js names them).
+HAND_KINDS = ("text", "number", "tick", "choice")
 RINGS_KEY = "rings"
 #: The group pick list's value for "New group...": the text box next to it holds the name.
 NEW_GROUP = "__new__"
@@ -93,18 +91,18 @@ def _hand_fields(raw: str) -> list[dict]:
     try:
         rows = json.loads(raw or "[]")
     except json.JSONDecodeError:
-        raise forms.ValidationError("The fields are not readable; add them again.") from None
+        raise forms.ValidationError(_("The fields are not readable; add them again.")) from None
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-        raise forms.ValidationError("The fields are not readable; add them again.")
+        raise forms.ValidationError(_("The fields are not readable; add them again."))
     used = {f["key"] for f in rows if isinstance(f.get("key"), str)}
     fields = []
     for row in rows:
-        if row.get("kind") not in dict(HAND_KINDS):  # a kind this site lacks: kept as it is
+        if row.get("kind") not in HAND_KINDS:  # a kind this site lacks: kept as it is
             fields.append(row)
             continue
         label = str(row.get("label") or "").strip()
         if not label:
-            raise forms.ValidationError("Every field needs a name.")
+            raise forms.ValidationError(_("Every field needs a name."))
         key = row.get("key")
         if not isinstance(key, str) or not key:
             base, key, n = _slug(label), _slug(label), 1
@@ -137,14 +135,16 @@ class ElementTypeForm(forms.Form):
     group = forms.CharField(
         max_length=NAME_MAX,
         required=False,
-        widget=PickList(single=True, rows=6, label="Group", submit=False),
-        help_text="Types of one group are copied and listed together, such as Maze victims 2027.",
+        widget=PickList(single=True, rows=6, label=gettext_lazy("Group"), submit=False),
+        help_text=gettext_lazy(
+            "Types of one group are copied and listed together, such as Maze victims 2027."
+        ),
     )
     group_new = forms.CharField(
         max_length=NAME_MAX,
         required=False,
         widget=forms.TextInput(
-            attrs={"class": "form-control", "placeholder": "Name of the new group"}
+            attrs={"class": "form-control", "placeholder": gettext_lazy("Name of the new group")}
         ),
     )
     icon = forms.ChoiceField(required=False, widget=forms.RadioSelect)
@@ -156,28 +156,29 @@ class ElementTypeForm(forms.Form):
             attrs={
                 "class": "form-control form-control-sm",
                 "style": "width:6rem",
-                "placeholder": "e.g. CT",
+                "placeholder": gettext_lazy("e.g. CT"),
             }
         ),
     )
     placement = forms.ChoiceField(
         choices=[(p, PLACEMENT_LABELS[p]) for p in PLACEMENTS], widget=forms.RadioSelect
     )
-    role = forms.ChoiceField(
-        required=False,
-        widget=forms.RadioSelect,
-        help_text="What the Maze algorithms read, set by the type. "
-        + " ".join(f"{label}." for label in ROLES.values()),
-    )
+    role = forms.ChoiceField(required=False, widget=forms.RadioSelect)
     colour = forms.CharField(max_length=7)
     colour_custom = forms.CharField(max_length=7, required=False)
     link_input = forms.ChoiceField(
         required=False,
-        widget=PickList(single=True, rows=6, label="Link", submit=False),
-        help_text="The rule set input a placement of this type feeds. Without one the type is "
-        "only drawn on the map.",
+        widget=PickList(
+            single=True, rows=6, label=pgettext_lazy("to the rules", "Link"), submit=False
+        ),
+        help_text=gettext_lazy(
+            "The rule set input a placement of this type feeds. Without one the type is "
+            "only drawn on the map."
+        ),
     )
-    cognitive_rings = forms.BooleanField(required=False, label="Cognitive target rings")
+    cognitive_rings = forms.BooleanField(
+        required=False, label=gettext_lazy("Cognitive target rings")
+    )
     fields_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, row: RescueElementType, *args, **kwargs):
@@ -197,6 +198,12 @@ class ElementTypeForm(forms.Form):
         self.role_rows = roles_for(row.league)
         if self.role_rows:
             self.fields["role"].choices = self._role_choices(doc.get("role", ""))
+            self.fields["role"].help_text = " ".join(
+                [
+                    _("What the Maze algorithms read, set by the type."),
+                    *(f"{r['label']}." for r in self.role_rows),
+                ]
+            )
         else:
             del self.fields["role"]
         if not for_league(FIELD_SCOPE, ["rings"], row.league, any_league=True):
@@ -215,13 +222,13 @@ class ElementTypeForm(forms.Form):
 
     def _icon_choices(self, icon) -> list[tuple[str, str]]:
         choices = [
-            ("", "No icon"),
+            ("", _("No icon")),
             *icons.LABELS.items(),
-            ("text", "Characters"),
-            ("upload", "Upload a file"),
+            ("text", _("Characters")),
+            ("upload", _("Upload a file")),
         ]
         if icon and self._is_custom(icon):
-            choices.append(("keep", "Your file"))
+            choices.append(("keep", _("Your file")))
         return choices
 
     @staticmethod
@@ -232,10 +239,10 @@ class ElementTypeForm(forms.Form):
         )
 
     def _role_choices(self, role: str) -> list[tuple[str, str]]:
-        """No role, and each role of the league by its name (the words before the colon); a role this
-        site does not know, stored in the type, stays offered so a save does not drop it."""
-        known = [(r["name"], r["label"].split(":")[0]) for r in self.role_rows]
-        return [("", "No role"), *known, *([(role, role)] if role and role not in ROLES else [])]
+        """No role, and each role of the league in one word; a role this site does not know, stored
+        in the type, stays offered so a save does not drop it."""
+        known = [(r["name"], r["title"]) for r in self.role_rows]
+        return [("", _("No role")), *known, *([(role, role)] if role and role not in ROLES else [])]
 
     @property
     def effect_fields(self) -> list[dict]:
@@ -254,8 +261,12 @@ class ElementTypeForm(forms.Form):
                 "label": label,
                 "id": f"id_role_{n}",
                 "checked": value == current,
-                "placements": scope.get(value, {}).get("placements", ""),
-                "reason": scope.get(value, {}).get("reason", ""),
+                "placements": (placements := scope.get(value, {}).get("placements", "")),
+                # every role is for a whole tile (schema.ROLE_PLACEMENTS)
+                "reason": _("%(role)s: only for a type placed as an icon or as a fill.")
+                % {"role": label}
+                if placements
+                else "",
             }
             for n, (value, label) in enumerate(self.fields["role"].choices)
         ]
@@ -265,13 +276,13 @@ class ElementTypeForm(forms.Form):
             stage=self.row.stage, league=self.row.league
         ).values_list("group", flat=True)
         groups = sorted({g for g in names if g} | {self.doc.get("group", "")} - {""})
-        return [("", "No group"), *[(g, g) for g in groups], (NEW_GROUP, "New group...")]
+        return [("", _("No group")), *[(g, g) for g in groups], (NEW_GROUP, _("New group..."))]
 
     def _link_choices(self, link) -> list[tuple[str, str]]:
         offered = [(c["id"], c["name"]) for c in self.choices]
         if link and link["input"] not in {i for i, _ in offered}:
             offered.append((link["input"], link["input"]))  # kept: the rules may lack it
-        return [("", "No link (map only)"), *offered]
+        return [("", _("No link (map only)")), *offered]
 
     def _link_value_fields(self, link: dict) -> None:
         """One button group per choice field of each input: Any, or one option the type fixes."""
@@ -287,7 +298,7 @@ class ElementTypeForm(forms.Form):
                 name = f"lv__{choice['id']}__{field['key']}"
                 self.fields[name] = forms.ChoiceField(
                     required=False,
-                    choices=[("", "Any"), *options],
+                    choices=[("", pgettext("value", "Any")), *options],
                     widget=forms.RadioSelect,
                     label=field["label"],
                 )
@@ -378,7 +389,7 @@ class ElementTypeForm(forms.Form):
         if data.get("cognitive_rings"):
             rings = next((f for f in stored if f["kind"] == "rings"), None) or {
                 "key": RINGS_KEY,
-                "label": "Rings",
+                "label": "Rings",  # not translated: stored in the type
                 "kind": "rings",
                 "rings": COGNITIVE_RINGS,
                 "decides": "state",
@@ -429,19 +440,19 @@ class ElementTypeForm(forms.Form):
         if self.errors:
             return data
         if data.get("icon") == "text" and not data.get("icon_text"):
-            self.add_error("icon_text", "Type the one to three characters of the icon.")
+            self.add_error("icon_text", _("Type the one to three characters of the icon."))
             return data
         if data.get("icon") == "upload" and not data.get("icon_file"):
-            self.add_error("icon_file", "Choose an SVG or PNG file to upload.")
+            self.add_error("icon_file", _("Choose an SVG or PNG file to upload."))
             return data
         data["group"] = (data.get("group") or "").strip()
         if data["group"] == NEW_GROUP:
             data["group"] = (data.get("group_new") or "").strip()
             if not data["group"]:
-                self.add_error("group_new", "Type the name of the new group.")
+                self.add_error("group_new", _("Type the name of the new group."))
                 return data
         if data.get("effect_zone_entrance") and data.get("effect_zone_exit"):
-            self.add_error(None, "A type is the zone's entrance or its exit, not both.")
+            self.add_error(None, _("A type is the zone's entrance or its exit, not both."))
             return data
         try:
             self.cleaned_doc = validate_type(self.document())
@@ -457,7 +468,7 @@ class ElementTypeForm(forms.Form):
                 name__iexact=self.cleaned_doc["name"],
             ).exclude(pk=self.row.pk)
             if taken.exists():
-                self.add_error("name", "A type with this name is already in this group.")
+                self.add_error("name", _("A type with this name is already in this group."))
         return data
 
     def save(self) -> RescueElementType:
@@ -471,6 +482,6 @@ class ElementTypeForm(forms.Form):
         try:
             self.row.save()
         except IntegrityError:  # two saves of the same name at once
-            self.add_error("name", "A type with this name is already in this group.")
+            self.add_error("name", _("A type with this name is already in this group."))
             raise
         return self.row

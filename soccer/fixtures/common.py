@@ -7,6 +7,8 @@ from django.core.exceptions import ValidationError
 from django.db.models import F, Value
 from django.db.models.functions import Greatest
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.activity.audit import audit_context, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
@@ -24,11 +26,19 @@ class FixtureGenerationError(ValidationError):
     """Raised when fixtures cannot be generated for a stage."""
 
 
-_TYPE_LABEL = {
-    STAGE_TYPE_ROUND_ROBIN: "round-robin",
-    STAGE_TYPE_SWISS: "Swiss",
-    STAGE_TYPE_SINGLE_ELIM: "single-elim",
+_WRONG_TYPE = {
+    STAGE_TYPE_ROUND_ROBIN: gettext_lazy(
+        "Stage %(stage)s is not a round-robin stage (stage_type=%(type)s)."
+    ),
+    STAGE_TYPE_SWISS: gettext_lazy("Stage %(stage)s is not a Swiss stage (stage_type=%(type)s)."),
+    STAGE_TYPE_SINGLE_ELIM: gettext_lazy(
+        "Stage %(stage)s is not a single-elim stage (stage_type=%(type)s)."
+    ),
 }
+
+
+def no_config_message(stage) -> str:
+    return _("Stage %(stage)s has no SoccerStageConfig.") % {"stage": repr(stage.name)}
 
 
 def actor_context(actor):
@@ -58,24 +68,30 @@ def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):
     )
     if locked.stage_type != stage_type:
         raise FixtureGenerationError(
-            f"Stage {locked.name!r} is not a {_TYPE_LABEL[stage_type]} stage "
-            f"(stage_type={locked.stage_type!r})."
+            _WRONG_TYPE[stage_type] % {"stage": repr(locked.name), "type": repr(locked.stage_type)}
         )
     config = getattr(locked, "soccer_config", None)
     if config is None:
-        raise FixtureGenerationError(f"Stage {locked.name!r} has no SoccerStageConfig.")
+        raise FixtureGenerationError(no_config_message(locked))
     field = _SOCCER_TYPE_FIELD[stage_type]
     value = getattr(config, field)
     if value is None:
         raise FixtureGenerationError(
-            f"SoccerStageConfig for stage {locked.name!r} has no {field} value despite "
-            f"stage_type={stage_type} — the row bypassed clean() (check for a stray "
-            f".update() on this row)."
+            _(
+                "SoccerStageConfig for stage %(stage)s has no %(field)s value despite "
+                "stage_type=%(type)s — the row bypassed clean() (check for a stray "
+                ".update() on this row)."
+            )
+            % {"stage": repr(locked.name), "field": field, "type": stage_type}
         )
     if supported is not None and value not in supported:
         raise FixtureGenerationError(
-            f"SoccerStageConfig for stage {locked.name!r} has {field}={value}, "
-            f"not in {sorted(supported)}."
+            _("SoccerStageConfig for stage %(stage)s has %(setting)s, not in %(allowed)s.")
+            % {
+                "stage": repr(locked.name),
+                "setting": f"{field}={value}",
+                "allowed": sorted(supported),
+            }
         )
     return locked, config
 
@@ -84,7 +100,8 @@ def assert_no_existing_matches(stage):
     count = Match.objects.filter(stage=stage).count()
     if count:
         raise FixtureGenerationError(
-            f"Stage {stage.name!r} already has {count} match(es); refusing to re-generate."
+            _("Stage %(stage)s already has %(count)s match(es); refusing to re-generate.")
+            % {"stage": repr(stage.name), "count": count}
         )
 
 

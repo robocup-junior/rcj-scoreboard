@@ -6,6 +6,7 @@ from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -48,10 +49,10 @@ class LibraryNewView(SiteAdminRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         name = " ".join((request.POST.get("name") or "").split())
         if not name:
-            messages.error(request, "Give the new template a name.")
+            messages.error(request, _("Give the new template a name."))
             return redirect("interviews:library")
         template = InterviewTemplate.objects.create(name=name[:120])
-        messages.success(request, f"Created the template {template.name}.")
+        messages.success(request, _("Created the template %(name)s.") % {"name": template.name})
         return redirect("interviews:library_edit", pk=template.pk)
 
 

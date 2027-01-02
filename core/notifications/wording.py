@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from django.utils import translation
 from django.utils.dateparse import parse_datetime
 from django.utils.formats import date_format
+from django.utils.functional import lazy
 from django.utils.translation import gettext, ngettext, pgettext
 
 from core.notifications.items import display_opponent
@@ -30,10 +31,9 @@ def fmt_when(value, tz: ZoneInfo) -> str:
     return date_format(value.astimezone(tz), pgettext("date format", "D j M H:i T"))
 
 
-def staff_when(value, tz: ZoneInfo) -> str:
-    """``fmt_when`` for the organizers' pages, which are in English."""
-    with translation.override("en"):
-        return fmt_when(value, tz)
+#: ``fmt_when`` for the organizers' pages: written in the language of whoever opens the page, also
+#: when it is made while a message is written in the recipient's.
+staff_when = lazy(fmt_when, str)
 
 
 def reminder(item, tz: ZoneInfo) -> tuple[str, str]:

@@ -16,17 +16,20 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from django.utils.text import slugify
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext_lazy
 
 from core.people.models import Person, Role, RoleAssignment
+from core.people.names import shown_role_name
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, ROLES
 
 REFEREE = "referee"
 JUDGE = "rescue.judge"
 INTERVIEWER = "interviewer"
-STAFF_LABEL = "Staff"
+STAFF_LABEL = gettext_lazy("Staff")
 #: A run needs one judge (built in, not stored).
-RUN_NEEDS = ({"role": JUDGE, "label": "Judge", "count": 1},)
+RUN_NEEDS = ({"role": JUDGE, "label": pgettext_lazy("role", "Judge"), "count": 1},)
 MAX_COUNT = 20
 
 
@@ -61,13 +64,13 @@ def role_key(label: str) -> str:
 def role_label(role: str, needs=()) -> str:
     for need in needs:
         if need["role"] == role:
-            return need["label"]
+            return str(need["label"])
     if not role:
-        return STAFF_LABEL
+        return str(STAFF_LABEL)
     if role == REFEREE:
-        return "Referee"
+        return shown_role_name("Referee")  # not translated
     if role in ROLES:
-        return ROLES[role].display_label
+        return shown_role_name(ROLES[role].display_label)
     return role.replace("_", " ").capitalize()
 
 
@@ -82,17 +85,20 @@ def clean_needs(rows) -> list[dict]:
         if not label and not count:
             continue
         if not label:
-            raise ValueError("Name the role of each person needed.")
+            raise ValueError(_("Name the role of each person needed."))
         count = count or "1"
         if not count.isdigit() or int(count) > MAX_COUNT:
-            raise ValueError(f"Give how many {label} are needed (0 to {MAX_COUNT}).")
+            raise ValueError(
+                _("Give how many %(role)s are needed (0 to %(max)s).")
+                % {"role": label, "max": MAX_COUNT}
+            )
         if int(count) == 0:
             continue
         role = role_key(label)
         if not role:
-            raise ValueError(f"{label} is not a role name.")
+            raise ValueError(_("%(role)s is not a role name.") % {"role": label})
         if role in seen:
-            raise ValueError(f"{label} is listed twice.")
+            raise ValueError(_("%(role)s is listed twice.") % {"role": label})
         seen.add(role)
         out.append({"role": role, "label": label, "count": int(count)})
     return out
@@ -104,7 +110,7 @@ def needs_of(category) -> list[dict]:
 
 
 def match_needs(count: int) -> list[dict]:
-    return [{"role": REFEREE, "label": "Referee", "count": count}] if count else []
+    return [{"role": REFEREE, "label": role_label(REFEREE), "count": count}] if count else []
 
 
 # --- Who may fill a seat -------------------------------------------------------------------
@@ -193,8 +199,7 @@ def candidates(tournament, role: str) -> list[SeatPerson]:
 def any_role(tournament) -> list[tuple[str, str]]:
     """``[(role, label)]`` of every role a person can be added with: referee, the staff roles
     and the tournament's roles without a permission set."""
-    out = {REFEREE: "Referee"}
-    out.update({key: role.display_label for key, role in ROLES.items()})
+    out = {key: role_label(key) for key in (REFEREE, *ROLES)}
     for name in (
         Role.objects.filter(tournament=tournament, permission="", is_referee=False)
         .order_by("name")
@@ -275,7 +280,7 @@ def staffing(item_needs, assigned, marks) -> list[dict]:
         out.append(
             {
                 "role": need["role"],
-                "label": need["label"],
+                "label": str(need["label"]),  # RUN_NEEDS holds a lazy one
                 "names": names,
                 "missing": max(0, need["count"] - len(names)),
             }

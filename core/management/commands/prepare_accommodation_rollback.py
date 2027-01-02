@@ -9,7 +9,7 @@ from django.db import transaction
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
-from core.people.accommodation import delete_proofs
+from core.people.accommodation_archive import delete_proofs
 from core.people.accommodation_models import AccommodationRequest, ProofFile
 
 

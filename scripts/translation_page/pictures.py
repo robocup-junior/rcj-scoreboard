@@ -3,6 +3,7 @@
 import io
 import json
 import re
+from collections import Counter
 from mimetypes import guess_type
 from pathlib import Path
 from urllib.parse import quote
@@ -13,6 +14,7 @@ from PIL import Image
 
 WIDTH = 1100
 TALLEST = 16_000  # WebP holds no more, so a taller page gets several pictures
+PLACES = 3  # so many pictures of a text are enough to judge it
 ADDRESS = "http://translation.page"
 
 # Where every tagged text is: [number, how, x, y, width, height]. "how" names the attribute that
@@ -132,15 +134,22 @@ def _answer(route, documents, script):
 
 
 def _fewest(pages, seen=frozenset()):
-    """The fewest pages (roughly) that together hold every text at every place but ``seen``."""
+    """The fewest pages (roughly) that together hold every text at ``PLACES`` places, or at all
+    it has when those are fewer. ``seen`` counts as shown already."""
     missing = set().union(*(page["shows"] for page in pages)) - seen
+    shown = Counter(text for _, text in seen)
+
+    def gain(page):
+        return {place for place in missing & page["shows"] if shown[place[1]] < PLACES}
+
     chosen = []
     while missing:
-        best = max(pages, key=lambda page: len(missing & page["shows"]))
-        gained = missing & best["shows"]
+        best = max(pages, key=lambda page: len(gain(page)))
+        gained = gain(best)
         if not gained:
             break
         missing -= gained
+        shown.update(text for _, text in gained)
         chosen.append(best)
     return chosen
 
@@ -157,7 +166,7 @@ def _to_open(pages, seen):
 
 
 def take(folder: Path, keys):
-    """The pictures that show each text at each place, as
+    """The pictures that show each text at up to ``PLACES`` places (more where they are at hand), as
     ``[{"name", "w", "h", "image", "boxes": {number: [[x, y, w, h, how], ...]}}]``, each place once per
     text. Also ``{number: name}`` of a page for the texts that are on a page but not seen."""
     from playwright.sync_api import sync_playwright
@@ -190,6 +199,7 @@ def take(folder: Path, keys):
             shown = set()
             # Opening every list takes long: once for each kind of page.
             for _ in _states(tab, lists=page["kind"] not in listed):
+                tab.evaluate("scrollTo(0, 0)")  # else the top bar covers the middle
                 found = tab.evaluate(_FIND, [START, END, BITS[0]])
                 for top, boxes in _parts(found).items():
                     if boxes.keys() <= shown:

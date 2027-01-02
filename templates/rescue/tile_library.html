@@ -1,24 +1,24 @@
 {% extends base_template %}
-{% load ui picklist_tags static %}
+{% load i18n ui picklist_tags static %}
 {# The site Line tile library: Library tools, a saved filter bar and the designs. #}
-{% block page_title %}Line tiles · {% endblock %}
-{% block tournament_heading %}Line tiles{% endblock %}
+{% block page_title %}{% translate "Line tiles" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Line tiles" %}{% endblock %}
 
 {% block tournament_content %}
-{% card title="Library tools" %}
-  <a class="btn btn-primary btn-field" href="{% url 'rescue_tiles:library_new' %}">New drawing</a>
-  <form method="post" class="d-inline" aria-label="Load the bundled tiles">{% csrf_token %}
+{% card title=_("Library tools") %}
+  <a class="btn btn-primary btn-field" href="{% url 'rescue_tiles:library_new' %}">{% translate "New drawing" %}</a>
+  <form method="post" class="d-inline" aria-label="{% translate "Load the bundled tiles" %}">{% csrf_token %}
     <input type="hidden" name="action" value="load">
-    <button type="submit" class="btn btn-outline-secondary btn-field">Load the bundled tiles</button>
+    <button type="submit" class="btn btn-outline-secondary btn-field">{% translate "Load the bundled tiles" %}</button>
   </form>
-  <a class="btn btn-outline-secondary btn-field" href="{{ pdf_url }}">Export tile set (PDF)</a>
-  <p class="muted mt-3 mb-0">"Load the bundled tiles" adds the committee's tiles that ship with the app, labelled with the names of the bundled Line rule sets, and brings in a newer version of one when the app ships it. A tile you edited is never overwritten, and tiles you copied or drew are never touched; labels you set stay. "New drawing" opens the tile editor; a tile can be edited and copied. Tick tiles to add a label to several at once or take one off. "Export tile set (PDF)" prints the tiles shown (with the filters below applied), each drawn to scale (1:5) with its name under it.</p>
+  <a class="btn btn-outline-secondary btn-field" href="{{ pdf_url }}">{% translate "Export tile set (PDF)" %}</a>
+  <p class="muted mt-3 mb-0">{% blocktranslate %}"Load the bundled tiles" adds the committee's tiles that ship with the app, labelled with the names of the bundled Line rule sets, and brings in a newer version of one when the app ships it. A tile you edited is never overwritten, and tiles you copied or drew are never touched; labels you set stay. "New drawing" opens the tile editor; a tile can be edited and copied. Tick tiles to add a label to several at once or take one off. "Export tile set (PDF)" prints the tiles shown (with the filters below applied), each drawn to scale (1:5) with its name under it.{% endblocktranslate %}</p>
 {% endcard %}
 
 {% include "_saved_filter_bar.html" with controls="rescue/_tile_filter_controls.html" live=1 %}
 
-{% card title="Line tiles" count=rows|length flush=True %}
-  <p class="card-intro">A new Line stage copies the tiles labelled with its default rule set's name, and each stage then edits its own copies on the Tile set tab of its map builder; the public builder offers all of these. A tile's links (gaps, intersections, seesaw, ...) point at the inputs of the Line rule sets: a stage keeps the ones its rules have and clears the others. The role says whether a tile is a start or end tile, or the entrance or exit of the evacuation zone.</p>
-  {% include "rescue/_tile_table.html" with aria_label="Line tiles" sortable=True delete_note="Delete the ticked tiles? Tiles that ship with the app are kept. Maps keep their own copy of a deleted tile." empty_text="No tiles match. Load the bundled tiles to start." %}
+{% card title=_("Line tiles") count=rows|length flush=True %}
+  <p class="card-intro">{% blocktranslate %}A new Line stage copies the tiles labelled with its default rule set's name, and each stage then edits its own copies on the Tile set tab of its map builder; the public builder offers all of these. A tile's links (gaps, intersections, seesaw, ...) point at the inputs of the Line rule sets: a stage keeps the ones its rules have and clears the others. The role says whether a tile is a start or end tile, or the entrance or exit of the evacuation zone.{% endblocktranslate %}</p>
+  {% include "rescue/_tile_table.html" with aria_label=_("Line tiles") sortable=True delete_note=_("Delete the ticked tiles? Tiles that ship with the app are kept. Maps keep their own copy of a deleted tile.") empty_text=_("No tiles match. Load the bundled tiles to start.") %}
 {% endcard %}
 {% endblock %}

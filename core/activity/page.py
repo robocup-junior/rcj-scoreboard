@@ -22,31 +22,32 @@ from django.core.exceptions import FieldDoesNotExist
 from django.db import connection
 from django.db.models import BooleanField, Q, QuerySet
 from django.db.models.expressions import RawSQL
-from django.utils import dateformat
+from django.utils.formats import date_format
+from django.utils.translation import gettext, gettext_lazy, gettext_noop, pgettext, pgettext_lazy
 
+from core.activity.kinds import kind_name
 from core.activity.tags import ACCESS, EVENTS, GAMEPLAY, ID_KEYS, SETUP, SOURCES
 from core.i18n.content import LEVEL
+from core.i18n.marks import pgettext_noop
 from core.models import Team, Tournament
 
 logger = logging.getLogger(__name__)
 
 #: action -> (label, pill class)
 ACTIONS = {
-    LogEntry.Action.CREATE: ("created", "ok"),
-    LogEntry.Action.UPDATE: ("updated", "mute"),
-    LogEntry.Action.DELETE: ("deleted", "warn"),
+    LogEntry.Action.CREATE: (pgettext_lazy("activity", "created"), "ok"),
+    LogEntry.Action.UPDATE: (pgettext_lazy("activity", "updated"), "mute"),
+    LogEntry.Action.DELETE: (pgettext_lazy("activity", "deleted"), "warn"),
 }
 
 #: How an unset value (``None``, stored as ``"None"``, or blank) reads in a diff.
 BLANK = "—"
-#: Same format as the When column on the Activity page.
-DATETIME_FORMAT = "D j M H:i T"
 #: How many of a created object's values the Change column shows.
 SUMMARY_FIELDS = 3
 #: Values that say nothing about a created / deleted object (empty JSON included).
 _EMPTY_VALUES = frozenset({BLANK, "{}", "[]", "null"})
 #: The generator records the queue date, not the outcome of delivery.
-DIGEST_LABEL = "Daily approval digest queued"
+DIGEST_LABEL = gettext_lazy("Daily approval digest queued")
 _TOURNAMENT_AUTO = frozenset(
     field.name for field in Tournament._meta.concrete_fields if getattr(field, "auto_now", False)
 )
@@ -79,10 +80,10 @@ def _date_or_none(value) -> datetime.date | None:
 #: with the ticked categories, so ``cat=setup,imports`` is "setup, plus anything imported").
 IMPORTS = "imports"
 CATEGORY_CHOICES = (
-    (GAMEPLAY, "Gameplay"),
-    (SETUP, "Setup"),
-    (ACCESS, "Permissions"),
-    (IMPORTS, "Imports"),
+    (GAMEPLAY, gettext_lazy("Gameplay")),
+    (SETUP, gettext_lazy("Setup")),
+    (ACCESS, gettext_lazy("Permissions")),
+    (IMPORTS, gettext_lazy("Imports")),
 )
 CATEGORY_LABELS = dict(CATEGORY_CHOICES)
 #: ``event=`` also takes the action columns.
@@ -92,16 +93,51 @@ ACTION_EVENTS = {
     "deleted": LogEntry.Action.DELETE,
 }
 SOURCE_LABELS = {
-    "web": "Web",
-    "referee_app": "Referee app",
-    "import": "Import",
-    "cli": "Command line",
-    "portal": "Portal link",
-    "ical": "Calendar feed",
-    "system": "System",
+    "web": gettext_lazy("Web"),
+    "referee_app": gettext_lazy("Referee app"),
+    "import": gettext_lazy("Import"),
+    "cli": gettext_lazy("Command line"),
+    "portal": gettext_lazy("Portal link"),
+    "ical": gettext_lazy("Calendar feed"),
+    "system": gettext_lazy("System"),
 }
+#: The events as ``event_label`` words them.
+EVENT_LABELS = (
+    pgettext_noop("activity", "Created"),
+    pgettext_noop("activity", "Updated"),
+    pgettext_noop("activity", "Deleted"),
+    pgettext_noop("activity", "Result entered"),
+    pgettext_noop("activity", "Result corrected"),
+    pgettext_noop("activity", "Match reopen"),
+    pgettext_noop("activity", "Rescheduled"),
+    pgettext_noop("activity", "Cancelled"),
+    pgettext_noop("activity", "Forfeited"),
+    pgettext_noop("activity", "Referee assigned"),
+    pgettext_noop("activity", "Referee removed"),
+    pgettext_noop("activity", "Archived"),
+    pgettext_noop("activity", "Unarchived"),
+    pgettext_noop("activity", "Host added"),
+    pgettext_noop("activity", "Host removed"),
+    pgettext_noop("activity", "Role granted"),
+    pgettext_noop("activity", "Role revoked"),
+    pgettext_noop("activity", "Link issued"),
+    pgettext_noop("activity", "Link revoked"),
+)
+#: What a row can be removed with, as its entry says (``removed_with_label``).
+REMOVED_WITH = (
+    gettext_noop("removed with the team"),
+    gettext_noop("removed with the robot"),
+    gettext_noop("removed with the match"),
+    gettext_noop("removed with the run"),
+)
 UNINDEXED_CACHE_SECONDS = 60
 _MATCH_CODE = re.compile(r"^[^\x00-\x1f\x7f]{1,40}$")
+
+
+def event_label(event: str) -> str:
+    """``result_entered`` is "Result entered", in the reader's language."""
+    label = event.replace("_", " ").capitalize()
+    return pgettext("activity", label)
 
 
 def involves_q(key: str, value: int) -> Q:
@@ -355,13 +391,16 @@ def who_label(entry: LogEntry) -> str:
     data = entry.additional_data or {}
     if portal := data.get("via_portal"):
         # The signed-in contact, or the staff member viewing as the team, is named too.
-        team = portal.get("name") or f"team {portal.get('team')}"
-        return f"{email} (team portal of {team})" if email else f"Team portal ({team})"
+        team = portal.get("name") or gettext("team %(number)s") % {"number": portal.get("team")}
+        if email:
+            return gettext("%(email)s (team portal of %(team)s)") % {"email": email, "team": team}
+        return gettext("Team portal (%(team)s)") % {"team": team}
     if not email:
-        return "System"
+        return gettext("System")
     via = data.get("via_token")
     if via:
-        return f"Referee app link for {via['match']} (issued by {email})"
+        text = gettext("Referee app link for %(match)s (issued by %(email)s)")
+        return text % {"match": via["match"], "email": email}
     return email
 
 
@@ -381,7 +420,10 @@ def removed_with_label(entry: LogEntry) -> str:
     as its entry's ``removed_with`` marker says (inspection/removal.py); "" otherwise."""
     data = entry.additional_data if isinstance(entry.additional_data, dict) else {}
     kind = data.get("removed_with")
-    return f"removed with the {kind}" if isinstance(kind, str) and kind else ""
+    if not isinstance(kind, str) or not kind:
+        return ""
+    label = f"removed with the {kind}"
+    return gettext(label)
 
 
 def change_rows(
@@ -428,7 +470,7 @@ def _display(entry: LogEntry, fk_names: dict | None, *, tz: datetime.tzinfo) -> 
             display[label] = [_local_datetime(value, tz) for value in values]
     # A daily hour has no zone: drop the blank TIME_FORMAT leaves in its place.
     for field, label, _ in _labelled_fields(entry):
-        if field.get_internal_type() == "TimeField" and label in display:
+        if field.get_internal_type() == "TimeField" and label in display:  # not translated
             display[label] = [value.rstrip() for value in display[label]]
     return display
 
@@ -462,8 +504,12 @@ def _change_rows(
         # the Field's ``leagues`` name, so no League field labels it; its value stays raw.
         link = links.get(label) or (values if _is_link(values) else None)
         if link is not None:
-            verb = "added" if link.get("operation") == "add" else "removed"
-            rows.append((label, BLANK, f"{verb} {', '.join(link.get('objects', []))}"))
+            text = (
+                gettext("added %(names)s")
+                if link.get("operation") == "add"
+                else gettext("removed %(names)s")
+            )
+            rows.append((label, BLANK, text % {"names": ", ".join(link.get("objects", []))}))
         elif label in translated:
             rows += _translation_rows(raw[label])
         else:
@@ -488,8 +534,10 @@ def _translation_rows(stored) -> list[tuple[str, str, str]]:
                 continue
             old_text, new_text = (_blank(entry["text"] if entry else "") for entry in (old, new))
             if old_text == new_text:
-                new_text = "still fits the changed text"
-            name = f"level {field.removeprefix(LEVEL)}" if field.startswith(LEVEL) else field
+                new_text = gettext("still fits the changed text")
+            name = field
+            if field.startswith(LEVEL):
+                name = gettext("level %(level)s") % {"level": field.removeprefix(LEVEL)}
             rows.append((f"{names.get(language, language)}: {name}", old_text, new_text))
     return rows
 
@@ -535,7 +583,8 @@ def _with_text_values(entry: LogEntry) -> LogEntry:
 def _text_pair(values) -> list[str]:
     if isinstance(values, list | tuple) and len(values) == 2:
         return [_text(value) for value in values]
-    return ["None", _text(values)]  # not an old/new pair: show it as the new value
+    # Not an old/new pair: show it as the new value.
+    return ["None", _text(values)]  # not translated
 
 
 def _text(value) -> str:
@@ -552,7 +601,7 @@ def _text(value) -> str:
 def _raw_rows(entry: LogEntry) -> list[tuple[str, str, str]]:
     changes = entry.changes_dict
     if not isinstance(changes, dict):
-        return [("changes", BLANK, _blank(_text(changes)))]
+        return [(gettext("changes"), BLANK, _blank(_text(changes)))]
     rows = []
     for name, values in changes.items():
         old, new = _text_pair(values)
@@ -614,7 +663,8 @@ def _label(model, field) -> str:
 def _datetime_changes(entry: LogEntry):
     """(display label, raw values) for each DateTimeField in the entry."""
     for field, label, values in _labelled_fields(entry):
-        if getattr(field, "choices", None) or field.get_internal_type() != "DateTimeField":
+        is_moment = field.get_internal_type() == "DateTimeField"  # not translated
+        if getattr(field, "choices", None) or not is_moment:
             continue
         yield label, values
 
@@ -626,11 +676,11 @@ def _local_datetime(value, tz) -> str:
         return value  # "None", blank, or not a timestamp: shown as stored
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=datetime.UTC)
-    return dateformat.format(moment.astimezone(tz), DATETIME_FORMAT)
+    return date_format(moment.astimezone(tz), pgettext("date format", "D j M H:i T"))
 
 
 def _blank(value):
-    return BLANK if value is None or value in ("None", "") else value
+    return BLANK if value is None or value in ("None", "") else value  # not translated
 
 
 def _named_events(tournament: Tournament, entries) -> set:
@@ -662,7 +712,7 @@ def filter_choices(tournament: Tournament) -> dict:
     named = _named_events(tournament, entries)
     return {
         "actors": list(actors),
-        "kinds": sorted(((kind.pk, kind.name) for kind in kinds), key=lambda pair: pair[1]),
+        "kinds": sorted(((kind.pk, kind_name(kind)) for kind in kinds), key=lambda pair: pair[1]),
         "leagues": list(tournament.leagues.order_by("order", "abbrev")),
         "teams": list(teams.items()),
         "referees": list(
@@ -671,8 +721,8 @@ def filter_choices(tournament: Tournament) -> dict:
             )
         ),
         "fields": list(tournament.fields.order_by("name", "pk")),
-        "events": [(e, e.replace("_", " ").capitalize()) for e in EVENTS if e in named],
-        "actions": [(name, name.capitalize()) for name in ACTION_EVENTS],
+        "events": [(e, event_label(e)) for e in EVENTS if e in named],
+        "actions": [(name, event_label(name)) for name in ACTION_EVENTS],
         "sources": list(SOURCE_LABELS.items()),
         "categories": list(CATEGORY_CHOICES),
     }

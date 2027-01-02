@@ -11,6 +11,8 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.decorators import method_decorator
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, gettext_noop
 from django.views import View
 from django.views.generic import TemplateView
 from django_ratelimit.decorators import ratelimit
@@ -22,6 +24,8 @@ from core.mixins import SiteAdminRequiredMixin
 
 #: Runs listed on the page. During a tournament a run starts every five minutes.
 RECENT_RUNS = 50
+#: Kept with the run in English; the page translates it.
+STOPPED = gettext_noop("Stopped without a result within an hour.")
 #: A run with no result after this long has stopped (the container restarted mid-dump).
 STUCK_AFTER = timedelta(hours=1)
 
@@ -32,7 +36,7 @@ def close_stuck_runs(now: datetime) -> None:
     ).select_for_update()
     with transaction.atomic(), disable_auditlog():
         for run in stuck:
-            run.finish(error="Stopped without a result within an hour.")
+            run.finish(error=STOPPED)
 
 
 def start_manual_backup(user) -> BackupRun | None:
@@ -58,11 +62,11 @@ def _spawn(run: BackupRun) -> None:
         )
     except OSError as exc:
         with disable_auditlog():
-            run.finish(error=f"Could not start the backup: {exc}")
+            run.finish(error=f"Could not start the backup: {exc}")  # not translated
 
 
 class BackupAdminMixin(SiteAdminRequiredMixin):
-    denied_message = "Only site admins can see and start backups."
+    denied_message = gettext_lazy("Only site admins can see and start backups.")
 
 
 class BackupStatusView(BackupAdminMixin, TemplateView):
@@ -92,11 +96,11 @@ class BackupStartView(BackupAdminMixin, View):
     @method_decorator(ratelimit(key="user", rate="4/h", method="POST", block=False))
     def post(self, request):
         if getattr(request, "limited", False):
-            messages.error(request, "Four manual backups an hour at most. Try again later.")
+            messages.error(request, _("Four manual backups an hour at most. Try again later."))
         else:
             close_stuck_runs(timezone.now())
             if start_manual_backup(request.user):
-                messages.success(request, "Backup started. Reload the page to see when it ends.")
+                messages.success(request, _("Backup started. Reload the page to see when it ends."))
             else:
-                messages.error(request, "A manual backup is already running.")
+                messages.error(request, _("A manual backup is already running."))
         return redirect("core:backup_status")

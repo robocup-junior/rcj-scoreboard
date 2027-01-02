@@ -1,27 +1,28 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load team_tags ui %}
+{% load i18n team_tags ui %}
 
 {% block topbar_crumbs_extra %}
   {# the folder below the tool: a league's, a team's, a sport's teams, everyone's #}
   {% if league or team or sport or everyone %}
   <span class="sep">/</span>
-  <span class="cur">{% if league %}{{ league.abbrev }}{% elif team %}{{ team.name }}{% elif sport %}All {{ sport_label }} teams{% else %}Everyone{% endif %}</span>
+  <span class="cur">{% if league %}{{ league.abbrev }}{% elif team %}{{ team.name }}{% elif sport %}{% blocktranslate with sport=sport_label %}All {{ sport }} teams{% endblocktranslate %}{% else %}{% translate "Everyone" %}{% endif %}</span>
   {% endif %}
 {% endblock %}
 
-{% block page_title %}Cabinet · {% endblock %}
+{% block page_title %}{% translate "Cabinet" %} · {% endblock %}
 {% block tournament_heading %}
-  Cabinet &middot; {% if league %}{{ league.abbrev }} &middot; {{ league.name }}{% elif team %}{{ team.name }}{% elif sport %}All {{ sport_label }} teams{% else %}Everyone{% endif %}
+  {% translate "Cabinet" %} &middot; {% if league %}{{ league.abbrev }} &middot; {{ league.name }}{% elif team %}{{ team.name }}{% elif sport %}{% blocktranslate with sport=sport_label %}All {{ sport }} teams{% endblocktranslate %}{% else %}{% translate "Everyone" %}{% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
 {% if team %}<p>{% team_portal_actions team %}</p>{% endif %}
 {% if folder_teams %}
-{% card title=league|yesno:"Teams in this league,Teams" count=folder_teams|length flush=True %}
+{% if league %}{% translate "Teams in this league" as teams_title %}{% else %}{% translate "Teams" as teams_title %}{% endif %}
+{% card title=teams_title count=folder_teams|length flush=True %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Teams">
-      <thead><tr><th>Team</th><th class="text-end">Actions</th></tr></thead>
+    <table class="table table-sm table-borderless stack" aria-label="{% translate "Teams" %}">
+      <thead><tr><th>{% translate "Team" %}</th><th class="text-end">{% translate "Actions" %}</th></tr></thead>
       <tbody>
         {% for folder_team in folder_teams %}
         <tr>
@@ -34,45 +35,46 @@
   </div>
 {% endcard %}
 {% endif %}
-{% card title="Upload file" %}
+{% card title=_("Upload file") %}
   <form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-end" novalidate>
     {% csrf_token %}
     <div class="flex-grow-1">
       {% include "tournament/_form_field.html" with field=form.file %}
     </div>
-    <button type="submit" class="btn btn-primary">Upload</button>
+    <button type="submit" class="btn btn-primary">{% translate "Upload" context "button" %}</button>
   </form>
 {% endcard %}
 
-{% card title="Files" count=files|length flush=True %}
+{% card title=_("Files") count=files|length flush=True %}
   {% if files %}
     <div class="table-wrap">
-      <table class="table table-sm table-borderless stack" aria-label="Cabinet files">
+      <table class="table table-sm table-borderless stack" aria-label="{% translate "Cabinet files" %}">
         <thead>
           <tr>
-            <th>Name</th>
-            <th>Referenced by</th>
-            <th>Size</th>
-            <th>Uploaded by</th>
-            <th>Date</th>
-            <th class="text-end">Operation</th>
+            <th>{% translate "Name" %}</th>
+            <th>{% translate "Referenced by" %}</th>
+            <th>{% translate "Size" %}</th>
+            <th>{% translate "Uploaded by" %}</th>
+            <th>{% translate "Date" %}</th>
+            <th class="text-end">{% translate "Operation" %}</th>
           </tr>
         </thead>
         <tbody>
+          {% translate "j M Y H:i T" context "date format" as uploaded_format %}
           {% for file in files %}
             <tr>
               <td class="stack-title">
                 <a href="{% url 'cabinet:file' slug=tournament.slug file_pk=file.pk %}">{{ file.original_name }}</a>
               </td>
               <td>{% for item in file.linked_by_items.all %}<a href="{% url 'documents:settings' slug=tournament.slug abbrev=item.league.abbrev pk=item.pk %}?next={{ request.get_full_path|urlencode }}">{{ item.name }} ({{ item.league.abbrev }})</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">&mdash;</span>{% endfor %}</td>
-              <td>{{ file.size|filesizeformat }}</td>
+              <td>{{ file.size|file_size }}</td>
               <td>{{ file.uploaded_by|default:"—" }}</td>
-              <td>{{ file.created_at|date:"j M Y H:i T" }}</td>
+              <td>{{ file.created_at|date:uploaded_format }}</td>
               <td class="stack-actions text-end">
-                <form method="post" data-confirm="Delete {{ file.original_name }}? This cannot be undone." data-confirm-label="Delete the file">
+                <form method="post" data-confirm="{% blocktranslate with name=file.original_name %}Delete {{ name }}? This cannot be undone.{% endblocktranslate %}" data-confirm-label="{% translate "Delete the file" %}">
                   {% csrf_token %}
                   <input type="hidden" name="delete" value="{{ file.pk }}">
-                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                  <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button>
                 </form>
               </td>
             </tr>
@@ -81,7 +83,7 @@
       </table>
     </div>
   {% else %}
-    {% card_empty "No files yet." %}
+    {% card_empty _("No files yet.") %}
   {% endif %}
 {% endcard %}
 {% endblock %}

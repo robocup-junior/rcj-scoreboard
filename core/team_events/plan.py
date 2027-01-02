@@ -9,6 +9,8 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass
 
+from django.utils.translation import gettext as _
+
 from core.calendar import hours as hours_module
 from core.calendar.hours import DEFAULT_DAY_START
 from core.models import Field, Team
@@ -33,7 +35,7 @@ class PlanError(ValueError):
 @dataclass
 class Params:
     mode: str = "once"
-    name: str = "Calendar item"
+    name: str = "Calendar item"  # not translated
     length: int = 60
     instances: int = 2
     day: datetime.date | None = None
@@ -52,7 +54,7 @@ def parse(tournament, body: dict) -> Params:
     """Read the screen's request; raises ``PlanError`` with words for the user."""
     mode = body.get("mode", "once")
     if mode not in MODES:
-        raise PlanError("Choose Once, Multiple times or One slot per team.")
+        raise PlanError(_("Choose Once, Multiple times or One slot per team."))
 
     def ints(name):
         return tuple(int(v) for v in body.get(name, []) if str(v).isdigit())
@@ -61,22 +63,22 @@ def parse(tournament, body: dict) -> Params:
         length = 60 if body.get("length") in (None, "") else int(body["length"])
         instances = 2 if body.get("instances") in (None, "") else int(body["instances"])
     except (TypeError, ValueError) as exc:
-        raise PlanError("Length and instances are whole numbers.") from exc
+        raise PlanError(_("Length and instances are whole numbers.")) from exc
     if not 1 <= length <= 480:
-        raise PlanError("A length is between 1 and 480 minutes.")
+        raise PlanError(_("A length is between 1 and 480 minutes."))
     if not 1 <= instances <= 60:
-        raise PlanError("Instances are between 1 and 60.")
+        raise PlanError(_("Instances are between 1 and 60."))
     day = start = None
     if body.get("day"):
         try:
             day = datetime.date.fromisoformat(str(body["day"]))
         except ValueError as exc:
-            raise PlanError("Send the day as 2027-04-09.") from exc
+            raise PlanError(_("Send the day as 2027-04-09.")) from exc
     if body.get("start"):
         try:
             start = datetime.time.fromisoformat(str(body["start"]))
         except ValueError as exc:
-            raise PlanError("Send the start as 09:30.") from exc
+            raise PlanError(_("Send the start as 09:30.")) from exc
     audience = None
     if "audience" in body:
         from core import audience as audience_module
@@ -88,7 +90,7 @@ def parse(tournament, body: dict) -> Params:
         )
     return Params(
         mode=mode,
-        name=(body.get("name") or "Calendar item").strip()[:100] or "Calendar item",
+        name=(body.get("name") or Params.name).strip()[:100] or Params.name,
         length=length,
         instances=instances,
         day=day,
@@ -164,7 +166,7 @@ def place(tournament, params: Params) -> list[dict]:
     length = datetime.timedelta(minutes=params.length)
     tables = list(Field.objects.filter(tournament=tournament, pk__in=params.tables))
     if len(tables) != len(set(params.tables)):
-        raise PlanError("Choose fields of this tournament.")
+        raise PlanError(_("Choose fields of this tournament."))
     day = params.day if params.day in days else days[0]
     # With no start given, an item starts when the chosen tables open that day (their hours),
     # else at 09:00.
@@ -243,15 +245,15 @@ def items_from_json(tournament, raw: list) -> list[dict]:
             start = datetime.datetime.fromisoformat(str(item["start"])).replace(tzinfo=tz)
             end = datetime.datetime.fromisoformat(str(item["end"])).replace(tzinfo=tz)
         except (KeyError, ValueError) as exc:
-            raise PlanError("An item has no valid start and end.") from exc
+            raise PlanError(_("An item has no valid start and end.")) from exc
         if end <= start:
-            raise PlanError("An item must end after it starts.")
+            raise PlanError(_("An item must end after it starts."))
         wanted = [int(t) for t in item.get("tables", []) if str(t).isdigit()]
         if any(t not in tables for t in wanted):
-            raise PlanError("Choose fields of this tournament.")
+            raise PlanError(_("Choose fields of this tournament."))
         team = item.get("team")
         if team and int(team) not in teams:
-            raise PlanError("A team of another tournament cannot be added.")
+            raise PlanError(_("A team of another tournament cannot be added."))
         out.append(
             {
                 "start": start,
@@ -293,7 +295,7 @@ def marks(tournament, items: list[dict], scope: dict, exclude_pk=None) -> list[d
         level = (
             "red" if any(w.kind in RED_KINDS for w in warnings) else "amber" if warnings else "ok"
         )
-        out.append({"level": level, "reasons": [w.text for w in warnings]})
+        out.append({"level": level, "reasons": [str(w.text) for w in warnings]})
     return out
 
 

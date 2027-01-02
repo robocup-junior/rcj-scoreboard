@@ -1,41 +1,41 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
-{% block page_title %}Badge setup · {% endblock %}
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Badge setup</span>{% endblock %}
-{% block tournament_heading %}Badge setup{% endblock %}
+{% load i18n static %}
+{% block page_title %}{% translate "Badge setup" %} · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{% translate "Badge setup" %}</span>{% endblock %}
+{% block tournament_heading %}{% translate "Badge setup" %}{% endblock %}
 {% block tournament_actions %}
-  <a class="btn" href="{% url 'tournament:badge_sample' slug=tournament.slug %}" target="_blank">Sample PDF</a>
+  <a class="btn" href="{% url 'tournament:badge_sample' slug=tournament.slug %}" target="_blank">{% translate "Sample PDF" %}</a>
 {% endblock %}
 
 {% block tournament_content %}
-<p class="text-muted">Badges are printed from Teams and People (Print badges). Each badge has a kind: team members get Participant, other team contacts Mentor, people on a committee Committee member and everyone else Volunteer. Other badges are for people with no role here, such as press or guests; they print with People when no filter is set.</p>
+<p class="text-muted">{% translate "Badges are printed from Teams and People (Print badges). Each badge has a kind: team members get Participant, other team contacts Mentor, people on a committee Committee member and everyone else Volunteer. Other badges are for people with no role here, such as press or guests; they print with People when no filter is set." %}</p>
 
-<h3 class="h5 mt-4">Size</h3>
+<h3 class="h5 mt-4">{% translate "Size" %}</h3>
 <form method="post" class="panel badge-settings" novalidate>
   {% csrf_token %}{{ form.token }}
   {% include "_error_summary.html" %}
   <div class="badge-controls">
     {% for field in form.visible_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
   </div>
-  <p>The default for every print; the print page can change it for one print.</p>
-  {% if can_edit %}<button class="btn btn-primary mt-2" type="submit">Save</button>{% endif %}
+  <p>{% translate "The default for every print; the print page can change it for one print." %}</p>
+  {% if can_edit %}<button class="btn btn-primary mt-2" type="submit">{% translate "Save" context "button" %}</button>{% endif %}
 </form>
 
-<h3 class="h5 mt-4">Kinds</h3>
+<h3 class="h5 mt-4">{% translate "Kinds" %}</h3>
 <div class="table-responsive">
-<table class="table table-sm align-middle" aria-label="Badge kinds">
-  <thead><tr><th>Name</th><th>Band</th><th>Artwork</th><th class="text-end">Other badges</th><th></th></tr></thead>
+<table class="table table-sm align-middle" aria-label="{% translate "Badge kinds" %}">
+  <thead><tr><th>{% translate "Name" %}</th><th>{% translate "Band" %}</th><th>{% translate "Artwork" %}</th><th class="text-end">{% translate "Other badges" %}</th><th></th></tr></thead>
   <tbody>
     {% for kind, used in kinds %}
       <tr id="badge-kind-{{ kind.key }}">
-        <td>{{ kind.name }}{% if kind.built_in %} <span class="pill mute">built in</span>{% endif %}</td>
-        <td>{% if kind.colour %}<span class="badge-kind-swatch" style="background: {{ kind.colour }}"></span> {{ kind.colour }}{% elif kind.artwork_name %}None{% else %}Grey{% endif %}</td>
-        <td>{% if kind.artwork_original %}<a href="{% url 'tournament:artwork_file' slug=tournament.slug file=kind.artwork_original.name %}" download>{{ kind.artwork_name }}</a>{% else %}{{ kind.artwork_name|default:"None" }}{% endif %}</td>
+        <td>{{ kind.name }}{% if kind.built_in %} <span class="pill mute">{% translate "built in" %}</span>{% endif %}</td>
+        <td>{% if kind.colour %}<span class="badge-kind-swatch" style="background: {{ kind.colour }}"></span> {{ kind.colour }}{% elif kind.artwork_name %}{% translate "None" context "badge" %}{% else %}{% translate "Grey" %}{% endif %}</td>
+        <td>{% if kind.artwork_original %}<a href="{% url 'tournament:artwork_file' slug=tournament.slug file=kind.artwork_original.name %}" download>{{ kind.artwork_name }}</a>{% else %}{% if kind.artwork_name %}{{ kind.artwork_name }}{% else %}{% translate "None" context "badge" %}{% endif %}{% endif %}</td>
         <td class="text-end">{{ used }}</td>
         <td class="text-end text-nowrap">
           {% if can_edit %}
-            {% if kind.pk %}<a class="btn btn-sm" href="{% url 'tournament:badge_kind_edit' slug=tournament.slug pk=kind.pk %}">Edit</a>{% endif %}
-            {% if kind.pk and not kind.built_in and not used %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:badge_kind_delete' slug=tournament.slug pk=kind.pk %}">Delete</a>{% endif %}
+            {% if kind.pk %}<a class="btn btn-sm" href="{% url 'tournament:badge_kind_edit' slug=tournament.slug pk=kind.pk %}">{% translate "Edit" context "button" %}</a>{% endif %}
+            {% if kind.pk and not kind.built_in and not used %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:badge_kind_delete' slug=tournament.slug pk=kind.pk %}">{% translate "Delete" context "button" %}</a>{% endif %}
           {% endif %}
         </td>
       </tr>
@@ -43,24 +43,24 @@
   </tbody>
 </table>
 </div>
-{% if can_edit %}<a class="btn" href="{% url 'tournament:badge_kind_create' slug=tournament.slug %}">Add a kind</a>{% endif %}
+{% if can_edit %}<a class="btn" href="{% url 'tournament:badge_kind_create' slug=tournament.slug %}">{% translate "Add a kind" %}</a>{% endif %}
 
-<h3 class="h5 mt-4">Other badges</h3>
+<h3 class="h5 mt-4">{% translate "Other badges" %}</h3>
 {% if others %}
 <div class="table-responsive">
-<table class="table table-sm align-middle" aria-label="Other badges">
-  <thead><tr><th>Name</th><th>Line 1</th><th>Line 2</th><th>Kind</th><th></th></tr></thead>
+<table class="table table-sm align-middle" aria-label="{% translate "Other badges" %}">
+  <thead><tr><th>{% translate "Name" %}</th><th>{% translate "Line 1" %}</th><th>{% translate "Line 2" %}</th><th>{% translate "Kind" %}</th><th></th></tr></thead>
   <tbody>
     {% for badge, kind in others %}
       <tr>
-        <td>{{ badge.name|default:"(blank)" }}</td>
+        <td>{{ badge.name|default:_("(blank)") }}</td>
         <td>{{ badge.line1 }}</td>
         <td>{{ badge.line2 }}</td>
         <td>{{ kind }}</td>
         <td class="text-end text-nowrap">
           {% if can_edit %}
-            <a class="btn btn-sm" href="{% url 'tournament:custom_badge_edit' slug=tournament.slug pk=badge.pk %}">Edit</a>
-            <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:custom_badge_delete' slug=tournament.slug pk=badge.pk %}">Delete</a>
+            <a class="btn btn-sm" href="{% url 'tournament:custom_badge_edit' slug=tournament.slug pk=badge.pk %}">{% translate "Edit" context "button" %}</a>
+            <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:custom_badge_delete' slug=tournament.slug pk=badge.pk %}">{% translate "Delete" context "button" %}</a>
           {% endif %}
         </td>
       </tr>
@@ -69,7 +69,7 @@
 </table>
 </div>
 {% else %}
-<p class="text-muted">No other badges yet.</p>
+<p class="text-muted">{% translate "No other badges yet." %}</p>
 {% endif %}
-{% if can_edit %}<a class="btn" href="{% url 'tournament:custom_badge_create' slug=tournament.slug %}">Add a badge</a>{% endif %}
+{% if can_edit %}<a class="btn" href="{% url 'tournament:custom_badge_create' slug=tournament.slug %}">{% translate "Add a badge" %}</a>{% endif %}
 {% endblock %}

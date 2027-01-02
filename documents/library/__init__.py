@@ -15,6 +15,7 @@ from pathlib import Path
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from core.richtext import sanitize_host_html
 from documents.models import DocumentType
@@ -114,14 +115,19 @@ def _type_ok(field, value):
     return isinstance(value, wanted)
 
 
+def _named(index, name) -> str:
+    """How the errors call the template ``name``, the file's ``index``-th."""
+    return _("Template %(index)s (%(name)s)") % {"index": index, "name": name}
+
+
 def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
     """One template of the file, as an unsaved ``DocumentType``, with its problems."""
-    label = f"Template {index}"
+    label = _("Template %(index)s") % {"index": index}
     if not isinstance(entry, dict):
-        return None, [f"{label} is not an object."]
+        return None, [_("%(template)s is not an object.") % {"template": label}]
     name = entry.get("name")
     if isinstance(name, str) and name.strip():
-        label = f"Template {index} ({name.strip()})"
+        label = _named(index, name.strip())
     if any(field in entry for field in SETTING_FIELDS):
         # A file from before upload settings moved into the question.
         formats, size = entry.get("formats"), entry.get("max_file_mb")
@@ -132,18 +138,25 @@ def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
                 formats if isinstance(formats, list) else None,
                 size if isinstance(size, int) else None,
             )
-    errors = [f"{label}: unknown field {key!r}." for key in entry if key not in FIELDS | {UID: str}]
+    errors = [
+        _("%(template)s: unknown field %(field)s.") % {"template": label, "field": repr(key)}
+        for key in entry
+        if key not in FIELDS | {UID: str}
+    ]
     errors += [
-        f"{label}: {field!r} has the wrong type."
+        _("%(template)s: %(field)s has the wrong type.") % {"template": label, "field": repr(field)}
         for field in FIELDS
         if field in entry and not _type_ok(field, entry[field])
     ]
     if not isinstance(name, str) or not name.strip():
-        errors.append(f"{label}: a name is required.")
+        errors.append(_("%(template)s: a name is required.") % {"template": label})
     try:
         uid = uuid.UUID(entry[UID]) if UID in entry else uuid.uuid4()
     except ValueError, TypeError, AttributeError:
-        errors.append(f"{label}: {UID!r} is not a valid id.")
+        errors.append(
+            _("%(template)s: %(field)s is not a valid id.")
+            % {"template": label, "field": repr(UID)}
+        )
     if errors:
         return None, errors
     row = DocumentType(uid=uid, **{key: value for key, value in entry.items() if key in FIELDS})
@@ -159,23 +172,28 @@ def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
     except ValidationError as error:
         for field, messages in error.message_dict.items():
             errors += [f"{label}: {field}: {message}" for message in messages]
-    errors += [f"{label}: rubric: {e}" for e in validate_review_blocks_payload(row.rubric)]
+    errors += [
+        _("%(template)s: rubric: %(error)s") % {"template": label, "error": e}
+        for e in validate_review_blocks_payload(row.rubric)
+    ]
     return row, errors
 
 
 def parse(raw: bytes | str) -> list[DocumentType]:
     """The unsaved templates of a file's text, or ``LibraryFileError`` with every problem."""
     if len(raw) > MAX_BYTES:
-        raise LibraryFileError(["The file is too large."])
+        raise LibraryFileError([_("The file is too large.")])
     try:
         data = json.loads(raw)
     except ValueError:
-        raise LibraryFileError(["The file is not valid JSON."]) from None
+        raise LibraryFileError([_("The file is not valid JSON.")]) from None
     if not isinstance(data, dict) or data.get("version") != VERSION:
-        raise LibraryFileError([f"Only version {VERSION} template files can be imported."])
+        raise LibraryFileError(
+            [_("Only version %(version)s template files can be imported.") % {"version": VERSION}]
+        )
     entries = data.get("templates")
     if not isinstance(entries, list) or not entries:
-        raise LibraryFileError(["The file has no templates."])
+        raise LibraryFileError([_("The file has no templates.")])
     rows, errors, seen, uids = [], [], set(), set()
     for index, entry in enumerate(entries, start=1):
         row, problems = _check(index, entry)
@@ -184,10 +202,14 @@ def parse(raw: bytes | str) -> list[DocumentType]:
             key = (row.name, row.year, row.audience)
             if key in seen:
                 errors.append(
-                    f"Template {index} ({row.name}): the same name, year and audience appear twice."
+                    _("%(template)s: the same name, year and audience appear twice.")
+                    % {"template": _named(index, row.name)}
                 )
             if row.uid in uids:
-                errors.append(f"Template {index} ({row.name}): the same id appears twice.")
+                errors.append(
+                    _("%(template)s: the same id appears twice.")
+                    % {"template": _named(index, row.name)}
+                )
             seen.add(key)
             uids.add(row.uid)
             rows.append(row)

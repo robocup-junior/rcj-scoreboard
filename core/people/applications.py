@@ -24,7 +24,7 @@ from functools import cache
 
 from django.db.models import F, Q, prefetch_related_objects
 from django.utils import timezone
-from django.utils.translation import gettext
+from django.utils.translation import gettext, gettext_lazy
 
 from core.calendar.hours import day_label
 from core.mail.volunteer_texts import link_draft_reminders
@@ -48,6 +48,7 @@ from core.people.default_roles import (
     is_committee,
 )
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person, Role, share_leagues
+from core.people.names import shown_role_label, shown_role_name
 from core.people.qualification_service import save_values
 from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
@@ -98,9 +99,11 @@ def shown_wishes(person) -> list[dict]:
     """``person``'s wishes, best first, each with the ``label`` the pages show: the referee wish
     reads as the role does everywhere else ("Soccer: Referee"), not as the wish's own name."""
     ranked = sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
+    names = (
+        REFEREE_ROLE if wish["role_name"] == REFEREE_WISH else wish["role_name"] for wish in ranked
+    )
     return [
-        {**wish, "label": REFEREE_ROLE if wish["role_name"] == REFEREE_WISH else wish["role_name"]}
-        for wish in ranked
+        {**wish, "label": shown_role_name(name)} for wish, name in zip(ranked, names, strict=True)
     ]
 
 
@@ -547,7 +550,7 @@ def add_role_picks(user, tournament, people, kinds) -> list[Person]:
         person.role_picks = [
             RoleTick(
                 key=str(role.pk),
-                label=role.label,
+                label=shown_role_label(role, tournament),
                 summary=ROLES[role.permission].summary if role.permission in ROLES else "",
                 checked=role.pk in ticked,
                 disabled=False,
@@ -804,14 +807,14 @@ def _application_state(person) -> dict:
 APPLICATIONS_LIST = "applications"
 
 APPLICATION_TABS = (
-    ("drafts", "Drafts", "tournament:applications_drafts"),
-    ("waiting", "Waiting", "tournament:applications"),
-    ("held", "Held", "tournament:applications_held"),
-    ("waitlist", "Waiting list", "tournament:applications_waitlist"),
-    ("approved", "Accepted", "tournament:applications_approved"),
-    ("declined", "Declined", "tournament:applications_declined"),
-    ("form", "Form", "tournament:applications_form"),
-    ("settings", "Settings", "tournament:applications_settings"),
+    ("drafts", gettext_lazy("Drafts"), "tournament:applications_drafts"),
+    ("waiting", gettext_lazy("Waiting"), "tournament:applications"),
+    ("held", gettext_lazy("Held"), "tournament:applications_held"),
+    ("waitlist", gettext_lazy("Waiting list"), "tournament:applications_waitlist"),
+    ("approved", gettext_lazy("Accepted"), "tournament:applications_approved"),
+    ("declined", gettext_lazy("Declined"), "tournament:applications_declined"),
+    ("form", gettext_lazy("Form"), "tournament:applications_form"),
+    ("settings", gettext_lazy("Settings"), "tournament:applications_settings"),
 )
 
 

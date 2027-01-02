@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, gettext_noop
 
 from core import audience as audience_module
@@ -54,7 +55,7 @@ SEED = (
         gettext_noop("Interview"),
         _TEAMS,
         public=True,
-        needs=({"role": people.INTERVIEWER, "label": "Interviewer", "count": 2},),
+        needs=({"role": people.INTERVIEWER, "label": "Interviewer", "count": 2},),  # not translated
     ),
     Seed("technical_challenge", gettext_noop("Technical challenge"), _TEAMS, public=True),
     Seed("presentation", gettext_noop("Presentation"), _TEAMS, public=True),
@@ -170,8 +171,8 @@ def _clean_label(tournament, label, *, exclude_pk=None) -> str:
         EventCategory.objects.filter(tournament=tournament),
         field="label",
         error_cls=CategoryError,
-        blank_msg="Give the category a name.",
-        dup_msg="There is already a category called {name}.",
+        blank_msg=_("Give the category a name."),
+        dup_msg=_("There is already a category called {name}."),
         exclude_pk=exclude_pk,
     )
 
@@ -229,14 +230,14 @@ def events_in(tournament, key):
 def delete_category(category, *, move_to=None):
     tournament = category.tournament
     if category.key in NON_EVENT_KEYS or category.built_in:
-        raise CategoryError("A built-in category cannot be deleted.")
+        raise CategoryError(_("A built-in category cannot be deleted."))
     events = events_in(tournament, category.key)
     if events and move_to is None:
-        raise CategoryError("Choose where to move the calendar items first.")
+        raise CategoryError(_("Choose where to move the calendar items first."))
     if move_to is not None and (
         move_to.tournament_id != tournament.pk or move_to.pk == category.pk
     ):
-        raise CategoryError("Choose another category of this tournament.")
+        raise CategoryError(_("Choose another category of this tournament."))
     for event in events:
         keys = [move_to.key if k == category.key else k for k in event.categories]
         event.categories = list(dict.fromkeys(keys))

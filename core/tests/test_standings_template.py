@@ -123,3 +123,20 @@ def test_the_standings_sheet_downloads_saves_and_refuses_stale_or_bad_uploads(
     # Removing the sheet from any league's export removes it for the tournament.
     host_client.post(other_url, {"action": "remove"})
     assert not StandingsTemplate.objects.filter(tournament=tournament).exists()
+
+
+def test_the_editor_is_in_the_readers_language_and_the_sheet_in_english(host_client, league):
+    stage = StageFactory(league=league)
+    completed(stage, *entered_teams(stage, "Alpha", "Beta"), 3, 0)
+    german = {"HTTP_ACCEPT_LANGUAGE": "de"}
+    page = host_client.get(_url(league, stage), **german).content.decode()
+    assert '<html lang="de">' in page
+    sheets = [
+        host_client.get(_url(league, stage), {"download": "plain"}, **language).content
+        for language in ({}, german)
+    ]
+    texts = []
+    for sheet in sheets:
+        with pdfium.PdfDocument(sheet) as doc:
+            texts.append(doc[0].get_textpage().get_text_bounded())
+    assert texts[0] == texts[1]

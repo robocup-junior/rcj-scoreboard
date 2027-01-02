@@ -8,6 +8,255 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 # agent-translated
+#: static/js/accommodation_blocks.js
+msgid "%(words)s and %(last)s"
+msgstr "%(words)s und %(last)s"
+
+# agent-translated
+#: static/js/accommodation_blocks.js
+msgid "%(beds)s on %(night)s"
+msgstr "%(beds)s in der Nacht %(night)s"
+
+# agent-translated
+#: static/js/accommodation_blocks.js
+msgid "Beds in no block: %(beds)s. Give them to a block, or lower the total."
+msgstr "Betten in keinem Block: %(beds)s. Gib sie einem Block oder verringere die Gesamtzahl."
+
+# agent-translated
+#: static/js/accommodation_confirm.js
+msgid "%(name)s, %(night)s: %(excess)s bed over (%(taken)s of %(beds)s)"
+msgid_plural "%(name)s, %(night)s: %(excess)s beds over (%(taken)s of %(beds)s)"
+msgstr[0] "%(name)s, %(night)s: %(excess)s Bett zu viel (%(taken)s von %(beds)s)"
+msgstr[1] "%(name)s, %(night)s: %(excess)s Betten zu viel (%(taken)s von %(beds)s)"
+
+# agent-translated
+#: static/js/accommodation_confirm.js
+msgid "Total"
+msgstr "Gesamt"
+
+# agent-translated
+#: static/js/accommodation_confirm.js
+msgid "Confirm anyway"
+msgstr "Trotzdem bestätigen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "The server could not be reached. Try again in a moment."
+msgstr "Der Server ist nicht erreichbar. Versuch es gleich noch einmal."
+
+# agent-translated
+#: static/js/add_events.js static/js/calendar_core.js static/js/rcj.js
+msgid "The server answered %(status)s."
+msgstr "Der Server hat mit %(status)s geantwortet."
+
+# agent-translated
+#: static/js/add_events.js static/js/rcj.js
+msgid "%(count)s warning"
+msgid_plural "%(count)s warnings"
+msgstr[0] "%(count)s Warnung"
+msgstr[1] "%(count)s Warnungen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "%(count)s calendar item scheduled"
+msgid_plural "%(count)s calendar items scheduled"
+msgstr[0] "%(count)s Kalendereintrag eingeplant"
+msgstr[1] "%(count)s Kalendereinträge eingeplant"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "no location"
+msgstr "kein Ort"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "or drag or resize it in the small calendar"
+msgstr ""
+"oder zieh den Eintrag im kleinen Kalender an eine andere Stelle oder auf eine andere Länge"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Pick the teams that each get a slot."
+msgstr "Wähl die Teams aus, die je einen Slot bekommen."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Placing…"
+msgstr "Wird angesetzt …"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Could not schedule the calendar items."
+msgstr "Die Kalendereinträge ließen sich nicht einplanen."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "the server answered %(status)s."
+msgstr "Der Server hat mit %(status)s geantwortet."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "The warnings could not be checked: %(reason)s Saving checks again."
+msgstr ""
+"Die Warnungen ließen sich nicht prüfen: %(reason)s Beim Speichern wird noch einmal geprüft."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "%(count)s team → %(count)s slot."
+msgid_plural "%(count)s teams → %(count)s slots."
+msgstr[0] "%(count)s Team → %(count)s Slot."
+msgstr[1] "%(count)s Teams → %(count)s Slots."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Give a day, a From and a To."
+msgstr "Gib einen Tag, „Von“ und „Bis“ an."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "From must be before To."
+msgstr "„Von“ muss vor „Bis“ liegen."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Schedule the calendar items first."
+msgstr "Plan zuerst die Kalendereinträge ein."
+
+# agent-translated
+#: static/js/add_events.js static/js/document_builder.js static/js/portal_upload.js
+msgid "Remove %(name)s"
+msgstr "%(name)s entfernen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Close the list"
+msgstr "Liste schließen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Add %(name)s"
+msgstr "%(name)s hinzufügen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "+ more"
+msgstr "+ mehr"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "No location: the item sits in the Calendar items lane."
+msgstr "Kein Ort: Der Eintrag steht in der Spalte „Kalendereinträge“."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "+ add location"
+msgstr "+ Ort hinzufügen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "No location called “%(name)s”. Check the spelling, or set it up as a new location."
+msgstr "Kein Ort heißt „%(name)s“. Prüf die Schreibweise oder leg ihn als neuen Ort an."
+
+# agent-translated
+#: static/js/add_events.js
+msgid ""
+"No location called “%(name)s”. Check the spelling, or ask a host to set it up on the Fields & "
+"rooms page."
+msgstr ""
+"Kein Ort heißt „%(name)s“. Prüf die Schreibweise oder bitte das Organisationsteam, ihn auf der "
+"Seite „Felder & Räume“ anzulegen."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Set up “%(name)s”…"
+msgstr "„%(name)s“ anlegen…"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "%(name)s added and ticked."
+msgstr "%(name)s ist hinzugefügt und angekreuzt."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "Nobody yet."
+msgstr "Noch niemand."
+
+# agent-translated
+#: static/js/add_events.js
+msgid "+ search or pick to add"
+msgstr "+ suchen oder auswählen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "needs %(count)s"
+msgstr "braucht %(count)s"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "? pick"
+msgstr "? auswählen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "+ add"
+msgstr "+ hinzufügen"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "from %(category)s (category default: %(value)s)"
+msgstr "von %(category)s (Standard der Kategorie: %(value)s)"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "from %(category)s (category default: public)"
+msgstr "von %(category)s (Standard der Kategorie: öffentlich)"
+
+# agent-translated
+#: static/js/add_events.js
+msgid "from %(category)s (category default: not public)"
+msgstr "von %(category)s (Standard der Kategorie: nicht öffentlich)"
+
+# agent-translated
+#: static/js/approved_volunteers.js
+msgid "Save failed. Reload the page and try again."
+msgstr "Speichern fehlgeschlagen. Lad die Seite neu und versuch es noch einmal."
+
+# agent-translated
+#: static/js/approved_volunteers.js
+msgid "Save failed. Check the connection and try again."
+msgstr "Speichern fehlgeschlagen. Prüf die Verbindung und versuch es noch einmal."
+
+# agent-translated
+#: static/js/approved_volunteers.js
+msgid "Take %(role)s away from %(person)s?"
+msgstr "%(person)s die Rolle %(role)s wegnehmen?"
+
+# agent-translated
+#: static/js/approved_volunteers.js
+msgid "Take %(role)s away"
+msgstr "%(role)s wegnehmen"
+
+# agent-translated
+#: static/js/audience_tree.js
+msgid "for:"
+msgstr "für:"
+
+# agent-translated
+#: static/js/audience_tree.js
+msgid "%(kind)s of %(group)s"
+msgstr "%(kind)s von %(group)s"
+
+# agent-translated
+#: static/js/audience_tree.js
+msgid "nobody yet"
+msgstr "noch niemand"
+
+# agent-translated
+#: static/js/audience_tree.js
+msgid "already included"
+msgstr "schon dabei"
+
+# agent-translated
 #: static/js/autosave.js static/js/portal_submit.js static/js/portal_upload.js
 msgid "The tournament is archived."
 msgstr "Das Turnier ist archiviert."
@@ -21,6 +270,165 @@ msgstr "Dieses Dokument ist geschlossen."
 #: static/js/autosave.js
 msgid "Could not save this answer."
 msgstr "Diese Antwort konnte nicht gespeichert werden."
+
+# agent-translated
+#: static/js/builder_common.js
+msgid "Edit visually"
+msgstr "Visuell bearbeiten"
+
+# agent-translated
+#: static/js/builder_common.js
+msgid "Cannot switch to the visual editor"
+msgstr "Der Wechsel zum visuellen Editor geht nicht"
+
+# agent-translated
+#: static/js/builder_common.js
+msgid "That JSON doesn't parse (%(error)s). Fix it or it will be declined on save."
+msgstr ""
+"Dieses JSON lässt sich nicht lesen (%(error)s). Korrigiere es, sonst wird es beim Speichern "
+"abgelehnt."
+
+# agent-translated
+#: static/js/builder_common.js
+msgid "Top level must be a JSON array of blocks."
+msgstr "Die oberste Ebene muss eine JSON-Liste von Blöcken sein."
+
+# agent-translated
+#: static/js/builder_common.js
+msgid ""
+"Every block and question must be a JSON object, and every block needs a questions list. Fix it "
+"in the JSON editor."
+msgstr ""
+"Jeder Block und jede Frage muss ein JSON-Objekt sein, und jeder Block braucht eine Liste "
+"„questions“. Korrigiere das im JSON-Editor."
+
+# agent-translated
+#: static/js/builder_common.js
+msgid "Edit as JSON"
+msgstr "Als JSON bearbeiten"
+
+# agent-translated
+#: static/js/builder_common.js
+msgid "Remove this block?"
+msgstr "Diesen Block entfernen?"
+
+# agent-translated
+#: static/js/builder_common.js static/js/portal_upload.js static/js/reminder_rows.js
+#: static/js/reminder_step.js static/js/rescue_judge_line.js static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Remove"
+msgstr "Entfernen"
+
+# agent-translated
+#: static/js/cabinet_picker.js
+msgid "%(n)s B"
+msgstr "%(n)s B"
+
+# agent-translated
+#: static/js/cabinet_picker.js static/js/portal_upload.js
+msgid "%(n)s KB"
+msgstr "%(n)s KB"
+
+# agent-translated
+#: static/js/cabinet_picker.js static/js/portal_upload.js
+msgid "%(n)s MB"
+msgstr "%(n)s MB"
+
+# agent-translated
+#: static/js/cabinet_picker.js
+msgid "Attach a file from the Cabinet"
+msgstr "Datei aus der Dateiablage anhängen"
+
+# agent-translated
+#: static/js/cabinet_picker.js
+msgid "No files yet."
+msgstr "Noch keine Dateien."
+
+# agent-translated
+#: static/js/cabinet_picker.js
+msgid "File to upload to %(folder)s"
+msgstr "Datei zum Hochladen in: %(folder)s"
+
+# agent-translated
+#: static/js/cabinet_picker.js
+msgid "Upload and attach"
+msgstr "Hochladen und anhängen"
+
+# agent-translated
+#: static/js/cabinet_picker.js
+msgid "Upload failed."
+msgstr "Das Hochladen hat nicht geklappt."
+
+# agent-translated
+#: static/js/cabinet_picker.js static/js/camera.js static/js/document_builder.js static/js/rcj.js
+msgctxt "button"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+# agent-translated
+#: static/js/calendar_app.js static/js/portal_upload.js
+msgid "Open %(name)s"
+msgstr "%(name)s öffnen"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Click to select; drag onto the calendar"
+msgstr "Klick zum Auswählen, zieh es in den Kalender"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Drag onto the calendar"
+msgstr "In den Kalender ziehen"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Teams: %(n)s highlighted"
+msgstr "Teams: %(n)s hervorgehoben"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Teams: all"
+msgstr "Teams: alle"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Leagues: all"
+msgstr "Ligen: alle"
+
+# agent-translated
+#: static/js/calendar_app.js static/js/locations_leagues.js
+msgid "Leagues: %(names)s"
+msgstr "Ligen: %(names)s"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Leagues: %(n)s of %(total)s"
+msgstr "Ligen: %(n)s von %(total)s"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Rounds: %(n)s picked"
+msgstr "Runden: %(n)s ausgewählt"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Rounds: all"
+msgstr "Runden: alle"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Field types: all"
+msgstr "Feldarten: alle"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Field types: %(names)s"
+msgstr "Feldarten: %(names)s"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Field types: %(n)s of %(total)s"
+msgstr "Feldarten: %(n)s von %(total)s"
 
 # agent-translated
 #: static/js/calendar_app.js
@@ -39,6 +447,206 @@ msgstr "Die Liste wird geladen…"
 
 # agent-translated
 #: static/js/calendar_app.js
+msgid "%(n)s location"
+msgid_plural "%(n)s locations"
+msgstr[0] "%(n)s Ort"
+msgstr[1] "%(n)s Orte"
+
+# agent-translated
+#: static/js/calendar_app.js static/js/calendar_grid.js
+msgid "%(n)s match"
+msgid_plural "%(n)s matches"
+msgstr[0] "%(n)s Spiel"
+msgstr[1] "%(n)s Spiele"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(n)s calendar item shown"
+msgid_plural "%(n)s calendar items shown"
+msgstr[0] "%(n)s Kalendereintrag zu sehen"
+msgstr[1] "%(n)s Kalendereinträge zu sehen"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Grid size reset to the default"
+msgstr "Das Raster hat wieder die normale Größe"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Could not reach the server, so it is not known whether the last item was unscheduled."
+msgstr ""
+"Der Server war nicht erreichbar. Deshalb ist unklar, ob der letzte Eintrag noch angesetzt ist."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(done)s item is unscheduled."
+msgid_plural "%(done)s items are unscheduled."
+msgstr[0] "%(done)s Eintrag ist nicht mehr angesetzt."
+msgstr[1] "%(done)s Einträge sind nicht mehr angesetzt."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(done)s of %(count)s items are unscheduled. The others stay."
+msgstr "%(done)s von %(count)s Einträgen sind nicht mehr angesetzt. Die anderen bleiben."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(done)s of %(count)s items were unscheduled before this one."
+msgstr "%(done)s von %(count)s Einträgen waren vor diesem schon nicht mehr angesetzt."
+
+# agent-translated
+#: static/js/calendar_app.js static/js/item_commands.js
+msgid "Publish"
+msgstr "Veröffentlichen"
+
+# agent-translated
+#: static/js/calendar_app.js static/js/calendar_drag.js
+msgid "%(names)s and %(n)s more"
+msgstr "%(names)s und %(n)s weitere"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid ""
+"Unpublish %(names)s? Teams and the public no longer see it and the published version is dropped."
+msgstr ""
+"Veröffentlichung von %(names)s aufheben? Teams und Öffentlichkeit sehen den Eintrag dann nicht "
+"mehr, und die veröffentlichte Version wird verworfen."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid ""
+"Unpublish %(names)s? Teams and the public no longer see them and the published version is "
+"dropped."
+msgstr ""
+"Veröffentlichung von %(names)s aufheben? Teams und Öffentlichkeit sehen die Einträge dann nicht "
+"mehr, und die veröffentlichte Version wird verworfen."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Unpublish it"
+msgstr "Veröffentlichung aufheben"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Unpublish them"
+msgstr "Veröffentlichungen aufheben"
+
+# agent-translated
+#: static/js/calendar_app.js static/js/calendar_core.js static/js/calendar_drag.js
+msgid "That did not work."
+msgstr "Das hat nicht geklappt."
+
+# agent-translated
+#: static/js/calendar_app.js static/js/rcj.js
+msgid "Could not reach the server. Nothing was changed; try again."
+msgstr "Der Server ist nicht erreichbar. Nichts wurde geändert. Versuch es noch einmal."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Nothing to publish: the selected items are published and unchanged."
+msgstr "Nichts zu veröffentlichen: Die ausgewählten Einträge sind veröffentlicht und unverändert."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Publish without location"
+msgstr "Ohne Ort veröffentlichen"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Publish %(n)s item"
+msgid_plural "Publish %(n)s items"
+msgstr[0] "%(n)s Eintrag veröffentlichen"
+msgstr[1] "%(n)s Einträge veröffentlichen"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(item)s and starts in %(minutes)s minutes, within your %(warning)s-minute warning time."
+msgstr ""
+"%(item)s und beginnt in %(minutes)s Minuten, also innerhalb Deiner Vorwarnzeit von %(warning)s "
+"Minuten."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid ""
+"Waiting for batching holds the notice until the end of the batching window, which may be after "
+"these start."
+msgstr ""
+"Beim gesammelten Benachrichtigen wird die Nachricht erst am Ende der Sammelzeit verschickt. Dann"
+" kann es schon losgegangen sein."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid ""
+"Teams and followers are told in one notice per person once the batching window ends, unless you "
+"choose otherwise."
+msgstr ""
+"Teams und alle, die ihnen folgen, bekommen am Ende der Sammelzeit eine Nachricht pro Person, "
+"wenn Du nichts anderes auswählst."
+
+# agent-translated
+#: static/js/calendar_app.js static/js/calendar_core.js
+msgid "%(n)s team"
+msgid_plural "%(n)s teams"
+msgstr[0] "%(n)s Team"
+msgstr[1] "%(n)s Teams"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(n)s running it"
+msgid_plural "%(n)s running them"
+msgstr[0] "%(n)s mit einer Aufgabe dabei"
+msgstr[1] "%(n)s mit einer Aufgabe dabei"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "This notifies about %(n)s address (%(who)s)."
+msgid_plural "This notifies about %(n)s addresses (%(who)s)."
+msgstr[0] "Benachrichtigt wird %(n)s Adresse (%(who)s)."
+msgstr[1] "Benachrichtigt werden %(n)s Adressen (%(who)s)."
+
+# agent-translated
+#: static/js/calendar_app.js static/js/calendar_drag.js
+msgid "Field"
+msgstr "Feld"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Matches on this field from %(start)s to %(end)s"
+msgstr "Spiele auf diesem Feld von %(start)s bis %(end)s"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(start)s to %(end)s, the highlighted matches are the ones being published."
+msgstr "%(start)s bis %(end)s, hervorgehoben sind die Spiele, die veröffentlicht werden."
+
+# agent-translated
+#: static/js/calendar_app.js static/js/calendar_core.js static/js/ranking_page.js
+#: static/js/review_form.js
+msgid "Saved"
+msgstr "Gespeichert"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Not on the calendar yet: drag it from Matches without a time onto a field and a time."
+msgstr "Noch nicht im Kalender: Zieh es aus „Spiele ohne Uhrzeit“ auf ein Feld und eine Uhrzeit."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Give the length in 5-minute steps, for example 40 or 60."
+msgstr "Gib die Länge in 5-Minuten-Schritten an, zum Beispiel 40 oder 60."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "This needs a stronger confirmation"
+msgstr "Das musst Du ausdrücklich bestätigen"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "This needs your confirmation"
+msgstr "Das musst Du bestätigen"
+
+# agent-translated
+#: static/js/calendar_app.js
 msgid "The calendar could not be loaded. Reload the page to try again."
 msgstr ""
 "Der Kalender konnte nicht geladen werden. Lade die Seite neu, um es noch einmal zu versuchen."
@@ -47,6 +655,92 @@ msgstr ""
 #: static/js/calendar_app.js
 msgid "Nothing is published yet."
 msgstr "Noch ist nichts veröffentlicht."
+
+# agent-translated
+#: static/js/calendar_core.js static/js/rcj.js
+msgctxt "button"
+msgid "Undo"
+msgstr "Rückgängig"
+
+# agent-translated
+#: static/js/calendar_core.js static/js/calendar_grid.js static/js/match_results_entry.js
+#: static/js/ranking_page.js static/js/rcj.js
+msgid "Open latest version in a new tab"
+msgstr "Neueste Version in einem neuen Tab öffnen"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Yes, this one is published; it becomes '%(state)s' and the teams are told at Publish"
+msgid_plural ""
+"Yes, these %(n)s are published; they become '%(state)s' and the teams are told at Publish"
+msgstr[0] ""
+"Ja, dieser Eintrag ist veröffentlicht. Er wird zu „%(state)s“, und die Teams erfahren es beim "
+"Veröffentlichen"
+msgstr[1] ""
+"Ja, diese %(n)s sind veröffentlicht. Sie werden zu „%(state)s“, und die Teams erfahren es beim "
+"Veröffentlichen"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "This tournament has been archived, so the calendar is read-only now. Nothing was changed."
+msgstr ""
+"Dieses Turnier wurde archiviert, deshalb lässt sich der Kalender nur noch ansehen. Nichts wurde "
+"geändert."
+
+# agent-translated
+#: static/js/calendar_core.js static/js/calendar_drag.js
+msgid "Needs confirmation"
+msgstr "Bestätigung nötig"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Swap these matches?"
+msgstr "Diese Spiele tauschen?"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Remove the referees?"
+msgstr "Schiedsrichter*innen entfernen?"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Schedule it anyway?"
+msgstr "Trotzdem ansetzen?"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Swap"
+msgstr "Tauschen"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Swap anyway"
+msgstr "Trotzdem tauschen"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Unschedule anyway"
+msgstr "Trotzdem aus dem Kalender nehmen"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Unschedule and remove referees"
+msgstr "Aus dem Kalender nehmen und Schiedsrichter*innen entfernen"
+
+# agent-translated
+#: static/js/calendar_core.js static/js/rcj.js
+msgid "Schedule it anyway"
+msgstr "Trotzdem einplanen"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Back to the slice"
+msgstr "Zurück zum Ausschnitt"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "Full calendar"
+msgstr "Ganzer Kalender"
 
 # agent-translated
 #: static/js/calendar_core.js
@@ -70,13 +764,6 @@ msgstr "Ganzes Turnier"
 
 # agent-translated
 #: static/js/calendar_core.js
-msgid "%(n)s team"
-msgid_plural "%(n)s teams"
-msgstr[0] "%(n)s Team"
-msgstr[1] "%(n)s Teams"
-
-# agent-translated
-#: static/js/calendar_core.js
 msgid "TEAM"
 msgstr "TEAM"
 
@@ -91,9 +778,403 @@ msgid "ALL"
 msgstr "ALLE"
 
 # agent-translated
+#: static/js/calendar_core.js
+msgid "%(role)s: nobody yet"
+msgstr "%(role)s: noch niemand"
+
+# agent-translated
+#: static/js/calendar_core.js
+msgid "? (nobody yet)"
+msgstr "? (noch niemand)"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(minutes)s min: %(time)s"
+msgstr "%(minutes)s min: %(time)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Swap with %(match)s (%(slot)s)"
+msgstr "Mit %(match)s tauschen (%(slot)s)"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(slot)s NEEDS CONFIRMATION: %(reason)s"
+msgstr "%(slot)s BESTÄTIGUNG NÖTIG: %(reason)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(slot)s WARN: %(reason)s"
+msgstr "%(slot)s WARNUNG: %(reason)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(slot)s REFUSED: not a field of this league"
+msgstr "%(slot)s GEHT NICHT: kein Feld dieser Liga"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(slot)s NEEDS CONFIRMATION: does not serve this league"
+msgstr "%(slot)s BESTÄTIGUNG NÖTIG: nicht für diese Liga"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(slot)s OK"
+msgstr "%(slot)s OK"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(slot)s (checking...)"
+msgstr "%(slot)s (wird geprüft …)"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "The match in that slot is gone. The calendar was reloaded."
+msgstr "Das Spiel in diesem Slot gibt es nicht mehr. Der Kalender wurde neu geladen."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "You may not move %(match)s, so you cannot swap with it. Nothing was changed."
+msgstr ""
+"Du darfst %(match)s nicht verschieben und deshalb auch nicht damit tauschen. Nichts wurde "
+"geändert."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Drag over the hours you want to change."
+msgstr "Zieh über die Zeiten, die Du ändern willst."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "You may not change the open and closed times of these fields."
+msgstr "Du darfst die offenen und geschlossenen Zeiten dieser Felder nicht ändern."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "You may not change the open and closed times of %(name)s."
+msgstr "Du darfst die offenen und geschlossenen Zeiten von %(name)s nicht ändern."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "That did not work. Nothing was changed."
+msgstr "Das hat nicht geklappt. Nichts wurde geändert."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(referee)s is assigned to %(match)s at %(time)s"
+msgstr "%(referee)s ist um %(time)s bei %(match)s eingeteilt"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "These referees have shifts then"
+msgstr "Diese Schiedsrichter*innen sind dann eingeteilt"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Unassign them"
+msgstr "Einteilung entfernen"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Keep the shift (⚠)"
+msgstr "Einteilung behalten (⚠)"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(match)s: refused: %(reasons)s"
+msgstr "%(match)s: geht nicht: %(reasons)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(match)s: moves to %(field)s"
+msgstr "%(match)s: kommt auf %(field)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(match)s: needs your confirmation: %(reasons)s"
+msgstr "%(match)s: braucht Deine Bestätigung: %(reasons)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Nothing moved: %(n)s match cannot go to %(field)s"
+msgid_plural "Nothing moved: %(n)s matches cannot go to %(field)s"
+msgstr[0] "Nichts verschoben: %(n)s Spiel kann nicht auf %(field)s"
+msgstr[1] "Nichts verschoben: %(n)s Spiele können nicht auf %(field)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Nothing can move to %(field)s: %(reasons)s"
+msgstr "Nichts kann auf %(field)s: %(reasons)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Nothing can move to %(field)s: no matches"
+msgstr "Nichts kann auf %(field)s: keine Spiele"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Move to %(field)s?"
+msgstr "Auf %(field)s verschieben?"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Move them anyway"
+msgstr "Trotzdem verschieben"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Move them"
+msgstr "Verschieben"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid ""
+"Also move %(source)s's hours from %(time)s on to %(target)s: %(target)s gets them from then on "
+"and %(source)s has none from then on."
+msgstr ""
+"Auch die offenen Zeiten von %(source)s ab %(time)s auf %(target)s übertragen: %(target)s bekommt"
+" sie ab dann, und %(source)s hat ab dann keine mehr."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Moved %(n)s match to %(field)s"
+msgid_plural "Moved %(n)s matches to %(field)s"
+msgstr[0] "%(n)s Spiel auf %(field)s verschoben"
+msgstr[1] "%(n)s Spiele auf %(field)s verschoben"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(n)s stayed"
+msgstr "%(n)s nicht verschoben"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Nothing moved: %(reasons)s"
+msgstr "Nichts verschoben: %(reasons)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid ""
+"%(n)s match on %(field)s no longer fit its hours, from %(time)s on. They all move, or none does."
+msgid_plural ""
+"%(n)s matches on %(field)s no longer fit its hours, from %(time)s on. They all move, or none "
+"does."
+msgstr[0] ""
+"%(n)s Spiel auf %(field)s passt ab %(time)s nicht mehr in die offenen Zeiten. Entweder werden "
+"alle verschoben oder keins."
+msgstr[1] ""
+"%(n)s Spiele auf %(field)s passen ab %(time)s nicht mehr in die offenen Zeiten. Entweder werden "
+"alle verschoben oder keins."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Leave them and they show a warning."
+msgstr "Lässt Du sie dort, zeigen sie eine Warnung."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Move the %(n)s match?"
+msgid_plural "Move the %(n)s matches?"
+msgstr[0] "%(n)s Spiel verschieben?"
+msgstr[1] "%(n)s Spiele verschieben?"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Move them to the field below"
+msgstr "Auf das Feld unten verschieben"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Saved · %(what)s"
+msgstr "Gespeichert · %(what)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(n)s match or run now sit outside the open times of their field; they stay where they are"
+msgid_plural ""
+"%(n)s matches or runs now sit outside the open times of their field; they stay where they are"
+msgstr[0] ""
+"%(n)s Spiel oder Lauf liegt jetzt außerhalb der offenen Zeiten seines Feldes und bleibt dort"
+msgstr[1] ""
+"%(n)s Spiele oder Läufe liegen jetzt außerhalb der offenen Zeiten ihres Feldes und bleiben dort"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "not changed (not yours): %(names)s"
+msgstr "nicht geändert (nicht Deine): %(names)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Show: all"
+msgstr "Zeigen: alles"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Show: %(names)s"
+msgstr "Zeigen: %(names)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Show: %(n)s picked"
+msgstr "Zeigen: %(n)s ausgewählt"
+
+# agent-translated
+#: static/js/calendar_drag.js static/js/portal_form.js
+msgid "%(n)s selected"
+msgstr "%(n)s ausgewählt"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "The filters were cleared so that the whole round is visible."
+msgstr "Die Filter wurden gelöscht, damit die ganze Runde zu sehen ist."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid ""
+"Warning: %(hidden)s of the %(n)s matches of %(round)s were hidden by your filters: %(names)s."
+msgstr ""
+"Achtung: %(hidden)s der %(n)s Spiele von %(round)s waren durch Deine Filter ausgeblendet: "
+"%(names)s."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "The filters are now cleared, so every match of the round is shown behind this window."
+msgstr "Die Filter sind jetzt gelöscht. Hinter diesem Fenster siehst Du jedes Spiel der Runde."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid ""
+"Move all %(n)s matches by %(minutes)s minutes? You see a preview of the collisions before "
+"anything is saved."
+msgstr ""
+"Alle %(n)s Spiele um %(minutes)s Minuten verschieben? Bevor etwas gespeichert wird, siehst Du "
+"eine Vorschau der Kollisionen."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Move the whole round, with everything shown?"
+msgstr "Ganze Runde verschieben, jetzt wo alles zu sehen ist?"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Move all %(n)s (preview first)"
+msgstr "Alle %(n)s verschieben (zuerst Vorschau)"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Apply the shift?"
+msgstr "Verschiebung übernehmen?"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Apply anyway"
+msgstr "Trotzdem übernehmen"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Apply"
+msgstr "Anwenden"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(n)s run, each on its own field. Calendar items in the selection are not shifted."
+msgid_plural "%(n)s runs, each on its own field. Calendar items in the selection are not shifted."
+msgstr[0] "%(n)s Lauf auf seinem Feld. Ausgewählte Kalendereinträge werden nicht verschoben."
+msgstr[1] ""
+"%(n)s Läufe, jeder auf seinem Feld. Ausgewählte Kalendereinträge werden nicht verschoben."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(n)s match of one stage. Calendar items in the selection are not shifted."
+msgid_plural "%(n)s matches of one stage. Calendar items in the selection are not shifted."
+msgstr[0] "%(n)s Spiel aus einer Phase. Ausgewählte Kalendereinträge werden nicht verschoben."
+msgstr[1] "%(n)s Spiele aus einer Phase. Ausgewählte Kalendereinträge werden nicht verschoben."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Enter a shift in steps of 5 minutes."
+msgstr "Gib eine Verschiebung in 5-Minuten-Schritten ein."
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(minutes)s min: %(n)s run"
+msgid_plural "%(minutes)s min: %(n)s runs"
+msgstr[0] "%(minutes)s min: %(n)s Lauf"
+msgstr[1] "%(minutes)s min: %(n)s Läufe"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(minutes)s min: %(n)s match"
+msgid_plural "%(minutes)s min: %(n)s matches"
+msgstr[0] "%(minutes)s min: %(n)s Spiel"
+msgstr[1] "%(minutes)s min: %(n)s Spiele"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(n)s needs confirmation"
+msgid_plural "%(n)s need confirmation"
+msgstr[0] "%(n)s braucht eine Bestätigung"
+msgstr[1] "%(n)s brauchen eine Bestätigung"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "%(n)s with warnings"
+msgstr "%(n)s mit Warnungen"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Move the colliding matches too (%(n)s)"
+msgstr "Kollidierende Spiele mitverschieben (%(n)s)"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Shift these too (%(n)s)"
+msgstr "Diese mitverschieben (%(n)s)"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "left flagged"
+msgstr "bleibt markiert"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Shift %(match)s too"
+msgstr "%(match)s auch verschieben"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Shifted too · %(n)s"
+msgstr "Mitverschoben · %(n)s"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Leave them all flagged"
+msgstr "Alle markiert lassen"
+
+# agent-translated
+#: static/js/calendar_drag.js
+msgid "Leave flagged"
+msgstr "Markiert lassen"
+
+# agent-translated
 #: static/js/calendar_export.js
 msgid "No location"
 msgstr "Kein Ort"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Draft"
+msgstr "Entwurf"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Internal"
+msgstr "Intern"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Changed since published"
+msgstr "Seit der Veröffentlichung geändert"
 
 # agent-translated
 #: static/js/calendar_export.js static/js/calendar_grid.js
@@ -109,6 +1190,16 @@ msgstr "Lauf"
 #: static/js/calendar_export.js
 msgid "Match"
 msgstr "Spiel"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Referees"
+msgstr "Schiedsrichter*innen"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "%(name)s available"
+msgstr "%(name)s verfügbar"
 
 # agent-translated
 #: static/js/calendar_export.js
@@ -134,8 +1225,28 @@ msgstr "Felder und Räume"
 
 # agent-translated
 #: static/js/calendar_export.js
+msgid "Column"
+msgstr "Spalte"
+
+# agent-translated
+#: static/js/calendar_export.js
 msgid "Leagues"
 msgstr "Ligen"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Teams"
+msgstr "Teams"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "People"
+msgstr "Personen"
+
+# agent-translated
+#: static/js/calendar_export.js
+msgid "Staff calendar"
+msgstr "Kalender der Mitwirkenden"
 
 # agent-translated
 #: static/js/calendar_export.js
@@ -158,7 +1269,7 @@ msgid "Location"
 msgstr "Ort"
 
 # agent-translated
-#: static/js/calendar_export.js
+#: static/js/calendar_export.js static/js/document_builder.js
 msgid "League"
 msgstr "Liga"
 
@@ -170,13 +1281,107 @@ msgstr "Eintrag"
 
 # agent-translated
 #: static/js/calendar_grid.js
+msgid "Drag to change the length"
+msgstr "Zieh, um die Länge zu ändern"
+
+# agent-translated
+#: static/js/calendar_grid.js
 msgid "Calendar items"
 msgstr "Kalendereinträge"
+
+# agent-translated
+#: static/js/calendar_grid.js static/js/locations_add.js
+msgid "test"
+msgstr "Test"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "%(name)s: added when you save"
+msgstr "%(name)s: kommt beim Speichern dazu"
+
+# agent-translated
+#: static/js/calendar_grid.js static/js/nights_picker.js
+msgid "new"
+msgstr "neu"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Open %(name)s: name, type, leagues, hours"
+msgstr "%(name)s öffnen: Name, Art, Ligen, Zeiten"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "%(name)s: everything is hidden by the filter"
+msgstr "%(name)s: Der Filter blendet alles aus"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "%(name)s (test field)"
+msgstr "%(name)s (Testfeld)"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "info only"
+msgstr "nur zur Info"
 
 # agent-translated
 #: static/js/calendar_grid.js
 msgid "everyone"
 msgstr "alle"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Avoid"
+msgstr "Freihalten"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Try to avoid"
+msgstr "Möglichst freihalten"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "%(n)s run"
+msgid_plural "%(n)s runs"
+msgstr[0] "%(n)s Lauf"
+msgstr[1] "%(n)s Läufe"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "%(round)s: %(counted)s, %(span)s. Enter zooms in."
+msgstr "%(round)s: %(counted)s, %(span)s. Enter vergrößert."
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid ""
+"%(round)s: %(counted)s, %(time)s. Click to zoom in. A round of runs does not move as a block: "
+"drag the runs themselves."
+msgstr ""
+"%(round)s: %(counted)s, %(time)s. Klick zum Vergrößern. Eine Runde mit Läufen lässt sich nicht "
+"als Block verschieben: Zieh die Läufe einzeln."
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid ""
+"%(round)s: %(counted)s, %(time)s. Click to zoom in; drag to move the whole round (you see a "
+"preview first)."
+msgstr ""
+"%(round)s: %(counted)s, %(time)s. Klick zum Vergrößern. Zieh, um die ganze Runde zu verschieben "
+"(Du siehst zuerst eine Vorschau)."
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Zoomed in: %(n)s run of %(round)s selected"
+msgid_plural "Zoomed in: %(n)s runs of %(round)s selected"
+msgstr[0] "Vergrößert: %(n)s Lauf von %(round)s ausgewählt"
+msgstr[1] "Vergrößert: %(n)s Läufe von %(round)s ausgewählt"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Zoomed in: %(n)s match of %(round)s selected"
+msgid_plural "Zoomed in: %(n)s matches of %(round)s selected"
+msgstr[0] "Vergrößert: %(n)s Spiel von %(round)s ausgewählt"
+msgstr[1] "Vergrößert: %(n)s Spiele von %(round)s ausgewählt"
 
 # agent-translated
 #: static/js/calendar_grid.js
@@ -199,8 +1404,181 @@ msgid "Result: %(result)s"
 msgstr "Ergebnis: %(result)s"
 
 # agent-translated
-#: static/js/calendar_grid.js static/js/rcj.js
+#: static/js/calendar_grid.js static/js/rcj.js static/js/reminder_step.js
+#: static/js/standings_pdf.js
 msgctxt "button"
+msgid "Close"
+msgstr "Schließen"
+
+# agent-translated
+#: static/js/calendar_grid.js static/js/rescue_element_form.js
+msgid "Remove"
+msgstr "Entfernen"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Selected (%(n)s)"
+msgstr "Ausgewählt (%(n)s)"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Nothing selected"
+msgstr "Nichts ausgewählt"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "now: %(reminders)s"
+msgstr "jetzt: %(reminders)s"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "now: none"
+msgstr "jetzt: keine"
+
+# agent-translated
+#: static/js/calendar_grid.js static/js/reminder_step.js
+msgid "Now in effect: %(reminders)s"
+msgstr "Gilt gerade: %(reminders)s"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Now in effect: none"
+msgstr "Gilt gerade: keine"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Replaces the reminders of %(n)s selected item"
+msgid_plural "Replaces the reminders of %(n)s selected items"
+msgstr[0] "Ersetzt die Erinnerungen von %(n)s ausgewählten Eintrag"
+msgstr[1] "Ersetzt die Erinnerungen von %(n)s ausgewählten Einträgen"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Replaces the reminders of the whole tournament"
+msgstr "Ersetzt die Erinnerungen des ganzen Turniers"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Replaces the reminders of %(level)s"
+msgstr "Ersetzt die Erinnerungen von %(level)s"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid ""
+"Removes every reminder of %(n)s selected item (or of the chosen level); they fall back to "
+"nothing, not to the default."
+msgid_plural ""
+"Removes every reminder of %(n)s selected items (or of the chosen level); they fall back to "
+"nothing, not to the default."
+msgstr[0] ""
+"Entfernt jede Erinnerung von %(n)s ausgewählten Eintrag (oder von der gewählten Ebene). Danach "
+"gibt es dort gar keine mehr, auch nicht die normalen."
+msgstr[1] ""
+"Entfernt jede Erinnerung von %(n)s ausgewählten Einträgen (oder von der gewählten Ebene). Danach"
+" gibt es dort gar keine mehr, auch nicht die normalen."
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Remove all reminders?"
+msgstr "Alle Erinnerungen entfernen?"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Remove all reminders"
+msgstr "Alle Erinnerungen entfernen"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Saved the reminders"
+msgstr "Erinnerungen gespeichert"
+
+# agent-translated
+#: static/js/calendar_grid.js static/js/ranking_page.js
+msgid "Could not save."
+msgstr "Speichern hat nicht geklappt."
+
+# agent-translated
+#: static/js/calendar_grid.js static/js/picklist.js
+msgctxt "after a number"
+msgid "selected"
+msgstr "ausgewählt"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Unselect all"
+msgstr "Auswahl aufheben"
+
+# agent-translated
+#: static/js/calendar_grid.js static/js/picklist.js
+msgid "Select all"
+msgstr "Alle auswählen"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid ""
+"Move the selected matches or runs earlier or later; the preview draws them on the calendar first"
+" (calendar items in the selection stay where they are)"
+msgstr ""
+"Verschieb die ausgewählten Spiele oder Läufe nach vorn oder hinten. Die Vorschau zeichnet sie "
+"zuerst in den Kalender (ausgewählte Kalendereinträge bleiben, wo sie sind)"
+
+# agent-translated
+#: static/js/calendar_grid.js
+msgid "Select matches of one stage, or runs, that you may move to shift them"
+msgstr "Wähl zum Verschieben Spiele aus einer Phase oder Läufe aus, die Du verschieben darfst"
+
+# agent-translated
+#: static/js/camera.js
+msgid "The camera needs a secure (HTTPS) page."
+msgstr "Die Kamera braucht eine sichere Seite (HTTPS)."
+
+# agent-translated
+#: static/js/camera.js
+msgid "This browser cannot open the camera."
+msgstr "Dieser Browser kann die Kamera nicht öffnen."
+
+# agent-translated
+#: static/js/camera.js
+msgid "Scan a QR code"
+msgstr "QR-Code scannen"
+
+# agent-translated
+#: static/js/camera.js
+msgid "Take a photo"
+msgstr "Foto aufnehmen"
+
+# agent-translated
+#: static/js/camera.js
+msgid "Point the camera at the QR code."
+msgstr "Halt die Kamera auf den QR-Code."
+
+# agent-translated
+#: static/js/camera.js
+msgid "Frame the robot, then press Take photo."
+msgstr "Richte die Kamera auf den Roboter und klick dann auf „Foto aufnehmen“."
+
+# agent-translated
+#: static/js/camera.js
+msgid "Take photo"
+msgstr "Foto aufnehmen"
+
+# agent-translated
+#: static/js/camera.js
+msgid "Switch camera"
+msgstr "Kamera wechseln"
+
+# agent-translated
+#: static/js/camera.js
+msgid "Camera unavailable. Check the permission for this page, or %(fallback)s."
+msgstr "Kamera nicht verfügbar. Prüf die Berechtigung für diese Seite oder %(fallback)s."
+
+# agent-translated
+#: static/js/camera.js
+msgid "Camera unavailable. Check the permission for this page."
+msgstr "Kamera nicht verfügbar. Prüf die Berechtigung für diese Seite."
+
+# agent-translated
+#: static/js/camera.js static/js/locations_page.js static/js/rescue_editor_inspector.js
 msgid "Close"
 msgstr "Schließen"
 
@@ -208,6 +1586,141 @@ msgstr "Schließen"
 #: static/js/card_notice.js
 msgid "Go to them"
 msgstr "Dorthin springen"
+
+# agent-translated
+#: static/js/category_delete.js
+msgid "%(n)s calendar item is in this category. Move it to another category."
+msgid_plural "%(n)s calendar items are in this category. Move them to another category."
+msgstr[0] "In dieser Kategorie ist %(n)s Kalendereintrag. Verschieb ihn in eine andere Kategorie."
+msgstr[1] ""
+"In dieser Kategorie sind %(n)s Kalendereinträge. Verschieb sie in eine andere Kategorie."
+
+# agent-translated
+#: static/js/category_delete.js
+msgid "No calendar item is in this category."
+msgstr "Kein Kalendereintrag hat diese Kategorie."
+
+# agent-translated
+#: static/js/category_delete.js
+msgid ""
+"The category goes for good. Reminder rules set for it go with it; the moved calendar items "
+"follow the rules of the category they move to."
+msgstr ""
+"Die Kategorie wird endgültig gelöscht, zusammen mit ihren Erinnerungsregeln. Für die "
+"verschobenen Kalendereinträge gelten die Regeln ihrer neuen Kategorie."
+
+# agent-translated
+#: static/js/category_delete.js
+msgid "The category goes for good. Reminder rules set for it go with it."
+msgstr "Die Kategorie wird endgültig gelöscht, zusammen mit ihren Erinnerungsregeln."
+
+# agent-translated
+#: static/js/category_delete.js
+msgid "Delete the category %(name)s"
+msgstr "Kategorie %(name)s löschen"
+
+# agent-translated
+#: static/js/category_delete.js
+msgid "Move and delete"
+msgstr "Verschieben und löschen"
+
+# agent-translated
+#: static/js/category_delete.js static/js/rescue_editor_inspector.js
+msgid "Delete"
+msgstr "Löschen"
+
+# agent-translated
+#: static/js/category_delete.js
+msgid "Move them to"
+msgstr "Verschieben nach"
+
+# agent-translated
+#: static/js/date_range.js
+msgid "YYYY-MM-DD"
+msgstr "JJJJ-MM-TT"
+
+# agent-translated
+#: static/js/date_range.js
+msgctxt "two-letter weekday"
+msgid "Mo"
+msgstr "Mo"
+
+# agent-translated
+#: static/js/date_range.js
+msgctxt "two-letter weekday"
+msgid "Tu"
+msgstr "Di"
+
+# agent-translated
+#: static/js/date_range.js
+msgctxt "two-letter weekday"
+msgid "We"
+msgstr "Mi"
+
+# agent-translated
+#: static/js/date_range.js
+msgctxt "two-letter weekday"
+msgid "Th"
+msgstr "Do"
+
+# agent-translated
+#: static/js/date_range.js
+msgctxt "two-letter weekday"
+msgid "Fr"
+msgstr "Fr"
+
+# agent-translated
+#: static/js/date_range.js
+msgctxt "two-letter weekday"
+msgid "Sa"
+msgstr "Sa"
+
+# agent-translated
+#: static/js/date_range.js
+msgctxt "two-letter weekday"
+msgid "Su"
+msgstr "So"
+
+# agent-translated
+#: static/js/date_range.js
+msgid "Pick the first and the last day"
+msgstr "Ersten und letzten Tag auswählen"
+
+# agent-translated
+#: static/js/date_range.js
+msgid "Previous month"
+msgstr "Voriger Monat"
+
+# agent-translated
+#: static/js/date_range.js
+msgid "Next month"
+msgstr "Nächster Monat"
+
+# agent-translated
+#: static/js/date_range.js
+msgid "First day %(first)s. Click the last day."
+msgstr "Erster Tag: %(first)s. Klick auf den letzten Tag."
+
+# agent-translated
+#: static/js/date_range.js
+msgid "%(first)s to %(last)s (%(n)s day)"
+msgid_plural "%(first)s to %(last)s (%(n)s days)"
+msgstr[0] "%(first)s bis %(last)s (%(n)s Tag)"
+msgstr[1] "%(first)s bis %(last)s (%(n)s Tage)"
+
+# agent-translated
+#: static/js/date_range.js
+msgid "%(first)s (1 day)"
+msgstr "%(first)s (1 Tag)"
+
+# agent-translated
+#: static/js/date_range.js
+msgid ""
+"Type the dates as YYYY-MM-DD (or DD.MM.YYYY), or click the first day, then the last day. Any "
+"length works."
+msgstr ""
+"Gib die Daten als JJJJ-MM-TT (oder TT.MM.JJJJ) ein, oder klick auf den ersten und dann auf den "
+"letzten Tag. Jede Länge geht."
 
 # agent-translated
 #: static/js/deadline_local.js
@@ -220,9 +1733,261 @@ msgid "In your time zone (%(zone)s): %(time)s."
 msgstr "In Deiner Zeitzone (%(zone)s): %(time)s."
 
 # agent-translated
+#: static/js/document_builder.js
+msgid "The team list could not be loaded."
+msgstr "Die Teamliste konnte nicht geladen werden."
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Import teams into \"%(question)s\""
+msgstr "Teams in „%(question)s“ importieren"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Import teams into \"this question\""
+msgstr "Teams in diese Frage importieren"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Import teams"
+msgstr "Teams importieren"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Filter the tournament's teams, untick any you do not want, then import."
+msgstr ""
+"Filtere die Teams des Turniers, nimm bei Teams, die Du nicht möchtest, das Häkchen weg und "
+"importiere dann."
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Region"
+msgstr "Region"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Any region"
+msgstr "Alle Regionen"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Organization contains"
+msgstr "Organisation enthält"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Team name"
+msgstr "Teamname"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "No team matches these filters."
+msgstr "Kein Team passt zu diesen Filtern."
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "%(count)s of %(total)s matching teams will be imported."
+msgstr "%(count)s von %(total)s passenden Teams werden importiert."
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Replace the current %(count)s option with these teams"
+msgid_plural "Replace the current %(count)s options with these teams"
+msgstr[0] "Die aktuelle %(count)s Antwort durch diese Teams ersetzen"
+msgstr[1] "Die aktuellen %(count)s Antworten durch diese Teams ersetzen"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Add these teams to the current list (teams already in it are skipped)"
+msgstr ""
+"Diese Teams zur aktuellen Liste hinzufügen (Teams, die schon darin stehen, werden übersprungen)"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Loading the team list…"
+msgstr "Teamliste wird geladen …"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Option text"
+msgstr "Text der Antwort"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "by hand"
+msgstr "von Hand"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "No options yet. Add them by hand."
+msgstr "Noch keine Antworten. Füge sie von Hand hinzu."
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Remove all %(count)s options?"
+msgstr "Alle %(count)s Antworten entfernen?"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Remove all %(count)s options"
+msgstr "Alle %(count)s Antworten entfernen"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "The list becomes empty. The team list itself is not touched; you can import again."
+msgstr ""
+"Die Liste ist danach leer. An den Teams des Turniers ändert sich nichts; Du kannst sie wieder "
+"importieren."
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "Remove this block and all its questions?"
+msgstr "Diesen Block mit allen Fragen entfernen?"
+
+# agent-translated
+#: static/js/document_builder.js
+msgid "No blocks yet -- click \"+ Add block\" to start."
+msgstr "Noch keine Blöcke. Klick auf „+ Block hinzufügen“, um anzufangen."
+
+# agent-translated
+#: static/js/fixture_preview.js
+msgid "Selection cleared."
+msgstr "Auswahl aufgehoben."
+
+# agent-translated
+#: static/js/fixture_preview.js
+msgid "%(team)s selected. Choose the team to swap with."
+msgstr "%(team)s ist ausgewählt. Wähl das Team, mit dem es tauschen soll."
+
+# agent-translated
+#: static/js/fixture_preview.js
+msgid ""
+"Swapped %(first)s and %(second)s. Generate to confirm, or Update preview to re-check warnings."
+msgstr ""
+"%(first)s und %(second)s sind getauscht. Erstell den Spielplan, um das zu bestätigen, oder "
+"aktualisiere die Vorschau, um die Warnungen neu zu prüfen."
+
+# agent-translated
+#: static/js/fixture_preview.js
+msgid "Preview updated."
+msgstr "Vorschau aktualisiert."
+
+# agent-translated
+#: static/js/fixture_preview.js
+msgid "Updating the preview."
+msgstr "Die Vorschau wird aktualisiert."
+
+# agent-translated
 #: static/js/form_checks.js
 msgid "Check this."
 msgstr "Bitte prüfen."
+
+# agent-translated
+#: static/js/inspection_form.js
+msgid "A photo is still uploading…"
+msgstr "Ein Foto wird noch hochgeladen…"
+
+# agent-translated
+#: static/js/inspection_form.js
+msgid "Uploading…"
+msgstr "Wird hochgeladen…"
+
+# agent-translated
+#: static/js/inspection_form.js
+msgid "Could not upload the photo. If your session ended, sign in again."
+msgstr ""
+"Das Foto konnte nicht hochgeladen werden. Wenn Deine Sitzung abgelaufen ist, melde Dich neu an."
+
+# agent-translated
+#: static/js/inspection_form.js
+msgid "Frame the team, then press Take photo."
+msgstr "Richte die Kamera auf das Team und klick dann auf „Foto aufnehmen“."
+
+# agent-translated
+#: static/js/inspection_form.js
+msgid "use Take photo again or Choose a file"
+msgstr "klick noch einmal auf „Foto aufnehmen“ oder „Datei auswählen“"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Cancel this calendar item"
+msgstr "Diesen Kalendereintrag absagen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Cancel the calendar item"
+msgstr "Kalendereintrag absagen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Cancel the calendar item anyway"
+msgstr "Kalendereintrag trotzdem absagen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Reinstate this calendar item"
+msgstr "Diesen Kalendereintrag wieder ansetzen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Reinstate the calendar item"
+msgstr "Kalendereintrag wieder ansetzen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Reinstate the calendar item anyway"
+msgstr "Kalendereintrag trotzdem wieder ansetzen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Delete this calendar item"
+msgstr "Diesen Kalendereintrag löschen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Delete the calendar item"
+msgstr "Kalendereintrag löschen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Delete the calendar item anyway"
+msgstr "Kalendereintrag trotzdem löschen"
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "This calendar item touches %(leagues)s, whose schedule you may not edit."
+msgstr ""
+"Dieser Kalendereintrag betrifft %(leagues)s. Den Zeitplan dort darfst Du nicht bearbeiten."
+
+# agent-translated
+#: static/js/item_commands.js
+msgid "Publish the change"
+msgstr "Änderung veröffentlichen"
+
+# agent-translated
+#: static/js/kbar.js
+msgid "No match with code “%(code)s” in this tournament."
+msgstr "In diesem Turnier gibt es kein Spiel mit dem Code „%(code)s“."
+
+# agent-translated
+#: static/js/kbar.js
+msgid "No run with code “%(code)s” in this tournament."
+msgstr "In diesem Turnier gibt es keinen Lauf mit dem Code „%(code)s“."
+
+# agent-translated
+#: static/js/kbar.js
+msgid "No match or run with code “%(code)s” in this tournament."
+msgstr "In diesem Turnier gibt es kein Spiel und keinen Lauf mit dem Code „%(code)s“."
+
+# agent-translated
+#: static/js/kbar.js
+msgid "Match %(code)s"
+msgstr "Spiel %(code)s"
+
+# agent-translated
+#: static/js/kbar.js
+msgid "Ctrl K"
+msgstr "Strg K"
 
 # agent-translated
 #: static/js/local_time.js
@@ -267,73 +2032,73 @@ msgid "Sat"
 msgstr "Sa"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Jan"
 msgstr "Jan"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Feb"
 msgstr "Feb"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Mar"
 msgstr "Mär"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Apr"
 msgstr "Apr"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "May"
 msgstr "Mai"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Jun"
 msgstr "Jun"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Jul"
 msgstr "Jul"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Aug"
 msgstr "Aug"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Sep"
 msgstr "Sep"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Oct"
 msgstr "Okt"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Nov"
 msgstr "Nov"
 
 # agent-translated
-#: static/js/local_time.js
+#: static/js/local_time.js static/js/team_import.js
 msgctxt "abbreviated month"
 msgid "Dec"
 msgstr "Dez"
@@ -343,6 +2108,225 @@ msgstr "Dez"
 msgctxt "date format"
 msgid "%(weekday)s %(day)s %(month)s %(time)s"
 msgstr "%(weekday)s %(day)s. %(month)s %(time)s"
+
+# agent-translated
+#: static/js/locations_add.js
+msgid "Enter a name."
+msgstr "Gib einen Namen ein."
+
+# agent-translated
+#: static/js/locations_add.js
+msgid "Enter a name start and how many (1 to %(max)s)."
+msgstr "Gib einen Namensanfang ein und wie viele es sein sollen (1 bis %(max)s)."
+
+# agent-translated
+#: static/js/locations_add.js
+msgid "Creates %(names)s."
+msgstr "Erstellt %(names)s."
+
+# agent-translated
+#: static/js/locations_add.js
+msgid "%(name)s (new)"
+msgstr "%(name)s (neu)"
+
+# agent-translated
+#: static/js/locations_leagues.js
+msgid "Leagues: %(n)s picked"
+msgstr "Ligen: %(n)s ausgewählt"
+
+# agent-translated
+#: static/js/locations_leagues.js
+msgid "Leagues: every soccer league"
+msgstr "Ligen: jede Soccer-Liga"
+
+# agent-translated
+#: static/js/locations_leagues.js
+msgid "Leagues: every rescue league"
+msgstr "Ligen: jede Rescue-Liga"
+
+# agent-translated
+#: static/js/locations_page.js
+msgid ""
+"Drag over this column on the calendar to paint when it is open or closed; each stroke is saved "
+"at once."
+msgstr ""
+"Zieh im Kalender über diese Spalte, um festzulegen, wann sie offen oder geschlossen ist. Jeder "
+"Strich wird sofort gespeichert."
+
+# agent-translated
+#: static/js/locations_page.js
+msgid "Only organizers change the open and closed times."
+msgstr "Nur das Organisationsteam ändert die offenen und geschlossenen Zeiten."
+
+# agent-translated
+#: static/js/locations_page.js
+msgid "Cancel"
+msgstr "Abbrechen"
+
+# agent-translated
+#: static/js/locations_page.js
+msgid ""
+"Delete %(name)s? Its painted times go with it. A field or room still used by a match, run or "
+"calendar item is not deleted."
+msgstr ""
+"%(name)s löschen? Die gemalten Zeiten gehen mit verloren. Ein Feld oder Raum, auf dem noch ein "
+"Spiel, Lauf oder Kalendereintrag liegt, wird nicht gelöscht."
+
+# agent-translated
+#: static/js/locations_page.js
+msgid "Discard the changes to %(name)s?"
+msgstr "Änderungen an %(name)s verwerfen?"
+
+# agent-translated
+#: static/js/locations_page.js
+msgid "What you changed in the card is not saved."
+msgstr "Was Du auf der Karte geändert hast, ist nicht gespeichert."
+
+# agent-translated
+#: static/js/locations_page.js
+msgid "Discard changes"
+msgstr "Änderungen verwerfen"
+
+# agent-translated
+#: static/js/locations_page.js static/js/portal_submit.js
+msgid "Keep editing"
+msgstr "Weiter bearbeiten"
+
+# agent-translated
+#: static/js/locations_page.js
+msgid "Painted on the calendar just now (saved)."
+msgstr "Gerade im Kalender gemalt (gespeichert)."
+
+# agent-translated
+#: static/js/mac_scanner.js
+msgid "Scan QR"
+msgstr "QR scannen"
+
+# agent-translated
+#: static/js/mac_scanner.js
+msgid "Point the camera at the module's QR code."
+msgstr "Halt die Kamera auf den QR-Code des Moduls."
+
+# agent-translated
+#: static/js/mac_scanner.js
+msgid "type the MAC"
+msgstr "gib die MAC-Adresse ein"
+
+# agent-translated
+#: static/js/mac_scanner.js
+msgid "Scanning is not available: %(reason)s Type the MAC."
+msgstr "Scannen ist nicht möglich: %(reason)s Gib die MAC-Adresse ein."
+
+# agent-translated
+#: static/js/mac_scanner.js
+msgid "this browser cannot open the camera"
+msgstr "Dieser Browser kann die Kamera nicht öffnen."
+
+# agent-translated
+#: static/js/mail_compose.js
+msgid "Save to \"%(name)s\""
+msgstr "In „%(name)s“ speichern"
+
+# agent-translated
+#: static/js/mail_compose.js
+msgid "The template was not saved."
+msgstr "Die Vorlage wurde nicht gespeichert."
+
+# agent-translated
+#: static/js/mail_compose.js
+msgid "Saved as your template \"%(name)s\". It is in the Template list."
+msgstr "Als Deine Vorlage „%(name)s“ gespeichert. Du findest sie in der Liste der Vorlagen."
+
+# agent-translated
+#: static/js/mail_compose.js
+msgid ""
+"Replace the message template \"%(name)s\" with this subject and body? Teams get the new text "
+"from the next message on."
+msgstr ""
+"Die Nachrichtenvorlage „%(name)s“ durch diesen Betreff und Text ersetzen? Teams bekommen den "
+"neuen Text ab der nächsten Nachricht."
+
+# agent-translated
+#: static/js/mail_compose.js
+msgid "The message template was not replaced."
+msgstr "Die Nachrichtenvorlage wurde nicht ersetzt."
+
+# agent-translated
+#: static/js/mail_compose.js
+msgid "The message template \"%(name)s\" was replaced."
+msgstr "Die Nachrichtenvorlage „%(name)s“ wurde ersetzt."
+
+# agent-translated
+#: static/js/mail_compose.js
+msgid "Replace \"%(name)s\" with this text"
+msgstr "„%(name)s“ durch diesen Text ersetzen"
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "%(remaining)s of %(total)s left to score"
+msgstr "%(remaining)s von %(total)s noch ohne Ergebnis"
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgctxt "match"
+msgid "All scored"
+msgstr "Alle Ergebnisse eingetragen"
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "✓ Saved"
+msgstr "✓ Gespeichert"
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "Scored"
+msgstr "Bewertet"
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "downstream propagation failed"
+msgstr "das Ergebnis wurde nicht in die folgenden Spiele übernommen"
+
+# agent-translated
+#: static/js/match_results_entry.js static/js/rich_text_editor.js
+msgctxt "button"
+msgid "Edit"
+msgstr "Bearbeiten"
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "Unexpected response from server."
+msgstr "Unerwartete Antwort vom Server."
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "Save as entered"
+msgstr "So speichern, wie eingetragen"
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "Change the score"
+msgstr "Ergebnis ändern"
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "Tournament is archived; results are locked."
+msgstr "Das Turnier ist archiviert, die Ergebnisse sind gesperrt."
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "Unexpected response (%(status)s)."
+msgstr "Unerwartete Antwort (%(status)s)."
+
+# agent-translated
+#: static/js/match_results_entry.js
+msgid "Network error — try again."
+msgstr "Netzwerkfehler. Versuch es noch einmal."
+
+# agent-translated
+#: static/js/mini_calendar.js
+msgid "Nothing placed yet: give it a day and a time."
+msgstr "Noch nichts gesetzt: Gib einen Tag und eine Uhrzeit an."
 
 # agent-translated
 #: static/js/nav.js
@@ -379,14 +2363,58 @@ msgstr "kein Bett"
 
 # agent-translated
 #: static/js/nights_picker.js
+msgid "dropped"
+msgstr "entfällt"
+
+# agent-translated
+#: static/js/nights_picker.js
 msgid "No night ticked."
 msgstr "Keine Nacht angekreuzt."
 
 # agent-translated
-#: static/js/picklist.js
-msgctxt "after a number"
-msgid "selected"
-msgstr "ausgewählt"
+#: static/js/nights_picker.js
+msgid "Confirmed now: %(nights)s"
+msgstr "Jetzt bestätigt: %(nights)s"
+
+# agent-translated
+#: static/js/nights_picker.js
+msgid "Confirmed now: none."
+msgstr "Jetzt bestätigt: keine."
+
+# agent-translated
+#: static/js/nights_picker.js
+msgid "Asked for %(count)s: %(nights)s."
+msgstr "Angefragt sind %(count)s: %(nights)s."
+
+# agent-translated
+#: static/js/people.js
+msgid "Save failed (HTTP %(status)s). Reload the page."
+msgstr "Speichern fehlgeschlagen (HTTP %(status)s). Lad die Seite neu."
+
+# agent-translated
+#: static/js/people.js
+msgid "Save failed."
+msgstr "Speichern fehlgeschlagen."
+
+# agent-translated
+#: static/js/people.js
+msgid "Reload the page and try again."
+msgstr "Lad die Seite neu und versuch es noch einmal."
+
+# agent-translated
+#: static/js/people.js
+msgid "Save failed (network error). Reload the page."
+msgstr "Speichern fehlgeschlagen (Netzwerkfehler). Lad die Seite neu."
+
+# agent-translated
+#: static/js/people.js
+msgid "%(warning)s. Remove the role anyway?"
+msgstr "%(warning)s. Rolle trotzdem entfernen?"
+
+# agent-translated
+#: static/js/people.js
+msgid "Remove the role"
+msgstr "Rolle entfernen"
 
 # agent-translated
 #: static/js/picklist.js
@@ -398,11 +2426,6 @@ msgstr "Suchen"
 #: static/js/picklist.js
 msgid "Search this list"
 msgstr "Diese Liste durchsuchen"
-
-# agent-translated
-#: static/js/picklist.js
-msgid "Select all"
-msgstr "Alle auswählen"
 
 # agent-translated
 #: static/js/picklist.js
@@ -433,16 +2456,41 @@ msgid "Every row of %(heading)s"
 msgstr "Alle Zeilen von %(heading)s"
 
 # agent-translated
-#: static/js/picklist.js
+#: static/js/picklist.js static/js/rcj-behaviors.js
 msgid "%(count)s selected"
 msgid_plural "%(count)s selected"
 msgstr[0] "%(count)s ausgewählt"
 msgstr[1] "%(count)s ausgewählt"
 
 # agent-translated
-#: static/js/portal_form.js
-msgid "%(n)s selected"
-msgstr "%(n)s ausgewählt"
+#: static/js/plan_preview.js
+msgid "No warnings"
+msgstr "Keine Warnungen"
+
+# agent-translated
+#: static/js/plan_preview.js
+msgid "Checking…"
+msgstr "Wird geprüft …"
+
+# agent-translated
+#: static/js/plan_preview.js
+msgid "Not checked after the change. Change it again or preview again."
+msgstr "Nach der Änderung nicht geprüft. Ändere es noch einmal oder öffne die Vorschau neu."
+
+# agent-translated
+#: static/js/plan_preview.js
+msgid "The checks could not be run. Change it again or preview again."
+msgstr "Die Prüfung hat nicht geklappt. Ändere es noch einmal oder öffne die Vorschau neu."
+
+# agent-translated
+#: static/js/plan_preview.js
+msgid "Checked: %(warned)s of %(total)s with warnings."
+msgstr "Geprüft: %(warned)s von %(total)s mit Warnungen."
+
+# agent-translated
+#: static/js/plan_preview.js
+msgid "Checked: no warnings."
+msgstr "Geprüft: keine Warnungen."
 
 # agent-translated
 #: static/js/portal_form.js
@@ -467,7 +2515,7 @@ msgid "Keep mine"
 msgstr "Meine behalten"
 
 # agent-translated
-#: static/js/portal_form.js static/js/rcj.js
+#: static/js/portal_form.js static/js/rcj.js static/js/review_form.js
 msgid "Saving…"
 msgstr "Speichert …"
 
@@ -622,14 +2670,9 @@ msgid "Submit changes"
 msgstr "Änderungen abgeben"
 
 # agent-translated
-#: static/js/portal_submit.js
+#: static/js/portal_submit.js static/js/review_form.js
 msgid "Submit"
 msgstr "Abgeben"
-
-# agent-translated
-#: static/js/portal_submit.js
-msgid "Keep editing"
-msgstr "Weiter bearbeiten"
 
 # agent-translated
 #: static/js/portal_submit.js
@@ -744,7 +2787,7 @@ msgid "Could not check your answers. Try again."
 msgstr "Deine Antworten konnten nicht geprüft werden. Versuch es noch einmal."
 
 # agent-translated
-#: static/js/portal_submit.js
+#: static/js/portal_submit.js static/js/review_form.js
 msgid "Could not submit. Try again."
 msgstr "Die Abgabe hat nicht geklappt. Versuch es noch einmal."
 
@@ -762,35 +2805,9 @@ msgstr[1] "%(n)s Byte"
 
 # agent-translated
 #: static/js/portal_upload.js
-msgid "%(n)s KB"
-msgstr "%(n)s KB"
-
-# agent-translated
-#: static/js/portal_upload.js
-msgid "%(n)s MB"
-msgstr "%(n)s MB"
-
-# agent-translated
-#: static/js/portal_upload.js
-msgid "Open %(name)s"
-msgstr "%(name)s öffnen"
-
-# agent-translated
-#: static/js/portal_upload.js
 msgctxt "button"
 msgid "Replace"
 msgstr "Ersetzen"
-
-# agent-translated
-#: static/js/portal_upload.js static/js/rich_text_editor.js
-msgctxt "button"
-msgid "Remove"
-msgstr "Entfernen"
-
-# agent-translated
-#: static/js/portal_upload.js
-msgid "Remove %(name)s"
-msgstr "%(name)s entfernen"
 
 # agent-translated
 #: static/js/portal_upload.js
@@ -833,6 +2850,53 @@ msgid "The file could not be removed. Check your connection and try again."
 msgstr "Die Datei konnte nicht entfernt werden. Prüf Deine Verbindung und versuch es noch einmal."
 
 # agent-translated
+#: static/js/publish_table.js
+msgid "%(names)s and %(count)s more"
+msgstr "%(names)s und %(count)s weitere"
+
+# agent-translated
+#: static/js/publish_table.js
+msgid ""
+"Publishing replaces what teams and the public see for %(count)s match (%(names)s) with their "
+"current times, fields and teams. Teams and followers are told about the changes."
+msgid_plural ""
+"Publishing replaces what teams and the public see for %(count)s matches (%(names)s) with their "
+"current times, fields and teams. Teams and followers are told about the changes."
+msgstr[0] ""
+"Beim Veröffentlichen ersetzen die aktuellen Zeiten, Felder und Teams von %(count)s Spiel "
+"(%(names)s) das, was Teams und Öffentlichkeit sehen. Teams und alle, die ihnen folgen, erfahren "
+"von den Änderungen."
+msgstr[1] ""
+"Beim Veröffentlichen ersetzen die aktuellen Zeiten, Felder und Teams von %(count)s Spielen "
+"(%(names)s) das, was Teams und Öffentlichkeit sehen. Teams und alle, die ihnen folgen, erfahren "
+"von den Änderungen."
+
+# agent-translated
+#: static/js/publish_table.js
+msgid ""
+"Unpublish %(count)s published match (%(names)s)? Teams and the public no longer see it and the "
+"published version is dropped."
+msgid_plural ""
+"Unpublish %(count)s published matches (%(names)s)? Teams and the public no longer see them and "
+"the published version is dropped."
+msgstr[0] ""
+"Veröffentlichung von %(count)s veröffentlichtem Spiel aufheben (%(names)s)? Teams und "
+"Öffentlichkeit sehen es dann nicht mehr, und die veröffentlichte Fassung wird verworfen."
+msgstr[1] ""
+"Veröffentlichung von %(count)s veröffentlichten Spielen aufheben (%(names)s)? Teams und "
+"Öffentlichkeit sehen sie dann nicht mehr, und die veröffentlichte Fassung wird verworfen."
+
+# agent-translated
+#: static/js/publish_table.js
+msgid "%(action)s (%(count)s selected)"
+msgstr "%(action)s (%(count)s ausgewählt)"
+
+# agent-translated
+#: static/js/publish_table.js
+msgid "%(action)s (tick matches first)"
+msgstr "%(action)s (erst Spiele ankreuzen)"
+
+# agent-translated
 #: static/js/ranked_picker.js
 msgid "choice %(rank)s"
 msgstr "%(rank)s. Wunsch"
@@ -863,14 +2927,49 @@ msgid "Couldn't copy"
 msgstr "Kopieren hat nicht geklappt"
 
 # agent-translated
-#: static/js/rcj.js
-msgid "The server answered %(status)s."
-msgstr "Der Server hat mit %(status)s geantwortet."
+#: static/js/rcj-behaviors.js
+msgid "Hide the comparison"
+msgstr "Vergleich ausblenden"
 
 # agent-translated
-#: static/js/rcj.js
-msgid "Could not reach the server. Nothing was changed; try again."
-msgstr "Der Server ist nicht erreichbar. Nichts wurde geändert. Versuch es noch einmal."
+#: static/js/rcj-behaviors.js
+msgid "The record columns did not change."
+msgstr "Die Spalten der erfassten Inspektion haben sich nicht geändert."
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "Showing the record as recorded."
+msgstr "Du siehst die Inspektion so, wie sie erfasst wurde."
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "Before kickoff"
+msgstr "Vor dem Anpfiff"
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "%(count)s reviews before kickoff"
+msgstr "%(count)s Prüfungen vor dem Anpfiff"
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "Set deadline (%(count)s)"
+msgstr "Deadline festlegen (%(count)s)"
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "Select at least one badge."
+msgstr "Wähl mindestens ein Badge aus."
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "%(chosen)s of %(total)s selected"
+msgstr "%(chosen)s von %(total)s ausgewählt"
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "Check the badge and paper dimensions."
+msgstr "Prüf die Maße von Badge und Papier."
 
 # agent-translated
 #: static/js/rcj.js
@@ -883,7 +2982,7 @@ msgid "Nothing was changed."
 msgstr "Nichts wurde geändert."
 
 # agent-translated
-#: static/js/rcj.js
+#: static/js/rcj.js static/js/reminder_step.js static/js/standings_pdf.js
 msgid "Changed meanwhile"
 msgstr "Inzwischen geändert"
 
@@ -894,12 +2993,12 @@ msgid "Archived"
 msgstr "Archiviert"
 
 # agent-translated
-#: static/js/rcj.js
+#: static/js/rcj.js static/js/rule_graph_dialogs.js
 msgid "That did not work"
 msgstr "Das hat nicht geklappt"
 
 # agent-translated
-#: static/js/rcj.js
+#: static/js/rcj.js static/js/rule_graph_dialogs.js
 msgid "OK"
 msgstr "OK"
 
@@ -921,14 +3020,15 @@ msgstr "Die gespeicherte Seite konnte nicht angezeigt werden. Lade sie neu, um s
 
 # agent-translated
 #: static/js/rcj.js
-msgctxt "button"
-msgid "Undo"
-msgstr "Rückgängig"
+msgid "%(count)s warning (red: cannot both happen; amber: check it)"
+msgid_plural "%(count)s warnings (red: cannot both happen; amber: check it)"
+msgstr[0] "%(count)s Warnung (rot: beides zugleich geht nicht; gelb: bitte prüfen)"
+msgstr[1] "%(count)s Warnungen (rot: beides zugleich geht nicht; gelb: bitte prüfen)"
 
 # agent-translated
 #: static/js/rcj.js
-msgid "Open latest version in a new tab"
-msgstr "Neueste Version in einem neuen Tab öffnen"
+msgid "Don't warn about this for 5 minutes"
+msgstr "5 Minuten lang nicht davor warnen"
 
 # agent-translated
 #: static/js/rcj.js
@@ -937,10 +3037,42 @@ msgid "Continue"
 msgstr "Weiter"
 
 # agent-translated
-#: static/js/rcj.js
-msgctxt "button"
-msgid "Cancel"
-msgstr "Abbrechen"
+#: static/js/reminder_step.js
+msgid "This sets the reminders for %(items)s"
+msgstr "Hier legst Du die Erinnerungen fest für %(items)s"
+
+# agent-translated
+#: static/js/reminder_step.js
+msgid "Could not load."
+msgstr "Konnte nicht geladen werden."
+
+# agent-translated
+#: static/js/reminder_step.js
+msgid "Nothing was saved."
+msgstr "Nichts wurde gespeichert."
+
+# agent-translated
+#: static/js/reminder_step.js
+msgid "Wait for the current reminders to load before saving."
+msgstr "Warte, bis die aktuellen Erinnerungen geladen sind, bevor Du speicherst."
+
+# agent-translated
+#: static/js/reminder_step.js
+msgid "Could not save the reminders. Stay here and try again."
+msgstr ""
+"Die Erinnerungen konnten nicht gespeichert werden. Bleib auf dieser Seite und versuch es noch "
+"einmal."
+
+# agent-translated
+#: static/js/reminder_step.js
+msgid "Remove every reminder here? They fall back to nothing, not to the default."
+msgstr ""
+"Alle Erinnerungen hier entfernen? Danach gibt es keine, auch nicht die Standarderinnerungen."
+
+# agent-translated
+#: static/js/reminder_step.js
+msgid "Remove all reminders here"
+msgstr "Alle Erinnerungen hier entfernen"
 
 # agent-translated
 #: static/js/rescue_cognitive_rings.js
@@ -1008,6 +3140,70 @@ msgid "No pattern"
 msgstr "Kein Muster"
 
 # agent-translated
+#: static/js/rescue_course_check.js
+msgid "This map has no tiles to check."
+msgstr "Auf dieser Karte gibt es keine Kacheln zu prüfen."
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgid "F%(floor)s · Row %(row)s, column %(column)s"
+msgstr "E%(floor)s · Zeile %(row)s, Spalte %(column)s"
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgid "%(tile)s, ticked by %(name)s, %(when)s"
+msgstr "%(tile)s, abgehakt von %(name)s, %(when)s"
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgid "%(tile)s, not ticked"
+msgstr "%(tile)s, nicht abgehakt"
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgid "All %(total)s tiles ticked"
+msgstr "Alle %(total)s Kacheln abgehakt"
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgid "%(done)s of %(total)s ticked"
+msgstr "%(done)s von %(total)s abgehakt"
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgctxt "ticked by"
+msgid "you"
+msgstr "Dir"
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgid "Could not save the tick. Showing what is saved."
+msgstr "Der Haken konnte nicht gespeichert werden. Du siehst den gespeicherten Stand."
+
+# agent-translated
+#: static/js/rescue_course_check.js static/js/rescue_editor_builder.js
+#: static/js/rescue_editor_inspector.js
+msgid "Floor %(floor)s"
+msgstr "Etage %(floor)s"
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgid "Remove every tick on every floor of this course?"
+msgstr "Alle Haken auf allen Etagen dieses Parcours entfernen?"
+
+# agent-translated
+#: static/js/rescue_course_check.js
+msgctxt "button"
+msgid "Reset"
+msgstr "Zurücksetzen"
+
+# agent-translated
+#: static/js/rescue_course_check.js static/js/rescue_editor_inspector.js
+#: static/js/rescue_editor_keys.js
+msgid "Tile %(x)s, %(y)s"
+msgstr "Kachel %(x)s, %(y)s"
+
+# agent-translated
 #: static/js/rescue_editor_builder.js
 msgid "%(count)s tile with elements"
 msgid_plural "%(count)s tiles with elements"
@@ -1027,11 +3223,6 @@ msgid "%(count)s placed tile"
 msgid_plural "%(count)s placed tiles"
 msgstr[0] "%(count)s gesetzte Kachel"
 msgstr[1] "%(count)s gesetzte Kacheln"
-
-# agent-translated
-#: static/js/rescue_editor_builder.js static/js/rescue_editor_inspector.js
-msgid "Floor %(floor)s"
-msgstr "Etage %(floor)s"
 
 # agent-translated
 #: static/js/rescue_editor_builder.js
@@ -1144,7 +3335,7 @@ msgstr ""
 "sie, um sie zu ändern."
 
 # agent-translated
-#: static/js/rescue_editor_core.js
+#: static/js/rescue_editor_core.js static/js/rule_graph_select.js
 msgid "Nothing to undo."
 msgstr "Nichts rückgängig zu machen."
 
@@ -1353,11 +3544,6 @@ msgid "Tile %(x)s, %(y)s, floor %(floor)s"
 msgstr "Kachel %(x)s, %(y)s, Etage %(floor)s"
 
 # agent-translated
-#: static/js/rescue_editor_inspector.js static/js/rescue_editor_keys.js
-msgid "Tile %(x)s, %(y)s"
-msgstr "Kachel %(x)s, %(y)s"
-
-# agent-translated
 #: static/js/rescue_editor_inspector.js
 msgid "Map only: it scores nothing."
 msgstr "Nur auf der Karte: gibt keine Punkte."
@@ -1383,11 +3569,6 @@ msgstr "In der Ecke"
 #: static/js/rescue_editor_inspector.js
 msgid "Turn it with R, or drag the dial round the tile."
 msgstr "Drehen mit R oder am Drehring um die Kachel."
-
-# agent-translated
-#: static/js/rescue_editor_inspector.js
-msgid "Delete"
-msgstr "Löschen"
 
 # agent-translated
 #: static/js/rescue_editor_inspector.js
@@ -1547,11 +3728,6 @@ msgstr "Ziehe den Block, um ihn zu verschieben, oder rücke ihn mit den Pfeiltas
 #: static/js/rescue_editor_inspector.js
 msgid "Info"
 msgstr "Info"
-
-# agent-translated
-#: static/js/rescue_editor_inspector.js
-msgid "Close"
-msgstr "Schließen"
 
 # agent-translated
 #: static/js/rescue_editor_keys.js
@@ -2071,8 +4247,139 @@ msgstr "Auf der Karte anzeigen"
 
 # agent-translated
 #: static/js/rescue_element_form.js
-msgid "Remove"
-msgstr "Entfernen"
+msgid "No hand fields yet."
+msgstr "Noch keine eigenen Felder."
+
+# agent-translated
+#: static/js/rescue_judge_line.js static/js/rescue_judge_maze.js
+msgid "Checkpoint"
+msgstr "Checkpoint"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "Gap"
+msgstr "Lücke"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "Intersection"
+msgstr "Kreuzung"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "Seesaw"
+msgstr "Wippe"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "Obstacle"
+msgstr "Hindernis"
+
+# agent-translated
+#: static/js/rescue_judge_line.js static/js/rescue_judge_maze.js
+msgid "Speed bump"
+msgstr "Bodenschwelle"
+
+# agent-translated
+#: static/js/rescue_judge_line.js static/js/rescue_judge_maze.js
+msgid "Ramp"
+msgstr "Rampe"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "Seg. %(number)s"
+msgstr "Abschn. %(number)s"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "LIVE · RED zone"
+msgstr "LEBEND · ROTE Zone"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "LIVE · GREEN zone"
+msgstr "LEBEND · GRÜNE Zone"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "DEAD · RED zone"
+msgstr "TOT · ROTE Zone"
+
+# agent-translated
+#: static/js/rescue_judge_line.js
+msgid "DEAD · GREEN zone"
+msgstr "TOT · GRÜNE Zone"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js static/js/rescue_tile_editor.js
+msgctxt "tile edge"
+msgid "top"
+msgstr "oben"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js static/js/rescue_tile_editor.js
+msgctxt "tile edge"
+msgid "right"
+msgstr "rechts"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js static/js/rescue_tile_editor.js
+msgctxt "tile edge"
+msgid "bottom"
+msgstr "unten"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js static/js/rescue_tile_editor.js
+msgctxt "tile edge"
+msgid "left"
+msgstr "links"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js
+msgid "Steps"
+msgstr "Stufen"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js
+msgid "Blue visits"
+msgstr "Besuche auf Blau"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js
+msgid "%(edge)s: %(victim)s rescued"
+msgstr "%(edge)s: %(victim)s gerettet"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js
+msgid "Kits"
+msgstr "Rescue Kits"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js
+msgid "Linear tile"
+msgstr "Linear-Kachel"
+
+# agent-translated
+#: static/js/rescue_judge_maze.js
+msgid "Floating tile"
+msgstr "Floating-Kachel"
+
+# agent-translated
+#: static/js/rescue_judge_simulation.js
+msgctxt "button"
+msgid "Start"
+msgstr "Starten"
+
+# agent-translated
+#: static/js/rescue_judge_simulation.js
+msgctxt "stopwatch"
+msgid "Stop"
+msgstr "Stoppen"
+
+# agent-translated
+#: static/js/rescue_judge_simulation.js
+msgid "score %(score)s · time %(time)s"
+msgstr "Punkte %(score)s · Zeit %(time)s"
 
 # agent-translated
 #: static/js/rescue_maze_overlay.js
@@ -2142,6 +4449,287 @@ msgstr[1] ""
 "linear. Die Kette ist auf der Karte markiert."
 
 # agent-translated
+#: static/js/rescue_runs.js
+msgid ""
+"Set to %(status)s? This clears the score, time and judge sheet of %(count)s run. It cannot be "
+"undone."
+msgid_plural ""
+"Set to %(status)s? This clears the score, time and judge sheet of %(count)s runs. It cannot be "
+"undone."
+msgstr[0] ""
+"Auf „%(status)s“ setzen? Das löscht Punkte, Zeit und Bewertungsbogen von %(count)s Lauf. Das "
+"lässt sich nicht rückgängig machen."
+msgstr[1] ""
+"Auf „%(status)s“ setzen? Das löscht Punkte, Zeit und Bewertungsbogen von %(count)s Läufen. Das "
+"lässt sich nicht rückgängig machen."
+
+# agent-translated
+#: static/js/rescue_runs.js
+msgid "Clear and set"
+msgstr "Löschen und setzen"
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid ""
+"Select: click a line, or drag a box round several (Shift or Ctrl adds); then pick a colour or a "
+"width. Delete removes them, Escape lets go."
+msgstr ""
+"Auswählen: Klick eine Linie an oder zieh einen Rahmen um mehrere (Umschalt oder Strg nimmt "
+"weitere dazu); wähl dann eine Farbe oder Breite. Entf entfernt sie, Esc hebt die Auswahl auf."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "Pen: drag over the tile."
+msgstr "Stift: Zieh über die Kachel."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid ""
+"Polyline: click each corner, the next segment follows the pointer; Enter or a double click "
+"finishes; right click or Backspace takes the last point back."
+msgstr ""
+"Linienzug: Klick jede Ecke an, das nächste Stück folgt dem Zeiger; Enter oder ein Doppelklick "
+"beendet ihn; Rechtsklick oder Rücktaste nimmt den letzten Punkt zurück."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "Line: click the two ends."
+msgstr "Linie: Klick die beiden Enden an."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid ""
+"Arc: click its start, a point on it, then its end; right click or Backspace takes the last point"
+" back."
+msgstr ""
+"Bogen: Klick den Anfang, einen Punkt darauf und dann das Ende an; Rechtsklick oder Rücktaste "
+"nimmt den letzten Punkt zurück."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid ""
+"Filled area: click each corner; Enter or a double click fills it; right click or Backspace takes"
+" the last point back."
+msgstr ""
+"Gefüllte Fläche: Klick jede Ecke an; Enter oder ein Doppelklick füllt sie; Rechtsklick oder "
+"Rücktaste nimmt den letzten Punkt zurück."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid ""
+"Marker: move next to a line and click: it snaps beside the line and lies along it, turned with "
+"the line."
+msgstr ""
+"Markierung: Geh neben eine Linie und klick: Die Markierung rastet neben der Linie ein und liegt "
+"an ihr entlang, mit der Linie gedreht."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "Eraser: click or drag over a shape to remove it."
+msgstr "Radierer: Klick auf eine Form oder zieh darüber, um sie zu entfernen."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "top edge, %(at)s mm"
+msgstr "obere Kante, %(at)s mm"
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "right edge, %(at)s mm"
+msgstr "rechte Kante, %(at)s mm"
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "bottom edge, %(at)s mm"
+msgstr "untere Kante, %(at)s mm"
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "left edge, %(at)s mm"
+msgstr "linke Kante, %(at)s mm"
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "Move next to a line."
+msgstr "Geh neben eine Linie."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "none"
+msgstr "keine"
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "A design has at most %(limit)s shapes."
+msgstr "Ein Motiv hat höchstens %(limit)s Formen."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "Selected: %(count)s shape"
+msgid_plural "Selected: %(count)s shapes"
+msgstr[0] "Ausgewählt: %(count)s Form"
+msgstr[1] "Ausgewählt: %(count)s Formen"
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "New lines"
+msgstr "Neue Linien"
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "A filled area needs at least 3 points."
+msgstr "Eine gefüllte Fläche braucht mindestens 3 Punkte."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "A polyline needs at least 2 points."
+msgstr "Ein Linienzug braucht mindestens 2 Punkte."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "A design has at most %(limit)s markers."
+msgstr "Ein Motiv hat höchstens %(limit)s Markierungen."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "A shape has at most %(limit)s points."
+msgstr "Eine Form hat höchstens %(limit)s Punkte."
+
+# agent-translated
+#: static/js/rescue_tile_editor.js
+msgid "The three points are in a straight line: pick a point off the line."
+msgstr "Die drei Punkte liegen auf einer geraden Linie: Wähl einen Punkt neben der Linie."
+
+# agent-translated
+#: static/js/review_builder.js
+msgctxt "range of points"
+msgid "From"
+msgstr "Von"
+
+# agent-translated
+#: static/js/review_builder.js
+msgctxt "range of points"
+msgid "To"
+msgstr "Bis"
+
+# agent-translated
+#: static/js/review_builder.js
+msgid "Description"
+msgstr "Beschreibung"
+
+# agent-translated
+#: static/js/review_builder.js
+msgid "Last number of the range; empty: up to the next level"
+msgstr "Letzte Zahl des Bereichs; leer: bis zur nächsten Stufe"
+
+# agent-translated
+#: static/js/review_builder.js
+msgid "What this range means"
+msgstr "Was dieser Bereich bedeutet"
+
+# agent-translated
+#: static/js/review_builder.js
+msgid "Level description"
+msgstr "Beschreibung der Stufe"
+
+# agent-translated
+#: static/js/review_builder.js
+msgid "Remove level"
+msgstr "Stufe entfernen"
+
+# agent-translated
+#: static/js/review_builder.js
+msgid ""
+"Remove this block, all its rubric questions and the reviewer assignments for it? Scores already "
+"given for it stop counting."
+msgstr ""
+"Diesen Block mit allen Bewertungsfragen und den Zuteilungen der Bewerter*innen entfernen? "
+"Punkte, die dafür schon vergeben sind, zählen nicht mehr."
+
+# agent-translated
+#: static/js/review_builder.js
+msgid "No review blocks yet -- click \"+ Add block\" to start."
+msgstr "Noch kein Bewertungsbogen. Klick auf „+ Block hinzufügen“, um anzufangen."
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Not saved, retrying…"
+msgstr "Nicht gespeichert, neuer Versuch läuft …"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Not saved: sign in again"
+msgstr "Nicht gespeichert: Melde Dich neu an"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Not saved: check the marked scores"
+msgstr "Nicht gespeichert: Prüf die markierten Punkte"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Not saved: you can no longer review this team (reload)"
+msgstr "Nicht gespeichert: Du kannst dieses Team nicht mehr bewerten (Seite neu laden)"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Not saved: the tournament is archived"
+msgstr "Nicht gespeichert: Das Turnier ist archiviert"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Required questions are not scored"
+msgstr "Bei Pflichtfragen fehlen Punkte"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "%(count)s required question has no score yet."
+msgid_plural "%(count)s required questions have no score yet."
+msgstr[0] "Bei %(count)s Pflichtfrage fehlen noch Punkte."
+msgstr[1] "Bei %(count)s Pflichtfragen fehlen noch Punkte."
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Keep scoring"
+msgstr "Weiter bewerten"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Submit this review?"
+msgstr "Diese Bewertung abgeben?"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "An organizer can reopen it if you need a change."
+msgstr "Das Organisationsteam kann sie wieder öffnen, wenn Du etwas ändern musst."
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Not saved: %(problem)s"
+msgstr "Nicht gespeichert: %(problem)s"
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Some scores are not saved yet. Check your connection and try again."
+msgstr ""
+"Einige Punkte sind noch nicht gespeichert. Prüf Deine Verbindung und versuch es noch einmal."
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Not submitted: sign in again."
+msgstr "Nicht abgegeben: Melde Dich neu an."
+
+# agent-translated
+#: static/js/review_form.js
+msgid "Could not submit: no connection. Try again."
+msgstr "Die Abgabe hat nicht geklappt: keine Verbindung. Versuch es noch einmal."
+
+# agent-translated
+#: static/js/review_layout.js
+msgid "%(scored)s of %(total)s scored"
+msgstr "%(scored)s von %(total)s bewertet"
+
+# agent-translated
 #: static/js/rich_text_editor.js
 msgid "Tournament is archived; uploads are locked."
 msgstr "Das Turnier ist archiviert; Hochladen ist gesperrt."
@@ -2198,6 +4786,716 @@ msgstr "Link eingeben:"
 
 # agent-translated
 #: static/js/rich_text_editor.js
-msgctxt "button"
-msgid "Edit"
-msgstr "Bearbeiten"
+msgid "Attach file"
+msgstr "Datei anhängen"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "The final score node cannot be removed"
+msgstr "Der Knoten mit der Endpunktzahl lässt sich nicht entfernen"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid ""
+"Drag from an output port (right of a node) to an input port (left of another) to wire them, or "
+"press C on a node (or the toolbar's Connect). Click selects (Shift-click adds), double-click or "
+"Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects "
+"several."
+msgstr ""
+"Zieh von einem Ausgang (rechts an einem Knoten) zu einem Eingang (links an einem anderen), um "
+"sie zu verbinden, oder drück C auf einem Knoten (oder „Verbinden“ in der Leiste). Klick wählt "
+"aus (Umschalt+Klick nimmt dazu), Doppelklick oder Enter ändert, Entf entfernt. Das Mausrad "
+"zoomt, Ziehen auf freier Fläche verschiebt die Ansicht, Umschalt+Ziehen wählt mehrere aus."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js static/js/rule_graph_palette.js
+msgctxt "rule graph"
+msgid "Links"
+msgstr "Verbindungen"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "per row"
+msgstr "je Zeile"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "One value for each row of the list"
+msgstr "Ein Wert für jede Zeile der Liste"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Needs %(count)s link at least"
+msgid_plural "Needs %(count)s links at least"
+msgstr[0] "Braucht mindestens %(count)s Verbindung"
+msgstr[1] "Braucht mindestens %(count)s Verbindungen"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgctxt "rule graph"
+msgid "input"
+msgstr "Eingang"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgctxt "rule graph"
+msgid "output"
+msgstr "Ausgang"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "takes %(kinds)s"
+msgstr "nimmt %(kinds)s an"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "gives %(kinds)s"
+msgstr "liefert %(kinds)s"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "%(count)s linked"
+msgid_plural "%(count)s linked"
+msgstr[0] "%(count)s verbunden"
+msgstr[1] "%(count)s verbunden"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "%(count)s of %(limit)s linked"
+msgstr "%(count)s von %(limit)s verbunden"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgctxt "rule graph"
+msgid "full"
+msgstr "voll"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "needs more"
+msgstr "braucht mehr"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Questions (%(count)s)"
+msgstr "Fragen (%(count)s)"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Hide the questions of %(name)s"
+msgstr "Fragen von %(name)s ausblenden"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Show the questions of %(name)s"
+msgstr "Fragen von %(name)s anzeigen"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "%(count)s note"
+msgid_plural "%(count)s notes"
+msgstr[0] "%(count)s Hinweis"
+msgstr[1] "%(count)s Hinweise"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "no problems"
+msgstr "keine Probleme"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Link from %(first)s to %(second)s"
+msgstr "Verbindung von %(first)s zu %(second)s"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "%(name)s, selected"
+msgstr "%(name)s, ausgewählt"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Remove this link"
+msgstr "Diese Verbindung entfernen"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Put %(count)s node in columns, left to right."
+msgid_plural "Put %(count)s nodes in columns, left to right."
+msgstr[0] "%(count)s Knoten von links nach rechts in Spalten geordnet."
+msgstr[1] "%(count)s Knoten von links nach rechts in Spalten geordnet."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Added %(name)s."
+msgstr "%(name)s hinzugefügt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Release on an input port to wire. Ringed ports take this kind of link."
+msgstr ""
+"Lass über einem Eingang los, um zu verbinden. Eingänge mit Ring nehmen diese Art von Verbindung "
+"an."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js static/js/rule_graph_dialogs.js
+msgid "That wire is not allowed."
+msgstr "Diese Verbindung ist nicht erlaubt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Wired %(first)s to %(second)s."
+msgstr "%(first)s mit %(second)s verbunden."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Selected %(name)s."
+msgstr "%(name)s ausgewählt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Selected link from %(first)s to %(second)s."
+msgstr "Verbindung von %(first)s zu %(second)s ausgewählt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Selected link."
+msgstr "Verbindung ausgewählt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js static/js/rule_graph_select.js
+msgid "Nothing selected."
+msgstr "Nichts ausgewählt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js static/js/rule_graph_select.js
+msgid "Selected %(count)s item."
+msgid_plural "Selected %(count)s items."
+msgstr[0] "%(count)s Element ausgewählt."
+msgstr[1] "%(count)s Elemente ausgewählt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "%(count)s node"
+msgid_plural "%(count)s nodes"
+msgstr[0] "%(count)s Knoten"
+msgstr[1] "%(count)s Knoten"
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Removed %(nodes)s."
+msgstr "%(nodes)s entfernt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Removed %(nodes)s and %(count)s link."
+msgid_plural "Removed %(nodes)s and %(count)s links."
+msgstr[0] "%(nodes)s und %(count)s Verbindung entfernt."
+msgstr[1] "%(nodes)s und %(count)s Verbindungen entfernt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Removed %(count)s link."
+msgid_plural "Removed %(count)s links."
+msgstr[0] "%(count)s Verbindung entfernt."
+msgstr[1] "%(count)s Verbindungen entfernt."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "The final score node cannot be removed."
+msgstr "Der Knoten mit der Endpunktzahl lässt sich nicht entfernen."
+
+# agent-translated
+#: static/js/rule_graph_canvas.js
+msgid "Put back."
+msgstr "Wiederhergestellt."
+
+# agent-translated
+#: static/js/rule_graph_dialogs.js
+msgid "Remove “%(name)s” and its %(count)s link?"
+msgid_plural "Remove “%(name)s” and its %(count)s links?"
+msgstr[0] "„%(name)s“ und %(count)s Verbindung entfernen?"
+msgstr[1] "„%(name)s“ und %(count)s Verbindungen entfernen?"
+
+# agent-translated
+#: static/js/rule_graph_dialogs.js
+msgid "Remove “%(name)s”?"
+msgstr "„%(name)s“ entfernen?"
+
+# agent-translated
+#: static/js/rule_graph_dialogs.js
+msgid "Remove node"
+msgstr "Knoten entfernen"
+
+# agent-translated
+#: static/js/rule_graph_dialogs.js
+msgid "Remove this link?"
+msgstr "Diese Verbindung entfernen?"
+
+# agent-translated
+#: static/js/rule_graph_dialogs.js static/js/rule_graph_editor.js
+msgid "Remove link"
+msgstr "Verbindung entfernen"
+
+# agent-translated
+#: static/js/rule_graph_dialogs.js
+msgid "Choose what to connect to first."
+msgstr "Wähl zuerst aus, womit Du verbinden willst."
+
+# agent-translated
+#: static/js/rule_graph_dialogs.js
+msgid "Connected."
+msgstr "Verbunden."
+
+# agent-translated
+#: static/js/rule_graph_editor.js
+msgid "%(count)s problem"
+msgid_plural "%(count)s problems"
+msgstr[0] "%(count)s Problem"
+msgstr[1] "%(count)s Probleme"
+
+# agent-translated
+#: static/js/rule_graph_editor.js
+msgid "The editor could not do that. Try again."
+msgstr "Das hat im Editor nicht geklappt. Versuch es noch einmal."
+
+# agent-translated
+#: static/js/rule_graph_editor.js
+msgid "No problems"
+msgstr "Keine Probleme"
+
+# agent-translated
+#: static/js/rule_graph_editor.js
+msgid "and %(count)s more."
+msgid_plural "and %(count)s more."
+msgstr[0] "und %(count)s weitere."
+msgstr[1] "und %(count)s weitere."
+
+# agent-translated
+#: static/js/rule_graph_palette.js
+msgid "About %(name)s"
+msgstr "Über %(name)s"
+
+# agent-translated
+#: static/js/rule_graph_palette.js
+msgctxt "rule graph"
+msgid "In"
+msgstr "Eingang"
+
+# agent-translated
+#: static/js/rule_graph_palette.js
+msgctxt "rule graph"
+msgid "Out"
+msgstr "Ausgang"
+
+# agent-translated
+#: static/js/rule_graph_palette.js
+msgid "Example %(number)s"
+msgstr "Beispiel %(number)s"
+
+# agent-translated
+#: static/js/rule_graph_palette.js
+msgid "Example"
+msgstr "Beispiel"
+
+# agent-translated
+#: static/js/rule_graph_palette.js
+msgid "The graph already has its score"
+msgstr "Der Graph hat schon seine Punktzahl"
+
+# agent-translated
+#: static/js/rule_graph_palette.js
+msgid "The graph already has its final score"
+msgstr "Der Graph hat schon seine Endpunktzahl"
+
+# agent-translated
+#: static/js/rule_graph_palette.js
+msgid "Link colors"
+msgstr "Farben der Verbindungen"
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Undid the move."
+msgstr "Verschieben rückgängig gemacht."
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Undid the duplicate."
+msgstr "Duplizieren rückgängig gemacht."
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Moved %(count)s node."
+msgid_plural "Moved %(count)s nodes."
+msgstr[0] "%(count)s Knoten verschoben."
+msgstr[1] "%(count)s Knoten verschoben."
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Select a node to duplicate first."
+msgstr "Wähl zuerst einen Knoten zum Duplizieren aus."
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "The final score node cannot be duplicated"
+msgstr "Der Knoten mit der Endpunktzahl lässt sich nicht duplizieren"
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Duplicated %(name)s."
+msgstr "%(name)s dupliziert."
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Duplicated %(count)s node."
+msgid_plural "Duplicated %(count)s nodes."
+msgstr[0] "%(count)s Knoten dupliziert."
+msgstr[1] "%(count)s Knoten dupliziert."
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "The final score node cannot be duplicated."
+msgstr "Der Knoten mit der Endpunktzahl lässt sich nicht duplizieren."
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Wire “%(name)s” to others without a mouse"
+msgstr "„%(name)s“ ohne Maus mit anderen verbinden"
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Select a node to wire"
+msgstr "Wähl einen Knoten zum Verbinden aus"
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgid "Connect “%(name)s”"
+msgstr "„%(name)s“ verbinden"
+
+# agent-translated
+#: static/js/rule_graph_select.js
+msgctxt "rule graph"
+msgid "Connect"
+msgstr "Verbinden"
+
+# agent-translated
+#: static/js/rule_graph_view.js
+msgid "Editor size reset to the default"
+msgstr "Editor wieder in Standardgröße"
+
+# agent-translated
+#: static/js/rule_graph_view.js
+msgid "%(first)s and %(second)s"
+msgstr "%(first)s und %(second)s"
+
+# agent-translated
+#: static/js/rule_graph_view.js
+msgid "%(first)s or %(second)s"
+msgstr "%(first)s oder %(second)s"
+
+# agent-translated
+#: static/js/rule_graph_view.js
+msgid "Zoom %(percent)s%. Reset to 100%"
+msgstr "Zoom %(percent)s%. Auf 100% zurücksetzen"
+
+# agent-translated
+#: static/js/setup_options.js
+msgid "changed, default: on"
+msgstr "geändert, Standard: an"
+
+# agent-translated
+#: static/js/setup_options.js
+msgid "changed, default: off"
+msgstr "geändert, Standard: aus"
+
+# agent-translated
+#: static/js/setup_options.js
+msgid "default: on"
+msgstr "Standard: an"
+
+# agent-translated
+#: static/js/setup_options.js
+msgid "default: off"
+msgstr "Standard: aus"
+
+# agent-translated
+#: static/js/setup_options.js
+msgid "changed"
+msgstr "geändert"
+
+# agent-translated
+#: static/js/setup_options.js
+msgid "default"
+msgstr "Standard"
+
+# agent-translated
+#: static/js/setup_options.js
+msgid "changed: %(n)s role differs (default: all ticked, Host never)"
+msgid_plural "changed: %(n)s roles differ (default: all ticked, Host never)"
+msgstr[0] "geändert: %(n)s Rolle weicht ab (Standard: alle angekreuzt, Organisationsteam nie)"
+msgstr[1] "geändert: %(n)s Rollen weichen ab (Standard: alle angekreuzt, Organisationsteam nie)"
+
+# agent-translated
+#: static/js/setup_options.js
+msgid "default: all ticked, Host never"
+msgstr "Standard: alle angekreuzt, Organisationsteam nie"
+
+# agent-translated
+#: static/js/sidebar_pins.js
+msgid "Could not save your shortcuts."
+msgstr "Dein Schnellzugriff konnte nicht gespeichert werden."
+
+# agent-translated
+#: static/js/sidebar_pins.js
+msgid "Unpin %(name)s"
+msgstr "%(name)s nicht mehr anheften"
+
+# agent-translated
+#: static/js/sidebar_pins.js
+msgid "Pin %(name)s"
+msgstr "%(name)s anheften"
+
+# agent-translated
+#: static/js/stage_fixtures.js
+msgctxt "match"
+msgid "unplaced"
+msgstr "ohne Termin"
+
+# agent-translated
+#: static/js/stage_fixtures.js
+msgid "%(placed)s of %(total)s scheduled"
+msgstr "%(placed)s von %(total)s angesetzt"
+
+# agent-translated
+#: static/js/stage_fixtures.js
+msgid "Nothing to schedule"
+msgstr "Nichts anzusetzen"
+
+# agent-translated
+#: static/js/stage_fixtures.js
+msgid "%(n)s thing to check before you continue"
+msgid_plural "%(n)s things to check before you continue"
+msgstr[0] "%(n)s Punkt zu prüfen, bevor Du weitermachst"
+msgstr[1] "%(n)s Punkte zu prüfen, bevor Du weitermachst"
+
+# agent-translated
+#: static/js/stage_fixtures.js
+msgid "Continue anyway"
+msgstr "Trotzdem weiter"
+
+# agent-translated
+#: static/js/standings_pdf.js
+msgid "Save the template to use this placement."
+msgstr "Speichere die Vorlage, um diese Platzierung zu verwenden."
+
+# agent-translated
+#: static/js/standings_pdf.js
+msgid "Loading page…"
+msgstr "Seite wird geladen …"
+
+# agent-translated
+#: static/js/standings_pdf.js
+msgid "Preparing signs…"
+msgstr "Schilder werden erstellt …"
+
+# agent-translated
+#: static/js/standings_pdf.js
+msgid "Saving template…"
+msgstr "Vorlage wird gespeichert …"
+
+# agent-translated
+#: static/js/standings_pdf.js
+msgid "Could not use that template. Reload and try again."
+msgstr "Diese Vorlage lässt sich nicht verwenden. Lade die Seite neu und versuch es noch einmal."
+
+# agent-translated
+#: static/js/standings_pdf.js
+msgid "Could not reach the server. Try again."
+msgstr "Der Server ist nicht erreichbar. Versuch es noch einmal."
+
+# agent-translated
+#: static/js/tab_swap.js
+msgid "Saved, but the page could not refresh."
+msgstr "Gespeichert, aber die Seite konnte nicht neu geladen werden."
+
+# agent-translated
+#: static/js/team_access_filter.js
+msgid "%(shown)s of %(total)s team"
+msgid_plural "%(shown)s of %(total)s teams"
+msgstr[0] "%(shown)s von %(total)s Team"
+msgstr[1] "%(shown)s von %(total)s Teams"
+
+# agent-translated
+#: static/js/team_contacts.js
+msgid "This email address appears more than once."
+msgstr "Diese E-Mail-Adresse kommt mehrmals vor."
+
+# agent-translated
+#: static/js/team_contacts.js
+msgid "%(count)s contact"
+msgid_plural "%(count)s contacts"
+msgstr[0] "%(count)s Kontakt"
+msgstr[1] "%(count)s Kontakte"
+
+# agent-translated
+#: static/js/team_contacts.js
+msgid "The contact limit is 100. Remove a contact and save before adding more."
+msgstr ""
+"Mehr als 100 Kontakte sind nicht möglich. Entfern einen Kontakt und speichere, bevor Du weitere "
+"hinzufügst."
+
+# agent-translated
+#: static/js/team_contacts.js
+msgid "New contact"
+msgstr "Neuer Kontakt"
+
+# agent-translated
+#: static/js/team_contacts.js
+msgid "Contact marked for removal. Save to apply, or choose Undo."
+msgstr ""
+"Der Kontakt wird beim Speichern entfernt. Klick auf „Rückgängig machen“, um ihn zu behalten."
+
+# agent-translated
+#: static/js/team_contacts.js
+msgid "Contact removal undone."
+msgstr "Der Kontakt bleibt erhalten."
+
+# agent-translated
+#: static/js/team_contacts.js
+msgid "New contact added. Enter an email address and save."
+msgstr "Neuer Kontakt hinzugefügt. Gib eine E-Mail-Adresse ein und speichere."
+
+# agent-translated
+#: static/js/team_import.js
+msgctxt "date format"
+msgid "%(day)s %(month)s %(time)s"
+msgstr "%(day)s. %(month)s %(time)s"
+
+# agent-translated
+#: static/js/team_import.js
+msgid "No options yet. Use \"Import teams…\"."
+msgstr "Noch keine Antworten zur Auswahl. Klick auf „Teams importieren …“."
+
+# agent-translated
+#: static/js/team_import.js
+msgid "%(count)s option."
+msgid_plural "%(count)s options."
+msgstr[0] "%(count)s Antwort zur Auswahl."
+msgstr[1] "%(count)s Antworten zur Auswahl."
+
+# agent-translated
+#: static/js/team_import.js
+msgid "%(count)s team imported from %(leagues)s on %(when)s"
+msgid_plural "%(count)s teams imported from %(leagues)s on %(when)s"
+msgstr[0] "%(count)s Team aus %(leagues)s importiert am %(when)s"
+msgstr[1] "%(count)s Teams aus %(leagues)s importiert am %(when)s"
+
+# agent-translated
+#: static/js/team_import.js
+msgid "no league"
+msgstr "keine Liga"
+
+# agent-translated
+#: static/js/team_import.js
+msgid "region %(region)s"
+msgstr "Region %(region)s"
+
+# agent-translated
+#: static/js/team_import.js
+msgid "organization containing \"%(text)s\""
+msgstr "Organisation enthält „%(text)s“"
+
+# agent-translated
+#: static/js/team_import.js
+msgid "team name containing \"%(text)s\""
+msgstr "Teamname enthält „%(text)s“"
+
+# agent-translated
+#: static/js/team_import.js
+msgid "%(count)s team was added to the tournament since:"
+msgid_plural "%(count)s teams were added to the tournament since:"
+msgstr[0] "Seitdem ist %(count)s Team zum Turnier dazugekommen:"
+msgstr[1] "Seitdem sind %(count)s Teams zum Turnier dazugekommen:"
+
+# agent-translated
+#: static/js/tiebreak_order_editor.js
+msgid "Available criteria"
+msgstr "Verfügbare Kriterien"
+
+# agent-translated
+#: static/js/tiebreak_order_editor.js
+msgid "Order used after points (first = most important)"
+msgstr "Reihenfolge nach den Punkten (oben = am wichtigsten)"
+
+# agent-translated
+#: static/js/tiebreak_order_editor.js
+msgid "Move %(choice)s up"
+msgstr "%(choice)s nach oben"
+
+# agent-translated
+#: static/js/tiebreak_order_editor.js
+msgid "Move %(choice)s down"
+msgstr "%(choice)s nach unten"
+
+# agent-translated
+#: static/js/tiebreak_order_editor.js
+msgid "Remove %(choice)s"
+msgstr "%(choice)s entfernen"
+
+# agent-translated
+#: static/js/tiebreak_order_editor.js
+msgid "Add %(choice)s"
+msgstr "%(choice)s hinzufügen"
+
+# agent-translated
+#: static/js/tiebreak_order_editor.js
+msgid "All criteria are in use."
+msgstr "Alle Kriterien sind verwendet."
+
+# agent-translated
+#: static/js/tiebreak_order_editor.js
+msgid "Empty: points only."
+msgstr "Leer: nur Punkte."
+
+# agent-translated
+#: static/js/tile_export.js
+msgid "One page of the PDF"
+msgstr "Eine Seite des PDFs"
+
+# agent-translated
+#: static/js/tile_export.js
+msgid "The scale is a whole number from 2 to 30."
+msgstr "Der Maßstab ist eine ganze Zahl von 2 bis 30."
+
+# agent-translated
+#: static/js/tile_export.js
+msgid "One page: %(width)s × %(height)s cm"
+msgstr "Eine Seite: %(width)s × %(height)s cm"
+
+# agent-translated
+#: static/js/tile_export.js
+msgid "%(count)s page"
+msgid_plural "%(count)s pages"
+msgstr[0] "%(count)s Seite"
+msgstr[1] "%(count)s Seiten"
+
+# agent-translated
+#: static/js/tile_export.js
+msgid "%(count)s tile shown (filters applied): %(pages)s."
+msgid_plural "%(count)s tiles shown (filters applied): %(pages)s."
+msgstr[0] "%(count)s Kachel angezeigt (mit Filtern): %(pages)s."
+msgstr[1] "%(count)s Kacheln angezeigt (mit Filtern): %(pages)s."
+
+# agent-translated
+#: static/js/update_rows.js
+msgid "Keeping the current value. Nothing is saved until you press Save."
+msgstr "Der aktuelle Wert bleibt. Gespeichert wird erst, wenn Du auf „Speichern“ drückst."
+
+# agent-translated
+#: static/js/update_rows.js
+msgid "Using their application. Nothing is saved until you press Save."
+msgstr "Der Wert aus der Bewerbung gilt. Gespeichert wird erst, wenn Du auf „Speichern“ drückst."
+
+# agent-translated
+#: static/js/update_rows.js
+msgid "Undone"
+msgstr "Rückgängig gemacht"

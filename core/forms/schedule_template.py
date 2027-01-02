@@ -4,6 +4,7 @@ import datetime
 
 from django import forms
 from django.db import transaction
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.forms.league import set_league_overrides
@@ -16,8 +17,8 @@ class ScheduleTemplateForm(ModelForm):
 
     default_match_duration_minutes = forms.IntegerField(
         min_value=1,
-        label="Default slot length (minutes)",
-        help_text=(
+        label=_("Default slot length (minutes)"),
+        help_text=_(
             "The time each match reserves on its field, including setup, half-time and a buffer. "
             "Applied to matches with no slot length of their own; also drives referee "
             "availability checks and automatic scheduling."
@@ -25,22 +26,22 @@ class ScheduleTemplateForm(ModelForm):
     )
     default_period_duration_minutes = forms.IntegerField(
         min_value=1,
-        label="Period duration (minutes)",
-        help_text=(
+        label=_("Period duration (minutes)"),
+        help_text=_(
             "Length of one referee-app play period; a match runs two of "
             "these plus a half-time break in between."
         ),
     )
     default_half_time_duration_minutes = forms.IntegerField(
         min_value=0,
-        label="Half-time duration (minutes)",
-        help_text="Referee-app break between the two periods.",
+        label=_("Half-time duration (minutes)"),
+        help_text=_("Referee-app break between the two periods."),
     )
     grid_anchor = forms.TimeField(
         required=False,
-        label="Grid start (all leagues)",
+        label=_("Grid start (all leagues)"),
         widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
-        help_text=(
+        help_text=_(
             "When the first slot of each playing day starts; later slots follow every slot "
             "length. Blank: the earliest opening of a field the league can use that day. "
             "A league can have its own start."
@@ -48,8 +49,8 @@ class ScheduleTemplateForm(ModelForm):
     )
     apply_grid_anchor_to_leagues = forms.BooleanField(
         required=False,
-        label="Set this start on every soccer league now",
-        help_text="Replaces any league-specific start, so all leagues share one grid.",
+        label=_("Set this start on every soccer league now"),
+        help_text=_("Replaces any league-specific start, so all leagues share one grid."),
     )
     # An unchecked box is absent from a POST, so a stale tab without the conflict-rule
     # checkboxes would read as "all off". The marker says the checkboxes were on the page.
@@ -64,8 +65,8 @@ class ScheduleTemplateForm(ModelForm):
 
     #: The "Warnings" section of the page, in order (``templates/tournament/schedule_settings.html``).
     WARNING_LABELS = {
-        "rest_threshold_minutes": "Minimum rest before match (minutes)",
-        "transition_minutes": "Transition between a team's other items",
+        "rest_threshold_minutes": _("Minimum rest before match (minutes)"),
+        "transition_minutes": _("Transition between a team's other items"),
     }
 
     CONFLICT_RULE_FIELDS = (
@@ -110,15 +111,15 @@ class ScheduleTemplateForm(ModelForm):
             "rest_prefer_low_stakes",
             "autoplace_enabled",
         ]
-        labels = {"rest_threshold_minutes": "Minimum rest before match (minutes)"}
+        labels = {"rest_threshold_minutes": _("Minimum rest before match (minutes)")}
         help_texts = {
-            "rest_threshold_minutes": (
+            "rest_threshold_minutes": _(
                 "The shortest time a team gets between the end of one match and the start of its "
                 "next. Schedule automatically keeps to it. Placing a match closer by hand gives a "
                 "warning that you can override. The same time warns when a match is moved or "
                 "published to start sooner than this from now. 0 turns the warnings off."
             ),
-            "autoplace_enabled": (
+            "autoplace_enabled": _(
                 "When on, automatic scheduling may schedule this tournament's "
                 "matches. Turn off to schedule every match manually."
             ),
@@ -167,7 +168,7 @@ class ScheduleTemplateForm(ModelForm):
         cleaned = super().clean()
         least, most = cleaned.get("referees_per_match"), cleaned.get("referees_per_match_max")
         if least is not None and most is not None and most < least:
-            self.add_error("referees_per_match_max", "The maximum cannot be below the minimum.")
+            self.add_error("referees_per_match_max", _("The maximum cannot be below the minimum."))
         if all(cleaned.get(name) is not None for name in self.DURATION_FIELDS.values()):
             slot = self._duration("default_match_duration")
             period = self._duration("default_period_duration")
@@ -175,8 +176,14 @@ class ScheduleTemplateForm(ModelForm):
             live_clock = 2 * period + half_time
             if slot < live_clock:
                 raise forms.ValidationError(
-                    f"Match slot ({slot.total_seconds() / 60:g} min) must fit the live play "
-                    f"clock: 2 periods + half-time = {live_clock.total_seconds() / 60:g} min."
+                    _(
+                        "Match slot (%(slot)s min) must fit the live play "
+                        "clock: 2 periods + half-time = %(clock)s min."
+                    )
+                    % {
+                        "slot": f"{slot.total_seconds() / 60:g}",
+                        "clock": f"{live_clock.total_seconds() / 60:g}",
+                    }
                 )
         return cleaned
 

@@ -358,7 +358,7 @@ def schedule_automatically(w):
     yield w.tournament
     response = resolve(w.client, match)
     assert response.status_code == 400
-    assert ARCHIVED_MESSAGE in response.json()["error"]
+    assert str(ARCHIVED_MESSAGE) in response.json()["error"]
     match.refresh_from_db()
     assert (match.scheduled_start, match.field_id, match.version) == (None, None, 0)
 

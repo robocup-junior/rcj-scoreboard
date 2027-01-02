@@ -13,7 +13,21 @@
 })(typeof self !== "undefined" ? self : this, function (localTime) {
   "use strict";
 
-  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // local_time.js, loaded first, brings the gettext functions under node.
+  const MONTHS = [
+    pgettext("abbreviated month", "Jan"),
+    pgettext("abbreviated month", "Feb"),
+    pgettext("abbreviated month", "Mar"),
+    pgettext("abbreviated month", "Apr"),
+    pgettext("abbreviated month", "May"),
+    pgettext("abbreviated month", "Jun"),
+    pgettext("abbreviated month", "Jul"),
+    pgettext("abbreviated month", "Aug"),
+    pgettext("abbreviated month", "Sep"),
+    pgettext("abbreviated month", "Oct"),
+    pgettext("abbreviated month", "Nov"),
+    pgettext("abbreviated month", "Dec"),
+  ];
 
   function contains(text, part) {
     return String(text || "").toLowerCase().indexOf(String(part || "").toLowerCase()) >= 0;
@@ -64,7 +78,9 @@
 
   /** "5 Nov 14:20 CET", in the browser's zone */
   function formatWhen(date) {
-    return date.getDate() + " " + MONTHS[date.getMonth()] + " " + localTime.clockText(date);
+    return interpolate(pgettext("date format", "%(day)s %(month)s %(time)s"), {
+      day: date.getDate(), month: MONTHS[date.getMonth()], time: localTime.clockText(date),
+    }, true);
   }
 
   /** What an import leaves on the question: its filter, when, how many it added and the ids that matched. */
@@ -99,17 +115,33 @@
 
   /** The line under the options: what was imported, and the re-import hint when teams came since. */
   function infoLine(count, meta, since) {
-    if (!count) return 'No options yet. Use "Import teams…".';
-    if (!meta) return count + (count === 1 ? " option." : " options.");
-    const leagues = (meta.leagues || []).join(", ") || "no league";
-    let text =
-      meta.added + (meta.added === 1 ? " team" : " teams") + " imported from " + leagues + " on " + formatWhen(new Date(meta.at));
-    if (meta.region) text += ", region " + meta.region;
-    if (meta.organization) text += ', organization containing "' + meta.organization + '"';
-    if (meta.name) text += ', team name containing "' + meta.name + '"';
-    text += ".";
-    if (since) text += " " + since + (since === 1 ? " team was" : " teams were") + " added to the tournament since:";
-    return text;
+    if (!count) return gettext('No options yet. Use "Import teams…".');
+    if (!meta) return interpolate(ngettext("%(count)s option.", "%(count)s options.", count), { count }, true);
+    const parts = [
+      interpolate(
+        ngettext(
+          "%(count)s team imported from %(leagues)s on %(when)s",
+          "%(count)s teams imported from %(leagues)s on %(when)s",
+          meta.added),
+        {
+          count: meta.added,
+          leagues: (meta.leagues || []).join(", ") || gettext("no league"),
+          when: formatWhen(new Date(meta.at)),
+        }, true),
+    ];
+    if (meta.region) parts.push(interpolate(gettext("region %(region)s"), { region: meta.region }, true));
+    if (meta.organization) {
+      parts.push(interpolate(gettext('organization containing "%(text)s"'), { text: meta.organization }, true));
+    }
+    if (meta.name) parts.push(interpolate(gettext('team name containing "%(text)s"'), { text: meta.name }, true));
+    const text = parts.join(", ") + ".";
+    if (!since) return text;
+    return text + " " + interpolate(
+      ngettext(
+        "%(count)s team was added to the tournament since:",
+        "%(count)s teams were added to the tournament since:",
+        since),
+      { count: since }, true);
   }
 
   return { matchTeams, regionList, optionOf, applyImport, formatWhen, makeMeta, filterOfMeta, addedSince, infoLine };

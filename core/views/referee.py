@@ -10,6 +10,8 @@ from django.contrib import messages
 from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext_lazy
 from django.views import View
 from django.views.generic import ListView, RedirectView, TemplateView
 from django.views.generic.edit import UpdateView
@@ -65,7 +67,7 @@ class _RefereeScopedMixin(TournamentScopedMixin):
         return append_next(url, next_url) + "#referee"
 
 
-STATUS_LABELS = {"active": "Active", "inactive": "Inactive"}
+STATUS_LABELS = {"active": gettext_lazy("Active"), "inactive": gettext_lazy("Inactive")}
 
 
 class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
@@ -134,7 +136,7 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
                 shown=len(ctx["referees"]),
                 total=self.tournament.referees.count(),
                 noun="referee",
-                choices=(("status", "Status", STATUS_LABELS),),
+                choices=(("status", _("Status"), STATUS_LABELS),),
                 next_url=ctx.get("next_url"),
             ),
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
@@ -202,15 +204,17 @@ class RefereePastEventsView(
         if raw.isdigit() and int(raw) <= 32767:
             referee.past_events = int(raw)
             referee.save(update_fields=["past_events"])
-            messages.success(request, f"Past tournaments set to {raw}.")
+            messages.success(request, _("Past tournaments set to %(n)s.") % {"n": raw})
         else:
-            messages.error(request, "Choose a whole number of past tournaments.")
+            messages.error(request, _("Choose a whole number of past tournaments."))
         return redirect(self.referee_page_url())
 
 
 class _ScheduleMixin:
     template_name = "referee/matches.html"
-    title_prefix = ""
+
+    def schedule_title(self, referee) -> str:
+        return _full_name(referee)
 
     def get_referee(self) -> Referee:
         raise NotImplementedError
@@ -225,7 +229,7 @@ class _ScheduleMixin:
         upcoming, unscheduled, past = partition_assignments(assignments)
         ctx.update(
             referee=referee,
-            schedule_title=self.title_prefix + _full_name(referee),
+            schedule_title=self.schedule_title(referee),
             upcoming=upcoming,
             unscheduled=unscheduled,
             past=past,
@@ -273,14 +277,15 @@ class RefereeMatchesView(_ScheduleMixin, PublicOrMemberMixin, _RefereeScopedMixi
 class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
     """The logged-in user's own schedule in this tournament."""
 
-    title_prefix = "My schedule — "
+    def schedule_title(self, referee) -> str:
+        return _("My schedule — %(name)s") % {"name": _full_name(referee)}
 
     def get_referee(self):
         referee = self.tournament.referees.filter(
             person__user=self.request.user, person__status=Person.Status.APPROVED
         ).first()
         if referee is None:
-            raise Http404("You are not a referee in this tournament.")
+            raise Http404("You are not a referee in this tournament.")  # not translated
         return referee
 
     def get_context_data(self, **kwargs):
@@ -334,7 +339,10 @@ class RefereeConflictReasonView(FormPageMixin, _RefereeConflictMixin, UpdateView
     form_class = RefereeConflictReasonForm
 
     def get_form_title(self):
-        return f"Conflict reason: {_full_name(self.referee)} and {self.object.team.name}"
+        return _("Conflict reason: %(referee)s and %(team)s") % {
+            "referee": _full_name(self.referee),
+            "team": self.object.team.name,
+        }
 
 
 class RefereePlanSettingsView(
@@ -348,14 +356,14 @@ class RefereePlanSettingsView(
     form_class = RefereePlanSettingsForm
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
-    submit_label = "Save"
+    submit_label = pgettext_lazy("button", "Save")
 
     def get_object(self, queryset=None):
         found = RefereePlanSettings.objects.filter(tournament=self.tournament).first()
         return found or RefereePlanSettings(tournament=self.tournament)
 
     def get_form_title(self):
-        return "Referee planning settings"
+        return _("Referee planning settings")
 
     def get_success_url(self):
         return self.url("tournament:referee_list")

@@ -17,7 +17,11 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext
+
 from core.affiliation import organization_keys, regions_overlap
+from core.i18n.sentences import joined
 
 KIND_TEAM = "team"
 KIND_ORGANIZATION = "organization"
@@ -25,7 +29,10 @@ KIND_REGION = "region"
 KINDS = (KIND_TEAM, KIND_ORGANIZATION, KIND_REGION)
 
 # How a kind reads in a conflict label; the recorded kind needs no note.
-KIND_NOTE = {KIND_ORGANIZATION: "same organization", KIND_REGION: "same region"}
+KIND_NOTE = {
+    KIND_ORGANIZATION: gettext_lazy("same organization"),
+    KIND_REGION: gettext_lazy("same region"),
+}
 
 
 @dataclass(frozen=True)
@@ -141,10 +148,13 @@ def conflicts_for_tournament(tournament) -> dict[int, dict[int, frozenset[str]]]
 
 def side_text(side: str, team_name: str, kinds: Collection[str] | None) -> str:
     """``"home team (Alpha)"``, or ``"home team (Alpha: same region)"`` for a derived conflict."""
-    notes = [KIND_NOTE[kind] for kind in KIND_NOTE if kinds and kind in kinds]
+    notes = [str(KIND_NOTE[kind]) for kind in KIND_NOTE if kinds and kind in kinds]
     if notes and KIND_TEAM in kinds:
-        notes.insert(0, "recorded")
-    return f"{side} team ({team_name}{': ' + ', '.join(notes) if notes else ''})"
+        notes.insert(0, pgettext("conflict of interest", "recorded"))
+    team = f"{team_name}: {', '.join(notes)}" if notes else team_name
+    if side == "home":
+        return pgettext("conflict of interest with the", "home team (%(team)s)") % {"team": team}
+    return pgettext("conflict of interest with the", "away team (%(team)s)") % {"team": team}
 
 
 def label(match, conflicted: Collection[int] | Mapping[int, Collection[str]]) -> str | None:
@@ -164,4 +174,4 @@ def label(match, conflicted: Collection[int] | Mapping[int, Collection[str]]) ->
             sides.append(side_text(side, name, kinds_of.get(team_id)))
     if not sides:
         return None
-    return f"conflict of interest with the {' and '.join(sides)}"
+    return _("conflict of interest with the %(teams)s") % {"teams": joined(sides)}

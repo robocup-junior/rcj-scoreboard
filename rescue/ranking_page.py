@@ -8,6 +8,8 @@ place by hand, with a reason, or reset it to the computed one (``rescue.place_ov
 """
 
 from django.http import Http404
+from django.utils.translation import gettext, pgettext
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView
 
 from core.concurrency import FORM_STALE, posted_token_matches
@@ -32,11 +34,11 @@ from rescue.ranking_overall import compute_overall
 from rescue.ranking_stages import stage_key, stages_of
 
 TABS = (
-    ("overall", "Overall", "rescue:ranking_overall"),
-    ("runs", "Runs", "rescue:ranking_runs"),
-    ("documents", "Documents", "rescue:ranking_documents"),
-    ("interviews", "Interviews", "rescue:ranking_interviews"),
-    ("graph", "Scoring graph", "rescue:ranking_graph"),
+    ("overall", _("Overall"), "rescue:ranking_overall"),
+    ("runs", _("Runs"), "rescue:ranking_runs"),
+    ("documents", _("Documents"), "rescue:ranking_documents"),
+    ("interviews", _("Interviews"), "rescue:ranking_interviews"),
+    ("graph", _("Scoring graph"), "rescue:ranking_graph"),
 )
 
 
@@ -85,7 +87,9 @@ class OverallView(_RescueRanking):
             set_overall_published(league, published)
             return (
                 None,
-                "Overall ranking published." if published else "Overall ranking unpublished.",
+                gettext("Overall ranking published.")
+                if published
+                else gettext("Overall ranking unpublished."),
             )
         raise Http404
 
@@ -106,44 +110,57 @@ def _place_override(view, request, league, stage=None) -> tuple[str | None, str]
     raw_team = post.get("team", "")
     team = league.teams.filter(pk=raw_team).first() if raw_team.isdecimal() else None
     if team is None:
-        return "Choose a team of this league.", ""
-    where = stage.name if stage is not None else "the Overall ranking"
+        return gettext("Choose a team of this league."), ""
     if stage is not None:
         current = place_overrides.stage_overrides(stage).get(team.pk)
     else:
         current = place_overrides.overall_overrides(league).get(team.pk)
     if not posted_token_matches(place_overrides.token(team, current), post):
         view.stale_scores = {
-            "Team": team.name,
-            "Ranking": where,
-            "Place": "Reset to computed"
+            gettext("Team"): team.name,
+            pgettext("page title", "Ranking"): stage.name
+            if stage is not None
+            else gettext("the Overall ranking"),
+            gettext("Place"): gettext("Reset to computed")
             if post.get("action") == "reset_place"
             else post.get("place", ""),
-            "Reason": post.get("reason", ""),
+            gettext("Reason"): post.get("reason", ""),
         }
         return FORM_STALE, ""
     if post.get("action") == "reset_place":
         if stage is not None:
-            done = place_overrides.reset_stage(stage, team)
-        else:
-            done = place_overrides.reset_overall(league, team)
-        if done:
-            return None, f"{team.name} is back to the computed place in {where}."
-        return None, f"{team.name} was not overridden in {where}."
+            text = (
+                gettext("%(team)s is back to the computed place in %(stage)s.")
+                if place_overrides.reset_stage(stage, team)
+                else gettext("%(team)s was not overridden in %(stage)s.")
+            )
+            return None, text % {"team": team.name, "stage": stage.name}
+        text = (
+            gettext("%(team)s is back to the computed place in the Overall ranking.")
+            if place_overrides.reset_overall(league, team)
+            else gettext("%(team)s was not overridden in the Overall ranking.")
+        )
+        return None, text % {"team": team.name}
     try:
         place = int(post.get("place", "").strip())
     except ValueError:
         place = 0
     reason = post.get("reason", "").strip()
     if not 1 <= place <= place_overrides.MAX_PLACE:
-        return "The place must be a whole number from 1 up.", ""
+        return gettext("The place must be a whole number from 1 up."), ""
     if not reason:
-        return "Say why in a short reason.", ""
+        return gettext("Say why in a short reason."), ""
     if stage is not None:
         place_overrides.set_stage(stage, team, place, reason, request.user)
-    else:
-        place_overrides.set_overall(league, team, place, reason, request.user)
-    return None, f"{team.name} is shown in place {place} of {where} (overridden)."
+        return None, gettext("%(team)s is shown in place %(place)s of %(stage)s (overridden).") % {
+            "team": team.name,
+            "place": place,
+            "stage": stage.name,
+        }
+    place_overrides.set_overall(league, team, place, reason, request.user)
+    return None, gettext(
+        "%(team)s is shown in place %(place)s of the Overall ranking (overridden)."
+    ) % {"team": team.name, "place": place}
 
 
 def _run_stage(league, post):
@@ -219,7 +236,7 @@ class RunsView(_RescueRanking):
                 return "; ".join(msg for errors in form.errors.values() for msg in errors), ""
             form.save()
             self.saved_tokens = {form.add_prefix("token"): form.initial_token()}
-            return None, "Saved"
+            return None, gettext("Saved")
         if action in PLACE_ACTIONS and league is not None:
             return _place_override(self, request, league, _run_stage(league, request.POST))
         if action != "save_runs" or league is None:
@@ -235,13 +252,14 @@ class RunsView(_RescueRanking):
                 self.stale_form = form
                 names = {str(r.pk): r.name for r in stage_rounds(stage)}
                 self.stale_scores = {
-                    "Published rounds": ", ".join(names.get(pk, pk) for pk in rounds) or "None"
+                    gettext("Published rounds"): ", ".join(names.get(pk, pk) for pk in rounds)
+                    or pgettext("nothing picked in a list", "None")
                 }
             return "; ".join(msg for errors in form.errors.values() for msg in errors), ""
         form.save()
         save_published_rounds(stage, rounds)
         self.saved_tokens = {form.add_prefix("token"): form.initial_token()}
-        return None, "Saved"
+        return None, gettext("Saved")
 
 
 class DocumentsView(DocumentsTabMixin, _RescueRanking):

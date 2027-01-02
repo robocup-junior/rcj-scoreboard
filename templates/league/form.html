@@ -1,5 +1,5 @@
 {% extends "crud/form.html" %}
-{% load static picklist_tags %}
+{% load i18n static picklist_tags %}
 {% block tournament_heading %}{{ form_title }}{% endblock %}
 
 {% block tournament_content %}
@@ -32,37 +32,47 @@
   {% for plays, choices in template_panels %}{% with pick_id="id_template_"|add:plays %}
   <div class="setup-section league-template" data-league-type-{{ plays }}-config data-pl-no-submit>
     <input type="hidden" name="league_type" value="{{ plays }}" form="league-template">
-    <div class="form-label" id="{{ pick_id }}_label">Start from</div>
-    {% picklist "template" choices selected=template_key single=True label="Start from" id=pick_id option_attrs=template_option_attrs %}
-    <div class="form-text" id="{{ pick_id }}_help">A standard RoboCupJunior league fills in its name, its code and the settings below; change anything before you save. Leagues already in this tournament, or not ready yet, are not listed.</div>
+    <div class="form-label" id="{{ pick_id }}_label">{% translate "Start from" %}</div>
+    {% picklist "template" choices selected=template_key single=True label=_("Start from") id=pick_id option_attrs=template_option_attrs %}
+    <div class="form-text" id="{{ pick_id }}_help">{% translate "A standard RoboCupJunior league fills in its name, its code and the settings below; change anything before you save. Leagues already in this tournament, or not ready yet, are not listed." %}</div>
   </div>
   {% endwith %}{% endfor %}
-  {% if template_panels %}<noscript><button type="submit" form="league-template" class="btn btn-sm btn-outline-secondary mb-3">Fill in</button></noscript>{% endif %}
+  {% if template_panels %}<noscript><button type="submit" form="league-template" class="btn btn-sm btn-outline-secondary mb-3">{% translate "Fill in" %}</button></noscript>{% endif %}
   <fieldset class="setup-section">
-    <legend>League details</legend>
+    <legend>{% translate "League details" %}</legend>
     <div class="setup-grid">
       {% include "soccer/_setup_field.html" with field=form.name %}
       {% include "soccer/_setup_field.html" with field=form.abbrev %}
     </div>
     {% if form.renamed_matches %}
     <div class="alert alert-danger mb-0" role="alert" data-rename-warning>
-      <strong>Changing the short code renames this league's {{ form.renamed_matches }} match{{ form.renamed_matches|pluralize:"es" }}.</strong>
-      Match codes start with the league's code: with the code NEW, {{ form.rename_example.0 }} becomes {{ form.rename_example.1 }}.
+      <strong>{% blocktranslate trimmed count count=form.renamed_matches %}
+      Changing the short code renames this league's {{ count }} match.
+      {% plural %}
+      Changing the short code renames this league's {{ count }} matches.
+      {% endblocktranslate %}</strong>
+      {% blocktranslate trimmed with old=form.rename_example.0 new=form.rename_example.1 %}
+      Match codes start with the league's code: with the code NEW, {{ old }} becomes {{ new }}.
+      {% endblocktranslate %}
     </div>
     {% endif %}
   </fieldset>
   <fieldset class="setup-section">
-    <legend>Hours</legend>
-    {% if form.tournament_window %}<p class="setup-intro">The tournament's hours ({{ form.tournament_window }}) are filled in. Change both times to give this league its own hours; leaving them as they are keeps following the tournament.</p>
-    {% elif form.suggested_window %}<p class="setup-intro">The tournament has no hours, so the usual hours ({{ form.suggested_window.0|time:"H:i" }}&ndash;{{ form.suggested_window.1|time:"H:i" }}) are filled in as a suggestion. They apply to this league as they are; type over them to change them, or clear both to give the league no hours of its own.</p>
-    {% else %}<p class="setup-intro">The tournament has no hours. Set both times to give this league its own hours, or leave both blank.</p>{% endif %}
+    <legend>{% translate "Hours" %}</legend>
+    {% if form.tournament_window %}<p class="setup-intro">{% blocktranslate trimmed with hours=form.tournament_window %}
+      The tournament's hours ({{ hours }}) are filled in. Change both times to give this league its own hours; leaving them as they are keeps following the tournament.
+    {% endblocktranslate %}</p>
+    {% elif form.suggested_window %}<p class="setup-intro">{% blocktranslate trimmed with start=form.suggested_window.0|time:"H:i" end=form.suggested_window.1|time:"H:i" %}
+      The tournament has no hours, so the usual hours ({{ start }}&ndash;{{ end }}) are filled in as a suggestion. They apply to this league as they are; type over them to change them, or clear both to give the league no hours of its own.
+    {% endblocktranslate %}</p>
+    {% else %}<p class="setup-intro">{% translate "The tournament has no hours. Set both times to give this league its own hours, or leave both blank." %}</p>{% endif %}
     <div class="setup-grid">
       {% include "soccer/_setup_field.html" with field=form.day_starts_at hide_help=True %}
       {% include "soccer/_setup_field.html" with field=form.day_ends_at hide_help=True %}
     </div>
     {% include "_hours_note.html" %}
     <div data-league-type-soccer-config>
-      <p class="setup-intro">Grid start is when the first slot of each day begins; later slots follow every slot length.</p>
+      <p class="setup-intro">{% translate "Grid start is when the first slot of each day begins; later slots follow every slot length." %}</p>
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
       </div>
@@ -71,18 +81,18 @@
   </fieldset>
   <div data-league-type-soccer-config>
     <fieldset class="setup-section">
-      <legend>Match timing</legend>
-      <p class="setup-intro">The tournament's slot length is filled in; type over it for this league. The slot is the time one match reserves on its field, buffer included.</p>
+      <legend>{% translate "Match timing" %}</legend>
+      <p class="setup-intro">{% translate "The tournament's slot length is filled in; type over it for this league. The slot is the time one match reserves on its field, buffer included." %}</p>
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.match_duration_minutes hide_help=True %}
       </div>
     </fieldset>
     <fieldset class="setup-section">
-      <legend>Fields</legend>
+      <legend>{% translate "Fields" %}</legend>
       {% include "soccer/_setup_field.html" with field=form.table_type %}
     </fieldset>
     <fieldset class="setup-section">
-      <legend>Soccer scoring</legend>
+      <legend>{% translate "Soccer scoring" %}</legend>
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.points_win %}
         {% include "soccer/_setup_field.html" with field=form.points_draw %}
@@ -91,21 +101,28 @@
         {% include "soccer/_setup_field.html" with field=form.goal_diff_cap %}
         {% include "soccer/_setup_field.html" with field=form.tiebreak_order %}
       </div>
-      <p class="setup-intro" data-bye-line>A bye counts as a <strong data-bye-goals>{{ form.bye_home_goals.value|default_if_none:"" }}</strong>:0 win, worth <strong data-bye-points>{{ form.points_win.value|default_if_none:"" }}</strong> points. (The points are the win points.)</p>
-      <p class="setup-intro" data-cap-example>Try it: a finished match
-        <input type="number" min="0" value="15" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-home aria-label="Home goals in the example">
+      <p class="setup-intro" data-bye-line>{% blocktranslate trimmed with goals=form.bye_home_goals.value|default_if_none:"" points=form.points_win.value|default_if_none:"" %}
+        A bye counts as a <strong data-bye-goals>{{ goals }}</strong>:0 win, worth <strong data-bye-points>{{ points }}</strong> points. (The points are the win points.)
+      {% endblocktranslate %}</p>
+      {# The two boxes stand inside the sentence, so it is translated in two halves around them. #}
+      <p class="setup-intro" data-cap-example>{% translate "Try it: a finished match" %}
+        <input type="number" min="0" value="15" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-home aria-label="{% translate "Home goals in the example" %}">
         :
-        <input type="number" min="0" value="3" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-away aria-label="Away goals in the example">
-        counts in the standings as <strong data-cap-counted></strong> (goal difference <span data-cap-diff></span>). The match keeps its actual score.</p>
+        <input type="number" min="0" value="3" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-away aria-label="{% translate "Away goals in the example" %}">
+        {% blocktranslate trimmed %}
+        counts in the standings as <strong data-cap-counted></strong> (goal difference <span data-cap-diff></span>). The match keeps its actual score.
+        {% endblocktranslate %}</p>
     </fieldset>
   </div>
   <fieldset class="setup-section" data-league-type-rescue-config>
-    <legend>Rescue league</legend>
+    <legend>{% translate "Rescue league" %}</legend>
     {% if form.rescue_subleague %}
-      <p class="setup-intro">Choose which Rescue league. This creates its Main competition stage; Technical Challenges are added from the league page. The choice cannot be changed later.</p>
+      <p class="setup-intro">{% translate "Choose which Rescue league. This creates its Main competition stage; Technical Challenges are added from the league page. The choice cannot be changed later." %}</p>
       {% include "soccer/_setup_field.html" with field=form.rescue_subleague %}
     {% elif object.rescue_config %}
-      <p class="setup-intro">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong>. This choice was fixed when the league was created.</p>
+      <p class="setup-intro">{% blocktranslate trimmed with league=object.rescue_config.get_subleague_display %}
+        Competes in <strong>{{ league }}</strong>. This choice was fixed when the league was created.
+      {% endblocktranslate %}</p>
     {% endif %}
   </fieldset>
 {% endblock %}

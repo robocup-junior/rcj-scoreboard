@@ -9,6 +9,8 @@ the pair out and its writers store it in ``SoccerStageConfig.takes_from_place`` 
 standings cut line follows from them.
 """
 
+from django.utils.translation import gettext as _
+
 
 def derive_places(*, size, left_out, earlier_to) -> tuple[int, int | None]:
     """``(first, last)`` for a receiver: ``size`` is the knockout size (``None``: not a
@@ -41,8 +43,12 @@ def places(config) -> tuple[int, int | None]:
 def places_label(config) -> str:
     first, last = places(config)
     if last is None:
-        return "every team" if first == 1 else f"every team from place {first}"
-    return f"place {first}" if first == last else f"places {first}-{last}"
+        if first == 1:
+            return _("every team")
+        return _("every team from place %(place)s") % {"place": first}
+    if first == last:
+        return _("place %(place)s") % {"place": first}
+    return _("places %(first)s-%(last)s") % {"first": first, "last": last}
 
 
 def capacity(stage_type, se_bracket_size, config, available) -> int:

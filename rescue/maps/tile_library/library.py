@@ -23,6 +23,7 @@ from pathlib import Path
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from core.web.library_copy import library_copy_name
 from rescue.maps.tile_library import connections, drawing, sets
@@ -120,9 +121,13 @@ class Loaded:
 
     def message(self) -> str:
         if not self.changed:
-            return "The bundled tiles are already loaded."
-        kept = f"; {self.kept_edited} you edited were kept" if self.kept_edited else ""
-        return f"Added {self.added}, updated {self.updated}{kept}."
+            return _("The bundled tiles are already loaded.")
+        counts = {"added": self.added, "updated": self.updated, "kept": self.kept_edited}
+        if self.kept_edited:
+            return (
+                _("Added %(added)s, updated %(updated)s; %(kept)s you edited were kept.") % counts
+            )
+        return _("Added %(added)s, updated %(updated)s.") % counts
 
 
 def unique_name(name: str, taken: set[str]) -> str:

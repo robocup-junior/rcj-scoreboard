@@ -1,6 +1,6 @@
-{% load picklist_tags form_extras %}
-{% include "_filter_league_name.html" with q_placeholder="Search names" %}
+{% load i18n picklist_tags form_extras %}
+{% include "_filter_league_name.html" with q_placeholder=_("Search names") %}
 <div>
-  <label>Status</label>
-  {% picklist "status" status_choices|with_none:"Any" selected=state.values.status single=True popover="Status" empty="any" label="Status" id="fbar-status" %}
+  <label>{% translate "Status" %}</label>
+  {% picklist "status" status_choices|with_none:_("Any") selected=state.values.status single=True popover=_("Status") empty=_("any") label=_("Status") id="fbar-status" %}
 </div>

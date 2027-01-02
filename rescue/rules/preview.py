@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from django.utils.translation import gettext as _
+
 from core.rule_graph.evaluate import NodeError, from_json
 from rescue.models import RescueMap, RescueRun
 from rescue.rules.service import NoRuleSet, compute, stored_payload
@@ -19,12 +21,12 @@ def run_choices(rule_set):
     """Pick-list choices: a blank run, then the scored runs of the stages that use the rule set,
     named "Round 2 · Team 3 · Map A · 270"."""
     runs = RescueRun.objects.filter(stage__in=stages_of(rule_set)).exclude(judge_log={})
-    rows = [("", "A blank run (nothing scored)")]
+    rows = [("", _("A blank run (nothing scored)"))]
     for run in runs.select_related("team", "stage", "round", "map").order_by("-id")[:40]:
         if stored_payload(run) is not None:
             parts = [
-                run.round.name if run.round_id else "No round",
-                run.team.name if run.team_id else "No team",
+                run.round.name if run.round_id else _("No round"),
+                run.team.name if run.team_id else _("No team"),
                 run.map.name if run.map_id else "",
                 str(run.score),
             ]
@@ -73,7 +75,7 @@ def try_it(rule_set, graph, run_pk) -> dict | None:
     except NoRuleSet as error:  # a node that cannot score it: the sentence names the node
         return {"error": str(error)}
     except InvalidJudgeLog, NodeError, KeyError, IndexError:
-        return {"error": "These rules cannot score that run yet."}
+        return {"error": _("These rules cannot score that run yet.")}
     now = {b["node"]: b for b in fields["judge_log"]["breakdown"]}
     # Entries of a run scored by the old engine have no "node": nothing to compare with.
     before = {b["node"]: b for b in (run.judge_log or {}).get("breakdown", []) if "node" in b}

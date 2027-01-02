@@ -8,6 +8,8 @@ import datetime
 from html import escape
 
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import override
 
 from core.mail.volunteer_texts import queue, send_now
 from core.people.accommodation import (
@@ -33,9 +35,9 @@ def confirm_change(request, *, side, by) -> Confirmed:
     """The international side confirms the change waiting on ``request`` now. Refused for the
     LOC, and when none waits (it was final already, or the LOC took it back)."""
     if side != Side.INTERNATIONAL:
-        raise Refused("Only the international side confirms a change the LOC made.")
+        raise Refused(_("Only the international side confirms a change the LOC made."))
     if request.state != State.CONFIRMED or request.changed_at is None:
-        raise Refused("No change of this bed waits for the international side.")
+        raise Refused(_("No change of this bed waits for the international side."))
     request.international_by, request.international_at = by, timezone.now()
     if not apply_change(request):
         return Confirmed(final=True)
@@ -58,13 +60,14 @@ def moved_message(tournament, request_pk, was_pk) -> tuple[AccommodationRequest,
     if request is None or was is None or request.block_id in (None, was.pk):
         return None
     name = escape(tournament.name)
+    with override("en"):  # a mail to somebody else than the reader of the page
+        nights = night_words(request.confirmed_nights, long=True)
     body = (
         f"<p>Hi {escape(request.person.first_name)},</p>"
         f"<p>Your bed at <strong>{name}</strong> was in {escape(was.name)} and is now in "
-        f"{escape(request.block.name)}. Your nights stay the same: "
-        f"{night_words(request.confirmed_nights, long=True)}.</p>"
+        f"{escape(request.block.name)}. Your nights stay the same: {nights}.</p>"
     )
-    return request, f"Your bed moved - {tournament.name}", body
+    return request, f"Your bed moved - {tournament.name}", body  # not translated
 
 
 def settle_changes(tournament, now) -> int:

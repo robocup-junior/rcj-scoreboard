@@ -10,6 +10,8 @@ from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views import View
 from django.views.generic.edit import UpdateView
 
@@ -59,9 +61,12 @@ class _StageOrderMixin:
             return None
         messages.error(
             self.request,
-            "A stage with matches keeps its place, because match codes contain the stage's "
-            f"position ({self.league.abbrev}#2:07 is match 7 of stage 2). To move it, unlock "
-            f"its team list first, which deletes its matches. Not moved: {', '.join(fixed)}.",
+            _(
+                "A stage with matches keeps its place, because match codes contain the stage's "
+                "position (%(code)s is match 7 of stage 2). To move it, unlock its team list "
+                "first, which deletes its matches. Not moved: %(stages)s."
+            )
+            % {"code": f"{self.league.abbrev}#2:07", "stages": ", ".join(fixed)},
         )
         return JsonResponse({"error": "stage_has_matches", "detail": {"stages": fixed}}, status=400)
 
@@ -131,7 +136,7 @@ class StageUpdateView(
         return self.stage
 
     def get_form_title(self):
-        return f"Edit stage: {self.object.name}"
+        return _("Edit stage: %(name)s") % {"name": self.object.name}
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -154,8 +159,12 @@ class StageUpdateView(
         if deleted := discard_unpaired_rounds(self.object, above=cap):
             messages.warning(
                 self.request,
-                f"{deleted} planned match{'es' if deleted != 1 else ''} in rounds beyond "
-                f"{cap} {'were' if deleted != 1 else 'was'} deleted.",
+                ngettext(
+                    "%(count)s planned match in rounds beyond %(last)s was deleted.",
+                    "%(count)s planned matches in rounds beyond %(last)s were deleted.",
+                    deleted,
+                )
+                % {"count": deleted, "last": cap},
             )
 
     def get_success_url(self):
@@ -166,8 +175,8 @@ class StageDeleteView(
     CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, ConfirmDeleteView
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
-    submit_label = "Delete stage"
-    protected_message = (
+    submit_label = gettext_lazy("Delete stage")
+    protected_message = gettext_lazy(
         "This stage cannot be deleted because another stage's seed source points at it. "
         "Reassign or delete the dependent stage first."
     )
@@ -176,15 +185,15 @@ class StageDeleteView(
         return self.stage
 
     def get_confirm_heading(self):
-        return f"Delete stage: {self.object.name}"
+        return _("Delete stage: %(name)s") % {"name": self.object.name}
 
     def get_confirm_warning(self):
-        warning = (
+        warning = _(
             "Only stages with no entered teams and no played matches can be deleted. "
             "Otherwise the delete is refused to protect tournament history."
         )
         if hasattr(self.object, "soccer_config"):
-            warning += " Deleting this stage also removes its soccer configuration."
+            warning += " " + _("Deleting this stage also removes its soccer configuration.")
         return warning
 
     def check_deletable(self):
@@ -196,16 +205,16 @@ class StageDeleteView(
             status__in=["completed", "forfeited", "withdrawn_forfeit"], is_bye=False
         ).count()
         if played:
-            return (
-                f"This stage has {played} played match(es). Stages with results cannot be "
+            return _(
+                "This stage has %(count)s played match(es). Stages with results cannot be "
                 "deleted; archive the tournament instead."
-            )
+            ) % {"count": played}
         entry_count = stage.entries.count()
         if entry_count:
-            return (
-                f"This stage has {entry_count} entered team(s). "
+            return _(
+                "This stage has %(count)s entered team(s). "
                 "Remove entries first before deleting the stage."
-            )
+            ) % {"count": entry_count}
         return None
 
     def get_success_url(self):
@@ -243,8 +252,10 @@ class StageApplySuggestionView(
             if self.league.stages.exists():
                 messages.error(
                     request,
-                    "This league already has stages; suggested formats only apply to a "
-                    "league without any.",
+                    _(
+                        "This league already has stages; suggested formats only apply to a "
+                        "league without any."
+                    ),
                 )
                 return redirect(_league_url(self))
             key = request.POST.get("key", "")
@@ -253,8 +264,10 @@ class StageApplySuggestionView(
             if suggestion is None:
                 messages.error(
                     request,
-                    "That format is no longer suggested for this league (its teams or "
-                    "fields changed). Pick one of the current suggestions.",
+                    _(
+                        "That format is no longer suggested for this league (its teams or "
+                        "fields changed). Pick one of the current suggestions."
+                    ),
                 )
                 return redirect(_league_url(self))
             stages = create_suggested_stages(self.league, suggestion)
@@ -273,8 +286,24 @@ class StageApplySuggestionView(
 
 def _applied_message(first, suggestion, teams: int) -> str:
     names = " → ".join(spec.name for spec in suggestion.stages)
-    entered = f"Entered {teams} team{'s' if teams != 1 else ''} in {first.name}"
     groups = suggestion.stages[0].group_sizes
     if groups:
-        entered += f"; give each one a group number from 1 to {len(groups)}"
-    return f"Created {names}. {entered}, then generate its fixtures."
+        text = ngettext(
+            "Created %(stages)s. Entered %(count)s team in %(stage)s; give each one a group number "
+            "from 1 to %(groups)s, then generate its fixtures.",
+            "Created %(stages)s. Entered %(count)s teams in %(stage)s; give each one a group number "
+            "from 1 to %(groups)s, then generate its fixtures.",
+            teams,
+        )
+    else:
+        text = ngettext(
+            "Created %(stages)s. Entered %(count)s team in %(stage)s, then generate its fixtures.",
+            "Created %(stages)s. Entered %(count)s teams in %(stage)s, then generate its fixtures.",
+            teams,
+        )
+    return text % {
+        "stages": names,
+        "count": teams,
+        "stage": first.name,
+        "groups": len(groups or ()),
+    }

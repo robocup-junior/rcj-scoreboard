@@ -7,16 +7,17 @@ longest-match substring scan runs over the whole string.
 import functools
 import re
 
+from django.utils import translation
 from django_countries import Countries
 
 _ALIASES_BY_CODE = {
-    "KR": ("republic of korea", "korea", "south korea"),
+    "KR": ("republic of korea", "korea", "south korea"),  # not translated
     "TW": ("chinese taipei", "taiwan"),
     "IR": ("iran",),
     "RU": ("russia",),
     "GB": ("uk", "united kingdom"),
-    "US": ("usa", "united states", "united states of america"),
-    "AE": ("uae", "united arab emirates"),
+    "US": ("usa", "united states", "united states of america"),  # not translated
+    "AE": ("uae", "united arab emirates"),  # not translated
     "BR": ("brasil",),
     "MO": ("macau", "macao"),
     "HK": ("hong kong",),
@@ -30,7 +31,8 @@ _SEP = re.compile(r"\s*-\s*")
 
 @functools.lru_cache(maxsize=1)
 def _name_map():
-    return {**{str(name).casefold(): code for code, name in Countries()}, **ALIAS}
+    with translation.override("en"):  # the feed is in English, and the map is kept
+        return {**{str(name).casefold(): code for code, name in Countries()}, **ALIAS}
 
 
 @functools.lru_cache(maxsize=1)

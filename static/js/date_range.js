@@ -13,7 +13,7 @@
     el.type = 'text';
     el.setAttribute('inputmode', 'numeric');
     el.setAttribute('autocomplete', 'off');
-    el.setAttribute('placeholder', 'YYYY-MM-DD');
+    el.setAttribute('placeholder', gettext('YYYY-MM-DD'));
     el.setAttribute('maxlength', '10');
     // 12.03.2026 and 12/3/2026 are read as day.month.year.
     el.addEventListener('change', function () {
@@ -25,7 +25,14 @@
   });
 
   var DAY = 864e5;
-  var WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+  var WEEKDAYS = [
+    pgettext('two-letter weekday', 'Mo'), pgettext('two-letter weekday', 'Tu'),
+    pgettext('two-letter weekday', 'We'), pgettext('two-letter weekday', 'Th'),
+    pgettext('two-letter weekday', 'Fr'), pgettext('two-letter weekday', 'Sa'),
+    pgettext('two-letter weekday', 'Su')
+  ];
+  var PAGE_LANGUAGE = document.documentElement.lang;
+  var LOCALE = !PAGE_LANGUAGE || PAGE_LANGUAGE === 'en' ? 'en-GB' : PAGE_LANGUAGE;
   var picking = false; // the first day is chosen, the last is still to click
   var internal = false; // a change the calendar made itself
 
@@ -37,7 +44,7 @@
   }
   function iso(d) { return d.toISOString().slice(0, 10); }
   function pretty(d) {
-    return d.toLocaleDateString('en-GB', {
+    return d.toLocaleDateString(LOCALE, {
       weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
     }).replace(',', '');
   }
@@ -49,7 +56,7 @@
   var box = document.createElement('div');
   box.className = 'date-range';
   box.setAttribute('role', 'group');
-  box.setAttribute('aria-label', 'Pick the first and the last day');
+  box.setAttribute('aria-label', gettext('Pick the first and the last day'));
   // The two dates may sit side by side in a .field-row: the calendar goes under the row.
   var anchor = endInput.closest('.field-row') || endInput.closest('.mb-3') || endInput.parentNode;
   anchor.parentNode.insertBefore(box, anchor.nextSibling);
@@ -111,12 +118,12 @@
     var head = document.createElement('div');
     head.className = 'date-range-head';
     var title = document.createElement('strong');
-    title.textContent = view.toLocaleDateString('en-GB', {
+    title.textContent = view.toLocaleDateString(LOCALE, {
       month: 'long', year: 'numeric', timeZone: 'UTC'
     });
-    head.appendChild(button('‹', 'Previous month', function () { shift(-1); }, 'prev'));
+    head.appendChild(button('‹', gettext('Previous month'), function () { shift(-1); }, 'prev'));
     head.appendChild(title);
-    head.appendChild(button('›', 'Next month', function () { shift(1); }, 'next'));
+    head.appendChild(button('›', gettext('Next month'), function () { shift(1); }, 'next'));
     box.appendChild(head);
 
     var grid = document.createElement('div');
@@ -150,11 +157,14 @@
     info.setAttribute('aria-live', 'polite');
     if (a) {
       var days = Math.round(((parse(endInput.value) || a) - a) / DAY) + 1;
-      info.textContent = picking
-        ? 'First day ' + pretty(a) + '. Click the last day.'
-        : pretty(a) + (days > 1 ? ' to ' + pretty(z) : '') + ' (' + days + ' day' + (days > 1 ? 's' : '') + ')';
+      var text = picking
+        ? gettext('First day %(first)s. Click the last day.')
+        : days > 1
+          ? ngettext('%(first)s to %(last)s (%(n)s day)', '%(first)s to %(last)s (%(n)s days)', days)
+          : gettext('%(first)s (1 day)');
+      info.textContent = interpolate(text, { first: pretty(a), last: pretty(z), n: days }, true);
     } else {
-      info.textContent = 'Type the dates as YYYY-MM-DD (or DD.MM.YYYY), or click the first day, then the last day. Any length works.';
+      info.textContent = gettext('Type the dates as YYYY-MM-DD (or DD.MM.YYYY), or click the first day, then the last day. Any length works.');
     }
     box.appendChild(info);
   }

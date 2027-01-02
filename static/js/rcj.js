@@ -622,9 +622,10 @@
 
     var muteBoxes = []; // [kind, checkbox]
     if (warnings.length) {
-      var head = el("p", "rcj-dialog-head",
-        warnings.length + (warnings.length === 1 ? " warning" : " warnings") // not translated
-          + " (red: cannot both happen; amber: check it)"); // not translated
+      var head = el("p", "rcj-dialog-head", interpolate(
+        ngettext("%(count)s warning (red: cannot both happen; amber: check it)",
+          "%(count)s warnings (red: cannot both happen; amber: check it)", warnings.length),
+        { count: warnings.length }, true));
       box.insertBefore(head, box.firstChild);
       var wl = $("warnings");
       var seen = {};
@@ -639,7 +640,7 @@
           var cb = el("input", "form-check-input");
           cb.type = "checkbox";
           label.appendChild(cb);
-          var mute = " Don't warn about this for 5 minutes"; // not translated
+          var mute = " " + gettext("Don't warn about this for 5 minutes");
           label.appendChild(doc.createTextNode(mute));
           li.appendChild(label);
           muteBoxes.push([w.kind, cb]);
@@ -793,10 +794,10 @@
   };
   // One list of warnings; resolves {ok, suppress}. The action text comes from the caller.
   dialog.warn = function (opts) {
-    opts = Object.assign({ action: "Schedule it anyway" }, opts); // not translated
+    opts = Object.assign({ action: gettext("Schedule it anyway") }, opts);
     if (!opts.title) {
       var n = (opts.warnings || []).length;
-      opts.title = n + (n === 1 ? " warning" : " warnings"); // not translated
+      opts.title = interpolate(ngettext("%(count)s warning", "%(count)s warnings", n), { count: n }, true);
     }
     return dialog.ask(opts).then(function (r) { return { ok: r.ok, suppress: r.suppress, ticks: r.ticks }; });
   };

@@ -1,13 +1,15 @@
 {% extends "base.html" %}
-{% load static %}
-{% block title %}Import from CatiGoal · RCJ Scoreboard{% endblock %}
+{% load i18n static %}
+{% block title %}{% translate "Import from CatiGoal" %} · RCJ Scoreboard{% endblock %}
 {% block content %}
 <div class="page">
-  <h1>Import from CatiGoal</h1>
+  <h1>{% translate "Import from CatiGoal" %}</h1>
   <p class="text-muted">
+    {% blocktranslate trimmed %}
     Load a published CatiGoal tournament — its leagues, stages, teams, fields
     and matches — into a region you administer. Matches import as scheduled
     fixtures by default; tick “Import scores” to bring in already-played results.
+    {% endblocktranslate %}
   </p>
   <form method="post" novalidate>
     {% csrf_token %}
@@ -16,8 +18,8 @@
       {% include "tournament/_form_field.html" with field=field %}
     {% endfor %}
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Fetch and preview</button>
-      <a class="btn btn-outline-secondary" href="{% url 'core:home' %}">Cancel</a>
+      <button type="submit" class="btn btn-primary">{% translate "Fetch and preview" %}</button>
+      <a class="btn btn-outline-secondary" href="{% url 'core:home' %}">{% translate "Cancel" context "button" %}</a>
     </div>
   </form>
 </div>

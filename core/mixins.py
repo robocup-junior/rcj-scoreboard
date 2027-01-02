@@ -14,10 +14,12 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
+from django.utils.translation import gettext, gettext_lazy
 
 from core.archive import TournamentArchived, lock_tournament
 from core.models import League, RegionAdmin, Stage, Tournament
 from core.people.models import Person
+from core.people.names import shown_role_name
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
@@ -35,12 +37,75 @@ def not_shown(request) -> Http404:
     return Http404() if request.user.is_authenticated else SignInRequired()
 
 
+#: The 403 page's sentence for each role a view asks for: ``RoleRequiredMixin.required_role``, or
+#: what a view gives ``role_denied_message``.
+_DENIED = {
+    "the organizers": gettext_lazy(
+        "This page is only for the organizers of %(tournament)s, its region admins and site admins."
+    ),
+    "organizers": gettext_lazy(
+        "This page is only for organizers of %(tournament)s, its region admins and site admins."
+    ),
+    "organizers, a sport's committee and the junior execs": gettext_lazy(
+        "This page is only for organizers, a sport's committee and the junior execs of "
+        "%(tournament)s, its region admins and site admins."
+    ),
+    "organizers, the role's sport committee and the junior execs": gettext_lazy(
+        "This page is only for organizers, the role's sport committee and the junior execs of "
+        "%(tournament)s, its region admins and site admins."
+    ),
+    "the junior execs and the international approvers": (  # not translated: a key
+        gettext_lazy(
+            "This page is only for the junior execs and the international approvers of "
+            "%(tournament)s, its region admins and site admins."
+        )
+    ),
+    "the bed confirmers": (  # not translated: a key
+        gettext_lazy(
+            "This page is only for the bed confirmers of %(tournament)s, its region admins and "
+            "site admins."
+        )
+    ),
+    "document reviewers": gettext_lazy(
+        "This page is only for document reviewers of %(tournament)s, its region admins and site "
+        "admins."
+    ),
+    "hosts and document reviewers": (  # not translated: a key
+        gettext_lazy(
+            "This page is only for hosts and document reviewers of %(tournament)s, its region "
+            "admins and site admins."
+        )
+    ),
+    "interviewers": gettext_lazy(
+        "This page is only for interviewers of %(tournament)s, its region admins and site admins."
+    ),
+    "result staff and this match's referees": (  # not translated: a key
+        gettext_lazy(
+            "This page is only for result staff and this match's referees of %(tournament)s, its "
+            "region admins and site admins."
+        )
+    ),
+    "soccer committee and organizers": (  # not translated: a key
+        gettext_lazy(
+            "This page is only for soccer committee and organizers of %(tournament)s, its region "
+            "admins and site admins."
+        )
+    ),
+    "a team contact, referee or staff member of this tournament": (  # not translated: a key
+        gettext_lazy(
+            "This page is only for a team contact, referee or staff member of this tournament of "
+            "%(tournament)s, its region admins and site admins."
+        )
+    ),
+}
+
+
 def role_denied_message(role: str, tournament: Tournament) -> str:
-    """The 403 page's reason for a missing tournament role, e.g. ``role="hosts"``.
+    """The 403 page's reason for a missing tournament role: ``role`` is a key of ``_DENIED``.
 
     Every tournament role check also lets in the region's admins and site admins.
     """
-    return f"This page is only for {role} of {tournament.name}, its region admins and site admins."
+    return _DENIED[role] % {"tournament": tournament.name}
 
 
 class NotGrantableDenied(PermissionDenied):
@@ -382,11 +447,17 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
         sport = league.league_type if league is not None else self.capability_sport
         names = list(
             dict.fromkeys(
-                r.label for r in ROLES.values() if cap in r.caps and sport in (None, r.sport)
+                shown_role_name(r.label)
+                for r in ROLES.values()
+                if cap in r.caps and sport in (None, r.sport)
             )
         )
-        holders = f"{', '.join(names)} and organizers" if names else "organizers"
-        return role_denied_message(holders, self.tournament)
+        if not names:
+            return role_denied_message("organizers", self.tournament)
+        return gettext(
+            "This page is only for %(roles)s and organizers of %(tournament)s, its region admins "
+            "and site admins."
+        ) % {"roles": ", ".join(names), "tournament": self.tournament.name}
 
 
 def _run_under_tournament_lock(view, request, handler, *args, **kwargs):
@@ -443,7 +514,7 @@ class TournamentLockedPostMixin:
 class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Login + ``request.user.is_superuser`` gate for site-wide admin pages."""
 
-    denied_message = "Only site admins can open this page."
+    denied_message = gettext_lazy("Only site admins can open this page.")
 
     def test_func(self):
         return self.request.user.is_superuser
@@ -464,5 +535,7 @@ class RegionAdminRequiredMixin(LoginRequiredMixin):
             and not user.is_superuser
             and not RegionAdmin.objects.filter(user=user).exists()
         ):
-            raise RegionAdminDenied("Only region admins and site admins can create tournaments.")
+            raise RegionAdminDenied(
+                gettext("Only region admins and site admins can create tournaments.")
+            )
         return super().dispatch(request, *args, **kwargs)

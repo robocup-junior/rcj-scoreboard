@@ -1,4 +1,4 @@
-{% comment %}
+{% load i18n %}{% comment %}
   Assignment grid: one row per person, the league type, then one checkbox column per
   role, grouped by league. Posts the same row_type_<pk> / row_roles_<pk> / shown_<pk> fields as
   the table layout, so the inline-assign endpoint and the autosave in people.js serve both.
@@ -10,8 +10,8 @@
          data-volunteer-grid>
     <thead>
       <tr>
-        <th scope="col" rowspan="2" class="grid-name">Person</th>
-        <th scope="col" rowspan="2" class="grid-type">League</th>
+        <th scope="col" rowspan="2" class="grid-name">{% translate "Person" %}</th>
+        <th scope="col" rowspan="2" class="grid-type">{% translate "League" %}</th>
         {% for group in grid_groups %}
           <th scope="colgroup" class="grid-group grid-group-start" colspan="{{ group.options|length }}">
             {{ group.label }}
@@ -39,7 +39,7 @@
             <label class="grid-hit">
               <input class="form-check-input" type="checkbox"
                      name="row_roles_{{ person.pk }}" value="{{ cell.token }}" data-role-type{% if cell.referee %} data-shown-role{% endif %}
-                     aria-label="{{ cell.label }} for {{ person.full_name }}"
+                     aria-label="{% blocktranslate trimmed with role=cell.label name=person.full_name %}{{ role }} for {{ name }}{% endblocktranslate %}"
                      {% if cell.drop_warning %}data-drop-warning="{{ cell.drop_warning }}"{% endif %}
                      {% if cell.checked %}checked title="{{ cell.title }}"{% endif %}>
             </label>
@@ -51,6 +51,5 @@
   </table>
 </div>
 <p class="form-text mt-2 mb-0">
-  Any role you may give can be ticked for anyone, whatever their league. Built-in roles give
-  the person's sign-in account their permissions.
+  {% translate "Any role you may give can be ticked for anyone, whatever their league. Built-in roles give the person's sign-in account their permissions." %}
 </p>

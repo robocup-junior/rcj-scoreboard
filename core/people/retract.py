@@ -86,8 +86,8 @@ _RETRACTABLE = (
 )
 
 
-#: The on-site records (``core.people.onsite``) among the work checks.
-ONSITE_WORK = ("was checked in on site", "collected a food voucher")
+#: The on-site records (``core.people.onsite``) among the work checks (:func:`helped`).
+ONSITE_WORK = (gettext_noop("was checked in on site"), gettext_noop("collected a food voucher"))
 
 
 class RetractRefused(Exception):
@@ -112,7 +112,7 @@ def _work_checks():
     live = ~Q(teamevent__status=TeamEvent.Status.CANCELLED) & Q(teamevent__starts_at__lte=started)
     return {
         # A match has no "running" status: one whose start has passed is under way or over.
-        "refereed a match that has started or was played": Exists(
+        gettext_noop("refereed a match that has started or was played"): Exists(
             MatchReferee.objects.filter(referee__person=person).filter(
                 Q(match__status__in=Match.REPORTED_STATUSES)
                 | (
@@ -121,34 +121,34 @@ def _work_checks():
                 )
             )
         ),
-        "ran a calendar item that has started": Exists(
+        gettext_noop("ran a calendar item that has started"): Exists(
             TeamEventReferee.objects.filter(live, referee__person=person)
         )
         | Exists(TeamEventUser.objects.filter(live, user=user, teamevent__tournament=tournament)),
         ONSITE_WORK[0]: Exists(Checkin.objects.filter(person=person)),
         ONSITE_WORK[1]: Exists(VoucherIssue.objects.filter(person=person)),
-        "judged a Rescue run": Exists(
+        gettext_noop("judged a Rescue run"): Exists(
             RunPerson.objects.filter(
                 user=user,
                 run__stage__league__tournament=tournament,
                 run__status__in=RescueRun.PLAYED_STATUSES,
             )
         ),
-        "submitted a document review": Exists(
+        gettext_noop("submitted a document review"): Exists(
             Review.objects.filter(
                 reviewer=user,
                 submission__team__league__tournament=tournament,
                 submitted_at__isnull=False,
             )
         ),
-        "scored an interview": Exists(
+        gettext_noop("scored an interview"): Exists(
             InterviewScore.objects.filter(
                 interviewer=user,
                 interview__league__tournament=tournament,
                 submitted_at__isnull=False,
             )
         ),
-        "held an inspection": Exists(
+        gettext_noop("held an inspection"): Exists(
             Inspection.objects.filter(
                 Q(inspected_by=user) | Q(cleared_by=user),
                 robot__team__league__tournament=tournament,
@@ -160,14 +160,15 @@ def _work_checks():
             )
         )
         | Exists(Photo.objects.filter(uploaded_by=user, tournament=tournament)),
-        "entered a result": Exists(
+        gettext_noop("entered a result"): Exists(
             Match.objects.filter(reported_by=user, stage__league__tournament=tournament)
         ),
     }
 
 
 def helped(person) -> list[str]:
-    """What is recorded under ``person``'s name, as short phrases (empty: nothing yet)."""
+    """What is recorded under ``person``'s name, as short English phrases (empty: nothing yet);
+    :func:`helped_line` says them in the reader's language."""
     checks = _work_checks()
     flags = Person.objects.values_list(*checks.values()).get(pk=person.pk)
     return [reason for reason, recorded in zip(checks, flags, strict=True) if recorded]
@@ -382,18 +383,24 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
 def deletion_refusal(person) -> str | None:
     """Why an organizer may not delete ``person``'s application (None: they may)."""
     if not retractable(person):
-        return (
-            f"{person.full_name} did not apply or was declined: only an application that is "
-            "waiting or approved can be deleted here."
-        )
+        return gettext(
+            "%(name)s did not apply or was declined: only an application that is waiting or "
+            "approved can be deleted here."
+        ) % {"name": person.full_name}
     if work := helped(person):
         return helped_line(person.full_name, work)
     return None
 
 
 def helped_line(name: str, work: list[str]) -> str:
-    done = f" ({'; '.join(work)})" if work else ""
-    return (
-        f"{name} has already helped at this tournament{done}, so their application can't be "
-        "deleted. Change their roles on their page instead."
-    )
+    if work:
+        text = gettext(
+            "%(name)s has already helped at this tournament (%(work)s), so their application "
+            "can't be deleted. Change their roles on their page instead."
+        )
+    else:
+        text = gettext(
+            "%(name)s has already helped at this tournament, so their application can't be "
+            "deleted. Change their roles on their page instead."
+        )
+    return text % {"name": name, "work": "; ".join(gettext(what) for what in work)}

@@ -1,12 +1,17 @@
-{% load tz %}
+{% load i18n tz %}
 {# Plain .alert (neutral): this is information, and the theme's .alert-info reads like an error under the green submitted banner. #}
 <div class="alert"{% if data_submitted %} data-submitted{% endif %}>
-  You submitted this {{ noun }} on {% timezone tournament.timezone %}{{ review.submitted_at|date:"D j M Y H:i T" }}{% endtimezone %}. A submitted {{ noun }} can no longer be changed.
+  {% translate "D j M Y H:i T" context "date format" as submitted_format %}
+  {% timezone tournament.timezone %}
+  {# noun is a key, never shown: "review" or "score" #}
+  {% if noun == "score" %}{% blocktranslate with when=review.submitted_at|date:submitted_format %}You submitted this score on {{ when }}. A submitted score can no longer be changed.{% endblocktranslate %}
+  {% else %}{% blocktranslate with when=review.submitted_at|date:submitted_format %}You submitted this review on {{ when }}. A submitted review can no longer be changed.{% endblocktranslate %}{% endif %}
+  {% endtimezone %}
   {% if can_reopen %}
     {% if review.reopen_requested_at %}
-      <span class="pill warn">Reopen requested</span> The organizers were told.
+      <span class="pill warn">{% translate "Reopen requested" %}</span> {% translate "The organizers were told." %}
     {% else %}
-      <form method="post" action="{{ ask_reopen_url }}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm">Need a change? Ask an organizer to reopen it</button></form>
+      <form method="post" action="{{ ask_reopen_url }}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm">{% translate "Need a change? Ask an organizer to reopen it" %}</button></form>
     {% endif %}
   {% endif %}
 </div>

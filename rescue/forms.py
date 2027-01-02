@@ -6,7 +6,9 @@ import json
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.utils.translation import gettext_lazy
+from django.utils.text import format_lazy
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm, Stale, TokenFormMixin
 from core.csv_io import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
@@ -52,12 +54,15 @@ class RescueStageForm(ModelForm):
     """Create a Rescue-owned stage without soccer fixture configuration."""
 
     stage_type = forms.ChoiceField(
-        choices=RESCUE_STAGE_TYPE_CHOICES, widget=PickList(single=True, label="Stage type")
+        choices=RESCUE_STAGE_TYPE_CHOICES,
+        label=_("Stage type"),
+        widget=PickList(single=True, label=_("Stage type")),
     )
 
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
+        labels = {"name": _("Name")}
 
 
 class RescueStageStatusForm(ModelForm):
@@ -69,7 +74,8 @@ class RescueStageStatusForm(ModelForm):
     class Meta:
         model = Stage
         fields = ["status"]
-        widgets = {"status": PickList(single=True, label="Status")}
+        labels = {"status": _("Status")}
+        widgets = {"status": PickList(single=True, label=_("Status"))}
 
 
 def check_attrs(kind, minimum=None, message="", *, required=True, maximum=None) -> dict:
@@ -101,13 +107,11 @@ def whole_number(message, *, min_value, max_value=None, **kwargs) -> forms.Integ
     return field
 
 
-def minutes_message(what, low, high=None) -> str:
-    """ "Enter <what> as a whole number of minutes, 1 to 480." (or "0 or more")."""
-    span = f"{low} to {high}" if high is not None else f"{low} or more"
-    return f"Enter {what} as a whole number of minutes, {span}."
-
-
-ROUND_LENGTH_MESSAGE = minutes_message("the run length", *ROUND_MINUTES)
+ROUND_LENGTH_MESSAGE = format_lazy(
+    _("Enter the run length as a whole number of minutes, {low} to {high}."),
+    low=ROUND_MINUTES[0],
+    high=ROUND_MINUTES[1],
+)
 
 
 class RescueRoundForm(ModelForm):
@@ -121,14 +125,18 @@ class RescueRoundForm(ModelForm):
         model = RescueRound
         fields = ["name", "slot_minutes"]
         widgets = {
-            "name": forms.TextInput(attrs=check_attrs("filled", message="Enter the round's name."))
+            "name": forms.TextInput(
+                attrs=check_attrs("filled", message=_("Enter the round's name."))
+            )
         }
 
     def clean_name(self):
         name = self.cleaned_data["name"]
         taken = RescueRound.objects.filter(stage_id=self.instance.stage_id, name=name)
         if taken.exclude(pk=self.instance.pk).exists():
-            raise forms.ValidationError(f'Round "{name}" already exists in this stage.')
+            raise forms.ValidationError(
+                gettext('Round "%(name)s" already exists in this stage.') % {"name": name}
+            )
         return name
 
 
@@ -136,18 +144,18 @@ class RescueRoundsForm(forms.Form):
     """Add ``count`` rounds of one run length to a stage, named on from its highest "R<n>"."""
 
     count = whole_number(
-        "Add 1 to 20 rounds: enter a whole number in that range.",
+        _("Add 1 to 20 rounds: enter a whole number in that range."),
         min_value=1,
         max_value=20,
         initial=3,
-        label="Rounds",
+        label=_("Rounds"),
     )
     slot_minutes = whole_number(
         ROUND_LENGTH_MESSAGE,
         min_value=ROUND_MINUTES[0],
         max_value=ROUND_MINUTES[1],
         initial=12,
-        label="Run length (minutes)",
+        label=_("Run length (minutes)"),
     )
 
     def save(self, stage) -> list[RescueRound]:
@@ -169,6 +177,7 @@ class RescueMapCreateForm(ModelForm):
     class Meta:
         model = RescueMap
         fields = ["name"]
+        labels = {"name": _("Name")}
 
     def __init__(self, *args, stage, **kwargs):
         super().__init__(*args, **kwargs)
@@ -195,9 +204,10 @@ class _MapEditorForm(ModelForm):
     league_type = forms.ChoiceField(
         choices=RESCUE_LEAGUE_TYPE_CHOICES,
         initial=RESCUE_LEAGUE_TYPE_STANDARD,
+        label=_("League type"),
         widget=PickList(
             single=True,
-            label=gettext_lazy("League type"),
+            label=_("League type"),
             option_attrs={"data-map-league-type": "true"},
         ),
     )
@@ -219,9 +229,9 @@ class _MapEditorForm(ModelForm):
         try:
             data = json.loads(raw)
         except (TypeError, ValueError) as exc:
-            raise forms.ValidationError("Map data is not valid JSON.") from exc
+            raise forms.ValidationError(gettext("Map data is not valid JSON.")) from exc
         if not isinstance(data, dict):
-            raise forms.ValidationError("Map data must be a JSON object.")
+            raise forms.ValidationError(gettext("Map data must be a JSON object."))
         return data
 
     def _take_size(self, document) -> None:
@@ -271,6 +281,11 @@ class RescueMapEditorForm(_MapEditorForm):
             "live_victims",
             "dead_victims",
         ]
+        labels = {
+            "name": _("Name"),
+            "live_victims": _("Live victims"),
+            "dead_victims": _("Dead victims"),
+        }
         widgets = {
             "live_victims": forms.NumberInput(attrs={"data-map-live-victims": "true", "min": 0}),
             "dead_victims": forms.NumberInput(attrs={"data-map-dead-victims": "true", "min": 0}),
@@ -302,9 +317,11 @@ def read_map_upload(upload) -> dict:
     try:
         data = json.loads(text) if len(text) <= map_format.MAX_BYTES else None
     except (ValueError, RecursionError) as exc:  # RecursionError: nested too deeply
-        raise forms.ValidationError("This file is not a map file: it is not valid JSON.") from exc
+        raise forms.ValidationError(
+            gettext("This file is not a map file: it is not valid JSON.")
+        ) from exc
     if data is None:
-        raise forms.ValidationError("This map file is too large to read.")
+        raise forms.ValidationError(gettext("This map file is too large to read."))
     # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
     if contains_nul(data):
         raise forms.ValidationError(JSON_NUL_ERROR)
@@ -326,7 +343,7 @@ class RescueMapImportForm(TokenFormMixin, forms.Form):
         "live_victims",
         "dead_victims",
     )
-    file = forms.FileField()
+    file = forms.FileField(label=_("File"))
 
     def __init__(self, *args, instance=None, **kwargs):
         self.instance = instance
@@ -336,7 +353,10 @@ class RescueMapImportForm(TokenFormMixin, forms.Form):
         doc = read_map_upload(self.cleaned_data["file"])
         league = self.instance.stage.stage_type if self.instance is not None else doc["league"]
         if doc["league"] != league:
-            raise forms.ValidationError(f"This is a {doc['league']} map; this stage is {league}.")
+            raise forms.ValidationError(
+                gettext("This is a %(map)s map; this stage is %(stage)s.")
+                % {"map": doc["league"], "stage": league}
+            )
         return doc
 
 
@@ -350,6 +370,7 @@ class RescueMazeMapEditorForm(_MapEditorForm):
     class Meta:
         model = RescueMap
         fields = ["name"]
+        labels = {"name": _("Name")}
 
     def clean(self):
         cleaned = super().clean()
@@ -357,7 +378,7 @@ class RescueMazeMapEditorForm(_MapEditorForm):
         if document is None:
             return cleaned
         if not role_tiles(document, "start"):
-            raise forms.ValidationError("Set a starting tile before saving.")
+            raise forms.ValidationError(gettext("Set a starting tile before saving."))
         cleaned["definition_json"] = document
         self._take_size(document)
         return cleaned
@@ -372,7 +393,11 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
     token_field = "version"
 
     def version_conflict(self, current):
-        return f"{Stale(current)} Current result: {current.get_status_display()}, score {current.score}."
+        result = gettext("Current result: %(status)s, score %(score)s.") % {
+            "status": current.get_status_display(),
+            "score": current.score,
+        }
+        return f"{Stale(current)} {result}"
 
     class Meta:
         model = RescueRun
@@ -386,10 +411,20 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
             "adjustment",
             "comment",
         ]
+        labels = {
+            "round": _("Round"),
+            "team": _("Team"),
+            "normalization_group": _("Normalization group"),
+            "status": _("Status"),
+            "score": _("Score"),
+            "time_seconds": _("Time seconds"),
+            "adjustment": _("Adjustment"),
+            "comment": _("Comment"),
+        }
         widgets = {
-            "round": PickList(single=True, rows=6, label="Round"),
-            "team": PickList(single=True, rows=8, label="Team"),
-            "status": PickList(single=True, label="Status"),
+            "round": PickList(single=True, rows=6, label=_("Round")),
+            "team": PickList(single=True, rows=8, label=_("Team")),
+            "status": PickList(single=True, label=_("Status")),
             "comment": forms.Textarea(attrs={"rows": 2}),
         }
 
@@ -397,14 +432,16 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.stage = stage
         if stage.stage_type not in RUN_STAGE_TYPES:
-            raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
+            raise ValidationError(
+                gettext("Runs are only available for Rescue Line/Maze/Simulation stages.")
+            )
         self.fields["round"].queryset = stage.rescue_rounds.all()
         self.fields["round"].required = False
         self.fields["team"].queryset = stage.league.teams.order_by("name")
         self.fields["team"].required = False
         # A radio list drops ModelChoiceField's empty_label unless the model field is blank.
-        self.fields["round"].empty_label = "No round"
-        self.fields["team"].empty_label = "No team yet"
+        self.fields["round"].empty_label = gettext("No round")
+        self.fields["team"].empty_label = gettext("No team yet")
         order_choices_naturally(self.fields["round"])
 
     def clean(self):
@@ -429,8 +466,10 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
             elif status in CLEARING_STATUSES and has_result:
                 self.add_error(
                     "status",
-                    "A run with a score or time is played: choose Running, Scored or Signed "
-                    "(a run not started has no result), or clear the score and time.",
+                    gettext(
+                        "A run with a score or time is played: choose Running, Scored or Signed "
+                        "(a run not started has no result), or clear the score and time."
+                    ),
                 )
         elif status in RescueRun.UNPLAYED_STATUSES and has_result:
             cleaned["status"] = RescueRun.status_for_result(
@@ -455,8 +494,8 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
 #: "scrambled" moves the teams over the fields and maps so every team plays every map once;
 #: "fixedMap" pins one map/normalization group to the whole round across every field.
 SCHEDULE_MODE_CHOICES = [
-    (SCHEDULE_MODE_SCRAMBLED, "Scrambled / Rotating Normalization Groups"),
-    (SCHEDULE_MODE_FIXED_MAP, "Fixed Map / Fixed Normalization Group"),
+    (SCHEDULE_MODE_SCRAMBLED, _("Scrambled / Rotating Normalization Groups")),
+    (SCHEDULE_MODE_FIXED_MAP, _("Fixed Map / Fixed Normalization Group")),
 ]
 
 
@@ -482,7 +521,7 @@ class RescueRankingConfigForm(ModelForm):
         model = RescueRankingConfig
         fields = ["count_mode", "best_n"]
         widgets = {
-            "count_mode": PickList(single=True, label="Runs count as"),
+            "count_mode": PickList(single=True, label=_("Runs count as")),
             "best_n": forms.NumberInput(attrs={"min": 1}),
         }
 
@@ -495,8 +534,8 @@ class RescuePublishingForm(ModelForm):
         model = RescuePublishing
         fields = ["score_display", "rerun_rule"]
         widgets = {
-            "score_display": PickList(single=True, label="Scores shown as"),
-            "rerun_rule": PickList(single=True, label="Several runs in one round"),
+            "score_display": PickList(single=True, label=_("Scores shown as")),
+            "rerun_rule": PickList(single=True, label=_("Several runs in one round")),
         }
 
 
@@ -507,51 +546,67 @@ class RescueScheduleGeneratorForm(forms.Form):
 
     teams = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
-        widget=PickList(rows=8, noun="teams selected", select_all=True),
+        label=_("Teams"),
+        widget=PickList(
+            rows=8, noun=pgettext_lazy("after a number", "teams selected"), select_all=True
+        ),
     )
     rounds = forms.ModelMultipleChoiceField(
         queryset=RescueRound.objects.none(),
-        widget=PickList(rows=6, noun="rounds selected", select_all=True),
+        label=_("Rounds"),
+        widget=PickList(
+            rows=6, noun=pgettext_lazy("after a number", "rounds selected"), select_all=True
+        ),
     )
     fields_ = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
-        label="Fields",
-        widget=PickList(rows=6, noun="fields selected", select_all=True),
+        label=_("Fields"),
+        widget=PickList(
+            rows=6, noun=pgettext_lazy("after a number", "fields selected"), select_all=True
+        ),
     )
     maps = forms.ModelMultipleChoiceField(
         queryset=RescueMap.objects.none(),
         required=False,
-        widget=PickList(rows=6, noun="maps selected", select_all=True),
+        label=_("Maps"),
+        widget=PickList(
+            rows=6, noun=pgettext_lazy("after a number", "maps selected"), select_all=True
+        ),
     )
     judges = forms.MultipleChoiceField(
         required=False,
-        widget=PickList(rows=6, noun="judges selected"),
-        help_text="Optional. Each field gets one of them, in turn; change it per run afterwards.",
+        label=_("Judges"),
+        widget=PickList(rows=6, noun=pgettext_lazy("after a number", "judges selected")),
+        help_text=_(
+            "Optional. Each field gets one of them, in turn; change it per run afterwards."
+        ),
     )
     break_minutes = whole_number(
-        minutes_message("the break", 0),
+        _("Enter the break as a whole number of minutes, 0 or more."),
         min_value=0,
         initial=15,
-        label="Break / setup time between rounds (minutes)",
-        help_text="Time before the next round starts: the break and the setup of the next round.",
+        label=_("Break / setup time between rounds (minutes)"),
+        help_text=_(
+            "Time before the next round starts: the break and the setup of the next round."
+        ),
     )
     map_change_minutes = whole_number(
-        minutes_message("the time", 0) + " Or leave it empty.",
+        _("Enter the time as a whole number of minutes, 0 or more. Or leave it empty."),
         min_value=0,
         required=False,
-        label="Time to change a field's map (minutes)",
-        help_text=(
+        label=_("Time to change a field's map (minutes)"),
+        help_text=_(
             "Time needed to rebuild a field for another map before runs on it can start. Empty: "
             "0, only the break between rounds."
         ),
     )
     #: Read and shown in the tournament's timezone (see ``__init__``).
-    start_time = forms.DateTimeField(label="First run")
+    start_time = forms.DateTimeField(label=_("First run"))
     schedule_mode = forms.ChoiceField(
         choices=SCHEDULE_MODE_CHOICES,
         initial=SCHEDULE_MODE_SCRAMBLED,
-        label="Mode",
-        widget=PickList(single=True, label="Mode"),
+        label=_("Mode"),
+        widget=PickList(single=True, label=_("Mode")),
     )
 
     def __init__(self, *args, stage, judges=None, **kwargs):
@@ -561,7 +616,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         localize_datetime_fields(self, tournament, "start_time")
         # The browser's checks (static/js/form_checks.js); the picks are marked in the template.
         self.fields["start_time"].widget.attrs.update(
-            check_attrs("filled", message="Enter when the first run starts.")
+            check_attrs("filled", message=_("Enter when the first run starts."))
         )
 
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
@@ -618,10 +673,11 @@ class RescueScheduleGeneratorForm(forms.Form):
         maps = cleaned.get("maps")
         if self.stage.stage_type in MAP_STAGE_TYPES and rounds is not None and maps is not None:
             if not maps:
-                self.add_error("maps", "Select at least one map.")
+                self.add_error("maps", gettext("Select at least one map."))
             elif len(rounds) != len(maps):
                 self.add_error(
-                    "rounds", "Number of selected rounds must match number of selected maps."
+                    "rounds",
+                    gettext("Number of selected rounds must match number of selected maps."),
                 )
         return cleaned
 
@@ -629,4 +685,4 @@ class RescueScheduleGeneratorForm(forms.Form):
 class RescueCsvImportForm(forms.Form):
     """Upload a filled-in schedule CSV template (the Runs page's Import CSV tab)."""
 
-    file = forms.FileField()
+    file = forms.FileField(label=_("File"))

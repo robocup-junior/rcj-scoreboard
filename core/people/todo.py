@@ -53,9 +53,13 @@ from django.db.models import F, Max, Q, Value
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
+from core.calendar.hours import day_label
 from core.enquiries import access
 from core.enquiries.models import Enquiry, EnquiryMessage
+from core.i18n.sentences import joined
 from core.models import League
 from core.people import response_times
 from core.people.accommodation import astray_where, beds_astray, confirm_side
@@ -69,6 +73,7 @@ from core.people.approvers import (
     waiting_applications,
 )
 from core.people.models import Person, share_leagues
+from core.people.names import shown_role_label
 from core.people.rejection_notice import open_rejection_notices
 from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
@@ -81,15 +86,15 @@ ALL = "volunteers"
 #: The dashboard's ``?todo=`` choices for these items: ``(value, label)``. Every other value is the
 #: category in an item's key (``volunteers:<category>:<id>``).
 CATEGORIES = (
-    (ALL, "All volunteer to-dos"),
-    ("applications", "Applications"),
-    ("held", "Held applications"),
-    ("enquiries", "Enquiries"),
-    ("notices", "Rejection notices"),
-    ("retractions", "Requests to retract"),
-    ("changes", "Changed applications"),
-    ("blocks", "Bed blocks to check"),
-    ("requirements", "Unmet role requirements"),
+    (ALL, gettext_lazy("All volunteer to-dos")),
+    ("applications", gettext_lazy("Applications")),
+    ("held", gettext_lazy("Held applications")),
+    ("enquiries", gettext_lazy("Enquiries")),
+    ("notices", gettext_lazy("Rejection notices")),
+    ("retractions", gettext_lazy("Requests to retract")),
+    ("changes", gettext_lazy("Changed applications")),
+    ("blocks", gettext_lazy("Bed blocks to check")),
+    ("requirements", gettext_lazy("Unmet role requirements")),
 )
 
 
@@ -156,7 +161,9 @@ class _Viewer:
                 for league in self.leagues
                 if league.pk in ids or league.league_type in sports
             ),
-            "sports": tuple(value for value, _ in League.Type.ordered_choices() if value in sports),
+            "sports": tuple(
+                value for value, _label in League.Type.ordered_choices() if value in sports
+            ),
         }
 
     def wished(self, person, *also) -> dict:
@@ -222,8 +229,7 @@ def _due(ctx: TodoContext, kind: str, since: datetime | None) -> datetime | None
 
 
 def _day(ctx: TodoContext, when: datetime) -> str:
-    local = when.astimezone(ctx.tz)
-    return f"{local:%a} {local.day} {local:%b}"
+    return day_label(when.astimezone(ctx.tz).date())
 
 
 #: The user fields :func:`_name` reads.
@@ -243,7 +249,10 @@ def _applications(ctx: TodoContext, viewer: _Viewer):
     ):
         held = person.status == Person.Status.HELD
         tab = "applications_held" if held else "applications"
-        applied = f"Applied {_day(ctx, person.applied_at)}. " if person.applied_at else ""
+        hint = _("Confirm or veto it.") if held else _("Approve or veto it.")
+        if person.applied_at:
+            applied = _("Applied %(day)s.") % {"day": _day(ctx, person.applied_at)}
+            hint = f"{applied} {hint}"
         yield (
             person.applied_at,
             _item(
@@ -251,11 +260,12 @@ def _applications(ctx: TodoContext, viewer: _Viewer):
                 "held" if held else "applications",
                 person.pk,
                 title=(
-                    f"Held application from {person.full_name} waits for your confirmation"
+                    _("Held application from %(name)s waits for your confirmation")
                     if held
-                    else f"Application from {person.full_name} waits for your decision"
-                ),
-                hint=applied + ("Confirm or veto it." if held else "Approve or veto it."),
+                    else _("Application from %(name)s waits for your decision")
+                )
+                % {"name": person.full_name},
+                hint=hint,
                 url=(
                     _row_url(viewer, tab, person)
                     if viewer.lists
@@ -289,21 +299,26 @@ def _enquiries(ctx: TodoContext, viewer: _Viewer):
     )
     for enquiry in waiting:
         since = enquiry.waiting_since
-        hint = f"Waiting since {_day(ctx, since)}."
+        hint = _("Waiting since %(day)s.") % {"day": _day(ctx, since)}
         if enquiry.assignee is not None:
-            hint += f" Assigned to {_name(enquiry.assignee)}."
+            assigned = _("Assigned to %(name)s.") % {"name": _name(enquiry.assignee)}
+            hint = f"{hint} {assigned}"
         elif enquiry.unassigned_from is not None:
-            hint += f" No longer assigned to {_name(enquiry.unassigned_from)}: it was overdue."
+            overdue = _("No longer assigned to %(name)s: it was overdue.") % {
+                "name": _name(enquiry.unassigned_from)
+            }
+            hint = f"{hint} {overdue}"
         yield (
             since,
             _item(
                 ctx,
                 "enquiries",
                 enquiry.pk,
-                title=(
-                    f"Question from {enquiry.from_name or enquiry.from_email} waits for a reply: "
-                    f"{enquiry.subject}"
-                ),
+                title=_("Question from %(name)s waits for a reply: %(subject)s")
+                % {
+                    "name": enquiry.from_name or enquiry.from_email,
+                    "subject": enquiry.subject,
+                },
                 hint=hint,
                 url=viewer.url("mail_enquiry_detail", pk=enquiry.pk),
                 due=_due(ctx, "enquiries", since),
@@ -339,7 +354,8 @@ def _notices(ctx: TodoContext, viewer: _Viewer):
                 ctx,
                 "notices",
                 notice.pk,
-                title=f"Rejection notice to {notice.person.full_name} not sent",
+                title=_("Rejection notice to %(name)s not sent")
+                % {"name": notice.person.full_name},
                 hint=_notice_hint(ctx, viewer, notice),
                 url=viewer.url("application_rejection", pk=notice.person_id),
                 # A skipped notice keeps its due time: skipping is no answer to the applicant.
@@ -350,17 +366,23 @@ def _notices(ctx: TodoContext, viewer: _Viewer):
 
 
 def _notice_hint(ctx: TodoContext, viewer: _Viewer, notice) -> str:
-    vetoed = f"Vetoed {_day(ctx, notice.created_at)}."
+    vetoed = _("Vetoed %(day)s.") % {"day": _day(ctx, notice.created_at)}
     if notice.notice_state != notice.NoticeState.SKIPPED:
         return vetoed
-    who = f" by {_name(notice.skipped_by)}" if notice.skipped_by is not None else ""
     note = notice.skip_note.strip()
     if note and note[-1] not in ".!?":
         note += "."
-    parts = [vetoed, f"Skipped{who}: {note}" if note else f"Skipped{who}."]
-    if notice.skip_asked is not None:
-        asked = "you" if notice.skip_asked_id == viewer.user.pk else _name(notice.skip_asked)
-        parts.append(f"Asked {asked} to look.")
+    names = {"note": note}
+    if notice.skipped_by is not None:
+        names["name"] = _name(notice.skipped_by)
+        skipped = _("Skipped by %(name)s: %(note)s") if note else _("Skipped by %(name)s.")
+    else:
+        skipped = _("Skipped: %(note)s") if note else _("Skipped.")
+    parts = [vetoed, skipped % names]
+    if notice.skip_asked_id is not None and notice.skip_asked_id == viewer.user.pk:
+        parts.append(_("Asked you to look."))
+    elif notice.skip_asked is not None:
+        parts.append(_("Asked %(name)s to look.") % {"name": _name(notice.skip_asked)})
     return " ".join(parts)
 
 
@@ -382,8 +404,9 @@ def _retractions(ctx: TodoContext, viewer: _Viewer):
                 ctx,
                 "retractions",
                 person.pk,
-                title=f"{person.full_name} asks to retract their application",
-                hint=f"Asked {_day(ctx, since)}. Delete the application or talk to them.",
+                title=_("%(name)s asks to retract their application") % {"name": person.full_name},
+                hint=_("Asked %(day)s. Delete the application or talk to them.")
+                % {"day": _day(ctx, since)},
                 url=viewer.url("application_delete", pk=person.pk),
                 due=_due(ctx, "retractions", since),
                 **viewer.wished(person),
@@ -417,9 +440,9 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
         what = [
             label
             for label, shown in (
-                ("wishes", person.wishes_changed),
-                ("referee answers", person.referee_updated),
-                ("note", person.note_unread),
+                (_("wishes"), person.wishes_changed),
+                (_("referee answers"), person.referee_updated),
+                (_("note"), person.note_unread),
             )
             if shown
         ]
@@ -435,15 +458,19 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
             if shown
         ]
         since = min((when for when in times if when is not None), default=None)
-        on = f" on {_day(ctx, since)}" if since else ""
+        if since:
+            hint = _("Changed their %(parts)s on %(day)s. Look at it on the Accepted tab.")
+        else:
+            hint = _("Changed their %(parts)s. Look at it on the Accepted tab.")
         yield (
             since,
             _item(
                 ctx,
                 "changes",
                 person.pk,
-                title=f"{person.full_name} changed their application after it was accepted",
-                hint=f"Changed their {' and '.join(what)}{on}. Look at it on the Accepted tab.",
+                title=_("%(name)s changed their application after it was accepted")
+                % {"name": person.full_name},
+                hint=hint % {"parts": joined(what), "day": _day(ctx, since) if since else ""},
                 url=_row_url(viewer, "applications_approved", person),
                 due=_due(ctx, "changes", since),
                 # The leagues wished for when accepted count too: those committees settle it.
@@ -456,42 +483,47 @@ def _blocks(ctx: TodoContext, viewer: _Viewer):
     if confirm_side(viewer.user, ctx.tournament, ctx.staff) != Side.LOCAL:
         return  # the LOC allocates the beds
     for bed, block, names in beds_astray(ctx.tournament):
-        theirs = " and ".join(names)
+        key = " and ".join(names)  # the same in every language: a dismissal stores it
         yield (
             bed.created_at,
             _item(
                 ctx,
                 "blocks",
                 bed.person_id,
-                title=f"{bed.person.full_name}'s bed block no longer matches their roles",
-                hint=(
-                    f"Their bed is in {astray_where(bed, block)}; their roles name {theirs}. "
-                    "Keep it, or move the bed with Approve with changes."
-                ),
+                title=_("%(name)s's bed block no longer matches their roles")
+                % {"name": bed.person.full_name},
+                hint=_(
+                    "Their bed is in %(where)s; their roles name %(blocks)s. Keep it, or move the "
+                    "bed with Approve with changes."
+                )
+                % {"where": astray_where(bed, block), "blocks": joined(names)},
                 url=viewer.url("accommodation_confirm", pk=bed.person_id),
                 due=None,
                 # Covers the blocks: a dismissed item comes back when the roles name others.
-                covers=(f":{block.pk}:{theirs}",),
+                covers=(f":{block.pk}:{key}",),
             ),
         )
 
 
 def _requirements(ctx: TodoContext, viewer: _Viewer):
     for short in RoleShortfalls(ctx.tournament, ctx.staff).by_person.values():
-        roles = " and ".join(role.label for role in short.roles)
+        roles = joined(shown_role_label(role, ctx.tournament) for role in short.roles)
         yield (
             short.since,
             _item(
                 ctx,
                 "requirements",
                 short.person.pk,
-                title=f"{short.person.full_name} does not meet the requirements of {roles}",
-                hint=f"{short.text} Change the role, correct their details, or dismiss to accept it.",
+                title=_("%(name)s does not meet the requirements of %(roles)s")
+                % {"name": short.person.full_name, "roles": roles},
+                hint=short.text
+                + " "
+                + _("Change the role, correct their details, or dismiss to accept it."),
                 url=viewer.url("person_edit", pk=short.person.pk),
                 due=None,
                 # One cover per warning, so solving one of two brings nothing back. A digest keeps the
                 # key short; it does not hide the age, which can be guessed from it.
-                covers=tuple(f":{sha256(text.encode()).hexdigest()[:16]}" for text in short.texts),
+                covers=tuple(f":{sha256(text.encode()).hexdigest()[:16]}" for text in short.keys),
                 own_dismissal=True,
                 **viewer.counts_for(
                     [role.league for role in short.roles if role.league_id],

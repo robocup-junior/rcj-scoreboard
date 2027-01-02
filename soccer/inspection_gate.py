@@ -8,6 +8,8 @@ Enter results, the referee API and the inspection desk's per-match views.
 from __future__ import annotations
 
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 
 from core.models import tournament_tz
 from core.roles import Cap
@@ -28,14 +30,14 @@ def pregame_match_error(robot, profile, match, *, correcting=False) -> str | Non
     ``correcting``: the committee fixing a record that already exists, so a played match is fine.
     """
     if profile.mode != profile.Mode.EVERY_GAME:
-        return "This league does not inspect before every match."
+        return _("This league does not inspect before every match.")
     # Checked before anything that names the match: the key may be another tournament's.
     if robot.team_id not in (match.home_team_id, match.away_team_id):
-        return "That is not a match of this team."
+        return _("That is not a match of this team.")
     if match.is_bye or (not correcting and match.status != Match.Status.SCHEDULED):
-        return f"Match {match.code} is not an upcoming match."
+        return _("Match %(code)s is not an upcoming match.") % {"code": match.code}
     if match.stage.league_id != robot.team.league_id or robot.number > robots_per_team(profile):
-        return "This robot does not play that match."
+        return _("This robot does not play that match.")
     return None
 
 
@@ -82,14 +84,13 @@ class SoccerOccasions(OccasionKind):
     sport = "soccer"
     model = Match
     noun = "match"
-    noun_plural = "matches"
     start_field = "scheduled_start"
     open_statuses = (Match.Status.SCHEDULED,)
     cancelled_status = Match.Status.CANCELLED
     order_tail = ("stage__order", "sequence", "pk")
     select = ("stage__league__tournament", "field")
     panel_id = "before-kickoff"
-    panel_title = "Before kick-off"
+    panel_title = gettext_lazy("Before kick-off")
     other_link_label = ""
     # The soccer pages of the inspection section (the module registry is the Modules tool).
     view_prefixes = ("soccer:inspection_surplus_robots", "soccer:robot_")
@@ -118,10 +119,14 @@ class SoccerOccasions(OccasionKind):
                 yield (match.pk, side), team, side
 
     def label(self, match) -> str:
-        return f"match {match.label}"
+        return _("match %(match)s") % {"match": match.label}
 
     def heading(self, match) -> str:
-        return f"match {match.label} ({match.home_label} vs {match.away_label})"
+        return _("match %(match)s (%(home)s vs %(away)s)") % {
+            "match": match.label,
+            "home": match.home_label,
+            "away": match.away_label,
+        }
 
     def code(self, match) -> str:
         return match.code
@@ -142,6 +147,13 @@ class SoccerOccasions(OccasionKind):
             kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
         )
 
+    def warning_text(self, count) -> str:
+        return ngettext(
+            "%(count)s match today needs a pre-game inspection.",
+            "%(count)s matches today will need a pre-game inspection.",
+            count,
+        ) % {"count": count}
+
     def confirm_url(self, match) -> str:
         return reverse(
             "soccer:match_inspection_confirm",
@@ -159,35 +171,42 @@ class SoccerOccasions(OccasionKind):
 
     def block_pill(self, block):
         if block.blocked:
-            return "danger", f"{block.team.name} cannot play"
+            return "danger", _("%(team)s cannot play") % {"team": block.team.name}
         if block.warns:
-            return "warn", f"{block.team.name} not inspected"
+            return "warn", _("%(team)s not inspected") % {"team": block.team.name}
         return "", ""
 
     def block_intro(self, block) -> str:
         if block.blocked:
-            return (
+            return _(
                 "Every robot of this team is missing its inspection or has open conditions, so "
                 "the team cannot play until that is sorted out. A team that cannot meet them "
                 "forfeits."
             )
         if not block.can_play:
-            return "No robot of this team is cleared. This league only warns, so the team may still play."
+            return _(
+                "No robot of this team is cleared. This league only warns, so the team may still play."
+            )
         if block.warns:
-            return (
+            return _(
                 "The robots below are not cleared. This league only warns, so they may still play."
             )
-        return "Only the robots below must stay out of the match until that is sorted out."
+        return _("Only the robots below must stay out of the match until that is sorted out.")
 
     def robot_line(self, block, robot):
-        verb = "is not cleared" if block.on_missing == "warn" else "may not play"
-        return f"Robot {robot.number} {verb}", f"({robot.reasons_for(self.noun)})", "muted"
+        headline = (
+            _("Robot %(number)s is not cleared")
+            if block.on_missing == "warn"
+            else _("Robot %(number)s may not play")
+        )
+        reasons = f"({robot.reasons_for(self.noun)})"
+        return headline % {"number": robot.number}, reasons, "muted"
 
     def inspect_label(self, robot) -> str:
-        return f"Inspect robot {robot.number} now"
+        return _("Inspect robot %(number)s now") % {"number": robot.number}
 
     def clear_prompt(self, robot) -> str:
-        return f"Committee: why clear robot {robot.number}?"
+        return _("Committee: why clear robot %(number)s?") % {"number": robot.number}
 
     def robot_extras(self, request, robot) -> str:
         """The robot's modules on the team page: attach, detach and (committee) register."""
@@ -228,7 +247,7 @@ class SoccerOccasions(OccasionKind):
         if isinstance(found, str):
             return None, found
         if Cap.INSPECTION_RECORD not in staff.caps(found.team.league):
-            return None, "You do not inspect robots in that league."
+            return None, _("You do not inspect robots in that league.")
         return found, ""
 
 

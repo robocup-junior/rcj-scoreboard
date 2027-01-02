@@ -1,13 +1,16 @@
 {% extends "tournament/_base_confirm.html" %}
+{% load i18n %}
 
-{% block title %}Delete all matches of {{ stage.name }}? · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% blocktranslate with stage=stage.name %}Delete all matches of {{ stage }}?{% endblocktranslate %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
-{% block confirm_heading %}Delete all matches of {{ stage.name }}?{% endblock %}
+{% block confirm_heading %}{% blocktranslate with stage=stage.name %}Delete all matches of {{ stage }}?{% endblocktranslate %}{% endblock %}
 
 {% block confirm_lead %}
   <div class="alert alert-danger" role="alert">
-    <strong>This deletes every match in every round of {{ stage.name }}, including results, not just one round.</strong>
+    {% blocktranslate trimmed with stage=stage.name %}
+    <strong>This deletes every match in every round of {{ stage }}, including results, not just one round.</strong>
     Teams lose them from their schedule.
+    {% endblocktranslate %}
   </div>
 {% endblock %}
 
@@ -15,17 +18,21 @@
   <ul class="mb-0">
     <li>
       {% if match_count %}
-        <strong>{{ match_count }} match{{ match_count|pluralize:"es" }} will be deleted.</strong>
+        <strong>{% blocktranslate count n=match_count %}{{ n }} match will be deleted.{% plural %}{{ n }} matches will be deleted.{% endblocktranslate %}</strong>
       {% else %}
-        No matches to delete.
+        {% translate "No matches to delete." %}
       {% endif %}
     </li>
-    <li>The team list unlocks ({{ frozen_count }} team{{ frozen_count|pluralize }}), so you can change teams, groups and seeds and generate the fixtures again.</li>
-    <li>To change the teams of one match, use its match page instead.</li>
-    <li>The action is audit-logged ({{ request.user.email }}).</li>
+    <li>{% blocktranslate trimmed count n=frozen_count %}
+      The team list unlocks ({{ n }} team), so you can change teams, groups and seeds and generate the fixtures again.
+    {% plural %}
+      The team list unlocks ({{ n }} teams), so you can change teams, groups and seeds and generate the fixtures again.
+    {% endblocktranslate %}</li>
+    <li>{% translate "To change the teams of one match, use its match page instead." %}</li>
+    <li>{% blocktranslate with email=request.user.email %}The action is audit-logged ({{ email }}).{% endblocktranslate %}</li>
   </ul>
 {% endblock %}
 
-{% block confirm_submit_label %}{% if match_count %}Delete all {{ match_count }} match{{ match_count|pluralize:"es" }} of {{ stage.name }}{% else %}Unlock the team list of {{ stage.name }}{% endif %}{% endblock %}
+{% block confirm_submit_label %}{% if match_count %}{% blocktranslate with stage=stage.name count n=match_count %}Delete all {{ n }} match of {{ stage }}{% plural %}Delete all {{ n }} matches of {{ stage }}{% endblocktranslate %}{% else %}{% blocktranslate with stage=stage.name %}Unlock the team list of {{ stage }}{% endblocktranslate %}{% endif %}{% endblock %}
 
 {% block confirm_cancel_url %}{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}{% endblock %}

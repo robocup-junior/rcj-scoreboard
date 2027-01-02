@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import Count
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 
 from core.activity.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry
@@ -68,25 +70,25 @@ ROUND_ROBIN = "round_robin"
 GROUPS = "group"
 KNOCKOUT = "knockout"
 KINDS = [
-    (SWISS, "Swiss"),
-    (ROUND_ROBIN, "Round robin"),
-    (GROUPS, "Group stage"),
-    (KNOCKOUT, "Finals / knockout"),
+    (SWISS, gettext_lazy("Swiss")),
+    (ROUND_ROBIN, gettext_lazy("Round robin")),
+    (GROUPS, gettext_lazy("Group stage")),
+    (KNOCKOUT, gettext_lazy("Finals / knockout")),
 ]
 BEST_N = "best_n"
 GROUP_TOP = "group_top"
 INTAKES = [
-    (BEST_N, "The best N teams overall"),
-    (GROUP_TOP, "The top K of each group"),
+    (BEST_N, gettext_lazy("The best N teams overall")),
+    (GROUP_TOP, gettext_lazy("The top K of each group")),
 ]
 MAX_GROUPS = 8
 DEFAULT_SWISS_ROUNDS = 5
-#: The name a new row starts with for its type, until the host types one.
+#: The name a new row starts with for its type, until the host types one. Stored, so English.
 DEFAULT_NAMES = {
-    SWISS: "Swiss",
-    ROUND_ROBIN: "Round robin",
-    GROUPS: "Group stage",
-    KNOCKOUT: "Knockout",
+    SWISS: "Swiss",  # not translated
+    ROUND_ROBIN: "Round robin",  # not translated
+    GROUPS: "Group stage",  # not translated
+    KNOCKOUT: "Knockout",  # not translated
 }
 #: The series memory's key for the last stage's "This is the last round" tick (F04).
 LAST = "last"
@@ -239,30 +241,36 @@ def parse_rows(post, abbrev: str) -> list[Row]:
 # -- checking the series --------------------------------------------------------------------
 
 
+def _label(rows: list[Row], i: int) -> str:
+    return rows[i].name or _("Stage %(number)s") % {"number": i + 1}
+
+
 def check(rows: list[Row], team_count: int = 0) -> None:
     """Raise ``SeriesError`` for a series that does not fit together (all problems named).
 
     ``team_count`` is the league's teams: with it a new Swiss stage is checked against the teams
     it will play with (``team_counts``)."""
     problems = []
-    valid_sizes = {value for value, _ in knockout_choices()}
+    valid_sizes = {value for value, _name in knockout_choices()}
     for i, row in enumerate(rows):
-        label = row.name or f"Stage {i + 1}"
+        values = {"stage": _label(rows, i)}
         if not row.name:
-            problems.append(f"{label}: give the stage a name.")
+            problems.append(_("%(stage)s: give the stage a name.") % values)
         if len(row.name) > 100:
-            problems.append(f"{label}: the name is longer than 100 characters.")
+            problems.append(_("%(stage)s: the name is longer than 100 characters.") % values)
         if not row.kind:
-            problems.append(f"{label}: choose the type of the stage.")
+            problems.append(_("%(stage)s: choose the type of the stage.") % values)
             continue
         if row.kind == SWISS and row.rounds is not None and row.rounds < 1:
-            problems.append(f"{label}: Swiss needs at least 1 round.")
+            problems.append(_("%(stage)s: Swiss needs at least 1 round.") % values)
         if row.kind in (ROUND_ROBIN, GROUPS) and not 1 <= row.legs <= MAX_RR_LEGS:
-            problems.append(f"{label}: a round robin has 1 to {MAX_RR_LEGS} legs.")
+            text = _("%(stage)s: a round robin has 1 to %(most)s legs.")
+            problems.append(text % {**values, "most": MAX_RR_LEGS})
         if row.kind == GROUPS and not 2 <= row.groups <= MAX_GROUPS:
-            problems.append(f"{label}: a group phase has 2 to {MAX_GROUPS} groups.")
+            text = _("%(stage)s: a group phase has 2 to %(most)s groups.")
+            problems.append(text % {**values, "most": MAX_GROUPS})
         if row.kind == KNOCKOUT and row.size not in valid_sizes:
-            problems.append(f"{label}: pick the size of the knockout.")
+            problems.append(_("%(stage)s: pick the size of the knockout.") % values)
         if i == 0:
             continue
         previous = rows[i - 1]
@@ -270,14 +278,22 @@ def check(rows: list[Row], team_count: int = 0) -> None:
             continue  # it takes its size, tier by tier: nothing to choose, nothing to mismatch
         if row.intake == GROUP_TOP:
             if previous.kind != GROUPS:
-                problems.append(
-                    f"{label}: top K of each group needs a group phase just before it "
-                    f"({previous.name or 'the previous stage'} is not one)."
+                text = (
+                    _(
+                        "%(stage)s: top K of each group needs a group phase just before it "
+                        "(%(previous)s is not one)."
+                    )
+                    if previous.name
+                    else _(
+                        "%(stage)s: top K of each group needs a group phase just before it "
+                        "(the previous stage is not one)."
+                    )
                 )
+                problems.append(text % {**values, "previous": previous.name})
             elif not row.n or row.n < 1:
-                problems.append(f"{label}: say how many of each group go on (K).")
+                problems.append(_("%(stage)s: say how many of each group go on (K).") % values)
         elif row.n is not None and row.n < 1:
-            problems.append(f"{label}: best N needs a number of 1 or more.")
+            problems.append(_("%(stage)s: best N needs a number of 1 or more.") % values)
     problems += _swiss_problems(rows, team_count)
     if problems:
         raise SeriesError(" ".join(problems))
@@ -289,7 +305,7 @@ def team_counts(rows: list[Row], team_count: int) -> list[int | None]:
     teams and a later row what it takes from the stage before (never more than that stage has).
     ``None``: not known yet (no teams and the row takes every team, or a knockout whose size is
     not chosen yet)."""
-    valid_sizes = {value for value, _ in knockout_choices()}
+    valid_sizes = {value for value, _name in knockout_choices()}
     counts: list[int | None] = []
     for i, row in enumerate(rows):
         if row.entered:
@@ -315,10 +331,14 @@ def _swiss_problems(rows: list[Row], team_count: int) -> list[str]:
             continue
         most = max_rounds_for(n)
         if row.rounds > most:
-            problems.append(
-                f"{row.name or f'Stage {i + 1}'}: a Swiss stage with {n} teams admits at most "
-                f"{most} rounds before rematches become forced."
+            text = ngettext(
+                "%(stage)s: a Swiss stage with %(teams)s teams admits at most "
+                "%(count)s round before rematches become forced.",
+                "%(stage)s: a Swiss stage with %(teams)s teams admits at most "
+                "%(count)s rounds before rematches become forced.",
+                most,
             )
+            problems.append(text % {"stage": _label(rows, i), "teams": n, "count": most})
     return problems
 
 
@@ -385,12 +405,17 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
     existing = {s.pk: s for s in league.stages.select_related("soccer_config")}
     for row in rows:
         if row.stage_id is not None and row.stage_id not in existing:
-            raise SeriesError(f"{row.name}: that stage no longer exists. Reload the page.")
+            raise SeriesError(
+                _("%(stage)s: that stage no longer exists. Reload the page.") % {"stage": row.name}
+            )
     ids = [r.stage_id for r in rows]
     kept = [i for i in ids if i is not None]
     if kept != [pk for pk in existing if pk in set(kept)] or ids[: len(kept)] != kept:
         raise SeriesError(
-            "Stages that exist stay in their order, and new stages go after them. Reload the page."
+            _(
+                "Stages that exist stay in their order, and new stages go after them. Reload the "
+                "page."
+            )
         )
     for row, n in zip(rows, team_counts(rows, teams_count), strict=True):
         if row.kind == SWISS and row.rounds is None:
@@ -423,8 +448,11 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
             kept = new_meta if stored is None else {k: v for k, v in stored.items() if k != LAST}
             if new_meta != kept:
                 result.notes.append(
-                    f"{stage.name} already has fixtures: its intake and groups were not "
-                    "changed. Change them on the stage page."
+                    _(
+                        "%(stage)s already has fixtures: its intake and groups were not "
+                        "changed. Change them on the stage page."
+                    )
+                    % {"stage": stage.name}
                 )
             new_meta = kept
         if i == len(rows) - 1:
@@ -513,14 +541,20 @@ def _edit(stage: Stage, row: Row, source, taken, result: Result) -> None:
             getattr(config, k) != v for k, v in _config_values(row).items()
         ):
             result.notes.append(
-                f"{stage.name} already has fixtures: its type and size were not changed. "
-                "Change them on the stage page."
+                _(
+                    "%(stage)s already has fixtures: its type and size were not changed. "
+                    "Change them on the stage page."
+                )
+                % {"stage": stage.name}
             )
         return
     if _stage_type(row) != stage.stage_type:
         result.notes.append(
-            f"{stage.name}: the type of an existing stage is not changed here. Add a new stage "
-            "instead, or change the stage on its page."
+            _(
+                "%(stage)s: the type of an existing stage is not changed here. Add a new stage "
+                "instead, or change the stage on its page."
+            )
+            % {"stage": stage.name}
         )
         return
     for key, value in _config_values(row).items():
@@ -546,7 +580,8 @@ def _plan_bracket(stage: Stage, result: Result, actor) -> None:
         with transaction.atomic():
             plan_single_elim(stage, actor=actor)
     except FixtureGenerationError as exc:
-        result.notes.append(f"{stage.name}: bracket slots not planned ({_first(exc)}).")
+        text = _("%(stage)s: bracket slots not planned (%(reason)s).")
+        result.notes.append(text % {"stage": stage.name, "reason": _first(exc)})
 
 
 def _first(exc) -> str:
@@ -590,8 +625,10 @@ def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -
     teams = team_order(league)
     if not teams:
         result.notes.append(
-            "No teams yet, so no fixtures were made. Add teams, then open the fixtures and "
-            "calendar of the first stage to generate them."
+            _(
+                "No teams yet, so no fixtures were made. Add teams, then open the fixtures and "
+                "calendar of the first stage to generate them."
+            )
         )
         return
     pairs = snake_groups(teams, row.groups) if row.kind == GROUPS else [(t, None) for t in teams]
@@ -607,7 +644,8 @@ def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -
         with transaction.atomic():
             generate_fixtures(first, actor=actor)
     except FixtureGenerationError as exc:
-        result.notes.append(f"{first.name}: fixtures not generated ({_first(exc)}).")
+        text = _("%(stage)s: fixtures not generated (%(reason)s).")
+        result.notes.append(text % {"stage": first.name, "reason": _first(exc)})
         return
     result.generated.append(first.name)
 
@@ -629,9 +667,19 @@ class CopyPreview:
     def replaces_line(self) -> str:
         n = len(self.replaces)
         if not n:
-            return f"{self.target.abbrev} has no stages yet; nothing is replaced."
-        stages = f"{n} stage{'s' if n != 1 else ''}"
-        return f"Replaces {self.target.abbrev}'s {stages}: {', '.join(self.replaces)}."
+            return _("%(league)s has no stages yet; nothing is replaced.") % {
+                "league": self.target.abbrev
+            }
+        text = ngettext(
+            "Replaces %(league)s's %(count)s stage: %(stages)s.",
+            "Replaces %(league)s's %(count)s stages: %(stages)s.",
+            n,
+        )
+        return text % {
+            "league": self.target.abbrev,
+            "count": n,
+            "stages": ", ".join(self.replaces),
+        }
 
 
 def copy_sources(league) -> list:
@@ -649,11 +697,14 @@ def copy_sources(league) -> list:
 def row_label(row: Row) -> str:
     """A stage in a few words: ``"Swiss (5 rounds)"``, ``"Final"``."""
     if row.kind == SWISS:
-        return f"{row.name} ({row.rounds} rounds)" if row.rounds else row.name
+        if not row.rounds:
+            return row.name
+        text = ngettext("%(stage)s (%(count)s round)", "%(stage)s (%(count)s rounds)", row.rounds)
+        return text % {"stage": row.name, "count": row.rounds}
     if row.kind == GROUPS:
-        return f"{row.name} ({row.groups} groups)"
+        return _("%(stage)s (%(count)s groups)") % {"stage": row.name, "count": row.groups}
     if row.kind == ROUND_ROBIN:
-        return f"{row.name} (round robin)"
+        return _("%(stage)s (round robin)") % {"stage": row.name}
     return row.name
 
 
@@ -699,7 +750,7 @@ def copy_series(source, target, *, actor=None) -> Result:
     such as a Swiss with more rounds than its teams allow, and the caller's transaction then
     rolls the deletes back. The caller holds the tournament lock inside a transaction."""
     if source.pk == target.pk or source.league_type != target.league_type:
-        raise SeriesError("A series can only be copied from another league of the same type.")
+        raise SeriesError(_("A series can only be copied from another league of the same type."))
     rows = [dataclasses.replace(row, stage_id=None, locked=False) for row in rows_for(source)]
     meta = dict(wizard.series_meta(target.tournament))
     for stage in reversed(list(target.stages.order_by("order", "pk"))):

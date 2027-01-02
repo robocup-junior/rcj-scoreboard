@@ -1,6 +1,8 @@
 """Grouping a stage's matches into rounds, groups or knockout rounds, for the progress board
 and the publish table (``soccer.publish.matches.rounds_of``). Not a view: both import it."""
 
+from django.utils.translation import gettext as _
+
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
 
@@ -12,9 +14,10 @@ def _group_by(matches, key):
 
 
 def _numbered_sections(sections, label, missing_label):
-    """``(title, matches)`` pairs in ascending key order, the ``None`` bucket last."""
+    """``(title, matches)`` pairs in ascending key order, the ``None`` bucket last. ``label``
+    takes the key as ``%(number)s``."""
     ordered = sorted(sections.items(), key=lambda item: (item[0] is None, item[0] or 0))
-    return [(missing_label if key is None else f"{label} {key}", ms) for key, ms in ordered]
+    return [(missing_label if key is None else label % {"number": key}, ms) for key, ms in ordered]
 
 
 def _swiss_round_index(match):
@@ -24,21 +27,21 @@ def _swiss_round_index(match):
 
 def _se_round_label(code: str) -> str:
     """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|PO|SF1|QF1|R16:1}"``."""
-    _, has_suffix, suffix = code.partition(":")
+    _stage, has_suffix, suffix = code.partition(":")
     if not has_suffix:
         return code
     if suffix == "F":
-        return "Final"
+        return _("Final")
     if suffix == "3RD":
-        return "Third place"
+        return _("Third place")
     if suffix == "PO":
-        return "Play-off"
+        return _("Play-off")
     if suffix.startswith("SF"):
-        return "Semi-finals"
+        return _("Semi-finals")
     if suffix.startswith("QF"):
-        return "Quarter-finals"
+        return _("Quarter-finals")
     if suffix.startswith("R"):
-        return f"Round of {suffix[1:].partition(':')[0]}"
+        return _("Round of %(teams)s") % {"teams": suffix[1:].partition(":")[0]}
     return suffix
 
 
@@ -46,11 +49,12 @@ def sections(stage, matches):
     """``[(title, matches)]`` in display order: groups (round robin), rounds (Swiss) or
     knockout rounds; one "All matches" section for other stage types."""
     if stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
-        return _numbered_sections(_group_by(matches, lambda m: m.group), "Group", "Ungrouped")
+        grouped = _group_by(matches, lambda m: m.group)
+        return _numbered_sections(grouped, _("Group %(number)s"), _("Ungrouped"))
     if stage.stage_type == STAGE_TYPE_SWISS:
         grouped = _group_by(matches, _swiss_round_index)
-        return _numbered_sections(grouped, "Round", "Unscheduled round")
+        return _numbered_sections(grouped, _("Round %(number)s"), _("Unscheduled round"))
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         # First-appearance order of the sequence-ordered matches follows the bracket.
         return list(_group_by(matches, lambda m: _se_round_label(m.code)).items())
-    return [("All matches", matches)]
+    return [(_("All matches"), matches)]

@@ -8,6 +8,8 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView, View
 
 from core.archive import lock_tournament
@@ -19,7 +21,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
 from core.people.consent import (
-    NOTICE_TOO_LONG,
+    NOTICE_MAX,
     mail_notice_change,
 )
 from core.people.drafts import remind_drafts, unsent_drafts
@@ -34,10 +36,11 @@ def group_purposes() -> list[tuple[str, str]]:
     """What a new group is for, as the create form picks it: approving for a side (the side's
     value), or junior execs."""
     return [
-        *((side.value, f"Approves for the {side.label.lower()} side") for side in Side),
+        (Side.LOCAL.value, _("Approves for the local side")),
+        (Side.INTERNATIONAL.value, _("Approves for the international side")),
         (
             ApprovalGroup.Kind.JUNIOR_EXECS.value,
-            "Junior execs: approve for the international side and edit role descriptions",
+            _("Junior execs: approve for the international side and edit role descriptions"),
         ),
     ]
 
@@ -97,7 +100,7 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
             for name, errs in form.errors.items()
             for error in errs
         ]
-        messages.error(request, " ".join(errors))
+        messages.error(request, " ".join(str(error) for error in errors))
         return False, None
 
 
@@ -110,13 +113,15 @@ class ApplicationRulesView(_SettingsWrite):
         form = ApplicationRulesForm(request.POST, instance=tournament)
         turned_off = form.is_valid() and form.peer_approval_turned_off
         saved, conflict = self._save_settings_form(
-            request, form, success_msg="Saved the volunteer application rules."
+            request, form, success_msg=_("Saved the volunteer application rules.")
         )
         if saved and turned_off:
             messages.info(
                 request,
-                "Peer approval is now off: in the international mode the two sides decide. "
-                "You can turn it on again under Peer approval.",
+                _(
+                    "Peer approval is now off: in the international mode the two sides decide. "
+                    "You can turn it on again under Peer approval."
+                ),
             )
         return conflict
 
@@ -129,7 +134,7 @@ class ResponseTimesView(_SettingsWrite):
     def _apply(self, request, tournament):
         form = ResponseTimesForm(request.POST, instance=tournament)
         _saved, conflict = self._save_settings_form(
-            request, form, success_msg="Saved the response times.", label_errors=True
+            request, form, success_msg=_("Saved the response times."), label_errors=True
         )
         return conflict
 
@@ -146,14 +151,17 @@ class ApplicationNoticeView(_SettingsWrite):
         if form.stale:
             return self._conflict(request, form)
         if not form.is_valid():
-            errors = [NOTICE_TOO_LONG] if "body" in form.errors else []
+            errors = []
+            if "body" in form.errors:
+                too_long = _("The notice can have %(max)s characters at most.")
+                errors.append(too_long % {"max": NOTICE_MAX})
             messages.error(request, " ".join(errors + form.translation_errors()))
         elif not form.save(by=request.user):
-            messages.info(request, "The privacy notice is unchanged.")
+            messages.info(request, _("The privacy notice is unchanged."))
         elif form.cleaned_data["body"]:
-            messages.success(request, "Saved the privacy notice.")
+            messages.success(request, _("Saved the privacy notice."))
         else:
-            messages.success(request, "This tournament shows the site's privacy notice again.")
+            messages.success(request, _("This tournament shows the site's privacy notice again."))
 
 
 class ApplicationNoticeMailView(_SettingsWrite):
@@ -167,7 +175,12 @@ class ApplicationNoticeMailView(_SettingsWrite):
         count = mail_notice_change(tournament, request.user)
         messages.success(
             request,
-            f"Queued {count} e-mail{'' if count == 1 else 's'} about the changed privacy notice.",
+            ngettext(
+                "Queued %(count)s e-mail about the changed privacy notice.",
+                "Queued %(count)s e-mails about the changed privacy notice.",
+                count,
+            )
+            % {"count": count},
         )
 
 
@@ -185,13 +198,13 @@ class ApplicationGroupsView(_SettingsWrite):
             "delete": self._delete,
         }.get(request.POST.get("action"))
         if handler is None:
-            return HttpResponseBadRequest("Unknown group action.")
+            return HttpResponseBadRequest(_("Unknown group action."))
         if any(
             parse_pk(request.POST[key]) is None
             for key in ("group", "member")
             if key in request.POST
         ):
-            return HttpResponseBadRequest("Unknown group or member.")
+            return HttpResponseBadRequest(_("Unknown group or member."))
         handler(request, tournament)
         return None
 
@@ -199,31 +212,37 @@ class ApplicationGroupsView(_SettingsWrite):
         name = " ".join((request.POST.get("name") or "").split())
         purpose = request.POST.get("purpose")
         if not 0 < len(name) <= GROUP_NAME_MAX:
-            messages.error(request, f"A group needs a name of 1 to {GROUP_NAME_MAX} characters.")
+            messages.error(
+                request,
+                _("A group needs a name of 1 to %(max)s characters.") % {"max": GROUP_NAME_MAX},
+            )
         elif tournament.approval_groups.filter(name=name).exists():
-            messages.error(request, f'There is already a group called "{name}".')
+            messages.error(
+                request, _('There is already a group called "%(name)s".') % {"name": name}
+            )
         elif purpose not in dict(group_purposes()):
-            messages.error(request, "Pick what the group is for.")
+            messages.error(request, _("Pick what the group is for."))
         else:
             if purpose == ApprovalGroup.Kind.JUNIOR_EXECS:
                 fields = {"kind": ApprovalGroup.Kind.JUNIOR_EXECS}
             else:
                 fields = {"side": purpose}
             ApprovalGroup.objects.create(tournament=tournament, name=name, **fields)
-            messages.success(request, f'Created the group "{name}".')
+            messages.success(request, _('Created the group "%(name)s".') % {"name": name})
 
     def _add(self, request, tournament):
         group = get_object_or_404(tournament.approval_groups, pk=request.POST.get("group"))
         email = (request.POST.get("email") or "").strip()
         user = get_user_model().objects.filter(email__iexact=email).first() if email else None
         if user is None or not may_join_group(user, tournament):
-            messages.error(request, "Only someone already in this tournament can join a group.")
+            messages.error(request, _("Only someone already in this tournament can join a group."))
             return
-        _, created = ApprovalGroupMember.objects.get_or_create(group=group, user=user)
+        _member, created = ApprovalGroupMember.objects.get_or_create(group=group, user=user)
+        names = {"email": user.email, "group": group.name}
         if created:
-            messages.success(request, f"Added {user.email} to {group.name}.")
+            messages.success(request, _("Added %(email)s to %(group)s.") % names)
         else:
-            messages.info(request, f"{user.email} is already in {group.name}.")
+            messages.info(request, _("%(email)s is already in %(group)s.") % names)
 
     def _remove(self, request, tournament):
         member = get_object_or_404(
@@ -234,7 +253,7 @@ class ApplicationGroupsView(_SettingsWrite):
     def _delete(self, request, tournament):
         group = get_object_or_404(tournament.approval_groups, pk=request.POST.get("group"))
         group.delete()
-        messages.success(request, f'Deleted the group "{group.name}".')
+        messages.success(request, _('Deleted the group "%(name)s".') % {"name": group.name})
 
 
 class ApplicationRemindDraftsView(_SettingsWrite):
@@ -248,7 +267,11 @@ class ApplicationRemindDraftsView(_SettingsWrite):
         posted = request.POST.get("draft")
         only = parse_pk(posted)
         if posted is not None and only is None:
-            return HttpResponseBadRequest("Unknown draft.")
+            return HttpResponseBadRequest(_("Unknown draft."))
         count = remind_drafts(tournament, request.user, only=only)
-        messages.success(request, f"Queued {count} draft reminder{'' if count == 1 else 's'}.")
+        messages.success(
+            request,
+            ngettext("Queued %(count)s draft reminder.", "Queued %(count)s draft reminders.", count)
+            % {"count": count},
+        )
         return None

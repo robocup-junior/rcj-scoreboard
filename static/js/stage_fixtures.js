@@ -104,7 +104,7 @@
   function whereText(D, m) {
     const day = D.days.find((d) => d.date === m.day);
     const table = D.tables.find((t) => t.id === m.table);
-    return (day ? day.short.slice(0, 3) : '') + ' ' + hhmm(m.start) + (day ? ' ' + day.zone : '') + (table ? ' ' + (table.short || table.name) : '');
+    return (day ? day.short.split(' ')[0] : '') + ' ' + hhmm(m.start) + (day ? ' ' + day.zone : '') + (table ? ' ' + (table.short || table.name) : '');
   }
   function syncCards() {
     const c = cal();
@@ -116,7 +116,7 @@
       const placed = m.day != null;
       card.classList.toggle('is-unplaced', !placed);
       const where = $('[data-where]', card);
-      if (where) where.textContent = placed ? whereText(D, m) : 'unplaced';
+      if (where) where.textContent = placed ? whereText(D, m) : pgettext('match', 'unplaced');
       const box = $('[data-card-select]', card);
       if (box) box.checked = c.isSelected(key);
       card.classList.toggle('is-sel', c.isSelected(key));
@@ -125,7 +125,9 @@
     const own = D.matches.filter((m) => m.stage === STAGE).length, free = D.unplaced.filter((m) => m.stage === STAGE && !m.done).length;
     const step = $('.fx2-step:nth-child(3)'), any = own || D.unplaced.some((m) => m.stage === STAGE);
     if (step && any) {
-      $('.fx2-st', step).textContent = own + free ? own + ' of ' + (own + free) + ' scheduled' : 'Nothing to schedule';
+      $('.fx2-st', step).textContent = own + free
+        ? interpolate(gettext('%(placed)s of %(total)s scheduled'), { placed: own, total: own + free }, true)
+        : gettext('Nothing to schedule');
       step.classList.toggle('is-done', !free); step.classList.toggle('is-warn', !!free);
     }
   }
@@ -176,7 +178,9 @@
     try {
       const j = await fetchChecks(!!notices);
       if (mine !== refreshes) return;
-      $('[data-continue-note]').textContent = j.checks.length ? j.checks.length + ' thing' + (j.checks.length === 1 ? '' : 's') + ' to check before you continue' : '';
+      $('[data-continue-note]').textContent = j.checks.length
+        ? interpolate(ngettext('%(n)s thing to check before you continue', '%(n)s things to check before you continue', j.checks.length), { n: j.checks.length }, true)
+        : '';
       const step = $('.fx2-step:nth-child(4)');
       if (step) { step.classList.toggle('is-done', !j.checks.length); step.classList.toggle('is-warn', !!j.checks.length); }
       if (notices && typeof j.notices_html === 'string') notices.innerHTML = j.notices_html;
@@ -189,7 +193,7 @@
     if (!j.checks.length) { location.href = j.next.url; return; }
     $('[data-continue-list]').replaceChildren(...j.checks.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
     $('[data-continue-go]').href = j.next.url;
-    $('[data-continue-go]').textContent = 'Continue anyway';
+    $('[data-continue-go]').textContent = gettext('Continue anyway');
     dlg.showModal();
   });
   $('[data-continue-stay]').addEventListener('click', () => dlg.close());

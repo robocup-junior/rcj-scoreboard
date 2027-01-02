@@ -51,7 +51,7 @@ def node_of(id, type, x, y, label="", **settings) -> dict:
     node = {
         "id": id,
         "type": type,
-        "label": label or spec.label,
+        "label": label or spec.name,
         "settings": {**copy.deepcopy(spec.defaults), **settings},
         "pos": {"x": 40 + int(x * COLUMN), "y": 40 + int(y * ROW)},
     }

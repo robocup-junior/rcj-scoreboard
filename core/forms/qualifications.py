@@ -1,6 +1,7 @@
 """The Qualifications page's form (#683). A person's values: ``core.forms.qualification_fields``."""
 
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from core.forms.translations import Text, TranslationsMixin
 from core.forms.volunteer import _TournamentPinnedForm
@@ -16,7 +17,7 @@ class LevelForm(forms.Form):
     is edited renames that level, so the values and minimums naming it follow."""
 
     key = forms.CharField(required=False, widget=forms.HiddenInput)
-    name = forms.CharField(required=False, max_length=_LEVEL_LENGTH, label="Level")
+    name = forms.CharField(required=False, max_length=_LEVEL_LENGTH, label=_("Level"))
 
 
 class QualificationForm(TranslationsMixin, _TournamentPinnedForm):
@@ -34,7 +35,8 @@ class QualificationForm(TranslationsMixin, _TournamentPinnedForm):
     class Meta:
         model = Qualification
         fields = ["name", "kind", "position"]
-        widgets = {"kind": PickList(single=True, label="Kind")}
+        labels = {"name": _("Name"), "kind": _("Kind"), "position": _("Position")}
+        widgets = {"kind": PickList(single=True, label=_("Kind"))}
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
@@ -55,7 +57,7 @@ class QualificationForm(TranslationsMixin, _TournamentPinnedForm):
         self.removed: set[str] = set()
         if self.instance.pk:
             self.fields["kind"].disabled = True
-            self.fields["kind"].help_text = "To change the kind, delete it and add it again."
+            self.fields["kind"].help_text = _("To change the kind, delete it and add it again.")
         self.add_translations(tournament)
 
     def texts_to_translate(self):
@@ -87,7 +89,7 @@ class QualificationForm(TranslationsMixin, _TournamentPinnedForm):
     def clean(self):
         cleaned = super().clean()
         if not self.level_rows.is_valid():
-            raise forms.ValidationError("Check the levels below.")
+            raise forms.ValidationError(_("Check the levels below."))
         kept, renames = [], {}
         for index, row in enumerate(self.level_rows.forms):
             data = row.cleaned_data
@@ -99,9 +101,9 @@ class QualificationForm(TranslationsMixin, _TournamentPinnedForm):
             kept.append((order is None, order or 0, index, name))
             if key:
                 renames[key] = name
-        levels = [name for *_, name in sorted(kept)]
+        levels = [row[-1] for row in sorted(kept)]
         if len({level.casefold() for level in levels}) != len(levels):
-            raise forms.ValidationError("Each level must appear once.")
+            raise forms.ValidationError(_("Each level must appear once."))
         self.instance.levels = levels
         self.removed = set(self.old_levels) - set(renames)
         self.renames = {old: new for old, new in renames.items() if old != new}

@@ -18,6 +18,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 
+from django.utils.translation import gettext, gettext_noop
+
 from core.rule_graph import catalogue
 from core.rule_graph.units import INT_MAX, MAX_DECIMALS, MAX_DIGITS, parse_decimal, whole
 
@@ -33,11 +35,22 @@ _ZERO = Fraction(0)
 
 
 class RuleError(Exception):
-    """A node cannot score this; the message is a plain sentence without the node's name."""
+    """A node cannot score this: a plain sentence with ``%(name)s`` where the node's name goes, and the
+    other values it names. ``about`` gives the whole sentence."""
+
+    def __init__(self, sentence: str, **values):
+        super().__init__(sentence)
+        self.sentence, self.values = sentence, values
+
+    def about(self, name) -> str:
+        return self.sentence % {**self.values, "name": name}
 
 
 class TooLarge(RuleError):
     """A number has more than ``MAX_DIGITS`` digits (in its numerator or denominator)."""
+
+    def __init__(self):
+        super().__init__(gettext("The value of “%(name)s” is too large."))
 
 
 @dataclass
@@ -56,7 +69,7 @@ def check_size(value) -> None:
     elif isinstance(value, int | Fraction) and (
         abs(value.numerator) >= _LIMIT or value.denominator >= _LIMIT
     ):
-        raise TooLarge("is too large.")
+        raise TooLarge
 
 
 def register(type_name: str):
@@ -236,7 +249,7 @@ def _divide(settings, ins):
 @strict("divide")
 def _divide_strict(settings, ins):
     if not _first(ins, "b"):
-        raise RuleError("divides by 0.")
+        raise RuleError(gettext("“%(name)s” divides by 0."))
 
 
 @elementwise("power")
@@ -247,7 +260,7 @@ def _power(settings, ins):
     if (
         max(base.numerator.bit_length(), base.denominator.bit_length()) - 1
     ) * exponent >= _LIMIT_BITS:
-        raise TooLarge("is too large.")
+        raise TooLarge
     return base**exponent
 
 
@@ -327,7 +340,7 @@ def _lookup(settings, ins):
 def _column(ins) -> Column:
     value = _first(ins, "in", None)
     if not isinstance(value, Column):
-        raise RuleError("needs a column of rows, but got a single value.")
+        raise RuleError(gettext("“%(name)s” needs a column of rows, but got a single value."))
     return value
 
 
@@ -373,26 +386,43 @@ def _running_sum(settings, ins, run_value):
 
 def _scalar(values, port):
     if values and isinstance(values[0], Column):
-        raise RuleError(f"gets a column of rows at “{port}”; add a Sum or Count first.")
+        raise RuleError(
+            gettext("“%(name)s” gets a column of rows at “%(port)s”; add a Sum or Count first."),
+            port=port,
+        )
     return values[0] if values else None
 
 
-def _in_range(value: int, port: str, lowest: int) -> int:
-    """``value`` when the run columns can hold it, else a ``RuleError`` (never a failed save)."""
+def _in_range(value: int, sentence: str, lowest: int) -> int:
+    """``value`` when the run columns can hold it, else a ``RuleError`` with ``sentence`` (never a
+    failed save)."""
     if not lowest <= value <= INT_MAX:
-        raise RuleError(f"gives a {port} of {value}; it must be between {lowest} and {INT_MAX}.")
+        raise RuleError(gettext(sentence), value=value, lowest=lowest, highest=INT_MAX)
     return value
+
+
+_SCORE_RANGE = gettext_noop(
+    "“%(name)s” gives a score of %(value)s; it must be between %(lowest)s and %(highest)s."
+)
+_RAW_RANGE = gettext_noop(
+    "“%(name)s” gives a raw of %(value)s; it must be between %(lowest)s and %(highest)s."
+)
+_TIME_RANGE = gettext_noop(
+    "“%(name)s” gives a time of %(value)s; it must be between %(lowest)s and %(highest)s."
+)
 
 
 @register("final")
 def _final(settings, ins, run_value):
-    score = _in_range(round_half_up(_scalar(ins.get("score"), "score") or 0), "score", -INT_MAX)
+    score = _in_range(
+        round_half_up(_scalar(ins.get("score"), "score") or 0), _SCORE_RANGE, -INT_MAX
+    )
     raw = _scalar(ins.get("raw"), "raw")
     time = _scalar(ins.get("time"), "time")
     return {
         "score": score,
-        "raw": _in_range(round_half_up(raw), "raw", -INT_MAX) if raw is not None else score,
-        "time": _in_range(round_half_up(time), "time", 0) if time is not None else None,
+        "raw": _in_range(round_half_up(raw), _RAW_RANGE, -INT_MAX) if raw is not None else score,
+        "time": _in_range(round_half_up(time), _TIME_RANGE, 0) if time is not None else None,
     }
 
 

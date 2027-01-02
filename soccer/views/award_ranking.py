@@ -10,6 +10,8 @@ from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import View
 
 from core.activity.audit import audit_context
@@ -31,10 +33,13 @@ class AwardOverrideView(CapabilityRequiredMixin, LeagueScopedMixin, View):
 
     required_caps = Cap.DOCS_CONFIGURE
     http_method_names = ["post", "options"]
-    #: Where the overrides live in ``award_scoring``, the posted field, and the words used.
+    #: Where the overrides live in ``award_scoring``, the posted field, the word in the activity
+    #: log (English) and the words on the page.
     store_key = "overrides"
     value_field = "total"
     value_word = "total"
+    value_label = gettext_lazy("Total")
+    value_error = gettext_lazy("The total must be a number from 0 up.")
     #: The Ranking tab the override is made on (the way back).
     back_url_name = "soccer:ranking_overall"
 
@@ -50,17 +55,18 @@ class AwardOverrideView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         try:
             team = self.league.teams.get(pk=int(request.POST.get("team", "")))
         except ValueError, self.league.teams.model.DoesNotExist:
-            messages.error(request, "Choose a team of this league.")
+            messages.error(request, _("Choose a team of this league."))
             return self._back()
         if not posted_token_matches(
             override_token(team, self.tournament, self.store_key), request.POST
         ):
-            draft = {"Team": team.name, "Reason": request.POST.get("reason", "")}
-            draft[self.value_word.capitalize()] = (
-                "Reset"
+            draft = {
+                _("Team"): team.name,
+                _("Reason"): request.POST.get("reason", ""),
+                self.value_label: _("Reset")
                 if request.POST.get("action") == "reset"
-                else request.POST.get(self.value_field)
-            )
+                else request.POST.get(self.value_field),
+            }
             return render(
                 request,
                 "crud/conflict.html",
@@ -77,12 +83,10 @@ class AwardOverrideView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         overrides = dict(stored.get(self.store_key) or {})
         if request.POST.get("action") == "reset":
             if overrides.pop(str(team.pk), None) is None:
-                messages.info(request, f"{team.name} was not overridden.")
+                messages.info(request, _("%(team)s was not overridden.") % {"team": team.name})
                 return self._back()
-            note, text = (
-                {"override": f"reset {team.name} {self.value_word} to computed"},
-                "is back to the computed value.",
-            )
+            note = {"override": f"reset {team.name} {self.value_word} to computed"}
+            text = _("%(team)s is back to the computed value.") % {"team": team.name}
         else:
             reason = request.POST.get("reason", "").strip()
             try:
@@ -90,19 +94,22 @@ class AwardOverrideView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             except InvalidOperation:
                 total = None
             if total is None or not total.is_finite() or total < 0 or total > MAX_POINTS:
-                messages.error(request, f"The {self.value_word} must be a number from 0 up.")
+                messages.error(request, self.value_error)
                 return self._back()
             if not reason:
-                messages.error(request, "Say why in a short reason. Nothing was changed.")
+                messages.error(request, _("Say why in a short reason. Nothing was changed."))
                 return self._back()
             overrides[str(team.pk)] = {self.value_field: float(total), "reason": reason[:200]}
             note = {"override": f"{team.name} {self.value_word}: {total:g} ({reason[:200]})"}
-            text = f"is overridden to {total:g}."
+            text = _("%(team)s is overridden to %(value)s.") % {
+                "team": team.name,
+                "value": f"{total:g}",
+            }
         stored[self.store_key] = overrides
         self.tournament.award_scoring = stored
         with audit_context(additional_data=note):
             self.tournament.save(update_fields=["award_scoring"])
-        messages.success(request, f"{team.name} {text}")
+        messages.success(request, text)
         return self._back()
 
 
@@ -113,4 +120,6 @@ class AwardGameplayOverrideView(AwardOverrideView):
     store_key = "gameplay_overrides"
     value_field = "points"
     value_word = "gameplay points"
+    value_label = gettext_lazy("Gameplay points")
+    value_error = gettext_lazy("The gameplay points must be a number from 0 up.")
     back_url_name = "soccer:ranking_matches"

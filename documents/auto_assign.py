@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from core.activity.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import User
@@ -223,6 +224,40 @@ class ProposedReviewer:
         return self.existing + len(self.teams)
 
 
+def _short_reason(eligible, in_conflict, full, have) -> str:
+    """Why a team stays short: of ``eligible`` reviewers, how many have a conflict with it and
+    how many are at their number, and the ``have`` it reaches."""
+    if not eligible:
+        return _(
+            "No eligible reviewer: nobody has the reviewer role, the league and a number "
+            "of this document they can review."
+        )
+    if in_conflict and full:
+        text = _(
+            "%(eligible)s eligible reviewer(s), %(in_conflict)s with a conflict of interest with "
+            "this team, %(full)s at the number they can review; %(have)s of %(target)s reached."
+        )
+    elif in_conflict:
+        text = _(
+            "%(eligible)s eligible reviewer(s), %(in_conflict)s with a conflict of interest with "
+            "this team; %(have)s of %(target)s reached."
+        )
+    elif full:
+        text = _(
+            "%(eligible)s eligible reviewer(s), %(full)s at the number they can review; "
+            "%(have)s of %(target)s reached."
+        )
+    else:
+        text = _("%(eligible)s eligible reviewer(s); %(have)s of %(target)s reached.")
+    return text % {
+        "eligible": eligible,
+        "in_conflict": in_conflict,
+        "full": full,
+        "have": have,
+        "target": TARGET,
+    }
+
+
 @dataclass
 class ShortTeam:
     team: object
@@ -310,7 +345,7 @@ def build_proposal(config) -> Proposal:
     declared = _declared_conflicts(config)
     for reviewer, _volunteer in pairs:
         for team_pk in declared.get(reviewer.user_id, ()):
-            conflicted[reviewer.pk].setdefault(team_pk, []).append("declared a conflict")
+            conflicted[reviewer.pk].setdefault(team_pk, []).append("declared")  # never shown
     eligible = {
         team.pk: {c.key for c in candidates if team.pk not in conflicted[c.key]} for team in teams
     }
@@ -349,20 +384,10 @@ def build_proposal(config) -> Proposal:
             and totals[c.key] >= c.cap
             for c in candidates
         )
-        if not candidates:
-            reason = (
-                "No eligible reviewer: nobody has the reviewer role, the league and a number "
-                "of this document they can review."
-            )
-        else:
-            reason = f"{len(candidates)} eligible reviewer(s)"
-            if in_conflict:
-                reason += f", {in_conflict} with a conflict of interest with this team"
-            if full:
-                reason += f", {full} at the number they can review"
-            reason += f"; {have} of {TARGET} reached."
+        reason = _short_reason(len(candidates), in_conflict, full, have)
         if no_amount:
-            reason += f" {no_amount} reviewer(s) entered no amount for this document."
+            missing_amounts = _("%(count)s reviewer(s) entered no amount for this document.")
+            reason += " " + missing_amounts % {"count": no_amount}
         short.append(ShortTeam(team=team, have=have, reason=reason))
     return Proposal(
         config=config,

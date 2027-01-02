@@ -19,6 +19,8 @@ more; results entry for every match and the teams' contact details are the Socce
 from dataclasses import dataclass
 from enum import StrEnum
 
+from django.utils.translation import gettext_lazy as _
+
 
 class Sport(StrEnum):
     SOCCER = "soccer"
@@ -27,7 +29,7 @@ class Sport(StrEnum):
 
     @property
     def label(self) -> str:
-        return "OnStage" if self is Sport.ONSTAGE else self.value.title()
+        return "OnStage" if self is Sport.ONSTAGE else self.value.title()  # not translated
 
 
 #: The kinds of league as pickers and tables list them: Rescue, OnStage, then Soccer (VA-05).
@@ -94,40 +96,40 @@ SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
 TOURNAMENT_CAPS = frozenset(c for c in Cap if c.value.startswith("tournament."))
 
 CAP_LABELS: dict[Cap, str] = {
-    Cap.LEAGUE_CONFIGURE: "Set up leagues, stages, entries, teams, maps and fields",
-    Cap.TEAMS_PII_VIEW: "See team members and contacts",
-    Cap.TEAMS_AFFILIATION_VIEW: "See each team's school and region",
-    Cap.TEAMS_REACH_VIEW: "See contacts' Discord handles and phone numbers",
-    Cap.SCHEDULE_VIEW: "See the internal schedule and run list",
-    Cap.SCHEDULE_EDIT: "Generate and change schedules",
-    Cap.RESULTS_ENTER: "Enter scores",
-    Cap.RESULTS_CORRECT: "Correct signed results, reopen matches",
-    Cap.RANKING_VIEW: "See the internal stage rankings",
-    Cap.REFEREES_MANAGE: "Manage referees and assign them",
-    Cap.STAFF_GRANT: "Grant the sport's other roles",
-    Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
-    Cap.SCREENS_MANAGE: "Set up the displays of their leagues",
-    Cap.DOCS_CONFIGURE: "Set up documents and reviews",
-    Cap.DOCS_REVIEW: "Review assigned team documents",
-    Cap.TEAM_RESOURCES: "Manage the Cabinet",
-    Cap.INSPECTION_RECORD: "Inspect robots and take their photos",
-    Cap.INSPECTION_OVERRIDE: "Clear open conditions of an inspection",
-    Cap.INTERVIEWS_CONFIGURE: "Set up interviews, assign interviewers and read their scores",
-    Cap.INTERVIEW_SCORE: "Score the team interviews assigned to them",
-    Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
-    Cap.MAIL_SEND: "Email teams of the sport and read the outgoing messages",
-    Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete message templates",
-    Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
-    Cap.TOURNAMENT_LEAGUES_MANAGE: "Create, delete and reorder leagues",
-    Cap.TOURNAMENT_FIELDS_MANAGE: "Create and change fields and their availability",
-    Cap.TOURNAMENT_CATIGOAL_REFRESH: "Re-sync the tournament from CatiGoal",
-    Cap.TOURNAMENT_MAPS_COPY: "Copy rescue maps (Save As) into other tournaments",
-    Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove organizers",
-    Cap.TOURNAMENT_ACTIVITY_VIEW: "See every change made in the tournament",
-    Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS: (
+    Cap.LEAGUE_CONFIGURE: _("Set up leagues, stages, entries, teams, maps and fields"),
+    Cap.TEAMS_PII_VIEW: _("See team members and contacts"),
+    Cap.TEAMS_AFFILIATION_VIEW: _("See each team's school and region"),
+    Cap.TEAMS_REACH_VIEW: _("See contacts' Discord handles and phone numbers"),
+    Cap.SCHEDULE_VIEW: _("See the internal schedule and run list"),
+    Cap.SCHEDULE_EDIT: _("Generate and change schedules"),
+    Cap.RESULTS_ENTER: _("Enter scores"),
+    Cap.RESULTS_CORRECT: _("Correct signed results, reopen matches"),
+    Cap.RANKING_VIEW: _("See the internal stage rankings"),
+    Cap.REFEREES_MANAGE: _("Manage referees and assign them"),
+    Cap.STAFF_GRANT: _("Grant the sport's other roles"),
+    Cap.VOLUNTEERS_MANAGE: _("See and assign the sport's volunteers"),
+    Cap.SCREENS_MANAGE: _("Set up the displays of their leagues"),
+    Cap.DOCS_CONFIGURE: _("Set up documents and reviews"),
+    Cap.DOCS_REVIEW: _("Review assigned team documents"),
+    Cap.TEAM_RESOURCES: _("Manage the Cabinet"),
+    Cap.INSPECTION_RECORD: _("Inspect robots and take their photos"),
+    Cap.INSPECTION_OVERRIDE: _("Clear open conditions of an inspection"),
+    Cap.INTERVIEWS_CONFIGURE: _("Set up interviews, assign interviewers and read their scores"),
+    Cap.INTERVIEW_SCORE: _("Score the team interviews assigned to them"),
+    Cap.SOCCER_MODULES_MANAGE: _("Register, edit and delete communication modules"),
+    Cap.MAIL_SEND: _("Email teams of the sport and read the outgoing messages"),
+    Cap.MAIL_TEMPLATES_MANAGE: _("Create, edit and delete message templates"),
+    Cap.TOURNAMENT_SETTINGS: _("Change or delete the tournament and its schedule settings"),
+    Cap.TOURNAMENT_LEAGUES_MANAGE: _("Create, delete and reorder leagues"),
+    Cap.TOURNAMENT_FIELDS_MANAGE: _("Create and change fields and their availability"),
+    Cap.TOURNAMENT_CATIGOAL_REFRESH: _("Re-sync the tournament from CatiGoal"),
+    Cap.TOURNAMENT_MAPS_COPY: _("Copy rescue maps (Save As) into other tournaments"),
+    Cap.TOURNAMENT_HOSTS_MANAGE: _("Add and remove organizers"),
+    Cap.TOURNAMENT_ACTIVITY_VIEW: _("See every change made in the tournament"),
+    Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS: _(
         "See and edit why a referee has a conflict of interest with a team"
     ),
-    Cap.TOURNAMENT_VOLUNTEERS_MANAGE: "Manage volunteers, their roles and imports",
+    Cap.TOURNAMENT_VOLUNTEERS_MANAGE: _("Manage volunteers, their roles and imports"),
 }
 
 
@@ -135,8 +137,10 @@ CAP_LABELS: dict[Cap, str] = {
 class Role:
     key: str  # stored in Role.permission, e.g. "rescue.judge"
     sport: Sport
+    #: Stored as the role's name and matched by the import, so it stays English; pages show it
+    #: through ``core.people.names.shown_role_name``.
     label: str
-    summary: str  # one line on the People pages
+    summary: str  # one line on the People pages, translated
     caps: frozenset[Cap]
     committee: bool = False  # committee roles are granted by hosts only
 
@@ -165,96 +169,112 @@ ROLES: dict[str, Role] = {
         Role(
             "rescue.committee",
             Sport.RESCUE,
-            "Rescue committee",
-            "Runs rescue: leagues, schedules, maps, documents, cabinet, "
-            "results; grants rescue roles.",
+            "Rescue committee",  # not translated
+            _(
+                "Runs rescue: leagues, schedules, maps, documents, cabinet, "
+                "results; grants rescue roles."
+            ),
             _RESCUE_ALL,
             committee=True,
         ),
         Role(
             "rescue.judge",
             Sport.RESCUE,
-            "Rescue judge",
-            'Judges the runs they are seated on, on the run\'s judge screen (a "My runs" page '
-            "is planned).",
+            "Rescue judge",  # not translated
+            _(
+                'Judges the runs they are seated on, on the run\'s judge screen (a "My runs" page '
+                "is planned)."
+            ),
             frozenset(),
         ),
         Role(
             "rescue.inspector",
             Sport.RESCUE,
-            "Robot inspector",
-            "Inspects the robots of every rescue league: records checks and takes photos.",
+            "Robot inspector",  # not translated
+            _("Inspects the robots of every rescue league: records checks and takes photos."),
             frozenset({Cap.INSPECTION_RECORD}),
         ),
         Role(
             "rescue.reviewer",
             Sport.RESCUE,
-            "Document reviewer",
-            "Reviews the team documents assigned to them in every rescue league (My reviews).",
+            "Document reviewer",  # not translated
+            _("Reviews the team documents assigned to them in every rescue league (My reviews)."),
             frozenset({Cap.DOCS_REVIEW}),
         ),
         Role(
             "rescue.interviewer",
             Sport.RESCUE,
-            "Interviewer",
-            "Interviews the teams assigned to them in every rescue league and scores them "
-            "(My interviews).",
+            "Interviewer",  # not translated
+            _(
+                "Interviews the teams assigned to them in every rescue league and scores them "
+                "(My interviews)."
+            ),
             frozenset({Cap.INTERVIEW_SCORE}),
         ),
         Role(
             "onstage.committee",
             Sport.ONSTAGE,
-            "OnStage committee",
-            "Runs OnStage: leagues, documents, cabinet, volunteers, results; grants OnStage roles.",
+            "OnStage committee",  # not translated
+            _(
+                "Runs OnStage: leagues, documents, cabinet, volunteers, results; grants OnStage roles."
+            ),
             _ONSTAGE_ALL,
             committee=True,
         ),
         Role(
             "onstage.judge",
             Sport.ONSTAGE,
-            "OnStage judge",
-            "Sees the tournament on the dashboard; no OnStage judge pages yet.",
+            "OnStage judge",  # not translated
+            _("Sees the tournament on the dashboard; no OnStage judge pages yet."),
             frozenset(),
         ),
         Role(
             "onstage.reviewer",
             Sport.ONSTAGE,
-            "Document reviewer",
-            "Reviews the team documents assigned to them in every OnStage league (My reviews).",
+            "Document reviewer",  # not translated
+            _("Reviews the team documents assigned to them in every OnStage league (My reviews)."),
             frozenset({Cap.DOCS_REVIEW}),
         ),
         Role(
             "soccer.committee",
             Sport.SOCCER,
-            "Soccer committee",
-            "Runs soccer: leagues, fixtures, referees, inspection, module registry; the results "
-            "desk (results for every match, how to reach a team); grants soccer roles.",
+            "Soccer committee",  # not translated
+            _(
+                "Runs soccer: leagues, fixtures, referees, inspection, module registry; the results "
+                "desk (results for every match, how to reach a team); grants soccer roles."
+            ),
             _SOCCER_ALL,
             committee=True,
         ),
         Role(
             "soccer.inspector",
             Sport.SOCCER,
-            "Robot inspector",
-            "Runs the inspection desk: scans robots, records checks and photos, assigns "
-            "registered modules.",
+            "Robot inspector",  # not translated
+            _(
+                "Runs the inspection desk: scans robots, records checks and photos, assigns "
+                "registered modules."
+            ),
             # The inspection desk is its own page; no stage progress needed.
             frozenset({Cap.INSPECTION_RECORD}),
         ),
         Role(
             "soccer.reviewer",
             Sport.SOCCER,
-            "Document reviewer",
-            "Reviews the team documents (TDP, poster, video, journal) assigned to them in "
-            "every soccer league (My reviews).",
+            "Document reviewer",  # not translated
+            _(
+                "Reviews the team documents (TDP, poster, video, journal) assigned to them in "
+                "every soccer league (My reviews)."
+            ),
             frozenset({Cap.DOCS_REVIEW}),
         ),
         Role(
             "soccer.interviewer",
             Sport.SOCCER,
-            "Interviewer",
-            "Interviews the teams assigned to them in every soccer league and scores them "
-            "(My interviews).",
+            "Interviewer",  # not translated
+            _(
+                "Interviews the teams assigned to them in every soccer league and scores them "
+                "(My interviews)."
+            ),
             frozenset({Cap.INTERVIEW_SCORE}),
         ),
     ]

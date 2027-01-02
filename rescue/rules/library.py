@@ -66,10 +66,10 @@ def delete_row(row: RescueRuleSet) -> int:
 #: The library rule set a new stage starts with, by league type and variant: named, never "the first
 #: row", so a rule set a site admin makes cannot become everybody's default.
 DEFAULTS = {
-    ("line", ""): "Rescue Line 2026",
-    ("line", "entry"): "Rescue Line Entry 2026",
-    ("maze", ""): "Rescue Maze 2026",
-    ("simulation", ""): "Rescue Simulation 2026",
+    ("line", ""): "Rescue Line 2026",  # not translated
+    ("line", "entry"): "Rescue Line Entry 2026",  # not translated
+    ("maze", ""): "Rescue Maze 2026",  # not translated
+    ("simulation", ""): "Rescue Simulation 2026",  # not translated
 }
 
 

@@ -1,5 +1,5 @@
 {% extends "rescue/_judge_base.html" %}
-{% load static picklist_tags %}
+{% load i18n static picklist_tags %}
 
 {% block judge_form %}
 {{ path_tiles|json_script:"path-tiles-data" }}
@@ -9,30 +9,30 @@
 
     <div class="row g-3 mb-3">
       <div class="col-md-6">
-        <label class="form-label">Lack-of-Progress (LoP) count per checkpoint segment</label>
+        <label class="form-label">{% translate "Lack-of-Progress (LoP) count per checkpoint segment" %}</label>
         <div class="d-flex flex-wrap gap-2" data-lops-row></div>
       </div>
       <div class="col-md-3 d-flex align-items-end">
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="exitBonus" data-exit-bonus>
-          <label class="form-check-label" for="exitBonus">Exit bonus (robot exited the field)</label>
+          <label class="form-check-label" for="exitBonus">{% translate "Exit bonus (robot exited the field)" %}</label>
         </div>
       </div>
       <div class="col-md-3 d-flex align-items-end">
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="showedUp" data-showed-up>
-          <label class="form-check-label" for="showedUp">Showed up (placed on start tile)</label>
+          <label class="form-check-label" for="showedUp">{% translate "Showed up (placed on start tile)" %}</label>
         </div>
       </div>
     </div>
 
     <div class="table-wrap mb-3">
-      <table class="table table-sm" aria-label="Tile-by-tile scoring">
+      <table class="table table-sm" aria-label="{% translate "Tile-by-tile scoring" %}">
         <thead>
           <tr>
             <th>#</th>
-            <th>Tile</th>
-            <th>Scored items</th>
+            <th>{% translate "Tile" %}</th>
+            <th>{% translate "Scored items" %}</th>
           </tr>
         </thead>
         <tbody data-tiles-body></tbody>
@@ -42,11 +42,11 @@
     <div class="panel mb-3" style="background:var(--panel-alt-bg,#f8f9fa);">
       <div class="panel-body">
         <div class="d-flex justify-content-between align-items-center mb-2">
-          <strong>Victim evacuation order</strong>
+          <strong>{% translate "Victim evacuation order" %}</strong>
           <div class="d-flex gap-2">
-            <div data-victim-type>{% picklist "victim_type" victim_choices selected="LIVE" single=True popover="Victim" submit=False label="Victim" id="victim-type" %}</div>
-            <div data-zone-type>{% picklist "zone_type" zone_choices selected="GREEN" single=True popover="Zone" submit=False label="Evacuation zone" id="zone-type" %}</div>
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-add-rescue>Add</button>
+            <div data-victim-type>{% picklist "victim_type" victim_choices selected="LIVE" single=True popover=_("Victim") submit=False label=_("Victim") id="victim-type" %}</div>
+            <div data-zone-type>{% picklist "zone_type" zone_choices selected="GREEN" single=True popover=_("Zone") submit=False label=_("Evacuation zone") id="zone-type" %}</div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-add-rescue>{% translate "Add" context "button" %}</button>
           </div>
         </div>
         <ol class="mb-0" data-rescue-order-list></ol>
@@ -58,8 +58,8 @@
       <input type="hidden" name="version" value="{{ run.version }}">
       <input type="hidden" name="judge_log_json" data-judge-log-input>
       <div class="d-flex gap-2">
-        <button type="submit" class="btn btn-primary">Finish &amp; Save</button>
-        {% if can_list %}<a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>{% endif %}
+        <button type="submit" class="btn btn-primary">{% translate "Finish &amp; Save" %}</button>
+        {% if can_list %}<a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Cancel" context "button" %}</a>{% endif %}
       </div>
     </form>
   </div>

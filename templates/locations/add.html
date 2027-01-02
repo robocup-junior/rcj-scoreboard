@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static picklist_tags %}
+{% load i18n static picklist_tags %}
 {% comment %}
   Add fields (core.views.locations.FieldsAddView): one column of cards. What to add (group, type,
   name start, how many, leagues, and the edit card's More options, applied to every new field),
@@ -7,14 +7,14 @@
   group's (static/js/locations_add.js). One action row at the bottom left. From a calendar item
   (from_item, a new tab): one room, named exactly as typed; Cancel closes the tab.
 {% endcomment %}
-{% block page_title %}Add fields &middot; {% endblock %}
-{% block tournament_heading %}Add fields{% endblock %}
+{% block page_title %}{% translate "Add fields" %} &middot; {% endblock %}
+{% block tournament_heading %}{% translate "Add fields" %}{% endblock %}
 
 {% block tournament_content %}
 <div class="item-page loc-add" data-loc-add>
   <div class="item-main">
     <section class="panel item-card" aria-labelledby="card-add">
-      <div class="panel-head"><h2 class="panel-title" id="card-add">What to add</h2></div>
+      <div class="panel-head"><h2 class="panel-title" id="card-add">{% translate "What to add" %}</h2></div>
       <div class="panel-body">
         <form method="post" id="loc-add-form" novalidate data-loc-add-form>
           {% csrf_token %}
@@ -24,38 +24,38 @@
           {% if from_item %}
           <input type="hidden" name="from" value="item">
           {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-          <div class="alert alert-info py-2" data-loc-from-item>Setting up a new location for the calendar item in your other tab. Save adds it there and closes this tab.</div>
+          <div class="alert alert-info py-2" data-loc-from-item>{% translate "Setting up a new location for the calendar item in your other tab. Save adds it there and closes this tab." %}</div>
           {% endif %}
           {% if error %}<div class="alert alert-danger" role="alert" data-loc-error>{{ error }}</div>{% endif %}
           <div class="row g-2 mb-2">
             <div class="col-sm-6" data-loc-group>
-              <div class="form-label">Group</div>
-              {% picklist "group" group_choices selected=values.group single=True label="Group" id="loc-group" %}
+              <div class="form-label">{% translate "Group" %}</div>
+              {% picklist "group" group_choices selected=values.group single=True label=_("Group") id="loc-group" %}
             </div>
             {# One Type list per field group; the script shows (and sends) the group's own. #}
             <div class="col-sm-6" data-loc-type-row>
-              <div class="form-label">Type</div>
-              {% for group, types in type_choices %}<div data-loc-type="{{ group }}">{% picklist "table_type" types selected=values.table_type single=True label="Type" id="loc-type-"|add:group %}</div>{% endfor %}
+              <div class="form-label">{% translate "Type" %}</div>
+              {% for group, types in type_choices %}<div data-loc-type="{{ group }}">{% picklist "table_type" types selected=values.table_type single=True label=_("Type") id="loc-type-"|add:group %}</div>{% endfor %}
             </div>
           </div>
           <div class="row g-2 mb-2">
             <div class="col-8 col-sm-6">
-              <label class="form-label" for="loc-prefix">{% if from_item %}Name{% else %}Name start{% endif %}</label>
+              <label class="form-label" for="loc-prefix">{% if from_item %}{% translate "Name" %}{% else %}{% translate "Name start" %}{% endif %}</label>
               <input class="form-control" id="loc-prefix" name="prefix" maxlength="100" value="{{ values.prefix|default:'' }}" data-loc-prefix>
             </div>
             {% if from_item %}<input type="hidden" name="count" value="1" data-loc-count>{% else %}
             <div class="col-4 col-sm-6">
-              <label class="form-label" for="loc-count">How many</label>
+              <label class="form-label" for="loc-count">{% translate "How many" %}</label>
               <input class="form-control" id="loc-count" name="count" type="number" min="1" max="{{ max_bulk }}" value="{{ values.count|default:'1' }}" data-loc-count>
             </div>{% endif %}
           </div>
-          {% include "locations/_leagues.html" with sport="soccer" choices=soccer_leagues id="loc-leagues-soccer" note="Choosing a type ticks the leagues set to it." only %}
+          {% include "locations/_leagues.html" with sport="soccer" choices=soccer_leagues id="loc-leagues-soccer" note=_("Choosing a type ticks the leagues set to it.") only %}
           {% include "locations/_leagues.html" with sport="rescue" choices=rescue_leagues id="loc-leagues-rescue" only %}
           <details class="mb-2" data-loc-more{% if values.is_test or values.feature_table %} open{% endif %}>
-            <summary class="form-label">More</summary>
-            <p class="form-text mt-1">Short names are made from the names (Field 3 &rarr; F3); change one later on the field's card.</p>
-            <label class="form-check" data-loc-typed-only><input class="form-check-input" type="checkbox" name="is_test" value="on" data-loc-test{% if values.is_test %} checked{% endif %}> Test field <span class="form-text">(automatic scheduling never uses it)</span></label>
-            <label class="form-check" data-loc-soccer-only><input class="form-check-input" type="checkbox" name="feature_table" value="on" data-loc-feature{% if values.feature_table %} checked{% endif %}> Feature field <span class="form-text">(a Swiss round's top match is placed here)</span></label>
+            <summary class="form-label">{% translate "More" %}</summary>
+            <p class="form-text mt-1">{% translate "Short names are made from the names (Field 3 &rarr; F3); change one later on the field's card." %}</p>
+            <label class="form-check" data-loc-typed-only><input class="form-check-input" type="checkbox" name="is_test" value="on" data-loc-test{% if values.is_test %} checked{% endif %}> {% translate "Test field" %} <span class="form-text">{% translate "(automatic scheduling never uses it)" %}</span></label>
+            <label class="form-check" data-loc-soccer-only><input class="form-check-input" type="checkbox" name="feature_table" value="on" data-loc-feature{% if values.feature_table %} checked{% endif %}> {% translate "Feature field" %} <span class="form-text">{% translate "(a Swiss round's top match is placed here)" %}</span></label>
           </details>
           <p class="loc-preview mb-0" data-loc-preview aria-live="polite"></p>
         </form>
@@ -63,17 +63,17 @@
     </section>
 
     <section class="panel item-card" aria-labelledby="card-preview">
-      <div class="panel-head"><h2 class="panel-title" id="card-preview">Preview</h2></div>
+      <div class="panel-head"><h2 class="panel-title" id="card-preview">{% translate "Preview" %}</h2></div>
       <div class="panel-body">
-        <p class="form-text mt-0">The new columns are dashed, next to the existing ones of their group. Nothing is saved yet.</p>
+        <p class="form-text mt-0">{% translate "The new columns are dashed, next to the existing ones of their group. Nothing is saved yet." %}</p>
         {% include "calendar/_component.html" %}
       </div>
     </section>
   </div>
   <div class="item-actions">
-    <button type="submit" class="btn btn-primary" form="loc-add-form" data-loc-save>Save</button>
-    {% if from_item %}<button type="button" class="btn btn-outline-secondary" data-loc-close-tab data-back="{{ next_url|default:cancel_url }}">Close this tab</button>{% else %}
-    <a class="btn btn-outline-secondary" href="{{ cancel_url }}" data-loc-cancel>Cancel</a>{% endif %}
+    <button type="submit" class="btn btn-primary" form="loc-add-form" data-loc-save>{% translate "Save" context "button" %}</button>
+    {% if from_item %}<button type="button" class="btn btn-outline-secondary" data-loc-close-tab data-back="{{ next_url|default:cancel_url }}">{% translate "Close this tab" %}</button>{% else %}
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}" data-loc-cancel>{% translate "Cancel" context "button" %}</a>{% endif %}
   </div>
 </div>
 {{ add_data|json_script:"loc-add-data" }}

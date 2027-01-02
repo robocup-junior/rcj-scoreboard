@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.db import transaction
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 
 from core.activity.audit import created_changes, import_context, log_bulk
 from core.calendar.component import plan_item
@@ -33,7 +35,14 @@ from rescue.calendar_moves import (
 from rescue.models import MAP_STAGE_TYPES, RescueMap, RescueRound, RescueRun, RunPerson
 from rescue.rules.service import time_limit, time_limits
 
-UNREADABLE = "The proposed runs could not be read. Generate again."
+UNREADABLE = _("The proposed runs could not be read. Generate again.")
+#: What a CSV row names that the stage does not have, by the column.
+_UNKNOWN = {
+    "field": _("unknown field '%(name)s'"),
+    "round": _("unknown round '%(name)s'"),
+    "team": _("unknown team '%(name)s'"),
+    "map": _("unknown map '%(name)s'"),
+}
 #: The run move check's kinds the calendar draws red: the field is taken or the time is avoided.
 RED_KINDS = frozenset({LOCATION, AVOID_PERIOD})
 
@@ -104,7 +113,7 @@ def judges_of(tournament) -> dict[int, str]:
 
 def label_of(run) -> str:
     """What the calendar card calls a run (saved or proposed): "R2 · Line Followers"."""
-    team = run.team.name if run.team else "No team"
+    team = run.team.name if run.team else gettext("No team")
     return f"{run.round.name} · {team}" if run.round else team
 
 
@@ -183,17 +192,20 @@ def from_rows(stage, rows: list[tuple[int, dict]]) -> tuple[list[Planned], list[
         team = names.teams.get(row["team"]) if row["team"] else None
         map_ = names.maps.get(row["map"]) if row["map"] else None
         missing = [
-            f"unknown {what} '{row[key]}'"
-            for what, key, found in (
-                ("field", "field", field_),
-                ("round", "round", round_ or not row["round"]),
-                ("team", "team", team or not row["team"]),
-                ("map", "map", map_ or not (row["map"] or needs_map)),
+            _UNKNOWN[key] % {"name": row[key]}
+            for key, found in (
+                ("field", field_),
+                ("round", round_ or not row["round"]),
+                ("team", team or not row["team"]),
+                ("map", map_ or not (row["map"] or needs_map)),
             )
             if not found
         ]
         if missing:
-            errors.append(f"Row {number}: {', '.join(missing)}.")
+            errors.append(
+                gettext("Row %(number)s: %(problems)s.")
+                % {"number": number, "problems": ", ".join(missing)}
+            )
             continue
         planned.append(Planned(round_, team, field_, map_, row["start"], row["group"], limit=limit))
     return planned, errors
@@ -271,7 +283,7 @@ def parse(stage, raw: str) -> list[Planned]:
     except ValueError:
         raise PlanError(UNREADABLE) from None
     if not isinstance(rows, list) or not rows:
-        raise PlanError("There is nothing to save. Generate or import first.")
+        raise PlanError(gettext("There is nothing to save. Generate or import first."))
     tournament = stage.league.tournament
     rounds = stage.rescue_rounds.in_bulk()
     teams = stage.league.teams.in_bulk()

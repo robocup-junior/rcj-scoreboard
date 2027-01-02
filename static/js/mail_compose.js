@@ -26,12 +26,12 @@
     var box = pick.querySelector('input[type="radio"]:checked');
     return box ? box.value : "";
   };
-  // A template saved here becomes a row of "Other message templates" (or the last row while that heading
-  // is not there yet), picked.
+  // A template saved here becomes a row of "Other message templates" (data-other-templates names the
+  // heading; the last row while it is not there yet), picked.
   var addRow = function (value, text) {
     var heading = Array.prototype.find.call(pick.querySelectorAll("[data-pl-group]"), function (g) {
       var title = g.querySelector(".pl-title");
-      return title && title.textContent.trim() === "Other message templates";
+      return title && title.textContent.trim() === form.dataset.otherTemplates;
     });
     var row = document.createElement("div");
     row.className = "form-check pl-row";
@@ -52,6 +52,7 @@
     box.checked = true;
     if (pick.picklist) pick.picklist.refresh();
   };
+  var saveTo = function (name) { return interpolate(gettext('Save to "%(name)s"'), { name: name }, true); };
   pick.addEventListener("change", function (e) {
     if (e.target.type !== "radio") return;
     var t = templates[picked()];
@@ -62,7 +63,7 @@
     $$('[name^="tr_"]').forEach(function (box) { setBox(box, ""); });
     purposeField.value = t.purpose || "";
     saveText.hidden = !t.purpose;
-    saveText.textContent = t.purpose ? 'Save to "' + t.name + '"' : "";
+    saveText.textContent = t.purpose ? saveTo(t.name) : "";
   });
   var post = function (url, data) {
     var body = new URLSearchParams(data);
@@ -80,25 +81,26 @@
     post(form.dataset.saveTemplateUrl, {
       name: $("#template-name").value, subject: subject.value, html_body: body.value,
     }).then(function (res) {
-      if (!res.ok) { say(res.json.error || "The template was not saved."); return; }
+      if (!res.ok) { say(res.json.error || gettext("The template was not saved.")); return; }
       addRow(res.json.id, res.json.name);
       templates[res.json.id] = { subject: subject.value, html_body: body.value, purpose: "", name: res.json.name };
       saveText.hidden = true;
       purposeField.value = "";
       nameBox.hidden = true;
-      say('Saved as your template "' + res.json.name + '". It is in the Template list.');
+      say(interpolate(gettext('Saved as your template "%(name)s". It is in the Template list.'), { name: res.json.name }, true));
     });
   });
   saveText.addEventListener("click", function () {
     var t = templates[picked()];
     if (!t || !t.purpose) { return; }
-    window.rcjConfirm('Replace the message template "' + t.name + '" with this subject and body? Teams get the new text from the next message on.', function () {
+    var named = function (text) { return interpolate(text, { name: t.name }, true); };
+    window.rcjConfirm(named(gettext('Replace the message template "%(name)s" with this subject and body? Teams get the new text from the next message on.')), function () {
       post(form.dataset.saveTextUrl, { purpose: t.purpose, subject: subject.value, html_body: body.value }).then(function (res) {
-        if (!res.ok) { say(res.json.error || "The message template was not replaced."); return; }
+        if (!res.ok) { say(res.json.error || gettext("The message template was not replaced.")); return; }
         t.subject = subject.value; t.html_body = body.value;
-        say('The message template "' + t.name + '" was replaced.');
+        say(named(gettext('The message template "%(name)s" was replaced.')));
       });
-    }, 'Replace "' + t.name + '" with this text', { anchor: saveText });
+    }, named(gettext('Replace "%(name)s" with this text')), { anchor: saveText });
   });
   var initialPurpose = purposeField.value;
   if (initialPurpose) {
@@ -106,7 +108,7 @@
       if (templates[id].purpose === initialPurpose) { pick.value = id; }
     });
     var chosen = templates[pick.value];
-    if (chosen) { saveText.hidden = false; saveText.textContent = 'Save to "' + chosen.name + '"'; }
+    if (chosen) { saveText.hidden = false; saveText.textContent = saveTo(chosen.name); }
   }
 
   // ---- the audience tree (the shared one) ----------------------------------------------------

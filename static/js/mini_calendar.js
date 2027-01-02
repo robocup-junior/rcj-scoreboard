@@ -54,7 +54,7 @@
   function show(items) {
     cal.setProposed(items);
     if (!items.length) {
-      if (caption) caption.textContent = 'Nothing placed yet: give it a day and a time.';
+      if (caption) caption.textContent = gettext('Nothing placed yet: give it a day and a time.');
       return;
     }
     const w = windowFor(items);

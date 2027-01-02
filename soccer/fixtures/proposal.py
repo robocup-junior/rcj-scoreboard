@@ -13,6 +13,9 @@ from dataclasses import dataclass, field
 
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext
 
 from core.models import StageRound
 from soccer.fixtures.common import FixtureGenerationError
@@ -21,7 +24,7 @@ from soccer.models.match import match_code
 from soccer.referees.assignments import unassign_conflicted_referees
 
 #: What the host reads when the preview they confirm is not the current one (stale or missing).
-OUTDATED_PREVIEW = "This preview is outdated, please review again."
+OUTDATED_PREVIEW = gettext_lazy("This preview is outdated, please review again.")
 
 
 class StaleProposal(FixtureGenerationError):
@@ -71,11 +74,12 @@ def describe_planned(match, tz) -> str:
     """Time, table and referee count of a planned row, for the preview and the flash."""
     bits = []
     if match.scheduled_start is not None:
-        bits.append(timezone.localtime(match.scheduled_start, tz).strftime("%a %H:%M %Z"))
+        bits.append(date_format(timezone.localtime(match.scheduled_start, tz), "D H:i T"))
     if match.field_id:
         bits.append(match.field.name)
     if referees := MatchReferee.objects.filter(match=match).count():
-        bits.append(f"{referees} referee{'s' if referees != 1 else ''}")
+        text = ngettext("%(count)s referee", "%(count)s referees", referees)
+        bits.append(text % {"count": referees})
     return ", ".join(bits)
 
 
@@ -155,7 +159,9 @@ class FixtureProposal:
                 "section": m.section,
                 "group": m.group,
                 "home": self.side_label(m.home_seat, m.home_placeholder),
-                "away": "bye" if m.is_bye else self.side_label(m.away_seat, m.away_placeholder),
+                "away": pgettext("no opponent", "bye")
+                if m.is_bye
+                else self.side_label(m.away_seat, m.away_placeholder),
                 "is_bye": m.is_bye,
                 "home_seat": m.home_seat,
                 "away_seat": m.away_seat,
@@ -210,7 +216,7 @@ def load_roster(stage, *, for_update=False) -> list[RosterRow]:
 def require_fingerprint(fingerprint: str | None) -> str:
     """The fingerprint a confirm POST must carry; a missing one is as outdated as a stale one."""
     if not fingerprint:
-        raise StaleProposal(f"{OUTDATED_PREVIEW} Nothing was generated.")
+        raise StaleProposal(f"{OUTDATED_PREVIEW} {_('Nothing was generated.')}")
     return fingerprint
 
 
@@ -221,10 +227,11 @@ def check_fingerprint(proposal: FixtureProposal, fingerprint: str | None) -> Non
     "whatever the stage plans now" (Advance, tests) do.
     """
     if fingerprint and fingerprint != proposal.fingerprint():
-        raise StaleProposal(
-            f"{OUTDATED_PREVIEW} The stage changed since this preview was shown (teams, "
-            "results or fixtures); nothing was generated."
+        changed = _(
+            "The stage changed since this preview was shown (teams, results or fixtures); "
+            "nothing was generated."
         )
+        raise StaleProposal(f"{OUTDATED_PREVIEW} {changed}")
 
 
 class GeneratedBracket(list):
@@ -249,16 +256,22 @@ class GeneratedBracket(list):
         """A sentence for the host's flash; empty when the plan was kept as it was."""
         parts = []
         if self.deleted:
-            parts.append("Planned matches deleted: " + "; ".join(self.deleted) + ".")
+            text = _("Planned matches deleted: %(matches)s.")
+            parts.append(text % {"matches": "; ".join(self.deleted)})
         if self.changed:
-            parts.append("Planned matches that changed: " + "; ".join(self.changed) + ".")
+            text = _("Planned matches that changed: %(matches)s.")
+            parts.append(text % {"matches": "; ".join(self.changed)})
         return " ".join(parts)
 
 
-def _pairing_text(match, placeholders) -> str:
-    home = match.home_team.name if match.home_team_id else placeholders[0]
-    away = match.away_team.name if match.away_team_id else placeholders[1]
-    return f"{home} vs {away}"
+def _changed_text(match, label, now_as, planned_as) -> str:
+    return _("%(match)s is now %(home)s vs %(away)s (was %(old_home)s vs %(old_away)s)") % {
+        "match": label,
+        "home": match.home_team.name if match.home_team_id else now_as[0],
+        "away": match.away_team.name if match.away_team_id else now_as[1],
+        "old_home": planned_as[0],
+        "old_away": planned_as[1],
+    }
 
 
 def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
@@ -326,17 +339,14 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
             now_as = planned_as
             if proposal.kind == "single_elim":
                 now_as = tuple(
-                    placeholder or f"Seed {seats[seat].seed}"
+                    placeholder or f"Seed {seats[seat].seed}"  # not translated: as stored
                     for placeholder, seat in (
                         (m.home_placeholder, m.home_seat),
                         (m.away_placeholder, m.away_seat),
                     )
                 )
             if now_as != planned_as:
-                result.changed.append(
-                    f"{m.label} is now {_pairing_text(match, now_as)} "
-                    f"(was {planned_as[0]} vs {planned_as[1]})"
-                )
+                result.changed.append(_changed_text(match, m.label, now_as, planned_as))
             # A referee on a planned row may have a conflict against a team just placed there.
             team_ids = {t.pk for t in (home, away) if t}
             if not proposal.keep_planned:

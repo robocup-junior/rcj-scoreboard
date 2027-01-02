@@ -7,6 +7,7 @@ from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -112,9 +113,9 @@ class HubView(InterviewsTabMixin, TemplateView):
                 "league": league,
                 "items": by_league.get(league.pk, []),
                 "template_choices": [
-                    ("", "An empty interview"),
+                    ("", _("An empty interview")),
                     *(
-                        (t.pk, f"From template: {t.name}")
+                        (t.pk, _("From template: %(name)s") % {"name": t.name})
                         for t in all_templates
                         if t.audience in ("", league.league_type)
                     ),
@@ -148,7 +149,11 @@ class InterviewDeleteView(TournamentLockedPostMixin, InterviewsScopeMixin, View)
         interview = self.interview(self.kwargs["pk"])
         league = interview.league
         interview.delete()
-        messages.success(request, f"Deleted {interview.name} of {league.abbrev}.")
+        messages.success(
+            request,
+            _("Deleted %(name)s of %(league)s.")
+            % {"name": interview.name, "league": league.abbrev},
+        )
         return redirect(self.url("interviews:hub") + f"#league-{league.pk}")
 
 
@@ -217,7 +222,7 @@ class LeagueFilterMixin:
                 shown=shown,
                 total=total,
                 noun=self.noun,
-                choices=(("interview", "Interview", {n: n for n in names}),),
+                choices=(("interview", _("Interview"), {n: n for n in names}),),
             ),
             "interview_choices": [(n, n) for n in names],
             "selected_interviews": state.values.get("interview", []),

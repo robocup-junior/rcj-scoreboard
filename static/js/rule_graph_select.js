@@ -27,7 +27,6 @@
   var KEY_BIG = 50;
   var DRAG_AFTER = RG.DRAG_AFTER;
   var findNode = RG.findNode;
-  var plural = RG.plural;
   var stack = [];
   var burst = null;
   var band = null;
@@ -57,7 +56,7 @@
     undo: function () {
       var entry = stack.pop();
       burst = null;
-      if (!entry) { RG.say("Nothing to undo."); return; }
+      if (!entry) { RG.say(gettext("Nothing to undo.")); return; }
       if (entry.moves) {
         RG.update(function (graph) {
           Object.keys(entry.moves).forEach(function (id) {
@@ -65,7 +64,7 @@
             if (node) node.pos = { x: entry.moves[id].x, y: entry.moves[id].y };
           });
         });
-        RG.say("Undid the move.");
+        RG.say(gettext("Undid the move."));
         return;
       }
       var gone = {};
@@ -76,7 +75,7 @@
       });
       RG.setSelection(RG.state.selected.filter(function (s) { return s.kind !== "node" || !gone[s.id]; }), "quiet");
       canvas.focus({ preventScroll: true });
-      RG.say("Undid the duplicate.");
+      RG.say(gettext("Undid the duplicate."));
     },
   };
 
@@ -104,7 +103,7 @@
         node.pos = { x: node.pos.x + dx, y: node.pos.y + dy };
       });
     });
-    RG.say("Moved " + plural(nodes.length, "node") + ".");
+    RG.say(interpolate(ngettext("Moved %(count)s node.", "Moved %(count)s nodes.", nodes.length), { count: nodes.length }, true));
   }
 
   canvas.addEventListener("keydown", function (ev) {
@@ -115,7 +114,7 @@
       return;
     }
     var el = ev.target;
-    if (mod || ev.altKey || !el.classList || !el.classList.contains("rg-node") || ev.key.indexOf("Arrow") !== 0) return;
+    if (mod || ev.altKey || !el.classList || !el.classList.contains("rg-node") || ev.key.indexOf("Arrow") !== 0) return; // not translated
     ev.preventDefault();
     var step = ev.shiftKey ? KEY_BIG : KEY_STEP;
     var ids = selectedIds();
@@ -142,10 +141,10 @@
   RG.duplicate = function () {
     var graph = RG.state.graph;
     var chosen = selectedIds();
-    if (!chosen.length) { RG.say("Select a node to duplicate first.", true); return []; }
+    if (!chosen.length) { RG.say(gettext("Select a node to duplicate first."), true); return []; }
     var originals = graph.nodes.filter(function (n) { return chosen.indexOf(n.id) !== -1 && ((RG.palette.types[n.type] || {}).kind !== "final"); });
     var skipped = chosen.length > originals.length;
-    if (!originals.length) { RG.say("The final score node cannot be duplicated", true); return []; }
+    if (!originals.length) { RG.say(gettext("The final score node cannot be duplicated"), true); return []; }
     var ids = {};
     var copies = originals.map(function (n) {
       var c = copyOf(n);
@@ -172,8 +171,10 @@
     burst = null;
     push({ nodes: added });
     RG.setSelection(added.map(function (id) { return { kind: "node", id: id }; }));
-    RG.say("Duplicated " + (added.length === 1 ? copies[0].label || copies[0].type : plural(added.length, "node")) + "." +
-      (skipped ? " The final score node cannot be duplicated." : ""));
+    var text = added.length === 1
+      ? interpolate(gettext("Duplicated %(name)s."), { name: copies[0].label || copies[0].type }, true)
+      : interpolate(ngettext("Duplicated %(count)s node.", "Duplicated %(count)s nodes.", added.length), { count: added.length }, true);
+    RG.say(skipped ? text + " " + gettext("The final score node cannot be duplicated.") : text);
     return added;
   };
 
@@ -195,8 +196,10 @@
       var node = findNode(RG.state.graph, chosen());
       connectButton.disabled = !node;
       var name = node ? node.label || ((RG.palette.types || {})[node.type] || {}).label || node.type : "";
-      connectButton.title = node ? "Wire \u201c" + name + "\u201d to others without a mouse" : "Select a node to wire";
-      connectButton.setAttribute("aria-label", node ? "Connect \u201c" + name + "\u201d" : "Connect");
+      connectButton.title = node
+        ? interpolate(gettext("Wire “%(name)s” to others without a mouse"), { name: name }, true) : gettext("Select a node to wire");
+      connectButton.setAttribute("aria-label", node
+        ? interpolate(gettext("Connect “%(name)s”"), { name: name }, true) : pgettext("rule graph", "Connect"));
     };
     connectButton.addEventListener("click", function () { RG.open("node", chosen(), "", "connect"); });
     RG.on("select", syncConnect);
@@ -262,7 +265,9 @@
       RG.view.swallowClick = true; // a band is not a click
       endBand();
       RG.setSelection(kept.concat(hit), "quiet");
-      RG.say(!hit.length && !kept.length ? "Nothing selected." : "Selected " + plural(kept.length + hit.length, "item") + ".");
+      var total = kept.length + hit.length;
+      RG.say(!total ? gettext("Nothing selected.")
+        : interpolate(ngettext("Selected %(count)s item.", "Selected %(count)s items.", total), { count: total }, true));
     } else endBand();
   });
   canvas.addEventListener("pointercancel", endBand);

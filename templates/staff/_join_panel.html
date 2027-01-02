@@ -1,48 +1,48 @@
-{% load static ui %}{% comment %} How people join (organizers): General (the volunteer form), the join
+{% load i18n static ui %}{% comment %} How people join (organizers): General (the volunteer form), the join
    links as a list (each row opens its own page) and who approves. This is the wizard's People
    step; the same page is under People at any time. {% endcomment %}
-{% card title="General" id="join-general" %}
-    <p class="text-muted" data-join-panel>Pick how people get into this tournament. Adding people right away is optional: <a href="{% url 'tournament:person_create' slug=tournament.slug %}">add a person</a>, or let them join.</p>
+{% card title=_("General") id="join-general" %}
+    <p class="text-muted" data-join-panel>{% url 'tournament:person_create' slug=tournament.slug as add_url %}{% blocktranslate trimmed %}Pick how people get into this tournament. Adding people right away is optional: <a href="{{ add_url }}">add a person</a>, or let them join.{% endblocktranslate %}</p>
     <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}" data-join-settings>
       {% csrf_token %}
       {{ join_panel.application_switch.token }}
       <input type="hidden" name="fields" value="accept_volunteer_requests">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
-      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
-      <p class="form-text mt-0 ms-4">While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them. {{ join_panel.pending_requests }} application{{ join_panel.pending_requests|pluralize }} waiting.</p>
-      <button class="btn btn-sm" type="submit">Save</button>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">{% translate "Show volunteer application on tournament page" %}</label></div>
+      <p class="form-text mt-0 ms-4">{% translate "While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them." %} {% blocktranslate trimmed count n=join_panel.pending_requests %}{{ n }} application waiting.{% plural %}{{ n }} applications waiting.{% endblocktranslate %}</p>
+      <button class="btn btn-sm" type="submit">{% translate "Save" context "button" %}</button>
     </form>
     <div class="mt-3">
       {% if join_panel.volunteer_link %}
         {% include "people/_volunteer_link.html" with volunteer_link=join_panel.volunteer_link can_request_to_volunteer=False %}
       {% else %}
-        <p class="small text-muted mb-0">The volunteer form link and QR code show here while "Show volunteer application on tournament page" is on and the tournament is public.</p>
+        <p class="small text-muted mb-0">{% translate 'The volunteer form link and QR code show here while "Show volunteer application on tournament page" is on and the tournament is public.' %}</p>
       {% endif %}
     </div>
 {% endcard %}
 
-{% card title="Join links" count=join_panel.join_links|length id="join-links" flush=True %}
-  {% if not tournament.is_archived %}{% card_actions %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:join_link_new' slug=tournament.slug %}">Add join link</a>{% endcard_actions %}{% endif %}
-  <p class="card-intro">Each link has its own QR code and roles. Whoever opens a link signs in and joins; a link with auto-approve on adds them at once, any other waits for approval.</p>
+{% card title=_("Join links") count=join_panel.join_links|length id="join-links" flush=True %}
+  {% if not tournament.is_archived %}{% card_actions %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:join_link_new' slug=tournament.slug %}">{% translate "Add join link" %}</a>{% endcard_actions %}{% endif %}
+  <p class="card-intro">{% translate "Each link has its own QR code and roles. Whoever opens a link signs in and joins; a link with auto-approve on adds them at once, any other waits for approval." %}</p>
   {% if join_panel.join_links %}
     <table class="table table-sm table-borderless mb-0 align-middle stack" data-join-link-list>
-      <thead><tr><th scope="col">Label</th><th scope="col">Roles</th><th scope="col">Auto-approve</th><th scope="col">Status</th><th scope="col">QR code</th><th scope="col" class="text-end">Actions</th></tr></thead>
+      <thead><tr><th scope="col">{% translate "Label" %}</th><th scope="col">{% translate "Roles" %}</th><th scope="col">{% translate "Auto-approve" %}</th><th scope="col">{% translate "Status" %}</th><th scope="col">{% translate "QR code" %}</th><th scope="col" class="text-end">{% translate "Actions" %}</th></tr></thead>
       <tbody>
         {% for entry in join_panel.join_links %}
           <tr>
-            <td data-label="Label"><strong>{{ entry.link.label }}</strong></td>
-            <td data-label="Roles">{% if entry.roles %}{{ entry.roles|join:", " }}{% else %}<span class="text-danger">No roles</span>{% endif %}</td>
-            <td data-label="Auto-approve">{% if entry.link.approves_at_once %}<span class="pill warn">on</span>{% else %}<span class="pill mute">off</span>{% endif %}</td>
-            <td data-label="Status">{% if entry.link.active %}<span class="pill ok">active</span>{% else %}<span class="pill mute">off</span>{% endif %}</td>
-            <td data-label="QR code">{% if entry.link.active %}<span class="join-qr-mini">{{ entry.qr_svg }}</span>{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
+            <td data-label="{% translate "Label" %}"><strong>{{ entry.link.label }}</strong></td>
+            <td data-label="{% translate "Roles" %}">{% if entry.roles %}{{ entry.roles|join:", " }}{% else %}<span class="text-danger">{% translate "No roles" %}</span>{% endif %}</td>
+            <td data-label="{% translate "Auto-approve" %}">{% if entry.link.approves_at_once %}<span class="pill warn">{% translate "on" %}</span>{% else %}<span class="pill mute">{% translate "off" %}</span>{% endif %}</td>
+            <td data-label="{% translate "Status" %}">{% if entry.link.active %}<span class="pill ok">{% translate "active" %}</span>{% else %}<span class="pill mute">{% translate "off" %}</span>{% endif %}</td>
+            <td data-label="{% translate "QR code" %}">{% if entry.link.active %}<span class="join-qr-mini">{{ entry.qr_svg }}</span>{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
             <td class="text-end stack-actions" data-label="">
               <div class="d-inline-flex gap-2">
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:join_link_edit' slug=tournament.slug pk=entry.link.pk %}">Edit</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:join_link_edit' slug=tournament.slug pk=entry.link.pk %}">{% translate "Edit" context "button" %}</a>
                 {% if not tournament.is_archived %}
-                  <form method="post" action="{% url 'tournament:join_link_action' slug=tournament.slug pk=entry.link.pk %}" data-confirm-label="Delete the join link" data-confirm-danger data-confirm="Delete {{ entry.link.label }}? Its link and QR code stop working for good. People who already joined keep their roles.">
+                  <form method="post" action="{% url 'tournament:join_link_action' slug=tournament.slug pk=entry.link.pk %}" data-confirm-label="{% translate "Delete the join link" %}" data-confirm-danger data-confirm="{% blocktranslate trimmed with label=entry.link.label %}Delete {{ label }}? Its link and QR code stop working for good. People who already joined keep their roles.{% endblocktranslate %}">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" name="action" value="delete" class="btn btn-sm btn-outline-danger">Delete</button>
+                    <button type="submit" name="action" value="delete" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button>
                   </form>
                 {% endif %}
               </div>
@@ -52,23 +52,23 @@
       </tbody>
     </table>
   {% else %}
-    {% card_empty "No join link yet. Add one, or add a league and a default link appears here." %}
+    {% card_empty _("No join link yet. Add one, or add a league and a default link appears here.") %}
   {% endif %}
 {% endcard %}
 
-{% card title="Approvals" id="join-approvals" %}
+{% card title=_("Approvals") id="join-approvals" %}
     <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}" data-join-settings>
       {% csrf_token %}
       {{ join_panel.visibility_switch.token }}
       <input type="hidden" name="fields" value="show_join_link_to_members">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
-      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members</label></div>
-      <p class="form-text mt-0 ms-4">Organizers see every join link as a QR code in an "Invite people" card on the tournament page. Staff and referees see the links of their own sport (and links with no sport), and so do volunteers, but only when they may accept applications (set under Volunteer applications, Settings). Nobody else sees the card; organizers always find the links here.</p>
-      <p class="form-text mb-2">Who may decide applications besides organizers and committees is set on <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}">Volunteer applications, Settings</a>.</p>
-      <button class="btn btn-sm" type="submit">Save</button>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">{% translate "Show the join links to members" %}</label></div>
+      <p class="form-text mt-0 ms-4">{% translate 'Organizers see every join link as a QR code in an "Invite people" card on the tournament page. Staff and referees see the links of their own sport (and links with no sport), and so do volunteers, but only when they may accept applications (set under Volunteer applications, Settings). Nobody else sees the card; organizers always find the links here.' %}</p>
+      <p class="form-text mb-2">{% url 'tournament:applications_settings' slug=tournament.slug as settings_url %}{% blocktranslate trimmed %}Who may decide applications besides organizers and committees is set on <a href="{{ settings_url }}">Volunteer applications, Settings</a>.{% endblocktranslate %}</p>
+      <button class="btn btn-sm" type="submit">{% translate "Save" context "button" %}</button>
     </form>
     <div class="mt-3" data-join-box>
-      <h4 class="h6">What this means right now</h4>
+      <h4 class="h6">{% translate "What this means right now" %}</h4>
       <div data-join-warning class="alert alert-danger mb-2" role="alert"{% if not join_panel.summary.warning or join_panel.summary_dismissed %} hidden{% endif %}>
         <span data-join-warning-text>{{ join_panel.summary.warning }}</span>
         {% if join_panel.summary.warning %}
@@ -76,7 +76,7 @@
             {% csrf_token %}
             <input type="hidden" name="key" value="{{ join_panel.summary.dismissed_key }}">
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn btn-sm btn-outline-danger" type="submit">Mark as done</button>
+            <button class="btn btn-sm btn-outline-danger" type="submit">{% translate "Mark as done" %}</button>
           </form>
         {% endif %}
       </div>
@@ -84,6 +84,6 @@
       <ol class="small mb-0" data-join-lines>{% for line in join_panel.summary.lines %}<li>{{ line }}</li>{% endfor %}</ol>
       {{ join_panel.join_model|json_script:"join-model" }}
     </div>
-    <p class="form-text mt-3 mb-0">What each role may do is on <a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a>; who holds which role is on <a href="{% url 'tournament:people' slug=tournament.slug %}">Everyone</a>.</p>
+    <p class="form-text mt-3 mb-0">{% url 'tournament:roles' slug=tournament.slug as roles_url %}{% url 'tournament:people' slug=tournament.slug as people_url %}{% blocktranslate trimmed %}What each role may do is on <a href="{{ roles_url }}">Roles</a>; who holds which role is on <a href="{{ people_url }}">Everyone</a>.{% endblocktranslate %}</p>
 {% endcard %}
 <script src="{% static 'js/join_panel.js' %}" defer></script>

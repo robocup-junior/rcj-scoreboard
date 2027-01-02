@@ -24,14 +24,17 @@
 
     function mark(item) {
       var changed = item.box.checked !== item.def;
-      var text = changed ? "changed, default: " + (item.def ? "on" : "off") : "default: " + (item.def ? "on" : "off");
       if (item.row && item.row.hasAttribute("data-opt")) {
         var chip = item.row.querySelector("[data-opt-chip]");
         chip.dataset.state = changed ? "changed" : "default";
-        chip.textContent = text;
+        chip.textContent = changed
+          ? (item.def ? gettext("changed, default: on") : gettext("changed, default: off"))
+          : (item.def ? gettext("default: on") : gettext("default: off"));
       } else if (item.row) {
         // A role: a marker drawn by CSS, so the pick list's search never reads it as text.
+        // ``data-chip`` is the state, ``data-chip-text`` the word shown.
         item.row.dataset.chip = changed ? "changed" : "default";
+        item.row.dataset.chipText = changed ? gettext("changed") : gettext("default");
       }
       return changed;
     }
@@ -46,8 +49,11 @@
       if (group) {
         group.dataset.state = rolesChanged ? "changed" : "default";
         group.textContent = rolesChanged
-          ? "changed: " + rolesChanged + (rolesChanged === 1 ? " role differs" : " roles differ") + " (default: all ticked, Host never)"
-          : "default: all ticked, Host never";
+          ? interpolate(ngettext(
+            "changed: %(n)s role differs (default: all ticked, Host never)",
+            "changed: %(n)s roles differ (default: all ticked, Host never)",
+            rolesChanged), { n: rolesChanged }, true)
+          : gettext("default: all ticked, Host never");
       }
     }
 

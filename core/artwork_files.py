@@ -19,6 +19,7 @@ from pathlib import PurePosixPath
 
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils.translation import gettext_lazy as _
 
 from core.storage import delete_storage_folder_on_commit
 
@@ -28,7 +29,7 @@ FOLDERS = ("badges", "standings")
 #: The file types the download view sends, by extension.
 CONTENT_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".pdf": "application/pdf"}
 _NAME = re.compile(r"(badges|standings)/(\d+)/[\w-]+\.(png|jpg|pdf)", re.ASCII)
-MISSING = "The artwork file is missing on the server. Upload the artwork again."
+MISSING = _("The artwork file is missing on the server. Upload the artwork again.")
 
 
 def _name(folder: str, tournament_id: int, prefix: str, filename: str) -> str:

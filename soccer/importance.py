@@ -36,6 +36,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from django.db.models import prefetch_related_objects
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.models import StageEntry
 from soccer.fixtures.single_elim import round_bucket
@@ -52,21 +54,24 @@ IMPORTANT_AT = 0.5
 KNOCKOUT_SCORES = {"F": 1.0, "3RD": 0.8, "SF": 0.8, "QF": 0.6, "R16": 0.5}
 KNOCKOUT_OTHER = 0.5
 KNOCKOUT_NAMES = {
-    "F": "Final",
-    "3RD": "Third place",
-    "SF": "Semi-final",
-    "QF": "Quarter-final",
-    "R16": "Round of 16",
+    "F": gettext_lazy("Final"),
+    "3RD": gettext_lazy("Third place"),
+    "SF": gettext_lazy("Semi-final"),
+    "QF": gettext_lazy("Quarter-final"),
+    "R16": gettext_lazy("Round of 16"),
 }
 SWISS_BASE, SWISS_SPAN = 0.3, 0.1
 GROUP_SCORE = 0.2
 DECISIVE_SCORE = 0.6
-DECISIVE_WHY = "can decide who qualifies"
-MANUAL_WHY = "set by hand"
+DECISIVE = "decisive"  # the last part of a reason, see ``why_text``
 #: What the "Normal" and "Important" choices of the match editor store.
 MANUAL_NORMAL, MANUAL_IMPORTANT = 0.2, 0.8
 #: The hand-set choices (the calendar's match panel): blank works the value out again.
-CHOICES = [("", "Automatic"), ("normal", "Normal"), ("important", "Important")]
+CHOICES = [
+    ("", gettext_lazy("Automatic")),
+    ("normal", gettext_lazy("Normal")),
+    ("important", gettext_lazy("Important")),
+]
 _CHOICE_VALUES = {"": None, "normal": MANUAL_NORMAL, "important": MANUAL_IMPORTANT}
 
 
@@ -87,12 +92,38 @@ def chosen_value(choice: str, current):
 @dataclass(frozen=True)
 class Importance:
     value: float
-    why: str
+    #: What ``why_text`` puts into words, JSON-safe: a stored plan is read in any language.
+    reason: tuple
     manual: bool = False
+
+    @property
+    def why(self) -> str:
+        return why_text(self.reason)
 
     @property
     def important(self) -> bool:
         return self.value >= IMPORTANT_AT
+
+
+def why_text(reason) -> str:
+    """A match's importance in words, in the reader's language. ``reason``: ``("manual",)``,
+    ``("knockout", bucket)``, ``("swiss", round, rounds)``, ``("group",)`` or ``("round_robin",)``,
+    the last three with ``DECISIVE`` added when the match can decide who qualifies."""
+    if isinstance(reason, str):
+        return reason  # a plan stored before the reasons were
+    kind, *facts = reason
+    if kind == "manual":
+        return _("set by hand")
+    if kind == "knockout":
+        name = KNOCKOUT_NAMES.get(facts[0])
+        return str(name) if name else _("Knockout round %(round)s") % {"round": facts[0]}
+    if kind == "swiss":
+        text = _("Swiss round %(round)s of %(total)s") % {"round": facts[0], "total": facts[1]}
+    else:
+        text = _("Group match") if kind == "group" else _("Round-robin match")
+    if DECISIVE in facts:
+        text += f" · {_('can decide who qualifies')}"
+    return text
 
 
 @dataclass(frozen=True)
@@ -235,28 +266,28 @@ class ImportanceContext:
 def match_importance(match, ctx: ImportanceContext | None = None) -> Importance:
     """The importance of ``match`` in [0, 1], with the reason in words."""
     if match.importance_override is not None:
-        return Importance(float(match.importance_override), MANUAL_WHY, manual=True)
+        return Importance(float(match.importance_override), ("manual",), manual=True)
     ctx = ctx or ImportanceContext()
     stage = match.stage
-    stage_type, swiss_total, _ = ctx.stage_facts(stage)
+    stage_type, swiss_total, _qualifiers = ctx.stage_facts(stage)
     if stage_type == STAGE_TYPE_SINGLE_ELIM:
         # The code is "<league>#<stage order>:<label>", and the label can hold a colon (R16:3).
         label = match.code.split(":", 1)[-1]
         bucket = round_bucket(label)
         value = KNOCKOUT_SCORES.get(bucket, KNOCKOUT_OTHER)
-        return Importance(value, KNOCKOUT_NAMES.get(bucket, f"Knockout round {bucket}"))
+        return Importance(value, ("knockout", bucket))
     index = None
     if stage_type == STAGE_TYPE_SWISS:
         index = match.stage_round.index if match.stage_round_id else 1
         total = max(swiss_total or 0, index)
         value = SWISS_BASE + SWISS_SPAN * index / total
-        why = f"Swiss round {index} of {total}"
+        reason = ("swiss", index, total)
     else:
-        value, why = GROUP_SCORE, "Group match" if match.group else "Round-robin match"
+        value, reason = GROUP_SCORE, ("group",) if match.group else ("round_robin",)
     if _is_decisive(match, ctx, stage, index, swiss_total):
         value = max(value, DECISIVE_SCORE)
-        why += f" · {DECISIVE_WHY}"
-    return Importance(round(value, 3), why)
+        reason = (*reason, DECISIVE)
+    return Importance(round(value, 3), reason)
 
 
 def _is_decisive(match, ctx, stage, round_index, swiss_total) -> bool:

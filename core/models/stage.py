@@ -3,6 +3,7 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.utils.translation import gettext, pgettext_lazy
 
 from core.models.league import League
 from core.models.team import Team
@@ -10,19 +11,20 @@ from core.models.team import Team
 
 class Stage(models.Model):
     class Status(models.TextChoices):
-        DRAFT = "draft", "Draft"
-        OPEN = "open", "Open"
-        COMPLETE = "complete", "Complete"
+        DRAFT = "draft", pgettext_lazy("stage status", "Draft")
+        OPEN = "open", pgettext_lazy("stage status", "Open")
+        COMPLETE = "complete", pgettext_lazy("stage status", "Complete")
 
     league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="stages")
     name = models.CharField(max_length=100)
     order = models.PositiveIntegerField()
     league_app = models.CharField(
-        max_length=32, help_text="Which per-league app owns this stage's config (e.g. 'soccer')."
+        max_length=32,
+        help_text="Which per-league app owns this stage's config (e.g. 'soccer').",  # not translated
     )
     stage_type = models.CharField(
         max_length=32,
-        help_text="Interpreted by league_app. Soccer: round_robin | swiss | single_elim.",
+        help_text="Interpreted by league_app. Soccer: round_robin | swiss | single_elim.",  # not translated
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -50,10 +52,10 @@ class StageEntry(models.Model):
     """Frozen stage participation: the source of truth for standings and fixtures."""
 
     class Status(models.TextChoices):
-        ACTIVE = "active", "Active"
-        WITHDRAWN = "withdrawn", "Withdrawn"
-        ADVANCED = "advanced", "Advanced"
-        ELIMINATED = "eliminated", "Eliminated"
+        ACTIVE = "active", pgettext_lazy("team in a stage", "Active")
+        WITHDRAWN = "withdrawn", pgettext_lazy("team in a stage", "Withdrawn")
+        ADVANCED = "advanced", pgettext_lazy("team in a stage", "Advanced")
+        ELIMINATED = "eliminated", pgettext_lazy("team in a stage", "Eliminated")
 
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="entries")
     team = models.ForeignKey(Team, on_delete=models.PROTECT, related_name="stage_entries")
@@ -94,7 +96,7 @@ class StageEntry(models.Model):
         except Stage.DoesNotExist, Team.DoesNotExist:
             return
         if stage is not None and team is not None and stage.league_id != team.league_id:
-            raise ValidationError({"team": "Team's league must match the stage's league."})
+            raise ValidationError({"team": gettext("Team's league must match the stage's league.")})
 
 
 class StageRound(models.Model):
@@ -112,7 +114,7 @@ class StageRound(models.Model):
     paired_at = models.DateTimeField(
         null=True,
         blank=True,
-        help_text="When the teams of this round were paired; empty while it is only planned.",
+        help_text="When the teams of this round were paired; empty while it is only planned.",  # not translated
     )
 
     class Meta:
@@ -154,7 +156,7 @@ class PlaceOverride(models.Model):
         ]
 
     def __str__(self):
-        return f"PlaceOverride({self.stage_id}, {self.team_id}, {self.place})"
+        return f"PlaceOverride({self.stage_id}, {self.team_id}, {self.place})"  # not translated
 
 
 class QualifyOverride(models.Model):
@@ -180,4 +182,6 @@ class QualifyOverride(models.Model):
         ]
 
     def __str__(self):
-        return f"QualifyOverride({self.stage_id}, {self.team_id}, {self.qualifies})"
+        return (
+            f"QualifyOverride({self.stage_id}, {self.team_id}, {self.qualifies})"  # not translated
+        )

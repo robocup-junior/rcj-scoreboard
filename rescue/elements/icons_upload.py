@@ -25,6 +25,8 @@ import zlib
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
+from django.utils.translation import gettext as _
+
 MAX_BYTES = 64 * 1024
 PNG_MAX_SIDE = 256
 MAX_TEXT = 200
@@ -123,10 +125,10 @@ def _view_box(node) -> str:
 def _write(node, depth, count) -> str:
     name = _local(node.tag)[1]
     if depth > _MAX_DEPTH:
-        raise IconError("The drawing is nested too deeply.")
+        raise IconError(_("The drawing is nested too deeply."))
     count[0] += 1
     if count[0] > _MAX_ELEMENTS:
-        raise IconError("The drawing has too many parts.")
+        raise IconError(_("The drawing has too many parts."))
     if name == "title":
         text = (node.text or "").strip()[:MAX_TEXT]
         return f"<title>{escape(text)}</title>" if text else ""
@@ -139,23 +141,23 @@ def _write(node, depth, count) -> str:
     if name in DRAWN or name == "g" or name == "defs":
         shown = "".join(f' {k}="{escape(v)}"' for k, v in sorted(attrs.items()))
         return f"<{name}{shown}>{inner}</{name}>" if inner else f"<{name}{shown}/>"
-    raise IconError("The drawing holds something that cannot be shown.")  # pragma: no cover
+    raise IconError(_("The drawing holds something that cannot be shown."))  # pragma: no cover
 
 
 def sanitize_svg(text) -> str:
     """The canonical, safe SVG for ``text``, or :class:`IconError`."""
     if not isinstance(text, str):
-        raise IconError("The SVG is not text.")
+        raise IconError(_("The SVG is not text."))
     if len(text.encode("utf-8")) > MAX_BYTES:
-        raise IconError(f"The SVG is larger than {MAX_BYTES // 1024} KB.")
+        raise IconError(_("The SVG is larger than %(size)s KB.") % {"size": MAX_BYTES // 1024})
     if re.search(r"<!(?!--)", text) or re.search(r"<!\s*(DOCTYPE|ENTITY)", text, re.I):
-        raise IconError("The SVG may not hold a DOCTYPE or entities.")
+        raise IconError(_("The SVG may not hold a DOCTYPE or entities."))
     try:
         root = ET.fromstring(text.encode("utf-8"))
     except ET.ParseError, ValueError:
-        raise IconError("The file is not a readable SVG.") from None
+        raise IconError(_("The file is not a readable SVG.")) from None
     if root.tag != f"{{{_SVG_NS}}}svg":
-        raise IconError("The file is not an SVG drawing.")
+        raise IconError(_("The file is not an SVG drawing."))
     count = [0]
     body = "".join(
         _write(child, 1, count)
@@ -163,7 +165,7 @@ def sanitize_svg(text) -> str:
         if _local(child.tag)[0] == _SVG_NS and _local(child.tag)[1] in ELEMENTS - {"svg"}
     )
     if not re.search(r"<(?:path|circle|ellipse|rect|line|polyline|polygon)\b", body):
-        raise IconError("The SVG has nothing in it that can be drawn safely.")
+        raise IconError(_("The SVG has nothing in it that can be drawn safely."))
     extra = {k: v for k, v in _attrs(root).items() if k in _ROOT_ATTRS}
     rest = "".join(f' {k}="{escape(v)}"' for k, v in sorted(extra.items()))
     head = f'<svg xmlns="{_SVG_NS}" viewBox="{_view_box(root)}" width="100%" height="100%"{rest}>'
@@ -173,13 +175,13 @@ def sanitize_svg(text) -> str:
 def canonical_png(value) -> str:
     """The data URI ``value`` of a PNG that is small enough, or :class:`IconError`."""
     if not isinstance(value, str) or not _PNG_URI.match(value):
-        raise IconError("The PNG must be a base64 data value.")
+        raise IconError(_("The PNG must be a base64 data value."))
     if len(value) > (MAX_BYTES * 4) // 3 + len(_PNG_PREFIX) + 4:
-        raise IconError(f"The PNG is larger than {MAX_BYTES // 1024} KB.")
+        raise IconError(_("The PNG is larger than %(size)s KB.") % {"size": MAX_BYTES // 1024})
     try:
         data = base64.b64decode(value[len(_PNG_PREFIX) :], validate=True)
     except binascii.Error, ValueError:
-        raise IconError("The PNG is not readable.") from None
+        raise IconError(_("The PNG is not readable.")) from None
     return png_uri(data)
 
 
@@ -187,16 +189,18 @@ def png_uri(data: bytes) -> str:
     """The data URI of the PNG ``data`` after reading its header (signature, IHDR with its
     checksum, size limits), or :class:`IconError`."""
     if len(data) > MAX_BYTES:
-        raise IconError(f"The PNG is larger than {MAX_BYTES // 1024} KB.")
+        raise IconError(_("The PNG is larger than %(size)s KB.") % {"size": MAX_BYTES // 1024})
     if len(data) < 33 or data[:8] != _PNG_SIGNATURE or data[12:16] != b"IHDR":
-        raise IconError("The file is not a PNG.")
+        raise IconError(_("The file is not a PNG."))
     (length,) = struct.unpack(">I", data[8:12])
     (crc,) = struct.unpack(">I", data[29:33])
     if length != 13 or zlib.crc32(data[12:29]) != crc:
-        raise IconError("The PNG header is damaged.")
+        raise IconError(_("The PNG header is damaged."))
     width, height = struct.unpack(">II", data[16:24])
     if not (0 < width <= PNG_MAX_SIDE and 0 < height <= PNG_MAX_SIDE):
-        raise IconError(f"The PNG may be at most {PNG_MAX_SIDE} x {PNG_MAX_SIDE} pixels.")
+        raise IconError(
+            _("The PNG may be at most %(side)s x %(side)s pixels.") % {"side": PNG_MAX_SIDE}
+        )
     return _PNG_PREFIX + base64.b64encode(data).decode("ascii")
 
 
@@ -206,13 +210,13 @@ def from_upload(data: bytes) -> dict:
     if data[:8] == _PNG_SIGNATURE:
         return {"kind": "png", "value": png_uri(data)}
     if len(data) > MAX_BYTES:
-        raise IconError(f"The file is larger than {MAX_BYTES // 1024} KB.")
+        raise IconError(_("The file is larger than %(size)s KB.") % {"size": MAX_BYTES // 1024})
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise IconError("Upload an SVG or a PNG file.") from None
+        raise IconError(_("Upload an SVG or a PNG file.")) from None
     if "<svg" not in text:
-        raise IconError("Upload an SVG or a PNG file.")
+        raise IconError(_("Upload an SVG or a PNG file."))
     return {"kind": "svg", "value": sanitize_svg(text)}
 
 

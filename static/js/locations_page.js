@@ -67,12 +67,14 @@
     setGroup(loc.group, v.table_type || loc.type, v.leagues || loc.leagues, writable);
     el.hours.textContent = loc.hours;
     el.paint.textContent = writable && hoursPaintable(loc.id)
-      ? 'Drag over this column on the calendar to paint when it is open or closed; each stroke is saved at once.'
-      : 'Only organizers change the open and closed times.';
+      ? gettext('Drag over this column on the calendar to paint when it is open or closed; each stroke is saved at once.')
+      : gettext('Only organizers change the open and closed times.');
     for (const input of [el.name, el.short, el.test, el.feature]) input.disabled = !writable;
     el.save.hidden = !writable; el.del.hidden = !writable;
-    el.cancel.textContent = writable ? 'Cancel' : 'Close';
-    el.del.dataset.confirmButton = 'Delete ' + loc.name + '? Its painted times go with it. A field or room still used by a match, run or calendar item is not deleted.';
+    el.cancel.textContent = writable ? gettext('Cancel') : gettext('Close');
+    el.del.dataset.confirmButton = interpolate(
+      gettext('Delete %(name)s? Its painted times go with it. A field or room still used by a match, run or calendar item is not deleted.'),
+      { name: loc.name }, true);
     card.hidden = false;
     fitWidth();
     // After the calendar redrew the picked column (and moved focus to its header).
@@ -84,9 +86,9 @@
   function mayLeave() {
     if (!shown || !dirty) return Promise.resolve(true);
     return rcj.dialog.confirm({
-      title: 'Discard the changes to ' + el.title.textContent + '?',
-      body: 'What you changed in the card is not saved.',
-      action: 'Discard changes', cancel: 'Keep editing',
+      title: interpolate(gettext('Discard the changes to %(name)s?'), { name: el.title.textContent }, true),
+      body: gettext('What you changed in the card is not saved.'),
+      action: gettext('Discard changes'), cancel: gettext('Keep editing'),
     });
   }
 
@@ -126,7 +128,7 @@
   app.addEventListener('rcj-calendar-reload', (e) => { // painted times: the note no longer says where they come from
     if (!shown) return;
     const t = e.detail.data.tables.find((x) => String(x.id) === el.pk.value);
-    if (t && digests[t.id] !== undefined && t.digest !== digests[t.id]) el.hours.textContent = 'Painted on the calendar just now (saved).';
+    if (t && digests[t.id] !== undefined && t.digest !== digests[t.id]) el.hours.textContent = gettext('Painted on the calendar just now (saved).');
   });
   const addLink = app.querySelector('a[data-add-fields]');
   if (addLink) addLink.addEventListener('click', () => { // the page's Day and Show as they are now

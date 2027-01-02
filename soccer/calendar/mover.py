@@ -14,8 +14,10 @@ import zoneinfo
 
 from django.db import transaction
 from django.http import Http404
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
 
-from core.archive import lock_tournament
+from core.archive import TournamentArchived, lock_tournament
 from core.calendar.api_replies import (
     BadRequest,
     accepted_keys,
@@ -26,7 +28,7 @@ from core.calendar.api_replies import (
     strong_confirmed,
 )
 from core.calendar.feed import Mover, register_mover
-from core.calendar.hours import move_text
+from core.calendar.hours import date_time, move_text
 from core.concurrency import check_token
 from core.mixins import archived_response
 from core.models import Field
@@ -51,7 +53,7 @@ def move(api, request, body):
     ``"league"`` for the league's slot length again."""
     match = _match(api, body.get("match"))
     if not _may_move(api, match):
-        return json_reply({"error": "You may not move this match."}, 403)
+        return json_reply({"error": _("You may not move this match.")}, 403)
     start = api.local_time(body.get("start"))
     table = Field.objects.filter(
         pk=str(body.get("table", "")), tournament=api.tournament, group=Field.Group.SOCCER
@@ -59,7 +61,7 @@ def move(api, request, body):
     table = table.first() if str(body.get("table", "")).isdigit() else None
     version = body.get("version")
     if table is None or not isinstance(version, int):
-        raise BadRequest("Name a field and the match's version.")
+        raise BadRequest(_("Name a field and the match's version."))
     check_token(match, version)
     confirm = read_confirm(body)
     stage_hint = body.get("stage")
@@ -79,8 +81,11 @@ def move(api, request, body):
     need_faded = faded and not confirm["faded"]
     if need_faded:
         lines.append(
-            f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, which "
-            "is not what you are working on here. It is only shown faded as context."
+            _(
+                "%(match)s belongs to %(stage)s, which is not what you are working on here. It "
+                "is only shown faded as context."
+            )
+            % {"match": match.code, "stage": f"{match.stage.league.abbrev} {match.stage.name}"}
         )
     need_strong = bool(verdict.hard) and not strong_confirmed(verdict, confirm)
     if need_faded or need_strong or verdict.soft:
@@ -110,19 +115,28 @@ def _length(body):
     if raw == "league":
         return None
     if type(raw) is not int or raw < 5 or raw > 1440 or raw % 5:
-        raise BadRequest("Give the match's length in 5-minute steps.")
+        raise BadRequest(_("Give the match's length in 5-minute steps."))
     return datetime.timedelta(minutes=raw)
 
 
 def _moved_message(match, length, resized) -> str:
     if length is KEEP_SLOT:
-        return f"Moved {match.code}."
+        return _("Moved %(item)s.") % {"item": match.code}
     if length is None:
         minutes = int(league_slot(match.stage.league).total_seconds() // 60)
-        tail = f"uses the league slot length ({minutes} min)"
+        text = (
+            _("%(match)s uses the league slot length (%(minutes)s min).")
+            if resized
+            else _("Moved %(match)s; it uses the league slot length (%(minutes)s min).")
+        )
     else:
-        tail = f"takes {int(length.total_seconds() // 60)} min"
-    return f"{match.code} {tail}." if resized else f"Moved {match.code}; it {tail}."
+        minutes = int(length.total_seconds() // 60)
+        text = (
+            _("%(match)s takes %(minutes)s min.")
+            if resized
+            else _("Moved %(match)s; it takes %(minutes)s min.")
+        )
+    return text % {"match": match.code, "minutes": minutes}
 
 
 def unplace(api, request, body):
@@ -130,10 +144,10 @@ def unplace(api, request, body):
     stage than the one the page works on is faded there, so it asks first."""
     match = _match(api, body.get("match"))
     if not _may_move(api, match):
-        return json_reply({"error": "You may not move this match."}, 403)
+        return json_reply({"error": _("You may not move this match.")}, 403)
     version = body.get("version")
     if not isinstance(version, int):
-        raise BadRequest("Name the match's version.")
+        raise BadRequest(_("Name the match's version."))
     check_token(match, version)
     stage_hint = body.get("stage")
     faded = isinstance(stage_hint, int) and stage_hint != match.stage_id
@@ -143,8 +157,11 @@ def unplace(api, request, body):
     lines = []
     if faded and not confirm["faded"]:
         lines.append(
-            f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, "
-            "which is not what you are working on here. Take it off the calendar?"
+            _(
+                "%(match)s belongs to %(stage)s, which is not what you are working on here. "
+                "Take it off the calendar?"
+            )
+            % {"match": match.code, "stage": f"{match.stage.league.abbrev} {match.stage.name}"}
         )
     if played and registry.PLAYED_MATCH not in confirm["kinds"]:
         lines.append(f"{match.code}: {registry.sentence(registry.PLAYED_MATCH)}")
@@ -172,13 +189,15 @@ def unplace(api, request, body):
         )
     except ScheduleChangeError as exc:
         return refuse(exc.errors, stale=exc.stale)
-    return json_reply({"ok": True, "message": f"{match.code} is unscheduled."})
+    return json_reply(
+        {"ok": True, "message": _("%(match)s is unscheduled.") % {"match": match.code}}
+    )
 
 
 def _version(body) -> int:
     version = body.get("version")
     if not isinstance(version, int):
-        raise BadRequest("Name the match's version.")
+        raise BadRequest(_("Name the match's version."))
     return version
 
 
@@ -188,11 +207,11 @@ def set_importance(api, request, body):
     finer value set elsewhere stays."""
     match = _match(api, body.get("match"))
     if not _may_move(api, match):
-        return json_reply({"error": "You may not change this match."}, 403)
+        return json_reply({"error": _("You may not change this match.")}, 403)
     version = _version(body)
     choice = body.get("importance")
     if not isinstance(choice, str) or choice not in dict(match_importance.CHOICES):
-        raise BadRequest("Choose Automatic, Normal or Important.")
+        raise BadRequest(_("Choose Automatic, Normal or Important."))
     check_token(match, version)
     with transaction.atomic():
         lock_tournament(api.tournament.pk)
@@ -203,7 +222,8 @@ def set_importance(api, request, body):
             match.importance_override = value
             match.save(update_fields=["importance_override"])  # audited (auditlog)
     label = dict(match_importance.CHOICES)[choice]
-    return json_reply({"ok": True, "message": f"{match.code}: Important is {label}."})
+    text = _("%(match)s: Important is %(value)s.") % {"match": match.code, "value": label}
+    return json_reply({"ok": True, "message": text})
 
 
 def resolve(api, request, body):
@@ -211,11 +231,11 @@ def resolve(api, request, body):
     every other match keeps its slot. Its warnings ask first, with the proposal named."""
     match = _match(api, body.get("match"))
     if not _may_move(api, match):
-        return json_reply({"error": "You may not move this match."}, 403)
+        return json_reply({"error": _("You may not move this match.")}, 403)
     if Cap.REFEREES_MANAGE not in api.staff.caps(match.stage.league):
         # It replaces the referees as well as the time and field.
         return json_reply(
-            {"error": "Scheduling automatically also assigns referees, which you may not do."},
+            {"error": _("Scheduling automatically also assigns referees, which you may not do.")},
             403,
         )
     version = _version(body)
@@ -238,25 +258,23 @@ def resolve(api, request, body):
             )
         return refuse(exc.errors, stale=exc.stale)
     match.refresh_from_db()
-    return json_reply(
-        {"ok": True, "message": f"Scheduled {match.code} automatically: {_slot(match, tz)}."}
-    )
+    text = _("Scheduled %(match)s automatically: %(slot)s.")
+    slot = _slot(match.scheduled_start, match.field, tz)
+    return json_reply({"ok": True, "message": text % {"match": match.code, "slot": slot}})
 
 
-def _slot(match, tz) -> str:
-    return f"{match.scheduled_start.astimezone(tz):%a %-d %b %H:%M %Z}, {match.field.name}"
+def _slot(start, field, tz) -> str:
+    return f"{date_time(start.astimezone(tz))}, {field.name}"
 
 
 def _proposal(placement, tz) -> str:
     """The slot Schedule automatically found, as the conflict notice names it."""
     referees = ", ".join(
-        f"{referee.person.full_name} ({role})" for referee, role in placement.assignments
+        f"{referee.person.full_name} ({pgettext('referee role', role)})"
+        for referee, role in placement.assignments
     )
-    return (
-        f"Proposed: {placement.start.astimezone(tz):%a %-d %b %H:%M %Z}, {placement.field.name}"
-        + (f"; referees {referees}" if referees else "")
-        + "."
-    )
+    text = _("Proposed: %(slot)s; referees %(referees)s.") if referees else _("Proposed: %(slot)s.")
+    return text % {"slot": _slot(placement.start, placement.field, tz), "referees": referees}
 
 
 def shift(api, request, body, minutes):
@@ -268,23 +286,23 @@ def shift(api, request, body, minutes):
 
     rows = body.get("matches")
     if not isinstance(rows, list) or not rows:
-        raise BadRequest("Select one or more matches.")
+        raise BadRequest(_("Select one or more matches."))
     selection = {}
     matches = []
     for row in rows:
         if not isinstance(row, dict) or type(row.get("version")) is not int:
-            raise BadRequest("Send each match with its version.")
+            raise BadRequest(_("Send each match with its version."))
         match = _match(api, row.get("id"))
         if match.pk in selection:
-            raise BadRequest("Each match only once.")
+            raise BadRequest(_("Each match only once."))
         if not _may_move(api, match):
-            return json_reply({"error": f"You may not move {match.code}."}, 403)
+            return _may_not_move(match)
         check_token(match, row["version"])
         selection[match.pk] = row["version"]
         matches.append(match)
     stages = {m.stage_id for m in matches}
     if len(stages) != 1:
-        raise BadRequest("Select matches of one stage.")
+        raise BadRequest(_("Select matches of one stage."))
     stage = matches[0].stage
 
     def allowed(match):
@@ -339,7 +357,9 @@ def shift(api, request, body, minutes):
     try:
         current = ripple.load_token(result.token)
         if data["t"] != api.tournament.pk:
-            raise ScheduleChangeError(["The selected shift changed. Preview it again."], stale=True)
+            raise ScheduleChangeError(
+                [_("The selected shift changed. Preview it again.")], stale=True
+            )
         accepted = {tuple(pair) for pair in data["accepted"]}
         if (
             data["moves"] != current["moves"]
@@ -366,7 +386,12 @@ def shift(api, request, body, minutes):
     return json_reply(
         {
             "ok": True,
-            "message": f"Moved {count} match{'es' if count != 1 else ''} by {minutes} minutes.",
+            "message": ngettext(
+                "Moved %(n)s match by %(minutes)s minutes.",
+                "Moved %(n)s matches by %(minutes)s minutes.",
+                count,
+            )
+            % {"n": count, "minutes": minutes},
         }
     )
 
@@ -409,9 +434,13 @@ def _ask_shift(result, minutes, tz_name, published=0, note=None):
     old, new = first.old_start.astimezone(tz), first.new_start.astimezone(tz)
     count = len(result.moves)
     warnings = [f"{c.match.code}: {c.message}" for c in result.collisions]
-    head = f"Move {count} match{'es' if count != 1 else ''}: {move_text(old, new)}"
+    head = ngettext("Move %(n)s match: %(move)s", "Move %(n)s matches: %(move)s", count) % {
+        "n": count,
+        "move": move_text(old, new),
+    }
     if warnings:
-        head += f" · {len(warnings)} warning{'s' if len(warnings) != 1 else ''}"
+        text = ngettext("%(n)s warning", "%(n)s warnings", len(warnings))
+        head += " · " + text % {"n": len(warnings)}
     strong = result.level == registry.RED
     return json_reply(
         {
@@ -431,7 +460,7 @@ def _ask_shift(result, minutes, tz_name, published=0, note=None):
 
 def _match(api, raw) -> Match:
     if not str(raw).isdigit():
-        raise BadRequest("Name a match.")
+        raise BadRequest(_("Name a match."))
     match = (
         Match.objects.filter(pk=int(raw), stage__league__tournament=api.tournament, is_bye=False)
         .select_related(
@@ -450,6 +479,11 @@ def _match(api, raw) -> Match:
     return match
 
 
+def _may_not_move(match):
+    text = _("You may not move %(match)s.") % {"match": match.code}
+    return json_reply({"error": text}, 403)
+
+
 def _may_move(api, match) -> bool:
     return Cap.SCHEDULE_EDIT in api.staff.caps(match.stage.league) and match.is_reschedulable
 
@@ -458,7 +492,7 @@ def marks(api, request, days, minutes_from, minutes_to):
     """Amber, red and swap marks for the match being dragged."""
     match = _match(api, request.GET.get("id", ""))
     if not _may_move(api, match) or match.stage.league.league_type != "soccer":
-        return json_reply({"error": "You may not move this match."}, 403)
+        return json_reply({"error": _("You may not move this match.")}, 403)
     return json_reply(
         calendar_moves.move_marks(
             match,
@@ -475,14 +509,14 @@ def swap(api, request, body):
     a, b = _match(api, body.get("a")), _match(api, body.get("b"))
     for match in (a, b):
         if not _may_move(api, match):
-            return json_reply({"error": f"You may not move {match.code}."}, 403)
+            return _may_not_move(match)
     versions = body.get("versions")
     if (
         not isinstance(versions, dict)
         or type(versions.get("a")) is not int
         or type(versions.get("b")) is not int
     ):
-        raise BadRequest("Name both matches' versions.")
+        raise BadRequest(_("Name both matches' versions."))
     check_token(a, versions["a"])
     check_token(b, versions["b"])
     confirm = read_confirm(body)
@@ -507,13 +541,25 @@ def swap(api, request, body):
             return f"{match.scheduled_start.astimezone(tz):%H:%M %Z}"
 
         lines = [
-            f"{a.code} and {b.code} swap slots: {b.code} goes to {a.field} "
-            f"{when(a)}, {a.code} to {b.field} {when(b)}."
+            _(
+                "%(a)s and %(b)s swap slots: %(b)s goes to %(a_field)s %(a_time)s, %(a)s to "
+                "%(b_field)s %(b_time)s."
+            )
+            % {
+                "a": a.code,
+                "b": b.code,
+                "a_field": a.field,
+                "a_time": when(a),
+                "b_field": b.field,
+                "b_time": when(b),
+            }
         ]
         if faded:
             lines.append(
-                "One of these matches is not what you are working on here. "
-                "It is only shown faded as context."
+                _(
+                    "One of these matches is not what you are working on here. "
+                    "It is only shown faded as context."
+                )
             )
         return ask_confirm(
             lines + verdict.hard + verdict.soft,
@@ -531,7 +577,8 @@ def swap(api, request, body):
         if exc.needs_confirm:
             return ask_confirm(exc.errors, kinds=exc.confirm_kinds, swap=True)
         return refuse(exc.errors, stale=exc.stale)
-    return json_reply({"ok": True, "message": f"Swapped {a.code} and {b.code}."})
+    text = _("Swapped %(a)s and %(b)s.") % {"a": a.code, "b": b.code}
+    return json_reply({"ok": True, "message": text})
 
 
 def _int(raw):
@@ -560,7 +607,7 @@ def move_column(api, request, body):
     soccer_fields = tournament.fields.filter(group=Field.Group.SOCCER)
     target = soccer_fields.filter(pk=_int(body.get("target"))).first()
     if target is None:
-        raise BadRequest("Choose the field to move to.")
+        raise BadRequest(_("Choose the field to move to."))
     confirm = [int(i) for i in body.get("confirm", []) if str(i).isdigit()]
     apply = not body.get("preview")
     source_pk = None
@@ -593,7 +640,7 @@ def move_column(api, request, body):
         else:
             source = soccer_fields.filter(pk=_int(body.get("source"))).first()
             if source is None:
-                raise BadRequest("Choose the field that is out.")
+                raise BadRequest(_("Choose the field that is out."))
             source_pk = source.pk
             since = api.local_time(body.get("since"))
             if apply:
@@ -621,7 +668,7 @@ def move_column(api, request, body):
                 and may_write_field(staff, target, tournament),
             )
     except TableSwapError as exc:
-        if "archived" in str(exc).lower():
+        if isinstance(exc.__cause__, TournamentArchived):
             return archived_response(request, tournament)
         raise BadRequest(str(exc)) from exc
     return json_reply(

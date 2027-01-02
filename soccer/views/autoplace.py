@@ -15,9 +15,10 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import redirect
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.utils import dateformat
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext
 from django.views.generic import View
 
 from core.activity.audit import log_change
@@ -30,6 +31,7 @@ from core.web.actions import (
     SessionReportMixin,
     StageActionView,
     fix_link,
+    match_count,
     stage_type_label,
     stage_url,
 )
@@ -43,17 +45,18 @@ from soccer.schedule.report import UnplacedReason
 from soccer.schedule.timing import referees_per_match_for
 
 _UNPLACED_REASON_LABELS = {
-    UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
-    UnplacedReason.NO_VALID_SLOT.value: "No valid field + time slot",
-    UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
-    UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches to get a time",
+    UnplacedReason.TEAMS_NOT_RESOLVED.value: gettext_lazy("Teams not yet resolved"),
+    UnplacedReason.NO_VALID_SLOT.value: gettext_lazy("No valid field + time slot"),
+    UnplacedReason.INSUFFICIENT_REFEREES.value: gettext_lazy("Not enough eligible referees"),
+    UnplacedReason.WAITS_FOR_SCHEDULE.value: gettext_lazy(
+        "Waits for earlier matches to get a time"
+    ),
     UnplacedReason.TEAM_REST.value: registry.get(registry.TEAM_REST).unplaced,
     UnplacedReason.TEAM_EVENT.value: registry.get(registry.TEAM_EVENT_OVERLAP).unplaced,
 }
 
 
 SESSION_KEY_PREFIX = "autoplace_report_"
-TIME_FORMAT = "D j M H:i T"  # as on Progress: "Fri 1 May 10:30 CEST"
 
 # ``action`` values the confirm page can post besides a plain Auto-place.
 ACTION_RESET = "reset"
@@ -79,7 +82,9 @@ class _ProposedRow(NamedTuple):
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
-    return dateformat.format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), TIME_FORMAT)
+    """As on Progress: "Fri 1 May 10:30 CEST"."""
+    local = start.astimezone(zoneinfo.ZoneInfo(tz_name))
+    return dateformat.format(local, pgettext("date format", "D j M H:i T"))
 
 
 def _no_referees_yet(tournament) -> bool:
@@ -99,7 +104,8 @@ def _proposed_row(
         referee_names=", ".join(ref.person.full_name for ref, _role in placement.assignments),
         time_label=_time_label(placement.start, tz_name),
         staffing_label=(
-            f"{len(placement.assignments)} of {placement.required} referees"
+            _("%(count)s of %(required)s referees")
+            % {"count": len(placement.assignments), "required": placement.required}
             if placement.understaffed and not quiet_staffing
             else ""
         ),
@@ -128,17 +134,19 @@ def _unplaced_detail_text(reason: str, detail: dict) -> str:
     iso = detail.get("attempted_start_iso", "")
     when = iso[:16].replace("T", " ")
     field_name = detail.get("attempted_field_name", "?")
-    return (
-        f"{detail.get('available', 0)} of {detail.get('required', 0)} needed "
-        f"at {field_name} · {when}"
-    )
+    return _("%(available)s of %(required)s needed at %(field)s · %(when)s") % {
+        "available": detail.get("available", 0),
+        "required": detail.get("required", 0),
+        "field": field_name,
+        "when": when,
+    }
 
 
 def _unplaced_row(unplaced) -> _UnplacedRow:
     reason = unplaced.reason.value
     return _UnplacedRow(
         match_code=unplaced.match.code,
-        reason_label=_UNPLACED_REASON_LABELS.get(reason, reason),
+        reason_label=str(_UNPLACED_REASON_LABELS.get(reason, reason)),
         detail_text=_unplaced_detail_text(reason, dict(unplaced.detail or {})),
     )
 
@@ -177,9 +185,17 @@ class AutoplacePlan(ActionPlan):
     def round_choices(self) -> list[tuple[str, str]]:
         """The "What to schedule" pick list: the whole stage, or one round."""
         return [
-            ("", f"The whole stage ({len(self.rounds)} rounds)"),
+            ("", _("The whole stage (%(count)s rounds)") % {"count": len(self.rounds)}),
             *(
-                (str(i), f"Round {i} only ({n} match{'es' if n != 1 else ''})")
+                (
+                    str(i),
+                    ngettext(
+                        "Round %(round)s only (%(count)s match)",
+                        "Round %(round)s only (%(count)s matches)",
+                        n,
+                    )
+                    % {"round": i, "count": n},
+                )
                 for i, n in self.rounds
             ),
         ]
@@ -196,14 +212,21 @@ class AutoplacePlan(ActionPlan):
     def reset_replaces(self) -> str:
         """What "Clear the schedule and re-run" removes, in words for the confirmation."""
         codes = self.clearable_match_codes
-        shown = ", ".join(codes[:12]) + (f" and {len(codes) - 12} more" if len(codes) > 12 else "")
+        shown = ", ".join(codes[:12])
+        if len(codes) > 12:
+            shown = _("%(list)s and %(count)s more") % {"list": shown, "count": len(codes) - 12}
         n = len(codes)
         refs = self.clearable_referee_count
-        return (
-            f"the time and field of {n} match{'es' if n != 1 else ''} ({shown}) and "
-            f"{refs} referee assignment{'s' if refs != 1 else ''} on them, including "
-            "anything set by hand"
-        )
+        assignments = ngettext(
+            "%(count)s referee assignment", "%(count)s referee assignments", refs
+        ) % {"count": refs}
+        return ngettext(
+            "the time and field of %(count)s match (%(matches)s) and %(assignments)s on them, "
+            "including anything set by hand",
+            "the time and field of %(count)s matches (%(matches)s) and %(assignments)s on them, "
+            "including anything set by hand",
+            n,
+        ) % {"count": n, "matches": shown, "assignments": assignments}
 
     @property
     def can_reset(self) -> bool:
@@ -218,15 +241,20 @@ class AutoplacePlan(ActionPlan):
             cancelled = self.cancelled_match_count
             if cancelled and self.timed_match_count == 0 and cancelled == total:
                 if total == 1:
-                    return "The stage's only match is cancelled."
-                return f"All {total} matches are cancelled."
+                    return _("The stage's only match is cancelled.")
+                return _("All %(total)s matches are cancelled.") % {"total": total}
             if cancelled:
-                return f"All {total} matches already have a time or a result, or are cancelled."
-            what = "a time" if self.timed_match_count == total else "a time or a result"
+                return _(
+                    "All %(total)s matches already have a time or a result, or are cancelled."
+                ) % {"total": total}
+            if self.timed_match_count == total:
+                if total == 1:
+                    return _("The stage's only match already has a time.")
+                return _("All %(total)s matches already have a time.") % {"total": total}
             if total == 1:
-                return f"The stage's only match already has {what}."
-            return f"All {total} matches already have {what}."
-        return "There are no matches to schedule."
+                return _("The stage's only match already has a time or a result.")
+            return _("All %(total)s matches already have a time or a result.") % {"total": total}
+        return _("There are no matches to schedule.")
 
     @property
     def understaffed_rows(self) -> list[_ProposedRow]:
@@ -236,13 +264,18 @@ class AutoplacePlan(ActionPlan):
     def summary(self):
         windows = self.field_window_count
         return [
-            ("Stage type", self.stage_type_display),
-            ("Matches to schedule", f"{self.pending_match_count} / {self.total_match_count}"),
+            (_("Stage type"), self.stage_type_display),
+            (_("Matches to schedule"), f"{self.pending_match_count} / {self.total_match_count}"),
             (
-                "Field hours",
-                f"{windows} window{pluralize(windows)}, {self.field_window_hours:.1f} h total",
+                _("Field hours"),
+                ngettext(
+                    "%(count)s window, %(hours)s h total",
+                    "%(count)s windows, %(hours)s h total",
+                    windows,
+                )
+                % {"count": windows, "hours": f"{self.field_window_hours:.1f}"},
             ),
-            ("Eligible referees", self.eligible_referee_count),
+            (_("Eligible referees"), self.eligible_referee_count),
         ]
 
 
@@ -317,7 +350,7 @@ def unplaced_fixes(stage, report: _AutoplaceReport) -> list[dict]:
                 "url": append_next(
                     reverse("tournament:referee_list", kwargs={"slug": tournament.slug}), back
                 ),
-                "label": "Add referees",
+                "label": _("Add referees"),
                 "cap": Cap.REFEREES_MANAGE,
             }
         )
@@ -327,7 +360,7 @@ def unplaced_fixes(stage, report: _AutoplaceReport) -> list[dict]:
                     reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
                     back,
                 ),
-                "label": "Change referees per match",
+                "label": _("Change referees per match"),
                 "cap": Cap.TOURNAMENT_SETTINGS,
             }
         )
@@ -335,7 +368,7 @@ def unplaced_fixes(stage, report: _AutoplaceReport) -> list[dict]:
         fixes.append(
             {
                 "url": _fields_page(tournament),
-                "label": "Add field hours",
+                "label": _("Add field hours"),
                 "cap": Cap.TOURNAMENT_FIELDS_MANAGE,
             }
         )
@@ -437,19 +470,20 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
     checks = plan.preconditions
     # Only the referee and schedule-settings pages honour ``next`` (validated in core.web.nav), so
     # only their fix links promise a round-trip back here.
-    generate = fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate fixtures")
+    generate = fix_link(stage, "tournament:stage_generate_fixtures_confirm", _("Generate fixtures"))
 
     checks.check(
         stage.entries.filter(frozen_at__isnull=False).exists(),
-        "Team list locked",
-        fail_detail="Generate fixtures first; automatic scheduling runs after generation.",
+        _("Team list locked"),
+        fail_detail=_("Generate fixtures first; automatic scheduling runs after generation."),
         **generate,
     )
     checks.check(
         total > 0,
-        "Stage has matches",
-        f"{plan.pending_match_count} of {total} unscheduled.",
-        "No matches in this stage; generate fixtures first.",
+        _("Stage has matches"),
+        _("%(count)s of %(total)s unscheduled.")
+        % {"count": plan.pending_match_count, "total": total},
+        _("No matches in this stage; generate fixtures first."),
         **generate,
     )
     template = None
@@ -457,64 +491,73 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         template = tournament.schedule_template
     except ScheduleTemplate.DoesNotExist:
         checks.fail(
-            "Schedule template configured",
-            "Tournament has no schedule template. Re-create the tournament or check the "
-            "post-save signal.",
+            _("Schedule template configured"),
+            _(
+                "Tournament has no schedule template. Re-create the tournament or check the "
+                "post-save signal."
+            ),
         )
     else:
-        checks.ok("Schedule template configured")
+        checks.ok(_("Schedule template configured"))
         plan.required_referee_count, plan.referee_count_source = referees_per_match_for(stage)
         plan.tournament_referee_count = template.referees_per_match
         checks.check(
             template.autoplace_enabled,
-            "Automatic scheduling enabled",
-            fail_detail="Enable automatic scheduling on the tournament's schedule template.",
+            _("Automatic scheduling enabled"),
+            fail_detail=_("Enable automatic scheduling on the tournament's schedule template."),
             fix_url=settings_url,
-            fix_label="Edit schedule settings",
+            fix_label=_("Edit schedule settings"),
             fix_cap=Cap.TOURNAMENT_SETTINGS,
         )
     try:
         zoneinfo.ZoneInfo(tournament.timezone)
-        checks.ok("Timezone valid")
+        checks.ok(_("Timezone valid"))
     except zoneinfo.ZoneInfoNotFoundError:
         checks.fail(
-            "Timezone valid",
-            f"Tournament timezone {tournament.timezone!r} is not recognised.",
+            _("Timezone valid"),
+            _("Tournament timezone %(zone)s is not recognised.")
+            % {"zone": repr(tournament.timezone)},
             fix_url=reverse("tournament:edit", kwargs={"slug": tournament.slug}),
-            fix_label="Edit tournament settings",
+            fix_label=_("Edit tournament settings"),
             fix_cap=Cap.TOURNAMENT_SETTINGS,
         )
     checks.check(
         windows > 0,
-        "Field hours present",
-        f"{windows} window{pluralize(windows)}.",
-        "No field hours in the stage's date range; add hours.",
+        _("Field hours present"),
+        ngettext("%(count)s window.", "%(count)s windows.", windows) % {"count": windows},
+        _("No field hours in the stage's date range; add hours."),
         fix_url=_fields_page(tournament),
-        fix_label="Add field hours",
+        fix_label=_("Add field hours"),
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     required = plan.required_referee_count
     quiet_staffing = _no_referees_yet(tournament)
     if quiet_staffing and required:
         # One hint for the whole tournament, not a warning on every match (W-26).
-        plan.understaffed_warning = (
+        plan.understaffed_warning = _(
             "No referees have been added to this tournament yet, so the matches are scheduled "
             "without referees. Add referees (or approve join requests) and run the referee "
             "plan afterwards."
         )
-        checks.warn("Referee availability present", plan.understaffed_warning)
+        checks.warn(_("Referee availability present"), plan.understaffed_warning)
     elif referees >= required:
         checks.ok(
-            "Referee availability present", f"{referees} eligible referee{pluralize(referees)}."
+            _("Referee availability present"),
+            ngettext("%(count)s eligible referee.", "%(count)s eligible referees.", referees)
+            % {"count": referees},
         )
     else:
         # Not a blocker: auto-place still places the matches, with the referees available.
-        plan.understaffed_warning = (
-            f"{referees} active league-eligible referee{pluralize(referees)} with availability; "
-            f"each match needs {required}. Matches are still scheduled, with the referees "
-            "available, and listed as understaffed."
-        )
-        checks.warn("Referee availability present", plan.understaffed_warning)
+        plan.understaffed_warning = ngettext(
+            "%(count)s active league-eligible referee with availability; "
+            "each match needs %(required)s. Matches are still scheduled, with the referees "
+            "available, and listed as understaffed.",
+            "%(count)s active league-eligible referees with availability; "
+            "each match needs %(required)s. Matches are still scheduled, with the referees "
+            "available, and listed as understaffed.",
+            referees,
+        ) % {"count": referees, "required": required}
+        checks.warn(_("Referee availability present"), plan.understaffed_warning)
     if not checks.passes:
         return plan
 
@@ -532,9 +575,9 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
 
 class StageAutoplaceView(StageActionView, SessionReportMixin):
     template_name = "stage/autoplace_confirm.html"
-    title = "Schedule automatically"
-    error_title = "Automatic scheduling failed."
-    submit_label = "Auto-place"
+    title = gettext_lazy("Schedule automatically")
+    error_title = gettext_lazy("Automatic scheduling failed.")
+    submit_label = gettext_lazy("Auto-place")
     post_url_name = "tournament:stage_autoplace_confirm"
     session_key_prefix = SESSION_KEY_PREFIX
 
@@ -650,9 +693,15 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         if back := safe_next_url(request):
             # Sent here from the stage's fixtures page: say what happened there, and go back.
             n_left = len(result.unplaced)
-            text = f"Scheduled automatically {result.placed_count} match{pluralize(result.placed_count, 'es')}."
+            text = _("Scheduled automatically %(matches)s.") % {
+                "matches": match_count(result.placed_count)
+            }
             if n_left:
-                text += f" {n_left} could not be scheduled; schedule them by hand or see Progress."
+                text += " " + ngettext(
+                    "%(count)s could not be scheduled; schedule them by hand or see Progress.",
+                    "%(count)s could not be scheduled; schedule them by hand or see Progress.",
+                    n_left,
+                ) % {"count": n_left}
             (messages.warning if n_left else messages.success)(request, text)
             return redirect(back)
         # Progress shows what was placed and what's next; no flash, the report panel says it.
@@ -684,14 +733,16 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
             if plan.can_reset:
                 return plan, None
             return plan, self.render_error(
-                "Nothing was cleared: the schedule can only be re-run once every match "
-                "has a time and the checks below pass.",
+                _(
+                    "Nothing was cleared: the schedule can only be re-run once every match "
+                    "has a time and the checks below pass."
+                ),
                 plan=plan,
             )
         if plan.preconditions.passes:
             return plan, None
         return plan, self.render_error(
-            "Nothing was scheduled: a check below no longer passes.", plan=plan
+            _("Nothing was scheduled: a check below no longer passes."), plan=plan
         )
 
     def _set_stage_referees(self, count: int | None):
@@ -701,19 +752,19 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         under the schedule locks so it cannot interleave with a reset or a placement.
         """
         if Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
-            raise PermissionDenied("Only organizers can change referees per match.")
+            raise PermissionDenied(_("Only organizers can change referees per match."))
         with transaction.atomic():
             _lock_tournament_rows(self.stage)
             config = SoccerStageConfig.objects.select_for_update().filter(stage=self.stage).first()
             if config is None:
-                return self.render_error("This stage has no soccer configuration to change.")
+                return self.render_error(_("This stage has no soccer configuration to change."))
             if config.referees_per_match != count:
                 config.referees_per_match = count
                 config.save(update_fields=["referees_per_match"])
         if count is None:
-            text = "This stage now uses the tournament's referees per match."
+            text = _("This stage now uses the tournament's referees per match.")
         else:
-            text = (
+            text = _(
                 "This stage is set to 0 referees per match; other stages and the tournament "
                 "setting are unchanged. Check the preview below, then schedule automatically. Assign "
                 "referees per match later on the stage schedule."

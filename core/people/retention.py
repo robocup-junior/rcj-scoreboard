@@ -41,7 +41,7 @@ from typing import NamedTuple
 from django.db.models import Q
 
 from core.activity.audit import audit_context
-from core.people.accommodation import UNRETAINED_DETAILS, blank_details, delete_proofs
+from core.people.accommodation_archive import UNRETAINED_DETAILS, blank_details, delete_proofs
 from core.people.approval_models import (
     ApplicationDecision,
     ApplicationDraft,

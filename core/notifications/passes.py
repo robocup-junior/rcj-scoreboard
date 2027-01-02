@@ -55,7 +55,8 @@ class PassResult:
     @property
     def error(self) -> str:
         """The heartbeat's problem text: the planner error, else the stop as "Stopped: ..."."""
-        stop = f"Stopped: {self.drain.blocked}" if self.drain.blocked else ""
+        # In English; the pages translate it (``core.notifications.models.STOPS``).
+        stop = f"Stopped: {self.drain.blocked}" if self.drain.blocked else ""  # not translated
         return self.planner_error or stop
 
 

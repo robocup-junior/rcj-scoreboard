@@ -1,27 +1,27 @@
 {# D-V4-14: the final ranking is published by hand. Expects final_ready, final_published, can_publish_overall, league. #}
-{% if can_publish_overall and final_ready and not tournament.is_archived %}
+{% load i18n %}{% if can_publish_overall and final_ready and not tournament.is_archived %}
   <form method="post" action="{% url 'soccer:final_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}"
-        class="d-inline-flex flex-wrap gap-2 align-items-center" data-final-ranking-publish translate="no"
-        {% if not final_published %}data-confirm-label="Publish the final ranking" data-confirm="Publish the final ranking of {{ league.name }}? Everyone who can see this tournament will see this table as the final ranking. You can unpublish it later."{% endif %}>
+        class="d-inline-flex flex-wrap gap-2 align-items-center" data-final-ranking-publish
+        {% if not final_published %}data-confirm-label="{% translate "Publish the final ranking" %}" data-confirm="{% blocktranslate trimmed with league=league.name %}Publish the final ranking of {{ league }}? Everyone who can see this tournament will see this table as the final ranking. You can unpublish it later.{% endblocktranslate %}"{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.path }}">
     {% if final_published %}
-      <span class="pill ok">Final ranking published</span>
-      {% if unpublished_ranking_change %}<span class="pill warn" data-unpublished-change>Places changed since publishing</span>{% endif %}
-      <button type="submit" class="btn btn-sm" name="action" value="unpublish">Unpublish</button>
+      <span class="pill ok">{% translate "Final ranking published" %}</span>
+      {% if unpublished_ranking_change %}<span class="pill warn" data-unpublished-change>{% translate "Places changed since publishing" %}</span>{% endif %}
+      <button type="submit" class="btn btn-sm" name="action" value="unpublish">{% translate "Unpublish" context "button" %}</button>
     {% else %}
-      <span class="pill mute">Final ranking internal</span>
-      <span class="small text-muted">Until you publish, others see only the live points tables; knockout rankings stay hidden.</span>
-      <button type="submit" class="btn btn-sm btn-primary" name="action" value="publish">Publish final ranking</button>
+      <span class="pill mute">{% translate "Final ranking internal" %}</span>
+      <span class="small text-muted">{% translate "Until you publish, others see only the live points tables; knockout rankings stay hidden." %}</span>
+      <button type="submit" class="btn btn-sm btn-primary" name="action" value="publish">{% translate "Publish final ranking" %}</button>
     {% endif %}
   </form>
   {% if final_published and unpublished_ranking_change %}
     <form method="post" action="{% url 'soccer:final_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}"
-          class="d-inline-flex" data-final-ranking-republish translate="no"
-          data-confirm-label="Publish the changes" data-confirm="Publish the changes to the final ranking of {{ league.name }}? The public will see the places as they are now, replacing the ones published before.">
+          class="d-inline-flex" data-final-ranking-republish
+          data-confirm-label="{% translate "Publish the changes" %}" data-confirm="{% blocktranslate trimmed with league=league.name %}Publish the changes to the final ranking of {{ league }}? The public will see the places as they are now, replacing the ones published before.{% endblocktranslate %}">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.path }}">
-      <button type="submit" class="btn btn-sm btn-primary" name="action" value="publish">Publish the changes</button>
+      <button type="submit" class="btn btn-sm btn-primary" name="action" value="publish">{% translate "Publish the changes" %}</button>
     </form>
   {% endif %}
 {% endif %}

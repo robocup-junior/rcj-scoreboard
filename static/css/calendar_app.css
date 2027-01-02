@@ -144,7 +144,7 @@
 .cal2 .cal2-card .cal2-q, .cal2 .cal2-card .role-mark { display: inline; }
 .cal2 .cal2-card .role-mark { margin: 0 .25em 0 0; }
 /* The selection bar: every button the same size, one badge style for every count. */
-.cal2-selbar > .btn, .cal2-bulk > .btn { white-space: nowrap; height: 2rem; width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
+.cal2-selbar > .btn, .cal2-bulk > .btn { white-space: nowrap; height: 2rem; min-width: 7.5rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .5rem; font-size: .85rem; line-height: 1; }
 /* Publish sits in the tools beside Select all, always there; its count says how many are selected. */
 .cal2-pub { position: relative; display: inline-flex; }
 .cal2-pub > .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: .35rem; }

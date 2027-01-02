@@ -1,13 +1,14 @@
 {# The Teams page's actions, at the end of its filter bar: Contact kinds and Badge setup (host), then New team (one league: a link; several: a pick of the league). #}
-{% if "teams.pii.view" in caps %}<a class="btn btn-outline-secondary btn-sm" href="{% querystring badges='1' %}">Print badges</a>{% endif %}
-{% if "tournament.settings" in caps %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'tournament:contact_kinds' slug=tournament.slug %}">Contact kinds</a> <a class="btn btn-outline-secondary btn-sm" href="{% url 'tournament:badge_setup' slug=tournament.slug %}">Badge setup</a>{% endif %}
+{% load i18n %}
+{% if "teams.pii.view" in caps %}<a class="btn btn-outline-secondary btn-sm" href="{% querystring badges='1' %}">{% translate "Print badges" %}</a>{% endif %}
+{% if "tournament.settings" in caps %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'tournament:contact_kinds' slug=tournament.slug %}">{% translate "Contact kinds" %}</a> <a class="btn btn-outline-secondary btn-sm" href="{% url 'tournament:badge_setup' slug=tournament.slug %}">{% translate "Badge setup" %}</a>{% endif %}
 {% if addable_leagues|length == 1 %}
-  {% with lg=addable_leagues.0 %}<a class="btn btn-primary btn-sm" href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}?next={{ request.get_full_path|urlencode }}">New team</a>{% endwith %}
+  {% with lg=addable_leagues.0 %}<a class="btn btn-primary btn-sm" href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}?next={{ request.get_full_path|urlencode }}">{% translate "New team" %}</a>{% endwith %}
 {% elif addable_leagues %}
   <details class="fbar-menu" data-new-team-picker data-popover>
-    <summary class="btn btn-primary btn-sm">New team</summary>
-    <div class="fbar-menu-pop" role="group" aria-label="Pick the league of the new team">
-      <p class="mb-2">Which league is the new team in?</p>
+    <summary class="btn btn-primary btn-sm">{% translate "New team" %}</summary>
+    <div class="fbar-menu-pop" role="group" aria-label="{% translate "Pick the league of the new team" %}">
+      <p class="mb-2">{% translate "Which league is the new team in?" %}</p>
       <ul class="list-unstyled mb-0">
         {% for lg in addable_leagues %}<li><a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}?next={{ request.get_full_path|urlencode }}">{{ lg.abbrev }} · {{ lg.name }}</a></li>{% endfor %}
       </ul>

@@ -11,8 +11,10 @@ from django.core.exceptions import NON_FIELD_ERRORS
 from django.db import connection
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 
-FORM_STALE = (
+FORM_STALE = gettext_lazy(
     "Someone saved this page since you opened it. Reload to see their change, then make yours."
 )
 
@@ -27,8 +29,8 @@ def token_for(obj):
 def _when(timestamp):
     minutes = max(0, int((timezone.now() - timestamp).total_seconds() // 60))
     if minutes == 0:
-        return "just now"
-    return "1 minute ago" if minutes == 1 else f"{minutes} minutes ago"
+        return _("just now")
+    return ngettext("%(count)s minute ago", "%(count)s minutes ago", minutes) % {"count": minutes}
 
 
 def _sentence(obj):
@@ -45,9 +47,16 @@ def _sentence(obj):
     )
     label = getattr(obj, "name", None) or getattr(obj, "code", None) or str(obj)
     if entry:
-        author = entry.actor.get_full_name() or str(entry.actor) if entry.actor else "someone"
-        return f"{label} was changed by {author} {_when(entry.timestamp)}."
-    return f"{label} changed since you loaded the page."
+        when = _when(entry.timestamp)
+        if not entry.actor:
+            return _("%(name)s was changed by someone %(when)s.") % {"name": label, "when": when}
+        author = entry.actor.get_full_name() or str(entry.actor)
+        return _("%(name)s was changed by %(author)s %(when)s.") % {
+            "name": label,
+            "author": author,
+            "when": when,
+        }
+    return _("%(name)s changed since you loaded the page.") % {"name": label}
 
 
 class Stale(Exception):
@@ -56,7 +65,7 @@ class Stale(Exception):
     def __init__(self, obj, *more):
         self.obj = obj
         self.objs = (obj, *more)
-        super().__init__(" ".join([*map(_sentence, self.objs), "Nothing was saved."]))
+        super().__init__(" ".join([*map(_sentence, self.objs), _("Nothing was saved.")]))
 
 
 def token_matches(current, posted):
@@ -173,7 +182,7 @@ class TokenFormMixin:
         parts = self._parts(current)
         posted = self.posted_parts(parts)
         if posted is None:
-            raise forms.ValidationError("Reload the page before saving this edit.", code="stale")
+            raise forms.ValidationError(_("Reload the page before saving this edit."), code="stale")
         changed = [key for key in parts if not token_matches(parts[key], posted[key])]
         if changed:
             message = (
@@ -214,11 +223,14 @@ class TokenFormMixin:
 
     def conflict_message(self, obj, changed):
         labels = [key.replace("_", " ") for key in changed]
-        message = f"Fields changed since you opened this page: {', '.join(labels)}."
+        message = _("Fields changed since you opened this page: %(fields)s.") % {
+            "fields": ", ".join(labels)
+        }
         entry = self.last_edit(obj, changed)
         if entry and entry.actor:
             author = entry.actor.get_full_name() or str(entry.actor)
-            message += f" Last recorded edit by {author} {_when(entry.timestamp)}."
+            edit = _("Last recorded edit by %(author)s %(when)s.")
+            message += " " + edit % {"author": author, "when": _when(entry.timestamp)}
         return message
 
 

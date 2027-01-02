@@ -30,8 +30,9 @@ from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseBadRequest, QueryDict
 from django.shortcuts import get_object_or_404, redirect
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -42,6 +43,7 @@ from core.concurrency import page_submitted
 from core.fields import types as field_types
 from core.fields.setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields, derive_short_name
 from core.forms.field import ANY_LEAGUE, LISTED_LEAGUES, FieldForm
+from core.i18n.sentences import joined
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import Field, League
 from core.roles import Cap
@@ -58,12 +60,12 @@ SHOW_GROUPS = {
     "rooms": (Field.Group.ROOM, Field.Group.OTHER),
 }
 #: The Show pick list's field groups: a location of these is picked by the leagues it serves.
-_SHOW_FIELDS = ((Field.Group.SOCCER, "Soccer fields"), (Field.Group.RESCUE, "Rescue fields"))
-#: What "+ Add fields" may add, with the name start it suggests.
+_SHOW_FIELDS = (Field.Group.SOCCER, Field.Group.RESCUE)
+#: What "+ Add fields" may add, with the name start it suggests (a stored name).
 ADD_GROUPS = (
-    (Field.Group.SOCCER, "Soccer field", DEFAULT_PREFIX),
-    (Field.Group.RESCUE, "Rescue field", "Line"),
-    (Field.Group.ROOM, "Room", "Interview room"),
+    (Field.Group.SOCCER, gettext_lazy("Soccer field"), DEFAULT_PREFIX),
+    (Field.Group.RESCUE, gettext_lazy("Rescue field"), "Line"),  # not translated
+    (Field.Group.ROOM, gettext_lazy("Room"), "Interview room"),  # not translated
 )
 #: The query keys a POST carries back to the page (its filters).
 _KEPT = ("sport", "show", "field_type", "day")
@@ -106,7 +108,7 @@ def may_edit_location(staff, field, tournament) -> bool:
 
 
 def _span(windows) -> str:
-    return ", ".join(f"{a:%H:%M}\u2013{b:%H:%M}" for a, b in windows) or "closed"
+    return ", ".join(f"{a:%H:%M}\u2013{b:%H:%M}" for a, b in windows) or _("closed")
 
 
 def hours_note(hours: TournamentHours, field, tournament) -> str:
@@ -114,9 +116,25 @@ def hours_note(hours: TournamentHours, field, tournament) -> str:
     tournament's (``core.calendar.hours``: a day nobody painted follows the default)."""
     painted = len(hours.decided_days(field))
     if painted:
-        return f"Painted on the calendar for {painted} day{pluralize(painted)}."
-    source = "its leagues" if hours.league_ids(field) else "the tournament"
-    return f"From {source}: {_span(hours.default(field, tournament.start_date))}"
+        return ngettext(
+            "Painted on the calendar for %(n)s day.",
+            "Painted on the calendar for %(n)s days.",
+            painted,
+        ) % {"n": painted}
+    text = (
+        _("From its leagues: %(hours)s")
+        if hours.league_ids(field)
+        else _("From the tournament: %(hours)s")
+    )
+    return text % {"hours": _span(hours.default(field, tournament.start_date))}
+
+
+def _named(names: list[str], limit: int) -> str:
+    """``names``, the first ``limit`` of them "and N more"."""
+    shown = ", ".join(names[:limit])
+    if len(names) <= limit:
+        return shown
+    return _("%(names)s and %(n)s more") % {"names": shown, "n": len(names) - limit}
 
 
 def uses_of(field) -> list[str]:
@@ -124,27 +142,25 @@ def uses_of(field) -> list[str]:
     from rescue.models import RescueRun
     from soccer.models import Match
 
-    out = []
+    matches = [m.code for m in Match.objects.filter(field=field).order_by("code")]
+    runs = [
+        r.team.name if r.team_id else _("an open run")
+        for r in RescueRun.objects.filter(field=field).select_related("team")
+    ]
+    items = _calendar_items_on(field)
     groups = (
-        ("match", "matches", [m.code for m in Match.objects.filter(field=field).order_by("code")]),
+        (ngettext("%(n)s match (%(names)s)", "%(n)s matches (%(names)s)", len(matches)), matches),
+        (ngettext("%(n)s run (%(names)s)", "%(n)s runs (%(names)s)", len(runs)), runs),
         (
-            "run",
-            "runs",
-            [
-                r.team.name if r.team_id else "an open run"
-                for r in RescueRun.objects.filter(field=field).select_related("team")
-            ],
+            ngettext(
+                "%(n)s calendar item (%(names)s)", "%(n)s calendar items (%(names)s)", len(items)
+            ),
+            items,
         ),
-        ("calendar item", "calendar items", _calendar_items_on(field)),
     )
-    for one, many, names in groups:
-        if not names:
-            continue
-        shown = ", ".join(names[:_NAMED])
-        if len(names) > _NAMED:
-            shown += f" and {len(names) - _NAMED} more"
-        out.append(f"{len(names)} {one if len(names) == 1 else many} ({shown})")
-    return out
+    return [
+        text % {"n": len(names), "names": _named(names, _NAMED)} for text, names in groups if names
+    ]
 
 
 def _calendar_items_on(field) -> list[str]:
@@ -211,17 +227,16 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         sidebar entry (``preset``) lists only its own leagues."""
         offered = SHOW_GROUPS.get(preset) or tuple(Field.Group.values)
         groups = []
-        for group, label in _SHOW_FIELDS:
+        for group in _SHOW_FIELDS:
             items = [
                 (f"{group}:{lg.pk}", f"{lg.name} ({lg.abbrev})")
                 for lg in leagues
                 if Field.group_for(lg) == group
             ]
             if group in offered and items:
-                groups.append((PickGroup(label), items))
-        groups.append(
-            (PickGroup("Shared locations"), [("rooms", "Rooms"), ("other", "Other locations")])
-        )
+                groups.append((PickGroup(group.label), items))
+        shared = [("rooms", Field.Group.ROOM.label), ("other", Field.Group.OTHER.label)]
+        groups.append((PickGroup(_("Shared locations")), shared))
         values = {value for _g, items in groups for value, _label in items}
         picked = [v for v in self.request.GET.get("show", "").split(",") if v in values]
         return groups, picked
@@ -319,14 +334,14 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
     def locked_post(self, request, *args, **kwargs):
         action = request.POST.get("action")
         if action not in ("save", "delete"):
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest(_("Unknown action."))
         location = get_object_or_404(
             Field.objects.prefetch_related("leagues"),
             pk=request.POST.get("pk") if str(request.POST.get("pk", "")).isdigit() else 0,
             tournament=self.tournament,
         )
         if not may_edit_location(self.staff, location, self.tournament):
-            messages.error(request, f"You may not change {location.name}.")
+            messages.error(request, _("You may not change %(name)s.") % {"name": location.name})
             return redirect(self.page_url(request.POST))
         if action == "delete":
             return self._delete(request, location)
@@ -370,13 +385,14 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         taken = Field.objects.filter(tournament=self.tournament, name__iexact=data["name"])
         if form.is_valid():
             if taken.exclude(pk=location.pk).exists():
-                form.add_error("name", f"{data['name']!r} is already in use; pick another name.")
+                text = _("%(name)s is already in use; pick another name.")
+                form.add_error("name", text % {"name": repr(data["name"])})
             else:
                 try:
                     with transaction.atomic():  # a savepoint: the page is shown again after
                         form.save()
                 except IntegrityError:
-                    form.add_error("name", "This name is already in use in this tournament.")
+                    form.add_error("name", _("This name is already in use in this tournament."))
         if form.errors:
             text = " ".join(str(m) for errors in form.errors.values() for m in errors)
             values = {k: v for k, v in data.items() if k != "scope"}
@@ -390,7 +406,7 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
                     "stale": form.stale,
                 },
             )
-        messages.success(request, f"Saved {form.instance.name}.")
+        messages.success(request, _("Saved %(name)s.") % {"name": form.instance.name})
         return redirect(self.page_url(post))
 
     def _delete(self, request, location):
@@ -398,15 +414,18 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         if used:
             messages.error(
                 request,
-                f"{location.name} is not deleted: it is used by {' and '.join(used)}. "
-                "Move them to another location first.",
+                _(
+                    "%(name)s is not deleted: it is used by %(uses)s. "
+                    "Move them to another location first."
+                )
+                % {"name": location.name, "uses": joined(used)},
             )
             query = self.page_url(request.POST)
             sep = "&" if "?" in query else "?"
             return redirect(f"{query}{sep}location={location.pk}")
         name = location.name
         location.delete()
-        messages.success(request, f"Deleted {name}.")
+        messages.success(request, _("Deleted %(name)s.") % {"name": name})
         return redirect(self.page_url(request.POST))
 
 
@@ -437,7 +456,7 @@ class FieldsAddView(LocationsView):
 
     def get(self, request, *args, **kwargs):
         if self.from_item() and not may_add_rooms(self.staff):
-            raise PermissionDenied("You may not add rooms.")
+            raise PermissionDenied(_("You may not add rooms."))
         # Nothing to add (an archive, or a caller who may add nothing): the Fields & rooms page.
         if self.tournament.is_archived or not self.add_groups():
             return redirect(self.page_url(request.GET))
@@ -462,7 +481,7 @@ class FieldsAddView(LocationsView):
             values=state,
             error=error,
             add_groups=groups,
-            group_choices=[(g["group"], f"{g['label']}s") for g in groups],
+            group_choices=[(g["group"], g["group"].label) for g in groups],
             cancel_url=self.page_url(self.request.GET),
             from_item=self.from_item(),
             next_url=safe_next_url(self.request) or "",
@@ -482,9 +501,9 @@ class FieldsAddView(LocationsView):
     def locked_post(self, request, *args, **kwargs):
         post = request.POST
         if self.from_item() and not may_add_rooms(self.staff):
-            raise PermissionDenied("You may not add rooms.")
+            raise PermissionDenied(_("You may not add rooms."))
         if not self.add_groups():
-            messages.error(request, "You may not add fields or rooms.")
+            messages.error(request, _("You may not add fields or rooms."))
             return redirect(self.page_url(post))
         state = {
             "group": post.get("group", ""),
@@ -519,8 +538,11 @@ class FieldsAddView(LocationsView):
             except NamesError as exc:
                 error = str(exc)
             except IntegrityError:
-                hint = "name" if self.from_item() else "name start"
-                error = f"A name is already in use in this tournament. Try another {hint}."
+                error = (
+                    _("A name is already in use in this tournament. Try another name.")
+                    if self.from_item()
+                    else _("A name is already in use in this tournament. Try another name start.")
+                )
         if error:
             response = self.render_to_response(self.get_context_data(values=state, error=error))
             response.status_code = 400
@@ -543,43 +565,47 @@ class FieldsAddView(LocationsView):
                 },
                 using=self.template_engine,
             )
-        names = ", ".join(f.name for f in made[:8])
-        if len(made) > 8:
-            names += f" and {len(made) - 8} more"
-        noun = "room" if state["group"] == Field.Group.ROOM else "field"
-        messages.success(request, f"Added {len(made)} {noun}{pluralize(len(made))} ({names}).")
+        text = (
+            ngettext("Added %(n)s room (%(names)s).", "Added %(n)s rooms (%(names)s).", len(made))
+            if state["group"] == Field.Group.ROOM
+            else ngettext(
+                "Added %(n)s field (%(names)s).", "Added %(n)s fields (%(names)s).", len(made)
+            )
+        )
+        names = _named([f.name for f in made], 8)
+        messages.success(request, text % {"n": len(made), "names": names})
         return redirect(self.page_url(post))
 
     def _check_add(self, state) -> tuple[str, list[League]]:
         groups = {g["group"] for g in self.add_groups()}
         group = state["group"]
         if group not in groups:
-            return "Choose what to add: a soccer field, a rescue field or a room.", []
+            return _("Choose what to add: a soccer field, a rescue field or a room."), []
         if not state["prefix"]:
             if self.from_item():
-                return "Enter a name.", []
-            return "Enter a name start, like “Field”.", []
+                return _("Enter a name."), []
+            return _("Enter a name start, like “Field”."), []
         try:
             count = int(state["count"])
         except ValueError:
             count = 0
         if not 1 <= count <= MAX_BULK:
-            return f"How many: enter a number from 1 to {MAX_BULK}.", []
+            return _("How many: enter a number from 1 to %(max)s.") % {"max": MAX_BULK}, []
         if group == Field.Group.ROOM:
             state["table_type"] = ""
             return "", []
         if state["table_type"] not in dict(field_types.choices(self.tournament, group)):
-            return "Choose a field type.", []
+            return _("Choose a field type."), []
         allowed = self.writable_leagues(group)
         group_leagues = [lg for lg in self.tournament.leagues.all() if Field.group_for(lg) == group]
         pool = group_leagues if allowed is None else allowed
         wanted = set(state["leagues"])
         chosen = [lg for lg in pool if str(lg.pk) in wanted]
         if len(chosen) != len(wanted):
-            return "Pick only leagues you manage.", []
+            return _("Pick only leagues you manage."), []
         # None picked is every league of the group: only for who controls all of them.
         if not chosen and len(pool) < len(group_leagues):
-            return "Pick a league you manage for the new fields.", []
+            return _("Pick a league you manage for the new fields."), []
         return "", chosen
 
 

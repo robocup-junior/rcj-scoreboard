@@ -53,18 +53,6 @@ def fix(request, code):
         translation.activate(code)
 
 
-def keep_english(request):
-    """For a view that shows organizers tools that are not translated yet: the whole page in
-    English, not half of it."""
-    request.translated_page = False
-    translation.activate(ENGLISH)
-
-
-def same_language(request) -> dict:
-    """What a page adds to the address of its data, so both come in one language."""
-    return {} if request.translated_page else {"english": "1"}
-
-
 def set_cookie(response, request, code):
     response.set_cookie(
         settings.LANGUAGE_COOKIE_NAME,
@@ -85,7 +73,7 @@ def keep_on_account(request, user):
 
 
 class LanguageMiddleware:
-    """Switches the listed pages to the visitor's language; everything else stays English."""
+    """Switches the pages to the reader's language; files, feeds and data for programs stay English."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -98,16 +86,27 @@ class LanguageMiddleware:
         return response
 
     def process_view(self, request, _view, _args, _kwargs):
-        if request.resolver_match.view_name in pages.VIEWS:
+        if pages.translated(request.resolver_match):
             activate(request)
 
 
+def _way_back(request) -> str:
+    """This page's address, to open it again in another language. "" for a page that answers a
+    POST under an address that shows nothing by itself."""
+    if request.method not in ("GET", "HEAD"):
+        view = getattr(request.resolver_match and request.resolver_match.func, "view_class", None)
+        if view is None or not hasattr(view, "get") or "get" not in view.http_method_names:
+            return ""
+    return request.get_full_path()
+
+
 def languages(request):
-    """Context processor: the language menu, on translated pages only."""
+    """Context processor: the language menu."""
     if not getattr(request, "translated_page", False):
         return {}
     current = translation.get_language()
     return {
         "language_menu": options(),
+        "language_next": _way_back(request),
         "language_script": "" if current == ENGLISH else catalogs.script_version(current),
     }

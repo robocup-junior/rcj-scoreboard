@@ -1,40 +1,41 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static ui tz role_marks %}
+{% load i18n static ui tz role_marks %}
 {# One request for a bed and the decision on it (core.views.accommodation.AccommodationConfirmView). Needs bed, roles, nights, proposed (other nights approved by one side), confirmed (the final nights when not those asked, or while a change waits), change, change_block and final_at (the change waiting for the international side, and when it is final on its own), change_rule (what saving a change of a final bed does), days and final_nights (for people/_nights_picker.html), block_name (not "block": inside a block tag that name is Django's own), full (the beds over if it is confirmed as it stands), local (the viewer confirms for the LOC), ask (the beds over the LOC confirms anyway: nothing was saved), beds_map (for js/accommodation_confirm.js), waits (whom a bed one side confirmed waits for), files, proof, pill, frozen, astray (where the bed is and the blocks the roles name, when the bed's block matches none of them: core.people.accommodation.beds_astray) and form (core.forms.accommodation.ConfirmForm). #}
 
-{% block title %}Confirm accommodation: {{ bed.person.full_name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% blocktranslate trimmed with name=bed.person.full_name %}Confirm accommodation: {{ name }}{% endblocktranslate %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block tournament_content %}
-<p class="small mb-1"><a href="{% url 'tournament:accommodation' slug=tournament.slug %}">Accommodation</a></p>
-<h2 class="h4 mb-2">Confirm accommodation: {{ bed.person.full_name }}{% role_mark bed.person %}</h2>
-<p class="mb-1">{% if roles %}{{ roles }}. {% endif %}Asked for {{ nights|default:"no night" }}.{% if proposed %} Proposed: {{ proposed }}.{% elif confirmed %} {% if change %}Confirmed now{% else %}Confirmed{% endif %}: {{ confirmed }}.{% endif %}{% if block_name %} Block: {{ block_name }}.{% endif %} <span class="pill {{ pill.0 }}">{{ pill.1 }}</span></p>
-{% if change %}<p class="mb-1" id="accommodation-change">Change waiting: {{ change }}{% if change_block %}, in {{ change_block }}{% endif %}.</p>{% endif %}
-{% if full and not ask %}<div class="alert alert-warning small" role="alert">Confirmed as it stands, this bed goes over the beds: {{ full|join:"; " }}.{% if local %} You are asked before it is saved.{% else %} Only the LOC can confirm more beds than there are.{% endif %}</div>{% endif %}
-{% if waits %}<p class="small mb-1">It waits for {{ waits }}{% if final_at %}{% timezone tournament.timezone %}, and is final on its own on {{ final_at|date:"D j M, H:i T" }}{% endtimezone %}{% endif %}.</p>{% endif %}
-{% if astray %}<div class="alert alert-warning small" role="alert" id="accommodation-astray">{{ bed.person.full_name }}'s bed is in {{ astray.0 }}, but their roles now name {{ astray.1|join:" and " }}. {% if local %}Keep it, or move the bed with "Approve with changes".{% else %}The LOC checks it: the beds are theirs to allocate.{% endif %}</div>{% endif %}
-{% if frozen %}<p class="small text-muted">The block is kept with the confirmation; a role change does not move this bed.</p>{% endif %}
+<p class="small mb-1"><a href="{% url 'tournament:accommodation' slug=tournament.slug %}">{% translate "Accommodation" %}</a></p>
+{% translate "D j M, H:i T" context "date format" as when_format %}
+<h2 class="h4 mb-2">{% blocktranslate trimmed with name=bed.person.full_name %}Confirm accommodation: {{ name }}{% endblocktranslate %}{% role_mark bed.person %}</h2>
+<p class="mb-1">{% if roles %}{{ roles }}. {% endif %}{% if nights %}{% blocktranslate trimmed %}Asked for {{ nights }}.{% endblocktranslate %}{% else %}{% translate "Asked for no night." %}{% endif %}{% if proposed %} {% blocktranslate trimmed with nights=proposed %}Proposed: {{ nights }}.{% endblocktranslate %}{% elif confirmed %} {% if change %}{% blocktranslate trimmed with nights=confirmed %}Confirmed now: {{ nights }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with nights=confirmed %}Confirmed: {{ nights }}.{% endblocktranslate %}{% endif %}{% endif %}{% if block_name %} {% blocktranslate trimmed with name=block_name %}Block: {{ name }}.{% endblocktranslate %}{% endif %} <span class="pill {{ pill.0 }}">{{ pill.1 }}</span></p>
+{% if change %}<p class="mb-1" id="accommodation-change">{% if change_block %}{% blocktranslate trimmed with nights=change block=change_block %}Change waiting: {{ nights }}, in {{ block }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with nights=change %}Change waiting: {{ nights }}.{% endblocktranslate %}{% endif %}</p>{% endif %}
+{% if full and not ask %}<div class="alert alert-warning small" role="alert">{% blocktranslate trimmed with nights=full|join:"; " %}Confirmed as it stands, this bed goes over the beds: {{ nights }}.{% endblocktranslate %}{% if local %} {% translate "You are asked before it is saved." %}{% else %} {% translate "Only the LOC can confirm more beds than there are." %}{% endif %}</div>{% endif %}
+{% if waits %}<p class="small mb-1">{% timezone tournament.timezone %}{% if final_at %}{% blocktranslate trimmed with who=waits when=final_at|date:when_format %}It waits for {{ who }}, and is final on its own on {{ when }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with who=waits %}It waits for {{ who }}.{% endblocktranslate %}{% endif %}{% endtimezone %}</p>{% endif %}
+{% if astray %}<div class="alert alert-warning small" role="alert" id="accommodation-astray">{% blocktranslate asvar and_word %} and {% endblocktranslate %}{% blocktranslate trimmed with name=bed.person.full_name block=astray.0 blocks=astray.1|join:and_word %}{{ name }}'s bed is in {{ block }}, but their roles now name {{ blocks }}.{% endblocktranslate %} {% if local %}{% translate 'Keep it, or move the bed with "Approve with changes".' %}{% else %}{% translate "The LOC checks it: the beds are theirs to allocate." %}{% endif %}</div>{% endif %}
+{% if frozen %}<p class="small text-muted">{% translate "The block is kept with the confirmation; a role change does not move this bed." %}</p>{% endif %}
 <p class="small mb-1">{% include "people/_travel_answer.html" with person=bed.person %}</p>
-{% if bed.note %}<p class="small mb-2">Note from the volunteer: {{ bed.note }}</p>{% endif %}
+{% if bed.note %}<p class="small mb-2">{% blocktranslate trimmed with note=bed.note %}Note from the volunteer: {{ note }}{% endblocktranslate %}</p>{% endif %}
 
-{% card title="Proof of travel" id="accommodation-proof" %}
+{% card title=_("Proof of travel") id="accommodation-proof" %}
   {% if files %}
-  <p class="small fw-semibold mb-1">Uploaded documents</p>
+  <p class="small fw-semibold mb-1">{% translate "Uploaded documents" %}</p>
   <ul class="small">
-    {% for file in files %}<li><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a> <span class="text-muted">(opens in a new tab, {{ file.size|filesizeformat }})</span></li>{% endfor %}
+    {% for file in files %}<li><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a> <span class="text-muted">{% blocktranslate trimmed with size=file.size|file_size %}(opens in a new tab, {{ size }}){% endblocktranslate %}</span></li>{% endfor %}
   </ul>
   {% endif %}
-  {% if bed.proof_link %}<p class="small mb-1">Link: <a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">{{ bed.proof_link }}</a></p>{% endif %}
-  {% if bed.proof_note %}<p class="small mb-1">Note: {{ bed.proof_note }}</p>{% endif %}
-  {% if not proof %}<p class="small mb-0"><span class="pill danger">missing</span> A missing proof of travel only warns. You can confirm anyway.</p>{% endif %}
+  {% if bed.proof_link %}<p class="small mb-1">{% translate "Link:" %} <a href="{{ bed.proof_link }}" target="_blank" rel="noopener noreferrer">{{ bed.proof_link }}</a></p>{% endif %}
+  {% if bed.proof_note %}<p class="small mb-1">{% blocktranslate trimmed with note=bed.proof_note %}Note: {{ note }}{% endblocktranslate %}</p>{% endif %}
+  {% if not proof %}<p class="small mb-0"><span class="pill danger">{% translate "missing" %}</span> {% translate "A missing proof of travel only warns. You can confirm anyway." %}</p>{% endif %}
 {% endcard %}
 
-{% card title="Decision" id="accommodation-decision" %}
+{% card title=_("Decision") id="accommodation-decision" %}
   <form method="post" id="accommodation-decision-form">
     {% csrf_token %}
     {{ form.override }}
     {% if ask %}<div class="alert alert-warning small" role="alert" id="accommodation-ask">
-      <p class="fw-semibold mb-1">Over the beds</p>
-      <p class="mb-1">Nothing has been saved. Confirming {{ bed.person.full_name }}'s bed goes over the beds:</p>
+      <p class="fw-semibold mb-1">{% translate "Over the beds" %}</p>
+      <p class="mb-1">{% blocktranslate trimmed with name=bed.person.full_name %}Nothing has been saved. Confirming {{ name }}'s bed goes over the beds:{% endblocktranslate %}</p>
       <ul class="mb-0">{% for line in ask %}<li>{{ line }}</li>{% endfor %}</ul>
     </div>{% endif %}
     {% for error in form.non_field_errors %}<div class="alert alert-danger small" role="alert">{{ error }}</div>{% endfor %}
@@ -45,11 +46,11 @@
       {% include "people/_field_errors.html" with field=form.decision %}
     </fieldset>
     <fieldset class="mb-2">
-      <legend class="form-label fs-6">{{ form.nights.label }} <small class="text-muted">(for "Approve with changes")</small></legend>
-      {% include "people/_nights_picker.html" with field=form.nights days=days lead="Confirming" asked=bed.nights final=final_nights only %}
+      <legend class="form-label fs-6">{{ form.nights.label }} <small class="text-muted">{% translate '(for "Approve with changes")' %}</small></legend>
+      {% include "people/_nights_picker.html" with field=form.nights days=days lead=_("Confirming") asked=bed.nights final=final_nights only %}
     </fieldset>
     {% if form.block.field.choices %}<div class="mb-2">
-      <label class="form-label" for="{{ form.block.id_for_label }}">{{ form.block.label }} <small class="text-muted">(for "Approve with changes")</small></label>
+      <label class="form-label" for="{{ form.block.id_for_label }}">{{ form.block.label }} <small class="text-muted">{% translate '(for "Approve with changes")' %}</small></label>
       <div>{{ form.block }}</div>
       {% include "people/_field_errors.html" with field=form.block %}
     </div>{% endif %}
@@ -58,8 +59,8 @@
       {{ form.note }}
       {% include "people/_field_errors.html" with field=form.note %}
     </div>
-    <button class="btn btn-sm btn-primary" type="submit" data-accommodation-save>{% if ask %}Confirm anyway{% else %}Save{% endif %}</button>
-    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:accommodation' slug=tournament.slug %}">Cancel</a>
+    <button class="btn btn-sm btn-primary" type="submit" data-accommodation-save>{% if ask %}{% translate "Confirm anyway" %}{% else %}{% translate "Save" context "button" %}{% endif %}</button>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:accommodation' slug=tournament.slug %}">{% translate "Cancel" context "button" %}</a>
   </form>
 {% endcard %}
 <script src="{% static 'js/nights_picker.js' %}" defer></script>

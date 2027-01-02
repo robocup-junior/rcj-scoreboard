@@ -24,7 +24,7 @@
   function edit() {
     place(inputs.map(input => input.valueAsNumber || 0));
     if (branded) branded.hidden = true;
-    show(signs ? '' : 'Save the template to use this placement.');
+    show(signs ? '' : gettext('Save the template to use this placement.'));
   }
   if (signs) {
     // The form's first button downloads the plain PDF. Enter here edits the artwork.
@@ -89,7 +89,7 @@
   function refuseStale(message) {
     stale = true;
     show(message, true);
-    window.rcj.dialog.info({ title: 'Changed meanwhile', body: message, latest: true, action: 'Close' });
+    window.rcj.dialog.info({ title: gettext('Changed meanwhile'), body: message, latest: true, action: pgettext('button', 'Close') });
   }
 
   // Keep the upload and selection in place if the server refuses a box or a batch.
@@ -103,13 +103,13 @@
       document.querySelector('[data-pdf-hint]').hidden = false;
     }
     upload.disabled = fields.disabled = true;
-    show(action === 'preview' ? 'Loading page…' : signs ? 'Preparing signs…' : 'Saving template…');
+    show(action === 'preview' ? gettext('Loading page…') : signs ? gettext('Preparing signs…') : gettext('Saving template…'));
     try {
       const response = await fetch(window.location.href, { method: 'POST', body: data });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         if (body.stale) refuseStale(body.error);
-        else show(body.error || 'Could not use that template. Reload and try again.', true);
+        else show(body.error || gettext('Could not use that template. Reload and try again.'), true);
         return;
       }
       if (action === 'save') {
@@ -134,7 +134,7 @@
       document.querySelector('[data-pdf-hint]').hidden = true;
       edit();
     } catch {
-      show('Could not reach the server. Try again.', true);
+      show(gettext('Could not reach the server. Try again.'), true);
     } finally {
       upload.disabled = stale;
       fields.disabled = stale || sheet.hidden;

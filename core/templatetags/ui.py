@@ -27,11 +27,11 @@ _SLOT_NAMES = ("pills", "actions")
 
 
 @register.inclusion_tag("components/tabs.html")
-def page_tabs(tabs, label="Sections", mode="pages"):
+def page_tabs(tabs, label="", mode="pages"):
     """The tab bar. ``tabs``: items of ``core.web.ui.tab_items``. ``mode="pages"``: every tab is a
     page (``tab_swap.js`` swaps it in place); ``mode="panels"``: every tab shows one panel of the
     same page (``editor_tabs.js``)."""
-    return {"tabs": tabs, "label": label, "mode": mode}
+    return {"tabs": tabs, "label": label or gettext("Sections"), "mode": mode}
 
 
 @register.inclusion_tag("components/publish_pill.html")

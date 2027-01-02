@@ -1,28 +1,28 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui static %}
+{% load i18n ui static %}
 {# Volunteer applications: one tab per status (each its own URL, core.people.applications.APPLICATION_TABS), one saved filter for all of them. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <div class="d-flex flex-wrap align-items-baseline column-gap-3 mb-3">
-  <h2 class="h4 mb-0">Volunteer applications</h2>
-  <a class="small" href="{% url 'tournament:dashboard' slug=tournament.slug %}?todo=volunteers&amp;once=1#todo-dashboard" id="volunteer-todo-link">Your volunteer to-dos: {{ todo_count }} open</a>
+  <h2 class="h4 mb-0">{% translate "Volunteer applications" %}</h2>
+  <a class="small" href="{% url 'tournament:dashboard' slug=tournament.slug %}?todo=volunteers&amp;once=1#todo-dashboard" id="volunteer-todo-link">{% blocktranslate trimmed count n=todo_count %}Your volunteer to-dos: {{ n }} open{% plural %}Your volunteer to-dos: {{ n }} open{% endblocktranslate %}</a>
 </div>
-{% page_tabs tabs label="Volunteer applications" %}
+{% page_tabs tabs label=_("Volunteer applications") %}
 {% if international %}
-  <div class="alert alert-info py-2">International mode. An approval starts a hold of {{ tournament.approval_hold_hours }} hours. In that time the other side can confirm or veto.</div>
+  <div class="alert alert-info py-2">{% blocktranslate trimmed count n=tournament.approval_hold_hours %}International mode. An approval starts a hold of {{ n }} hour. In that time the other side can confirm or veto.{% plural %}International mode. An approval starts a hold of {{ n }} hours. In that time the other side can confirm or veto.{% endblocktranslate %}</div>
 {% endif %}
 {% if tab == "held" %}
-  <p class="small mb-2">One side approved these people. Each one is accepted with the roles ticked on that approval when the hold ends, unless the other side confirms or vetoes first.</p>
+  <p class="small mb-2">{% translate "One side approved these people. Each one is accepted with the roles ticked on that approval when the hold ends, unless the other side confirms or vetoes first." %}</p>
 {% endif %}
 {% if tab == "waitlist" %}
-  <p class="small mb-2">These volunteers know that they are on the waiting list. Longest wait first. Nobody moves up automatically: approve someone when a place opens. All dates and times in <strong>{{ tournament.timezone }}</strong>.</p>
+  <p class="small mb-2">{% translate "These volunteers know that they are on the waiting list. Longest wait first. Nobody moves up automatically: approve someone when a place opens." %} {% blocktranslate trimmed with zone=tournament.timezone %}All dates and times in <strong>{{ zone }}</strong>.{% endblocktranslate %}</p>
 {% endif %}
 {% if tab == "waiting" and changed_count %}
-  <p class="small mb-2">{{ changed_count }} accepted {{ changed_count|pluralize:"person,people" }} updated their application: <a href="{% url 'tournament:applications_approved' slug=tournament.slug %}">see Accepted</a>.</p>
+  <p class="small mb-2">{% url 'tournament:applications_approved' slug=tournament.slug as accepted_url %}{% blocktranslate trimmed count n=changed_count %}{{ n }} accepted person updated their application: <a href="{{ accepted_url }}">see Accepted</a>.{% plural %}{{ n }} accepted people updated their application: <a href="{{ accepted_url }}">see Accepted</a>.{% endblocktranslate %}</p>
 {% endif %}
 {% if retract_count %}
-  <p class="small mb-2">{{ retract_count }} {{ retract_count|pluralize:"person,people" }} on this tab asked to retract their application: marked <span class="pill danger">Asked to retract</span>.{% if is_organizer %} Delete it on their page.{% endif %}</p>
+  <p class="small mb-2">{% blocktranslate trimmed count n=retract_count %}{{ n }} person on this tab asked to retract their application: marked <span class="pill danger">Asked to retract</span>.{% plural %}{{ n }} people on this tab asked to retract their application: marked <span class="pill danger">Asked to retract</span>.{% endblocktranslate %}{% if is_organizer %} {% translate "Delete it on their page." %}{% endif %}</p>
 {% endif %}
 
 {# The filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
@@ -30,7 +30,7 @@
 
 {% if people %}
 {% if tab == "waitlist" %}
-  {% card title="Waiting list" count=people|length id="waitlist-applications" flush=True %}
+  {% card title=_("Waiting list") count=people|length id="waitlist-applications" flush=True %}
     {% include "people/_application_table.html" %}
   {% endcard %}
 {% else %}
@@ -39,25 +39,25 @@
     {% include "people/_application_table.html" with people=group.people %}
   {% endcard %}
 {% endfor %}
-<p class="form-text">An application is in the group of its first wish's sport: the sport of the wished league, or of the wished role when the wish names no league (Referee: Soccer). Applications whose first wish has no sport, or that have no wish, are under General Volunteers.</p>
+<p class="form-text">{% translate "An application is in the group of its first wish's sport: the sport of the wished league, or of the wished role when the wish names no league (Referee: Soccer). Applications whose first wish has no sport, or that have no wish, are under General Volunteers." %}</p>
 {% endif %}
 {% if tab == "waiting" or tab == "held" or tab == "waitlist" %}
-  <p class="form-text">Approve and Veto are about the person. The step that accepts someone also picks their roles: only the roles you leave ticked are given. An approval that starts a hold picks them too, at least one: they are given if the hold runs out. A warning never blocks a decision.</p>
+  <p class="form-text">{% translate "Approve and Veto are about the person. The step that accepts someone also picks their roles: only the roles you leave ticked are given. An approval that starts a hold picks them too, at least one: they are given if the hold runs out. A warning never blocks a decision." %}</p>
 {% endif %}
 {% elif state.values %}
-  <p class="text-muted">No application matches this filter.</p>
+  <p class="text-muted">{% translate "No application matches this filter." %}</p>
 {% elif tab == "waiting" %}
-  <p class="text-muted">Nobody is waiting for approval.</p>
+  <p class="text-muted">{% translate "Nobody is waiting for approval." %}</p>
 {% elif tab == "held" %}
-  <p class="text-muted">Nobody is held.</p>
+  <p class="text-muted">{% translate "Nobody is held." %}</p>
 {% elif tab == "waitlist" %}
-  <p class="text-muted">Nobody is on the waiting list.</p>
+  <p class="text-muted">{% translate "Nobody is on the waiting list." %}</p>
 {% elif tab == "approved" %}
-  <p class="text-muted">No accepted applications.</p>
+  <p class="text-muted">{% translate "No accepted applications." %}</p>
 {% else %}
-  <p class="text-muted">No declined applications.</p>
+  <p class="text-muted">{% translate "No declined applications." %}</p>
 {% endif %}
 {% if manages_volunteers %}
-  <p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">Messages sent to volunteers</a></p>
+  <p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">{% translate "Messages sent to volunteers" %}</a></p>
 {% endif %}
 {% endblock %}

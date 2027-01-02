@@ -18,10 +18,22 @@ from django.conf import settings
 from django.db import models
 from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_noop
+from django.utils.translation import gettext_lazy as _
 
 CHANNEL_EMAIL = "email"
 #: ``channel`` values reserved for later (#384): only email sends today.
-CHANNEL_CHOICES = [("email", "Email"), ("discord", "Discord"), ("whatsapp", "WhatsApp")]
+CHANNEL_CHOICES = [
+    ("email", _("Email")),
+    ("discord", "Discord"),  # not translated
+    ("whatsapp", "WhatsApp"),  # not translated
+]
+#: Why a pass stopped early, as ``NotifierStatus.last_error`` keeps it (``passes.PassResult``).
+STOPS = (
+    gettext_noop("Stopped: sending is switched off"),
+    gettext_noop("Stopped: no PUBLIC_BASE_URL"),
+    gettext_noop("Stopped: hourly fuse"),
+)
 
 
 class NotificationSettings(models.Model):
@@ -32,22 +44,22 @@ class NotificationSettings(models.Model):
     )
     enabled = models.BooleanField(
         default=False,
-        help_text="Master switch. Nothing is planned or sent while this is off.",
+        help_text=_("Master switch. Nothing is planned or sent while this is off."),
     )
-    reminders_enabled = models.BooleanField(default=True, verbose_name="Send reminders")
-    changes_enabled = models.BooleanField(default=True, verbose_name="Send change notices")
+    reminders_enabled = models.BooleanField(default=True, verbose_name=_("Send reminders"))
+    changes_enabled = models.BooleanField(default=True, verbose_name=_("Send change notices"))
     batch_minutes = models.PositiveSmallIntegerField(
         default=3,
-        verbose_name="Change batching window (minutes)",
-        help_text=(
+        verbose_name=_("Change batching window (minutes)"),
+        help_text=_(
             "Changes are collected for this long and sent as one message; a change that is "
             "reverted inside the window sends nothing (0-60)."
         ),
     )
     email_unactivated_referees = models.BooleanField(
         default=False,
-        verbose_name="Also email referees who haven't activated their account yet",
-        help_text=(
+        verbose_name=_("Also email referees who haven't activated their account yet"),
+        help_text=_(
             "Active referees with a sign-in email but no account yet get the schedule emails "
             "too, after one welcome message with an opt-out link. Disabled referees and "
             "referees whose request was declined are never emailed. Off by default."
@@ -55,11 +67,13 @@ class NotificationSettings(models.Model):
     )
     public_follow_enabled = models.BooleanField(
         default=False,
-        verbose_name="Let visitors follow a team by email",
-        help_text="Adds a follow form to the public team schedule; addresses are confirmed first.",
+        verbose_name=_("Let visitors follow a team by email"),
+        help_text=_(
+            "Adds a follow form to the public team schedule; addresses are confirmed first."
+        ),
     )
     reply_to = models.EmailField(
-        blank=True, help_text="Optional Reply-To for notification message."
+        blank=True, help_text=_("Optional Reply-To for notification message.")
     )
     enabled_at = models.DateTimeField(null=True, blank=True, editable=False)
     enabled_by = models.ForeignKey(
@@ -81,7 +95,7 @@ class NotificationSettings(models.Model):
         ]
 
     def __str__(self):
-        return f"Notifications for tournament {self.tournament_id}"
+        return f"Notifications for tournament {self.tournament_id}"  # not translated
 
     def save(self, *args, **kwargs):
         creating = self._state.adding
@@ -149,7 +163,8 @@ class ReminderRule(models.Model):
         ]
 
     def __str__(self):
-        return f"Reminders for {self.category or 'everything'} (tournament {self.tournament_id})"
+        what = self.category or "everything"
+        return f"Reminders for {what} (tournament {self.tournament_id})"  # not translated
 
 
 #: The scheduler runs the timed work every 5 minutes; three missed rounds mean its loop stalled.
@@ -182,11 +197,11 @@ class NotifierStatus(models.Model):
         verbose_name_plural = "notifier status"
 
     def __str__(self):
-        return "Notifier status"
+        return "Notifier status"  # not translated
 
     @classmethod
     def get(cls) -> NotifierStatus:
-        obj, _ = cls.objects.get_or_create(pk=1)
+        obj, _created = cls.objects.get_or_create(pk=1)
         return obj
 
     @classmethod
@@ -209,11 +224,11 @@ class NotifierStatus(models.Model):
         now = now or timezone.now()
         stale = datetime.timedelta(seconds=settings.NOTIFIER_STALE_SECONDS)
         if self.scheduler_pass_at is None or now - self.scheduler_pass_at > stale:
-            return "No recent scheduler pass of send_due_notifications."
+            return "No recent scheduler pass of send_due_notifications."  # not translated
         if self.timed_work_at is None or now - self.timed_work_at > TIMED_WORK_STALE:
-            return "No recent scheduler run of generate_regular_notifications."
+            return "No recent scheduler run of generate_regular_notifications."  # not translated
         if self.planning_failed(self.scheduler_pass_at):
-            return f"The last pass failed: {self.last_error}"
+            return f"The last pass failed: {self.last_error}"  # not translated
         if base_url_missing_in_production():
             return "PUBLIC_BASE_URL is not set, so nothing is sent."
         return ""
@@ -223,13 +238,14 @@ class NotifierStatus(models.Model):
         return (
             self.last_error_at is not None
             and self.last_error_at == at
-            and not self.last_error.startswith("Stopped:")
+            and not self.last_error.startswith("Stopped:")  # not translated
         )
 
     def current_problem(self) -> str:
-        """``last_error`` while it belongs to the latest pass, else "": a clean pass resolves it."""
+        """``last_error`` while it belongs to the latest pass, else "": a clean pass resolves it.
+        Why the pass stopped is in the reader's language, an error as it was."""
         if self.last_error_at is not None and self.last_error_at == self.last_pass_at:
-            return self.last_error
+            return gettext(self.last_error)
         return ""
 
 
@@ -246,9 +262,9 @@ class NotificationOptIn(models.Model):
     """
 
     class Source(models.TextChoices):
-        SELF = "self", "The person themself"
-        HOST = "host", "Recorded by an organizer"
-        CSV_IMPORT = "csv_import", "CSV import"
+        SELF = "self", _("The person themself")
+        HOST = "host", _("Recorded by an organizer")
+        CSV_IMPORT = "csv_import", _("CSV import")
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="notification_optins"
@@ -262,7 +278,7 @@ class NotificationOptIn(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     consent_note = models.CharField(
-        max_length=200, blank=True, help_text='For example "agreed at registration".'
+        max_length=200, blank=True, help_text=_('For example "agreed at registration".')
     )
     opted_in_at = models.DateTimeField(default=timezone.now)
     opted_out_at = models.DateTimeField(null=True, blank=True)

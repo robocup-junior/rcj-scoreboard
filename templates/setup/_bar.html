@@ -1,44 +1,48 @@
 {# The setup wizard bar (core.templatetags.wizard_extras.wizard_bar): progress, the step, Back / Skip / Continue. #}
-{% load static %}
-<section class="wizard-bar" role="region" aria-label="Setup wizard" data-wizard-bar>
+{% load i18n static %}
+<section class="wizard-bar" role="region" aria-label="{% translate "Setup wizard" %}" data-wizard-bar>
   <div class="wizard-row">
-    <strong class="wizard-name">Setup wizard</strong>
+    <strong class="wizard-name">{% translate "Setup wizard" %}</strong>
     <span class="wizard-title">
       {% if on_step %}
-        Step {{ number }} of {{ total }}: {{ title_label }}
+        {% blocktranslate trimmed with step=title_label %}
+        Step {{ number }} of {{ total }}: {{ step }}
+        {% endblocktranslate %}
       {% else %}
-        Setup is paused: this page is not part of the setup wizard. You were on step {{ number }}, &ldquo;{{ title_label }}&rdquo;.
+        {% blocktranslate trimmed with step=title_label %}
+        Setup is paused: this page is not part of the setup wizard. You were on step {{ number }}, &ldquo;{{ step }}&rdquo;.
+        {% endblocktranslate %}
       {% endif %}
     </span>
     <div class="wizard-actions">
       {% url 'tournament:setup_move' slug=tournament.slug as move_url %}
       {% if on_step %}
         {% if previous %}
-          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and go back">
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="{% translate "Save and go back" %}">
             {% csrf_token %}
             <input type="hidden" name="action" value="back">
             <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
-            <button type="submit" class="btn btn-sm">&larr; Back</button>
+            <button type="submit" class="btn btn-sm">&larr; {% translate "Back" context "button" %}</button>
           </form>
         {% endif %}
         {% if not is_last %}
-          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-skip data-wizard-label="Save and continue">
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-skip data-wizard-label="{% translate "Save and continue" %}">
             {% csrf_token %}
             <input type="hidden" name="action" value="skip">
             <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
-            <button type="submit" class="btn btn-sm">Skip for now</button>
+            <button type="submit" class="btn btn-sm">{% translate "Skip for now" %}</button>
           </form>
-          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-continue data-wizard-label="Save and continue">
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-continue data-wizard-label="{% translate "Save and continue" %}">
             {% csrf_token %}
             <input type="hidden" name="action" value="continue">
             <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
-            <button type="submit" class="btn btn-sm btn-primary">Continue{% if following_label %} to {{ following_label }}{% endif %} &rarr;</button>
+            <button type="submit" class="btn btn-sm btn-primary">{% if following_label %}{% blocktranslate trimmed with step=following_label %}Continue to {{ step }}{% endblocktranslate %}{% else %}{% translate "Continue" context "button" %}{% endif %} &rarr;</button>
           </form>
         {% else %}
-          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and finish setup">
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="{% translate "Save and finish setup" %}">
             {% csrf_token %}
             <input type="hidden" name="action" value="finish">
-            <button type="submit" class="btn btn-sm btn-primary">Finish setup</button>
+            <button type="submit" class="btn btn-sm btn-primary">{% translate "Finish setup" %}</button>
           </form>
         {% endif %}
       {% else %}
@@ -46,45 +50,47 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="go">
           <input type="hidden" name="key" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
-          <button type="submit" class="btn btn-sm btn-primary">Go back to Setup Wizard</button>
+          <button type="submit" class="btn btn-sm btn-primary">{% translate "Go back to Setup Wizard" %}</button>
         </form>
       {% endif %}
-      <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and close">
+      <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="{% translate "Save and close" %}">
         {% csrf_token %}
         <input type="hidden" name="action" value="close">
         <input type="hidden" name="next" value="{{ path }}">
-        <button type="submit" class="btn btn-sm" title="Close the wizard bar; setup stays open as a dashboard banner">Close</button>
+        <button type="submit" class="btn btn-sm" title="{% translate "Close the wizard bar; setup stays open as a dashboard banner" %}">{% translate "Close" %}</button>
       </form>
     </div>
   </div>
-  <ol class="wizard-pills" aria-label="Setup steps">
+  <ol class="wizard-pills" aria-label="{% translate "Setup steps" %}">
     {% for pill in pills %}
       <li>
-        <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and open this step">
+        <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="{% translate "Save and open this step" %}">
           {% csrf_token %}
           <input type="hidden" name="action" value="go">
           <input type="hidden" name="key" value="{{ pill.step.key }}"><input type="hidden" name="league" value="{{ pill.league }}">
           <button type="submit" class="wizard-pill{% if pill.current %} current{% endif %}{% if pill.status == 'done' %} done{% elif pill.status == 'skipped' %} skipped{% endif %}{% if pill.locked %} locked{% endif %}"{% if pill.current %} aria-current="step"{% endif %}>
-            {{ pill.number }} {{ pill.step.label }}{% if pill.status == 'done' %}<span class="visually-hidden"> (done)</span>{% elif pill.status == 'skipped' %}<span class="visually-hidden"> (skipped)</span>{% endif %}{% if pill.locked %}<span class="visually-hidden"> (needs an earlier step first)</span>{% endif %}
+            {{ pill.number }} {{ pill.step.label }}{% if pill.status == 'done' %}<span class="visually-hidden"> {% translate "(done)" %}</span>{% elif pill.status == 'skipped' %}<span class="visually-hidden"> {% translate "(skipped)" %}</span>{% endif %}{% if pill.locked %}<span class="visually-hidden"> {% translate "(needs an earlier step first)" %}</span>{% endif %}
           </button>
         </form>
       </li>
     {% endfor %}
   </ol>
   <dialog class="wizard-dialog" data-wizard-dialog aria-labelledby="wizard-dialog-title">
-    <h2 class="h6" id="wizard-dialog-title">This page has changes you have not saved</h2>
-    <p>Save them first, or stay here and keep editing.</p>
+    <h2 class="h6" id="wizard-dialog-title">{% translate "This page has changes you have not saved" %}</h2>
+    <p>{% translate "Save them first, or stay here and keep editing." %}</p>
     <div class="wizard-dialog-actions">
-      <button type="button" class="btn btn-primary" data-wizard-save>Save and continue</button>
-      <button type="button" class="btn" data-wizard-stay>Stay here</button>
+      <button type="button" class="btn btn-primary" data-wizard-save>{% translate "Save and continue" %}</button>
+      <button type="button" class="btn" data-wizard-stay>{% translate "Stay here" %}</button>
     </div>
   </dialog>
 </section>
 {% for warning in warnings %}
   <div class="alert alert-warning wizard-warning" role="alert">
-    <strong>This step does not make sense without step &ldquo;{{ warning.step.label }}&rdquo;:</strong>
-    {{ warning.reason }}. <a href="{{ warning.url }}">Go to &ldquo;{{ warning.step.label }}&rdquo;</a>.
+    {% blocktranslate trimmed with step=warning.step.label reason=warning.reason url=warning.url %}
+    <strong>This step does not make sense without step &ldquo;{{ step }}&rdquo;:</strong>
+    {{ reason }}. <a href="{{ url }}">Go to &ldquo;{{ step }}&rdquo;</a>.
     You can still use this page.
+    {% endblocktranslate %}
   </div>
 {% endfor %}
 <script src="{% static 'js/wizard.js' %}" defer></script>

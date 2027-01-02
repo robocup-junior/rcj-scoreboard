@@ -8,6 +8,8 @@ from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import TemplateView
 
 from core.mixins import SiteAdminRequiredMixin
@@ -34,7 +36,7 @@ class LibraryView(SiteLibraryListMixin, TemplateView):
     list_key = SITE_CHECKLISTS_LIST
     noun = "checklist"
     category_param = "sport"
-    category_label = "Sport"
+    category_label = gettext_lazy("Sport")
     category_field = "sport"
 
     @staticmethod
@@ -71,11 +73,13 @@ class LibraryView(SiteLibraryListMixin, TemplateView):
         if action == "load_bundled":
             added, updated = import_bundled()
             messages.success(
-                request, f"Loaded the RCJ templates: {added} added, {updated} updated."
+                request,
+                _("Loaded the RCJ templates: %(added)s added, %(updated)s updated.")
+                % {"added": added, "updated": updated},
             )
             return redirect("inspection:library")
         if action != "create":
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest(_("Unknown action."))
         try:
             row = lists.create_checklist(
                 None, name=request.POST.get("name", ""), sport=request.POST.get("league_type", "")
@@ -83,7 +87,7 @@ class LibraryView(SiteLibraryListMixin, TemplateView):
         except ValueError as exc:
             messages.error(request, str(exc))
             return redirect("inspection:library")
-        messages.success(request, f"Created the template {row.name}.")
+        messages.success(request, _("Created the template %(name)s.") % {"name": row.name})
         return redirect("inspection:library_edit", pk=row.pk)
 
 
@@ -135,5 +139,5 @@ class LibraryEditView(SiteAdminRequiredMixin, TemplateView):
                 self.get_context_data(editor=editor), status=409 if editor.conflict else 400
             )
         editor.save()
-        messages.success(request, f"Saved {editor.name}.")
+        messages.success(request, _("Saved %(name)s.") % {"name": editor.name})
         return redirect("inspection:library")

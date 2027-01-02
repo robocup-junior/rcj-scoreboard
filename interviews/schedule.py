@@ -24,6 +24,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from django.db import transaction
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext
 
 from core import audience as audience_module
 from core import audience_readers
@@ -47,7 +50,6 @@ from interviews.models import Interview, InterviewAssignment
 
 Span = tuple[datetime.datetime, datetime.datetime]
 STEP = datetime.timedelta(minutes=ALIGN_MINUTES)
-NO_WINDOW = "no free time in the chosen window: "
 
 
 @dataclass(frozen=True)
@@ -187,25 +189,33 @@ def place_groups(
 def _reason(group, tally, culprit, busy, candidates) -> str:
     if not candidates:
         minutes = int(group.length.total_seconds() // 60)
-        return (
-            f"{NO_WINDOW}the chosen rooms are closed, or open for less than {minutes} minutes, "
-            "in the chosen days and times"
-        )
+        return ngettext(
+            "no free time in the chosen window: the chosen rooms are closed, or open for less "
+            "than %(count)s minute, in the chosen days and times",
+            "no free time in the chosen window: the chosen rooms are closed, or open for less "
+            "than %(count)s minutes, in the chosen days and times",
+            minutes,
+        ) % {"count": minutes}
     blockers = {k: n for k, n in tally.items() if k != "room"}
     if not blockers:
-        return f"{NO_WINDOW}the chosen rooms are taken at every time"
+        return _("no free time in the chosen window: the chosen rooms are taken at every time")
     cause = max(blockers, key=blockers.get)
     if cause == "games":
-        return f"{NO_WINDOW}matches or runs at every free room time"
+        return _("no free time in the chosen window: matches or runs at every free room time")
     if cause == "items":
-        return f"{NO_WINDOW}other calendar items of the teams at every free room time"
+        return _(
+            "no free time in the chosen window: other calendar items of the teams at every free "
+            "room time"
+        )
     user = culprit.most_common(1)[0][0]
-    return f"interviewer {busy.user_names.get(user, 'someone')} is busy at every free room time"
+    return _("interviewer %(person)s is busy at every free room time") % {
+        "person": busy.user_names.get(user) or _("someone")
+    }
 
 
 # --- Reading and writing the tournament ------------------------------------------------
 
-UNREADABLE = "The planned interviews could not be read. Preview again."
+UNREADABLE = gettext_lazy("The planned interviews could not be read. Preview again.")
 
 
 class PlanError(Exception):
@@ -235,7 +245,7 @@ class Slot:
 
     @property
     def reasons(self) -> list[str]:
-        return list(dict.fromkeys(w.text for w in self.warnings))
+        return list(dict.fromkeys(str(w.text) for w in self.warnings))
 
 
 @dataclass
@@ -264,7 +274,7 @@ def _groups(interviews, scheduled, assigned) -> tuple[list[Group], list, list, d
     for interview in interviews:
         teams = teams_by_league[interview.league_id]
         if not teams:
-            unplaced.append((interview.name, "no teams in league"))
+            unplaced.append((interview.name, _("no teams in league")))
         # An interview is its own pool unless it mixes; two mixing interviews of one league never
         # share a pool, so a team is never in a group twice.
         if interview.mix_leagues:
@@ -425,7 +435,7 @@ def _plan(tournament, interviews, rooms, days, start, end, without) -> Plan:
     )
     plan = Plan(unplaced=unplaced, kept=kept)
     if not rooms or not days:
-        why = "no room chosen" if not rooms else "no day chosen"
+        why = _("no room chosen") if not rooms else _("no day chosen")
         plan.unplaced += [(teams[t].name, why) for g in groups for t in g.teams]
         return plan
     users = {u.pk: u for us in assigned.values() for u in us}
@@ -531,11 +541,12 @@ def _items(interviews) -> list[TeamEvent]:
 def _in_words(tournament, events) -> list[dict]:
     """The items Schedule replaces, for the warning before it."""
     tz = tournament_tz(tournament)
+    day_format = pgettext("date format", "D j M H:i")
     return [
         {
             "name": event.name,
             "when": (
-                f"{event.starts_at.astimezone(tz):%a %-d %b %H:%M}"
+                f"{date_format(event.starts_at.astimezone(tz), day_format)}"
                 f"-{event.ends_at.astimezone(tz):%H:%M %Z}"
             ),
             "where": ", ".join(f.name for f in event.fields.all()),
@@ -615,7 +626,7 @@ def _parse(tournament, interviews, raw: str, without) -> list[Slot]:
     except ValueError:
         raise PlanError(UNREADABLE) from None
     if not isinstance(rows, list) or not rows:
-        raise PlanError("There is nothing to schedule. Preview first.")
+        raise PlanError(_("There is nothing to schedule. Preview first."))
     by_pk = {i.pk: i for i in interviews}
     teams = Team.objects.filter(league__in={i.league_id for i in interviews}).in_bulk()
     rooms = Field.objects.filter(tournament=tournament).in_bulk()
@@ -643,7 +654,8 @@ def _parse(tournament, interviews, raw: str, without) -> list[Slot]:
                 raise PlanError(UNREADABLE)
             if (interview.pk, team.pk) in seen or (interview.pk, team.pk) in taken:
                 raise PlanError(
-                    f"{team.name} already has a calendar item of {interview.name}. Preview again."
+                    _("%(team)s already has a calendar item of %(interview)s. Preview again.")
+                    % {"team": team.name, "interview": interview.name}
                 )
             seen.add((interview.pk, team.pk))
             pairs.append((interview, team))
@@ -656,7 +668,7 @@ def apply(tournament, interviews, raw: str, *, replace=False, save: bool) -> lis
     ``replace`` had cleared the interviews' items. With ``save`` it does clear them, and the slots
     become draft calendar items linked to their interviews; without, nothing is written and each
     slot carries the calendar's check."""
-    interviews, _, items = _prepare(interviews, replace)
+    interviews, _also, items = _prepare(interviews, replace)
     without = frozenset(event.pk for event in items)
     slots = _parse(tournament, interviews, raw, without)
     if not save:

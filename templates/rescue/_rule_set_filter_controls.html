@@ -1,6 +1,7 @@
-{% load picklist_tags %}{# The filters of the Rule sets tab and the site library, inside templates/_saved_filter_bar.html. Only the site library has a filter bar (a League pick list and a name search): a stage's page lists its few rule sets under cards. #}
+{% load i18n picklist_tags %}{# The filters of the Rule sets tab and the site library, inside templates/_saved_filter_bar.html. Only the site library has a filter bar (a League pick list and a name search): a stage's page lists its few rule sets under cards. #}
 <div>
-  <span class="fbar-label">League</span>
-  {% picklist "type" type_choices selected=selected_types popover="Leagues" noun="leagues selected" id="rule-sets-type" %}
+  <span class="fbar-label">{% translate "League" %}</span>
+  {% translate "leagues selected" context "after a number" as selected_noun %}
+  {% picklist "type" type_choices selected=selected_types popover=_("Leagues") noun=selected_noun id="rule-sets-type" %}
 </div>
 {% include "_library_name_filter.html" with filter_id="f-rule-set-q" %}

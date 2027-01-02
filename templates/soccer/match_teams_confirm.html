@@ -1,15 +1,18 @@
 {% extends "tournament/_base_confirm.html" %}
+{% load i18n %}
 {% comment %}
   Second step of a team change (soccer.views.match_edit.MatchTeamsView): lists what the
   change breaks and posts the same picks back with confirm=1.
 {% endcomment %}
 
-{% block title %}Change the teams of {{ match.code }}? · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% blocktranslate with match=match.code %}Change the teams of {{ match }}?{% endblocktranslate %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
-{% block confirm_heading %}Change the teams of {{ match.code }}?{% endblock %}
+{% block confirm_heading %}{% blocktranslate with match=match.code %}Change the teams of {{ match }}?{% endblocktranslate %}{% endblock %}
 
 {% block confirm_lead %}
-  <p>{{ match.home_label }} vs {{ match.away_label }} becomes {% if home %}{{ home.name }}{% else %}{{ match.home_label }}{% endif %} vs {% if away %}{{ away.name }}{% else %}{{ match.away_label }}{% endif %}.</p>
+  <p>{% blocktranslate trimmed with old_home=match.home_label old_away=match.away_label new_home=home.name|default:match.home_label new_away=away.name|default:match.away_label %}
+    {{ old_home }} vs {{ old_away }} becomes {{ new_home }} vs {{ new_away }}.
+  {% endblocktranslate %}</p>
 {% endblock %}
 
 {% block confirm_warning %}
@@ -24,7 +27,7 @@
 {% endblock %}
 
 {% block confirm_submit %}
-  <button type="submit" class="btn btn-danger" data-confirm-level="red">Change anyway</button>
+  <button type="submit" class="btn btn-danger" data-confirm-level="red">{% translate "Change anyway" %}</button>
 {% endblock %}
 
 {% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}{% endblock %}

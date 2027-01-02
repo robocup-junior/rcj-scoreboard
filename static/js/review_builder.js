@@ -2,8 +2,8 @@
  * Visual block/rubric-question builder for ReviewBlock/
  * ReviewQuestion (the Rubric tab of the document and template editors),
  * mirroring document_builder.js's add/remove/reorder pattern --
- * see that file's docstring for the shared conventions (plain text, no
- * i18n, JSON-fallback escape hatch). Simpler than the document builder:
+ * see that file's docstring for the shared conventions (plain text,
+ * JSON-fallback escape hatch). Simpler than the document builder:
  * every question here is a fixed scale (default 1-6, host-configurable
  * bounds) rubric item -- no per-type fields, no file/select types (this
  * is a review scoring config, not a team-facing submission form).
@@ -94,23 +94,24 @@
       if ((question.levels || []).length) {
         const head = document.createElement("div");
         head.className = "d-flex gap-2 mb-1 small muted";
-        head.innerHTML = '<span style="flex:0 0 5.5rem">From</span>' +
-          '<span style="flex:0 0 5.5rem">To</span><span class="flex-grow-1">Description</span>';
+        head.innerHTML = '<span style="flex:0 0 5.5rem">' + pgettext("range of points", "From") + "</span>" +
+          '<span style="flex:0 0 5.5rem">' + pgettext("range of points", "To") + "</span>" +
+          '<span class="flex-grow-1">' + gettext("Description") + "</span>";
         list.appendChild(head);
       }
       (question.levels || []).forEach((level, li) => {
         const row = document.createElement("div");
         row.className = "d-flex gap-2 mb-1 align-items-center";
-        const from = numberInput(level.points, "From", (v) => { level.points = v === null ? 0 : v; });
-        const to = numberInput(level.to, "To", (v) => {
+        const from = numberInput(level.points, pgettext("range of points", "From"), (v) => { level.points = v === null ? 0 : v; });
+        const to = numberInput(level.to, pgettext("range of points", "To"), (v) => {
           if (v === null) delete level.to; else level.to = v;
         });
-        to.title = "Last number of the range; empty: up to the next level";
+        to.title = gettext("Last number of the range; empty: up to the next level");
         const description = document.createElement("input");
         description.type = "text";
         description.className = "form-control form-control-sm flex-grow-1";
-        description.placeholder = "What this range means";
-        description.setAttribute("aria-label", "Level description");
+        description.placeholder = gettext("What this range means");
+        description.setAttribute("aria-label", gettext("Level description"));
         description.value = level.description || "";
         description.addEventListener("input", () => {
           if (description.value) level.description = description.value; else delete level.description;
@@ -119,7 +120,7 @@
         remove.type = "button";
         remove.className = "btn btn-sm btn-outline-danger";
         remove.textContent = "\u00d7";
-        remove.title = "Remove level";
+        remove.title = gettext("Remove level");
         remove.addEventListener("click", () => {
           question.levels.splice(li, 1);
           if (!question.levels.length) question.levels = null;
@@ -183,12 +184,12 @@
   function renderBlock(block, bi) {
     window.BuilderCommon.renderBlockCard({
       blockTemplate, blocksListEl, blocks, render, renderQuestion, newQuestion,
-      removeBody: "Remove this block, all its rubric questions and the reviewer assignments for it? Scores already given for it stop counting.",
+      removeBody: gettext("Remove this block, all its rubric questions and the reviewer assignments for it? Scores already given for it stop counting."),
     }, block, bi);
   }
 
   function render() {
-    window.BuilderCommon.renderBlocks(blocksListEl, blocks, 'No review blocks yet -- click "+ Add block" to start.', renderBlock);
+    window.BuilderCommon.renderBlocks(blocksListEl, blocks, gettext('No review blocks yet -- click "+ Add block" to start.'), renderBlock);
   }
 
   addBlockBtn.addEventListener("click", () => {

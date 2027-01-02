@@ -7,6 +7,9 @@ part keys (``document:<pk>``, ``interview:<pk>``, ``stage:<pk>``, ``gameplay``).
 
 from __future__ import annotations
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
+
 from core.web.widgets import PickGroup
 from documents.graphs.bundled import ROLE, TEMPLATE_ROLE
 from documents.graphs.parts import (
@@ -17,11 +20,6 @@ from documents.graphs.parts import (
 )
 from documents.models import Document
 from interviews.models import Interview
-
-REMOVED = " (removed from the league)"
-NOT_COUNTING = " (not counting)"
-IN_GRAPH = " (in the graph)"
-NONE = "None"
 
 
 def _pick(node) -> str:
@@ -36,7 +34,15 @@ def _used(graph, node) -> set[str]:
 
 
 def _label(name, key, counting, used) -> str:
-    return name + ("" if counting else NOT_COUNTING) + (IN_GRAPH if key in used else "")
+    if key in used:
+        text = (
+            _("%(name)s (in the graph)")
+            if counting
+            else _("%(name)s (not counting) (in the graph)")
+        )
+    else:
+        text = "%(name)s" if counting else _("%(name)s (not counting)")
+    return text % {"name": name}
 
 
 def none_option(node) -> tuple[str, str]:
@@ -44,7 +50,8 @@ def none_option(node) -> tuple[str, str]:
     has no part for (it links by itself once the league has one). Its value is what the node
     stores, so Apply on an unlinked node keeps it waiting for its document."""
     stored = _pick(node)
-    return (stored if ROLE.match(stored) or TEMPLATE_ROLE.match(stored) else "", NONE)
+    waiting = ROLE.match(stored) or TEMPLATE_ROLE.match(stored)
+    return (stored if waiting else "", pgettext("nothing picked in a list", "None"))
 
 
 def _removed(node, known) -> list[tuple[str, str]]:
@@ -53,7 +60,8 @@ def _removed(node, known) -> list[tuple[str, str]]:
     stored = _pick(node)
     if not stored or stored in known or ROLE.match(stored) or TEMPLATE_ROLE.match(stored):
         return []
-    return [(stored, f"{node.get('label') or stored}{REMOVED}")]
+    name = node.get("label") or stored
+    return [(stored, _("%(name)s (removed from the league)") % {"name": name})]
 
 
 def items_of(league) -> dict[str, object]:
@@ -76,7 +84,7 @@ def assessed_choices(league, node, graph) -> list:
     used = _used(graph, node)
     items = items_of(league)
     groups = []
-    for title, prefix in (("Documents", "document:"), ("Interviews", "interview:")):
+    for title, prefix in ((_("Documents"), "document:"), (_("Interviews"), "interview:")):
         options = [
             (key, _label(name_of(item), key, key in counting, used))
             for key, item in items.items()
@@ -91,7 +99,7 @@ def competition_choices(league, node, graph) -> list:
     """The league's run stages and Technical Challenge (Rescue) or the gameplay place (Soccer)."""
     parts = [p for p in parts_of(league) if p.kind not in (DOCUMENT, INTERVIEW)]
     used = _used(graph, node)
-    options = [(p.key, _label(p.label, p.key, True, used)) for p in parts]
+    options = [(p.key, _label(p.shown, p.key, True, used)) for p in parts]
     return [none_option(node), *_removed(node, {p.key for p in parts}), *options]
 
 
@@ -119,7 +127,11 @@ def apply_pick(league, node, graph, before) -> list[str]:
         graph["links"].remove(link)
     if not stale:
         return []
-    count = len(stale)
     return [
-        f"Removed {count} wire{'s' if count != 1 else ''} from questions the new rubric does not have."
+        ngettext(
+            "Removed %(count)s wire from questions the new rubric does not have.",
+            "Removed %(count)s wires from questions the new rubric does not have.",
+            len(stale),
+        )
+        % {"count": len(stale)}
     ]

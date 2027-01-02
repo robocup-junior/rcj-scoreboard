@@ -4,6 +4,8 @@ import json
 import urllib.request
 from dataclasses import dataclass
 
+from django.utils.translation import gettext as _
+
 DEFAULT_BASE_URL = "https://catigoal.com"
 
 
@@ -20,16 +22,19 @@ class RawFeed:
 
 
 def _get_json(url, *, opener, timeout):
-    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    headers = {"Accept": "application/json"}  # not translated
+    req = urllib.request.Request(url, headers=headers)
     try:
         with opener.open(req, timeout=timeout) as resp:
             body = resp.read().decode("utf-8")
     except OSError as exc:  # URLError/HTTPError/timeouts all subclass OSError
-        raise CatigoalError(f"Failed to fetch {url}: {exc}") from exc
+        raise CatigoalError(
+            _("Failed to fetch %(url)s: %(problem)s") % {"url": url, "problem": exc}
+        ) from exc
     try:
         return json.loads(body)
     except ValueError as exc:
-        raise CatigoalError(f"Non-JSON response from {url}") from exc
+        raise CatigoalError(_("Non-JSON response from %(url)s") % {"url": url}) from exc
 
 
 def fetch_feed(slug, *, base_url=DEFAULT_BASE_URL, opener=None, timeout=30):

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F
+from django.utils.translation import gettext as _
 
 from core.activity.audit import created_changes, log_bulk
 from core.archive import lock_tournament
@@ -72,13 +73,13 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
             match = matches.get(match_id)
             entry = plan[str(match_id)]
             if match is None:
-                outcome.refused.append((entry["code"], "The match no longer exists."))
+                outcome.refused.append((entry["code"], _("The match no longer exists.")))
             elif (
                 match.status != Match.Status.SCHEDULED
                 or match_fingerprint(match, rows.get(match_id, [])) != entry["fingerprint"]
             ):
                 outcome.refused.append(
-                    (entry["code"], "It changed since the plan. Run the plan again.")
+                    (entry["code"], _("It changed since the plan. Run the plan again."))
                 )
             else:
                 fresh.append(match)
@@ -116,7 +117,7 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
                     outcome.refused.append(
                         (
                             entry["code"],
-                            "A referee is no longer free or allowed for it. Re-run the plan.",
+                            _("A referee is no longer free or allowed for it. Re-run the plan."),
                         )
                     )
                     continue

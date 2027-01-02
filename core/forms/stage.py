@@ -3,6 +3,7 @@
 from django import forms
 from django.db import transaction
 from django.utils.html import format_html
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm, TokenFormMixin, field_tokens, token_matches
 from core.forms.team import PinnedParentUniqueMixin
@@ -26,9 +27,9 @@ from soccer.models import (
 )
 
 _STAGE_TYPE_CHOICES = [
-    (STAGE_TYPE_ROUND_ROBIN, "Round-robin"),
-    (STAGE_TYPE_SWISS, "Swiss"),
-    (STAGE_TYPE_SINGLE_ELIM, "Single elimination"),
+    (STAGE_TYPE_ROUND_ROBIN, _("Round-robin")),
+    (STAGE_TYPE_SWISS, _("Swiss")),
+    (STAGE_TYPE_SINGLE_ELIM, _("Single elimination")),
 ]
 
 
@@ -48,7 +49,7 @@ class _CheckboxWithMarker(forms.CheckboxInput):
 
 
 #: The stage name's explanation, on the stage form and the wizard's Stages step.
-STAGE_NAME_HELP = (
+STAGE_NAME_HELP = _(
     "A stage is one phase of the league, such as Swiss or knockout; "
     "its rounds are created inside it."
 )
@@ -64,30 +65,31 @@ class StageForm(ModelForm):
     """
 
     stage_type = forms.ChoiceField(
+        label=_("Stage type"),
         choices=_STAGE_TYPE_CHOICES,
-        widget=PickList(single=True, label="Stage type", attrs={"data-stage-type-select": ""}),
+        widget=PickList(single=True, label=_("Stage type"), attrs={"data-stage-type-select": ""}),
     )
     rr_legs = forms.IntegerField(
         min_value=1,
         max_value=MAX_RR_LEGS,
         required=False,
         initial=1,
-        label="Round-robin legs",
-        help_text="How many times each pair plays: 1 single, 2 double, 3 triple, and so on.",
+        label=_("Round-robin legs"),
+        help_text=_("How many times each pair plays: 1 single, 2 double, 3 triple, and so on."),
     )
     swiss_rounds = forms.IntegerField(
         min_value=1,
         # PositiveIntegerField's max: an oversized value is a form error, not a DB overflow.
         max_value=2_147_483_647,
         required=False,
-        label="Swiss rounds",
-        help_text="Total number of Swiss rounds to run.",
+        label=_("Swiss rounds"),
+        help_text=_("Total number of Swiss rounds to run."),
     )
     auto_pair_next_round = forms.BooleanField(
         required=False,
         widget=_CheckboxWithMarker,
-        label="Pair the next round automatically when all results are in",
-        help_text=(
+        label=_("Pair the next round automatically when all results are in"),
+        help_text=_(
             "Off by default. When on, the next Swiss round is paired as soon as the last "
             "result of a round is saved, up to the rounds planned. Scheduling and publishing "
             "stay with you."
@@ -95,20 +97,20 @@ class StageForm(ModelForm):
     )
     # Holds a bracket size ("4") or a format name; ``clean`` turns it into the stored pair.
     se_bracket_size = forms.ChoiceField(
-        choices=knockout_choices(),
+        choices=knockout_choices,
         required=False,
-        label="Knockout starts with",
-        help_text=(
+        label=_("Knockout starts with"),
+        help_text=_(
             "What the stage plays. A bracket plays through to the final and byes fill any gap; "
             "Semi-finals, Quarter-finals and Round of 16 play that round only and take exactly "
             "that many teams. A page playoff takes 3 teams, or 4 with a third-place match."
         ),
-        widget=PickList(single=True, label="Knockout starts with"),
+        widget=PickList(single=True, label=_("Knockout starts with")),
     )
     third_place_match = forms.BooleanField(
         required=False,
-        label="Play a third-place match",
-        help_text=(
+        label=_("Play a third-place match"),
+        help_text=_(
             "The two semi-final losers play for third place. On a Final stage this plays a final "
             "and a small final: the stage takes the 2 winners and the 2 losers of the "
             "semi-finals before it."
@@ -119,30 +121,32 @@ class StageForm(ModelForm):
         min_value=0,
         max_value=5,
         required=False,
-        label="Minimum referees per match",
-        help_text="Blank uses the tournament's schedule setting.",
+        label=_("Minimum referees per match"),
+        help_text=_("Blank uses the tournament's schedule setting."),
     )
     referees_per_match_max = forms.IntegerField(
         min_value=0,
         max_value=5,
         required=False,
-        label="Maximum referees per match",
-        help_text="The referee planner gives a match no more than this many (at most 5). "
-        "Blank uses the tournament's setting.",
+        label=_("Maximum referees per match"),
+        help_text=_(
+            "The referee planner gives a match no more than this many (at most 5). "
+            "Blank uses the tournament's setting."
+        ),
     )
     seed_source_stage = forms.ModelChoiceField(
         queryset=Stage.objects.none(),
         required=False,
         blank=True,  # Django drops empty_label for a radio widget otherwise
-        empty_label="Entered by hand",
-        label="Teams come from",
-        help_text="An earlier stage whose standings seed this one. Advance takes its top teams.",
-        widget=PickList(single=True, label="Teams come from"),
+        empty_label=_("Entered by hand"),
+        label=_("Teams come from"),
+        help_text=_("An earlier stage whose standings seed this one. Advance takes its top teams."),
+        widget=PickList(single=True, label=_("Teams come from")),
     )
     takes_left_out = forms.BooleanField(
         required=False,
-        label="Takes the teams the stage before left out",
-        help_text=(
+        label=_("Takes the teams the stage before left out"),
+        help_text=_(
             "A consolation stage: it takes the next places of that stage's standings, after the "
             "places an earlier stage takes from it. Without the tick a knockout takes the top "
             "teams for its size, and any other stage takes every team."
@@ -152,6 +156,7 @@ class StageForm(ModelForm):
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
+        labels = {"name": _("Name")}
 
     def token_values(self, obj):
         config = getattr(obj, "soccer_config", None)
@@ -199,7 +204,7 @@ class StageForm(ModelForm):
             third.disabled = True
             # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
             third.widget.attrs["data-locked"] = "true"
-            third.help_text = "Fixtures exist; delete all matches of this stage to change this."
+            third.help_text = _("Fixtures exist; delete all matches of this stage to change this.")
 
     def _set_up_feeds(self):
         """The stages that take their teams from this one, and the cut they take (read-only).
@@ -240,14 +245,14 @@ class StageForm(ModelForm):
             # Seeded from this source already: changing it needs an unfreeze.
             for name in ("seed_source_stage", "takes_left_out"):
                 self.fields[name].disabled = True
-            self.fields[
-                "seed_source_stage"
-            ].help_text = "Fixtures exist; delete all matches of this stage to change this."
+            self.fields["seed_source_stage"].help_text = _(
+                "Fixtures exist; delete all matches of this stage to change this."
+            )
 
     def clean(self):
         cleaned = super().clean()
         if cleaned.get("takes_left_out") and not self._effective_source(cleaned):
-            self.add_error("takes_left_out", "Choose the stage the teams come from first.")
+            self.add_error("takes_left_out", _("Choose the stage the teams come from first."))
         field = _STAGE_TYPE_CONFIG_FIELD.get(cleaned.get("stage_type"))
         # A field that failed its own validation is absent from cleaned_data;
         # don't stack a misleading "required" error on top.
@@ -255,9 +260,9 @@ class StageForm(ModelForm):
             return cleaned
         least, most = cleaned.get("referees_per_match"), cleaned.get("referees_per_match_max")
         if least is not None and most is not None and most < least:
-            self.add_error("referees_per_match_max", "The maximum cannot be below the minimum.")
+            self.add_error("referees_per_match_max", _("The maximum cannot be below the minimum."))
         if cleaned.get(field) in (None, ""):
-            self.add_error(field, "This field is required for this stage type.")
+            self.add_error(field, _("This field is required for this stage type."))
         elif field == "swiss_rounds":
             self._check_swiss_rounds_feasible(cleaned[field])
         elif field == "se_bracket_size":
@@ -281,8 +286,10 @@ class StageForm(ModelForm):
             self.add_error(
                 "swiss_rounds",
                 forms.ValidationError(
-                    "A Swiss stage with %(n)s teams admits at most %(r_max)s "
-                    "rounds before rematches become forced.",
+                    _(
+                        "A Swiss stage with %(n)s teams admits at most %(r_max)s "
+                        "rounds before rematches become forced."
+                    ),
                     params={"n": n, "r_max": max_rounds_for(n)},
                 ),
             )
@@ -367,8 +374,9 @@ class StageEntryForm(PinnedParentUniqueMixin, ModelForm):
     class Meta:
         model = StageEntry
         fields = ["team", "group", "seed"]
+        labels = {"team": _("Team"), "group": _("Group"), "seed": _("Seed")}
         widgets = {
-            "team": PickList(single=True, group_by=team_league_group, label="Team"),
+            "team": PickList(single=True, group_by=team_league_group, label=_("Team")),
         }
 
     def __init__(self, *args, stage, **kwargs):
@@ -410,14 +418,17 @@ class StageEntryBulkForm(TokenFormMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         instance = self.instance
-        name = instance.team.name if instance.team_id else "entry"
-        for field_name, label in (("group", "Group"), ("seed", "Seed")):
+        team = {"team": instance.team.name if instance.team_id else _("entry")}
+        for field_name, spoken, label in (
+            ("group", _("Group for %(team)s"), _("Group (%(team)s)")),
+            ("seed", _("Seed for %(team)s"), _("Seed (%(team)s)")),
+        ):
             widget = self.fields[field_name].widget
             widget.attrs.update(
                 {"min": 0, "class": "form-control form-control-sm", "form": "bulk-form"}
             )
-            widget.attrs["aria-label"] = f"{label} for {name}"
-            self.fields[field_name].label = f"{label} ({name})"
+            widget.attrs["aria-label"] = spoken % team
+            self.fields[field_name].label = label % team
         if self.token_field in self.fields:  # an id outside the stage's rows has none
             self.fields[self.token_field].widget.attrs["form"] = "bulk-form"
 

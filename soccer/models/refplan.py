@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 from core.models import Tournament
 from soccer.models.referee import EXPERIENCED_LEVEL, VERY_EXPERIENCED_LEVEL
@@ -33,46 +34,56 @@ class RefereePlanSettings(models.Model):
         decimal_places=1,
         default=EXPERIENCED_LEVEL,
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
-        help_text="From this experience level a referee counts as experienced.",
+        help_text=_("From this experience level a referee counts as experienced."),
     )
     very_experienced_threshold = models.DecimalField(
         max_digits=3,
         decimal_places=1,
         default=VERY_EXPERIENCED_LEVEL,
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
-        help_text="From this experience level a referee counts as very experienced.",
+        help_text=_("From this experience level a referee counts as very experienced."),
     )
-    w_coverage = _weight(1_000_000, "Staff every match", "Penalty per missing referee.")
-    w_experienced = _weight(1_000, "An experienced referee per match", "Penalty per match without.")
+    w_coverage = _weight(1_000_000, _("Staff every match"), _("Penalty per missing referee."))
+    w_experienced = _weight(
+        1_000, _("An experienced referee per match"), _("Penalty per match without.")
+    )
     w_importance_grade = _weight(
-        100, "Experience to important matches", "Reward for experience on important matches."
+        100,
+        _("Experience to important matches"),
+        _("Reward for experience on important matches."),
     )
     w_importance_extra = _weight(
-        50, "More referees on important matches", "Reward per extra referee, by importance."
+        50,
+        _("More referees on important matches"),
+        _("Reward per extra referee, by importance."),
     )
     w_composition = _weight(
-        300, "Best mix on the best matches", "Reward for the preferred mix of experience."
+        300, _("Best mix on the best matches"), _("Reward for the preferred mix of experience.")
     )
-    w_workload = _weight(200, "Even match counts", "Penalty per match away from an even share.")
+    w_workload = _weight(
+        200, _("Even match counts"), _("Penalty per match away from an even share.")
+    )
     w_lunch = _weight(
-        50, "Lunch break", "Reward when a referee has a free slot in the lunch window."
+        50, _("Lunch break"), _("Reward when a referee has a free slot in the lunch window.")
     )
-    w_long_run = _weight(30, "No long runs", "Penalty for long runs of back-to-back matches.")
+    w_long_run = _weight(30, _("No long runs"), _("Penalty for long runs of back-to-back matches."))
     w_preference = _weight(
         100,
-        "Leagues referees want",
-        "Penalty per assignment to a league the referee can do but did not say they want.",
+        _("Leagues referees want"),
+        _("Penalty per assignment to a league the referee can do but did not say they want."),
     )
-    w_stability = _weight(10, "Keep the current plan", "Penalty per unpinned assignment moved.")
+    w_stability = _weight(
+        10, _("Keep the current plan"), _("Penalty per unpinned assignment moved.")
+    )
     time_limit_seconds = models.PositiveSmallIntegerField(
         default=10,
         validators=[MinValueValidator(1), MaxValueValidator(20)],
-        help_text="How long the planner may search (1 to 20 seconds).",
+        help_text=_("How long the planner may search (1 to 20 seconds)."),
     )
 
     class Meta:
-        verbose_name = "referee plan settings"
-        verbose_name_plural = "referee plan settings"
+        verbose_name = "referee plan settings"  # not translated
+        verbose_name_plural = "referee plan settings"  # not translated
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(time_limit_seconds__gte=1, time_limit_seconds__lte=20),
@@ -87,13 +98,12 @@ class RefereePlanSettings(models.Model):
         ]
 
     def __str__(self):
-        return f"Referee plan settings ({self.tournament})"
+        return f"Referee plan settings ({self.tournament})"  # not translated
 
     @classmethod
     def for_tournament(cls, tournament) -> RefereePlanSettings:
         """The tournament's settings, created with the defaults on first use."""
-        settings, _ = cls.objects.get_or_create(tournament=tournament)
-        return settings
+        return cls.objects.get_or_create(tournament=tournament)[0]
 
 
 class RefereePlanDraft(models.Model):
@@ -105,8 +115,8 @@ class RefereePlanDraft(models.Model):
     """
 
     class Mode(models.TextChoices):
-        FILL = "fill", "Fill gaps"
-        REPLAN = "replan", "Re-plan unpinned"
+        FILL = "fill", _("Fill gaps")
+        REPLAN = "replan", _("Re-plan unpinned")
 
     KEEP = 5
 
@@ -127,4 +137,4 @@ class RefereePlanDraft(models.Model):
         ordering = ["-created_at", "-id"]
 
     def __str__(self):
-        return f"Referee plan draft {self.pk} ({self.tournament})"
+        return f"Referee plan draft {self.pk} ({self.tournament})"  # not translated

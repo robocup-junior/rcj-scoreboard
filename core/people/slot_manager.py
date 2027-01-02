@@ -8,6 +8,7 @@ links themselves are never changed, so switching back to "Entered here" makes th
 
 from django.conf import settings
 from django.shortcuts import render
+from django.utils.translation import gettext as _
 
 from core.people.applications import OPEN
 
@@ -43,8 +44,9 @@ class SlotManagerNoticeMixin:
             return slot_manager_notice(
                 request,
                 tournament,
-                title="Volunteer applications",
-                text=f"{tournament.name} takes volunteer applications in the slot manager, not here.",
+                title=_("Volunteer applications"),
+                text=_("%(tournament)s takes volunteer applications in the slot manager, not here.")
+                % {"tournament": tournament.name},
             )
         return super().dispatch(request, *args, **kwargs)
 
@@ -60,10 +62,11 @@ class NoJoinLinksMixin:
             return slot_manager_notice(
                 request,
                 tournament,
-                title="Join links",
-                text=(
-                    f"{tournament.name} gets its people from the slot manager: it has no join "
+                title=_("Join links"),
+                text=_(
+                    "%(tournament)s gets its people from the slot manager: it has no join "
                     "links here, and none works."
-                ),
+                )
+                % {"tournament": tournament.name},
             )
         return super().dispatch(request, *args, **kwargs)

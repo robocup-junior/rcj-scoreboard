@@ -1,4 +1,5 @@
 {% extends "crud/form.html" %}
+{% load i18n %}
 {% comment %}
   Schedule settings: the generic form, with the three warning numbers grouped last under
   "Warnings" (EVT-4) and the Hours note under them. Labels come from
@@ -8,7 +9,7 @@
   {% for field in form %}{% if field.name != "token" %}
     {% if field.name not in form.WARNING_LABELS %}{% include "tournament/_form_field.html" with field=field %}{% endif %}
   {% endif %}{% endfor %}
-  <h3 class="h6 mt-4 mb-2" id="warnings">Warnings</h3>
+  <h3 class="h6 mt-4 mb-2" id="warnings">{% translate "Warnings" %}</h3>
   {% for field in form %}
     {% if field.name in form.WARNING_LABELS %}{% include "tournament/_form_field.html" with field=field %}{% endif %}
   {% endfor %}

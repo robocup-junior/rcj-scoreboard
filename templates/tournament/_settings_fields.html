@@ -5,24 +5,25 @@
   The Setup options card marks each option "default" or "changed" (js/setup_options.js). The Slot manager season shows only while
   People come from is Slot manager (js/reveal_when.js; without the script it is always shown).
 {% endcomment %}
-{% load static ui %}
+{% load i18n static ui %}
 <div class="settings-cards">
 {% for title, fields in form.sections %}
   {% with sid="settings-"|add:title|slugify %}
-  {% card title=title id=sid heading=2 %}
+  {% translate title as heading %}
+  {% card title=heading id=sid heading=2 %}
     {% if title == "Setup options" %}
       <div data-setup-options>
-      <p class="form-text mt-0">The choices people make when setting up a tournament. Each shows the state it starts in.</p>
+      <p class="form-text mt-0">{% translate "The choices people make when setting up a tournament. Each shows the state it starts in." %}</p>
       {% for row in form.setup_option_rows %}
         {% if row.is_roles %}
           <div class="setup-opt setup-opt-roles" data-opt-group>
-            <div class="setup-opt-head"><span class="setup-opt-chip" data-opt-chip data-state="default">default: all ticked, Host never</span></div>
+            <div class="setup-opt-head"><span class="setup-opt-chip" data-opt-chip data-state="default">{% translate "default: all ticked, Host never" %}</span></div>
             {% include "tournament/_form_field.html" with field=row.field %}
           </div>
         {% else %}
           <div class="setup-opt" data-opt data-opt-default="{{ row.default|yesno:'1,0' }}">
             <div class="setup-opt-body">{% include "tournament/_form_field.html" with field=row.field %}</div>
-            <span class="setup-opt-chip" data-opt-chip data-state="default">default: {{ row.default|yesno:"on,off" }}</span>
+            <span class="setup-opt-chip" data-opt-chip data-state="default">{% if row.default %}{% translate "default: on" %}{% else %}{% translate "default: off" %}{% endif %}</span>
           </div>
         {% endif %}
       {% endfor %}

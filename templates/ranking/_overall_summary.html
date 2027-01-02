@@ -1,19 +1,20 @@
 {# How a league's overall score is made, on the Overall tab only. Context: ``summary`` (``RankingPageMixin.overall_summary``). #}
-{% if summary.score_error %}<div class="alert alert-danger mb-3" role="alert">{{ summary.score_error }} No score is worked out until it is fixed. <a href="{{ summary.graph_url }}">Open the Scoring graph</a></div>{% endif %}
-<details class="mb-3" aria-label="How the overall score of {{ summary.league.abbrev }} is made">
-  <summary>How the overall score is made: <span class="muted">{{ summary.summary }}</span></summary>
+{% load i18n %}
+{% if summary.score_error %}<div class="alert alert-danger mb-3" role="alert">{{ summary.score_error }} {% translate "No score is worked out until it is fixed." %} <a href="{{ summary.graph_url }}">{% translate "Open the Scoring graph" %}</a></div>{% endif %}
+<details class="mb-3" aria-label="{% blocktranslate trimmed with league=summary.league.abbrev %}How the overall score of {{ league }} is made{% endblocktranslate %}">
+  <summary>{% translate "How the overall score is made:" %} <span class="muted">{{ summary.summary }}</span></summary>
   <div class="mt-2">
     {% if summary.rows %}
     <ul class="list-unstyled mb-2">
       {% for row in summary.rows %}
       <li>{{ row.label }}
-        <span class="pill {% if row.status == 'counts' %}ok{% else %}warn{% endif %}">{{ row.status }}</span>
+        <span class="pill {% if row.status == 'counts' %}ok{% else %}warn{% endif %}">{% if row.status == "counts" %}{% translate "counts" context "part of a score" %}{% elif row.status == "in the graph, weight 0" %}{% translate "in the graph, weight 0" context "part of a score" %}{% elif row.status == "missing from the graph" %}{% translate "missing from the graph" context "part of a score" %}{% elif row.status == "removed from the league" %}{% translate "removed from the league" context "part of a score" %}{% else %}{{ row.status }}{% endif %}</span>
         {% if row.weight %}<span class="muted">&middot; {{ row.weight }}{% if row.normalize %}, {{ row.normalize }}{% endif %}</span>{% endif %}
       </li>
       {% endfor %}
     </ul>
     {% endif %}
     {% for problem in summary.problems %}<p class="mb-1"><span class="pill warn">{{ problem }}</span></p>{% endfor %}
-    <a class="btn btn-sm btn-outline-secondary" href="{{ summary.graph_url }}">Open the Scoring graph</a>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ summary.graph_url }}">{% translate "Open the Scoring graph" %}</a>
   </div>
 </details>

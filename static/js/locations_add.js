@@ -57,7 +57,7 @@
   function defaultPrefix() {
     const g = DATA.groups.find((x) => x.group === groupValue());
     if (groupValue() === 'rescue' && typeText()) return typeText();
-    return g ? g.prefix : 'Field';
+    return g ? g.prefix : 'Field'; // not translated (a stored name)
   }
 
   /* The new names, numbered on from the highest number in use; from a calendar item (exact) the
@@ -77,20 +77,22 @@
     const list = names();
     const group = groupValue();
     if (!list) {
-      el.preview.textContent = DATA.exact ? 'Enter a name.' : 'Enter a name start and how many (1 to ' + DATA.maxBulk + ').';
+      el.preview.textContent = DATA.exact
+        ? gettext('Enter a name.')
+        : interpolate(gettext('Enter a name start and how many (1 to %(max)s).'), { max: DATA.maxBulk }, true);
       if (cal()) cal().setProposedColumns(group, []);
       return;
     }
     const shown = list.length > 6 ? list.slice(0, 5).concat(['…', list[list.length - 1]]) : list;
-    el.preview.textContent = 'Creates ' + shown.join(', ') + '.';
+    el.preview.textContent = interpolate(gettext('Creates %(names)s.'), { names: shown.join(', ') }, true);
     if (!cal()) return;
     const typed = TYPED.includes(group);
     const typeLine = typed ? typeText() : '';
     const test = typed && form.querySelector('[data-loc-test]').checked;
     const leagues = pickedLeagues();
     cal().setProposedColumns(group, list.map((name, i) => ({
-      id: 'new-' + i, name: name + ' (new)', short: name, group, groupLabel: DATA.groupLabels[group] || '',
-      typeLine: [typeLine, test ? 'test' : ''].filter(Boolean).join(' · '), badge: '', test, leagues,
+      id: 'new-' + i, name: interpolate(gettext('%(name)s (new)'), { name }, true), short: name, group, groupLabel: DATA.groupLabels[group] || '',
+      typeLine: [typeLine, test ? gettext('test') : ''].filter(Boolean).join(' · '), badge: '', test, leagues,
       windows: {}, paintable: false, digest: '', proposed: true,
     })));
     requestAnimationFrame(showNew);

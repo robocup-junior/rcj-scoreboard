@@ -61,7 +61,7 @@
       const cell = row.querySelector('[data-slot-checks]');
       cell.replaceChildren(...(s.reasons.length
         ? s.reasons.map((r) => Object.assign(document.createElement('div'), { className: 'doc-hint', textContent: r }))
-        : [Object.assign(document.createElement('span'), { className: 'muted', textContent: 'No warnings' })]));
+        : [Object.assign(document.createElement('span'), { className: 'muted', textContent: gettext('No warnings') })]));
     });
   }
 
@@ -84,7 +84,7 @@
   async function check() {
     if (input) input.value = JSON.stringify(slots);
     if (!form) return;
-    say('Checking…');
+    say(gettext('Checking…'));
     changed = true;
     if (checking) return;
     checking = true;
@@ -96,12 +96,12 @@
     checking = false;
     if (!r || !r.ok || !Array.isArray(j.items)) {
       // Saving goes past warnings, so a changed slot must not keep its old "no warnings".
-      const reason = 'Not checked after the change. Change it again or preview again.';
+      const reason = gettext('Not checked after the change. Change it again or preview again.');
       unchecked.forEach((n) => Object.assign(slots[n], { level: 'amber', reasons: [reason] }));
       cal.setProposed(proposed());
       if (input) input.value = JSON.stringify(slots);
       fill();
-      say((j && j.error) || 'The checks could not be run. Change it again or preview again.');
+      say((j && j.error) || gettext('The checks could not be run. Change it again or preview again.'));
       return;
     }
     unchecked.clear();
@@ -111,7 +111,9 @@
     if (input) input.value = JSON.stringify(slots);
     fill();
     const warned = slots.filter((s) => s.reasons.length).length;
-    say(warned ? 'Checked: ' + warned + ' of ' + slots.length + ' with warnings.' : 'Checked: no warnings.');
+    say(warned
+      ? interpolate(gettext('Checked: %(warned)s of %(total)s with warnings.'), { warned, total: slots.length }, true)
+      : gettext('Checked: no warnings.'));
   }
 
   addEventListener('rcj-proposed-change', (e) => {

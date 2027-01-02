@@ -1,23 +1,23 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras role_marks %}
+{% load i18n nav_extras role_marks %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary btn-sm ms-2"
-     href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
+     href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">{% translate "View schedule" %}</a>
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-1">
   {{ referee.person.full_name }}{% role_mark referee %}
-  {% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}
+  {% if referee.active %}<span class="pill ok">{% translate "Active" %}</span>{% else %}<span class="pill mute">{% translate "Inactive" %}</span>{% endif %}
 </h2>
 <p class="text-muted">
-  Eligible leagues:
-  {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>none yet</span>{% endfor %}
+  {% translate "Eligible leagues:" %}
+  {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>{% translate "none yet" context "leagues" %}</span>{% endfor %}
 </p>
 {% if can_see_availability %}
-<p class="mt-4">Hours: in the calendar's People view &rarr;
-  <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:calendar' slug=tournament.slug %}?by=people&amp;referee={{ referee.pk }}">Show in the People view</a></p>
+<p class="mt-4">{% translate "Hours: in the calendar's People view" %} &rarr;
+  <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:calendar' slug=tournament.slug %}?by=people&amp;referee={{ referee.pk }}">{% translate "Show in the People view" %}</a></p>
 {% endif %}
 {% endblock %}

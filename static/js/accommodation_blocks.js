@@ -39,7 +39,8 @@
 
   function and(words) {
     if (words.length < 2) return words.join("");
-    return words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
+    var parts = { words: words.slice(0, -1).join(", "), last: words[words.length - 1] };
+    return interpolate(gettext("%(words)s and %(last)s"), parts, true);
   }
 
   function check() {
@@ -62,11 +63,17 @@
     var lines = [];
     nights.forEach(function (night) {
       var left = total[night] === null ? 0 : total[night] - held[night];
-      if (left > 0) lines.push(left + " on " + labels[night]);
+      if (left > 0) {
+        lines.push(interpolate(gettext("%(beds)s on %(night)s"), { beds: left, night: labels[night] }, true));
+      }
     });
     said.hidden = !lines.length;
     said.textContent = lines.length
-      ? "Beds in no block: " + and(lines) + ". Give them to a block, or lower the total."
+      ? interpolate(
+        gettext("Beds in no block: %(beds)s. Give them to a block, or lower the total."),
+        { beds: and(lines) },
+        true
+      )
       : "";
   }
 

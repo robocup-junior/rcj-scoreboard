@@ -2,6 +2,8 @@
 inspection hub's (``inspection.nav.HUB_SPORTS``): soccer and rescue.
 """
 
+from django.utils.translation import gettext_lazy as _
+
 # core.web.saved_filters list keys of the tabs with a league filter (one filter per sport each).
 ASSIGNMENTS_LIST = "interviews_assignments"
 STATUS_LIST = "interviews_status"
@@ -11,11 +13,11 @@ TEMPLATES_LIST = "interviews_templates"
 # tabs (Interviews = Documents, Interviewers = Reviewers, Schedule = Answers). A tab is one view
 # of the page, so the topbar trail ends at Interviews on every one.
 INTERVIEW_TABS = (
-    ("interviews", "Interviews", "interviews:hub"),
-    ("status", "Status", "interviews:status"),
-    ("assignments", "Interviewers", "interviews:assignments"),
-    ("schedule", "Schedule", "interviews:schedule"),
-    ("templates", "Templates", "interviews:templates"),
+    ("interviews", _("Interviews"), "interviews:hub"),
+    ("status", _("Status"), "interviews:status"),
+    ("assignments", _("Interviewers"), "interviews:assignments"),
+    ("schedule", _("Schedule"), "interviews:schedule"),
+    ("templates", _("Templates"), "interviews:templates"),
 )
 INTERVIEW_TAB_VIEWS = frozenset(name for _, _, name in INTERVIEW_TABS)
 

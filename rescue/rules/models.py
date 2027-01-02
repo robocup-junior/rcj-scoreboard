@@ -9,6 +9,7 @@ import json
 
 from django.db import IntegrityError, models, transaction
 from django.db.models import Max, Q
+from django.utils.translation import gettext_lazy as _
 
 from core.rule_graph.model import content_hash
 from rescue.rules.layout import model as layout_model
@@ -29,14 +30,14 @@ def version_hash(definition, layout) -> str:
 
 class RescueRuleSet(models.Model):
     class League(models.TextChoices):
-        LINE = "line", "Rescue Line"
-        MAZE = "maze", "Rescue Maze"
-        SIMULATION = "simulation", "Rescue Simulation"
+        LINE = "line", "Rescue Line"  # not translated
+        MAZE = "maze", "Rescue Maze"  # not translated
+        SIMULATION = "simulation", "Rescue Simulation"  # not translated
 
     class Kind(models.TextChoices):
-        STANDARD = "standard", "Main competition"
-        TECHNICAL_CHALLENGE = "technical_challenge", "Technical Challenge"
-        SUPERTEAM = "superteam", "SuperTeam"
+        STANDARD = "standard", _("Main competition")
+        TECHNICAL_CHALLENGE = "technical_challenge", "Technical Challenge"  # not translated
+        SUPERTEAM = "superteam", "SuperTeam"  # not translated
 
     tournament = models.ForeignKey(
         "core.Tournament",
@@ -59,7 +60,7 @@ class RescueRuleSet(models.Model):
         default=dict,
         db_default={},  # the release before this one creates rule sets without a layout
         blank=True,
-        help_text="The judge-screen layout (how inputs are entered, controls); empty: generated from the rules.",
+        help_text="The judge-screen layout (how inputs are entered, controls); empty: generated from the rules.",  # not translated
     )
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -112,7 +113,7 @@ class RescueRuleSet(models.Model):
                 version = self.versions.filter(content_hash=digest).first()
                 if version:
                     return version
-        raise IntegrityError("Could not write the rule set version.")
+        raise IntegrityError("Could not write the rule set version.")  # not translated
 
 
 class RescueRuleSetVersion(models.Model):

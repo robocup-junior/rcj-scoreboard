@@ -1,16 +1,16 @@
-{# A Rescue stage's ranking rows (rescue.ranking.compute_ranking). Needs rows. #}
+{% load i18n %}{# A Rescue stage's ranking rows (rescue.ranking.compute_ranking). Needs rows. #}
 {% if rows %}
   <div class="table-wrap">
     <table class="table table-sm">
       <thead>
         <tr>
-          <th>Rank</th><th>Team</th><th>Score</th><th>Time</th><th>Games used</th>
+          <th>{% translate "Rank" %}</th><th>{% translate "Team" %}</th><th>{% translate "Score" %}</th><th>{% translate "Time" context "run" %}</th><th>{% translate "Games used" %}</th>
         </tr>
       </thead>
       <tbody>
         {% for row in rows %}
           <tr>
-            <td>{{ row.rank }}{% if row.overridden %} <span class="pill warn" data-overridden title="An organizer set this place by hand">overridden</span> <span class="muted small" data-computed-place>computed {{ row.computed_place }}</span>{% if row.override_reason %} <span class="muted small" data-override-reason>&middot; {{ row.override_reason }}</span>{% endif %}{% endif %}</td>
+            <td>{{ row.rank }}{% if row.overridden %} <span class="pill warn" data-overridden title="{% translate "An organizer set this place by hand" %}">{% translate "overridden" %}</span> <span class="muted small" data-computed-place>{% blocktranslate with place=row.computed_place %}computed {{ place }}{% endblocktranslate %}</span>{% if row.override_reason %} <span class="muted small" data-override-reason>&middot; {{ row.override_reason }}</span>{% endif %}{% endif %}</td>
             <td>{{ row.team.name }}</td>
             <td>{{ row.final_score|floatformat:2 }}</td>
             <td>{{ row.total_time_seconds }}s</td>
@@ -27,5 +27,5 @@
     </table>
   </div>
 {% else %}
-  <div class="panel-empty">No runs with an assigned team yet.</div>
+  <div class="panel-empty">{% translate "No runs with an assigned team yet." %}</div>
 {% endif %}

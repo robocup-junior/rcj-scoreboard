@@ -4,6 +4,7 @@ the Status tab, the team page and the progress on the Interviews tab."""
 from decimal import Decimal
 
 from django.db.models import Count, Exists, OuterRef
+from django.utils.translation import gettext_lazy as _
 
 from documents.scoring import is_scored, question_top, rubric_blocks
 from interviews.models import InterviewAssignment, InterviewScore
@@ -25,10 +26,10 @@ def counting_scores_qs(*interviews):
 
 
 STATES = {
-    "not_started": "Not started",
-    "in_progress": "In progress",
-    "submitted": "Submitted",
-    "conflict": "Conflict declared",
+    "not_started": _("Not started"),
+    "in_progress": _("In progress"),
+    "submitted": _("Submitted"),
+    "conflict": _("Conflict declared"),
 }
 #: The pill class of each state.
 PILLS = {"not_started": "mute", "in_progress": "warn", "submitted": "ok", "conflict": "danger"}

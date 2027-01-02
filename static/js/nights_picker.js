@@ -70,17 +70,18 @@
         bar.classList.toggle("dropped", kind === "dropped");
         bar.classList.toggle("gap", kind === "gap");
         bar.querySelector(".nights-mark").textContent =
-          kind === "gap" ? gettext("no bed") : kind || bar.getAttribute("data-mark");
+          kind === "gap" ? gettext("no bed") : { new: gettext("new"), dropped: gettext("dropped") }[kind] || bar.getAttribute("data-mark");
       });
       var text = ticked.length
         ? (lead ? lead + " " : "") + sentence(ticked.length, words(ticked))
         : gettext("No night ticked.");
       // Only the organizers' page passes data-lead, data-final and data-asked.
       if (final) {
-        var now = final.length ? sentence(final.length, words(final)) : "none.";
-        text += " Confirmed now: " + now; // not translated
+        text += " " + (final.length
+          ? interpolate(gettext("Confirmed now: %(nights)s"), { nights: sentence(final.length, words(final)) }, true)
+          : gettext("Confirmed now: none."));
       } else if (asked.length) {
-        text += " Asked for " + asked.length + ": " + words(asked) + "."; // not translated
+        text += " " + interpolate(gettext("Asked for %(count)s: %(nights)s."), { count: asked.length, nights: words(asked) }, true);
       }
       said.textContent = text;
     }

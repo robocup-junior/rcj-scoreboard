@@ -11,6 +11,10 @@ import datetime
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, NamedTuple
 
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
+
 if TYPE_CHECKING:
     from inspection.models import Robot
     from inspection.occasions import OccasionKind
@@ -32,7 +36,10 @@ class Occasion:
         local = self.starts_at.astimezone(tz)
         if local.date() == day:
             return self
-        return replace(self, label=f"{self.label} on {local:%a} {local.day} {local:%b}")
+        date = date_format(local, pgettext("date format", "D j M"))
+        return replace(
+            self, label=_("%(occasion)s on %(date)s") % {"occasion": self.label, "date": date}
+        )
 
 
 class SportDefaults(NamedTuple):
@@ -120,7 +127,7 @@ def occasion_heading(sport: str, key: str, tournament) -> str:
 def occasion_error(robot, setup, key: str, *, correcting: bool = False) -> str | None:
     hooks = hooks_for(robot.team.league.league_type)
     if hooks is None:
-        return "This sport has no inspection occasions."
+        return _("This sport has no inspection occasions.")
     return hooks.occasion_error(robot, setup, key, correcting=correcting)
 
 

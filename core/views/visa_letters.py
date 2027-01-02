@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -39,7 +40,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
     tournament is not international any more), the page only says so, with the letters uploaded
     before, to remove; the sidebar links here while there are any."""
 
-    required_role = "the organizers"
+    required_role = "the organizers"  # not translated: a key
     template_name = "people/visa_letters.html"
 
     def has_required_role(self, user, tournament) -> bool:
@@ -53,7 +54,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
 
     def permission_denied_message(self) -> str:
         if not offered(self.tournament):
-            return "Only an international tournament has visa letters."
+            return _("Only an international tournament has visa letters.")
         return super().permission_denied_message()
 
     def get_context_data(self, **kwargs):
@@ -74,29 +75,30 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
         action = request.POST.get("action")
         if action == "remove_kept":
             if name := remove_kept(self.tournament, _int(request.POST.get("letter"))):
-                messages.success(request, f"Removed the letter of {name}.")
+                messages.success(request, _("Removed the letter of %(name)s.") % {"name": name})
                 return self._after_removal(back)
-            messages.info(request, "This letter is not there any more.")
+            messages.info(request, _("This letter is not there any more."))
             return back
         people = Person.objects.filter(tournament=self.tournament)
         if action != "remove":  # a letter can go whatever became of the application
             people = people.filter(status=Person.Status.APPROVED)
         person = people.filter(pk=_int(request.POST.get("person"))).first()
         if person is None:
-            messages.error(request, "Pick an accepted volunteer.")
+            messages.error(request, _("Pick an accepted volunteer."))
             return back
         name = person.full_name
+        named = {"name": name}
         if not posted_token_matches(letter_token(person), request.POST):
             letter = letter_of(person)
             context = {
                 # The request or the address may have changed, not the letter: name both.
                 "error": Stale(letter, person) if letter else FORM_STALE,
                 "latest_url": back.url,
-                "settings": {"Volunteer": name},
+                "settings": {_("Volunteer"): name},
             }
             return render(request, "crud/conflict.html", context, status=409)
         if action in ("upload", "resend") and not organizers_send(self.tournament):
-            messages.error(request, "The organizers do not send the visa letters here.")
+            messages.error(request, _("The organizers do not send the visa letters here."))
         elif action == "upload":
             form = VisaLetterForm(request.POST, request.FILES)
             if not form.is_valid():
@@ -104,8 +106,9 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
                 return back
             report = _report(
                 request,
-                f"{name} has the letter and got the e-mail.",
-                f"{name} has the letter, but the e-mail could not be sent. Use Send again.",
+                _("%(name)s has the letter and got the e-mail.") % named,
+                _("%(name)s has the letter, but the e-mail could not be sent. Use Send again.")
+                % named,
             )
             try:
                 upload(person, form.cleaned_data["letter"], report)
@@ -113,19 +116,22 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
                 messages.error(request, f"{name}: {exc.message}")
         elif action == "resend":
             report = _report(
-                request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."
+                request,
+                _("%(name)s got the e-mail.") % named,
+                _("The e-mail to %(name)s could not be sent.") % named,
             )
             if not resend(person, report):
                 messages.info(
-                    request, f"{name} has no letter they can open, or the e-mail went out."
+                    request,
+                    _("%(name)s has no letter they can open, or the e-mail went out.") % named,
                 )
         elif action == "remove":
             if remove(person):
-                messages.success(request, f"Removed the letter of {name}.")
+                messages.success(request, _("Removed the letter of %(name)s.") % named)
                 return self._after_removal(back)
-            messages.info(request, f"{name} has no letter.")
+            messages.info(request, _("%(name)s has no letter.") % named)
         else:
-            messages.error(request, "Nothing to record.")
+            messages.error(request, _("Nothing to record."))
         return back
 
     def _after_removal(self, back):
@@ -154,5 +160,5 @@ class VisaLetterFileView(OwnRecordVisibleMixin, View):
         try:
             file = letter.file.open("rb")
         except FileNotFoundError as exc:
-            raise Http404("The file is missing from storage.") from exc
+            raise Http404("The file is missing from storage.") from exc  # not translated
         return serve_file(request, file, letter.file.name, letter.original_name)

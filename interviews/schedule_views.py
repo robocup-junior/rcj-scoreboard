@@ -10,7 +10,10 @@ from django.contrib import messages
 from django.http import JsonResponse, QueryDict
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.formats import date_format
 from django.utils.html import format_html
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext, pgettext_lazy
 from django.views.generic import TemplateView
 
 from core.calendar.component import plan_calendar
@@ -33,27 +36,43 @@ def _time_input():
 class ScheduleForm(forms.Form):
     interviews = forms.ModelMultipleChoiceField(
         queryset=Interview.objects.none(),
-        widget=PickList(rows=6, noun="interviews selected", label="Interviews"),
-        label="Interviews",
-        error_messages={"required": "Choose at least one interview."},
+        widget=PickList(
+            rows=6,
+            noun=pgettext_lazy("after a number", "interviews selected"),
+            label=gettext_lazy("Interviews"),
+        ),
+        label=gettext_lazy("Interviews"),
+        error_messages={"required": gettext_lazy("Choose at least one interview.")},
     )
     rooms = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
         required=False,
-        widget=PickList(rows=6, noun="rooms selected", label="Rooms"),
-        label="Rooms",
+        widget=PickList(
+            rows=6,
+            noun=pgettext_lazy("after a number", "rooms selected"),
+            label=gettext_lazy("Rooms"),
+        ),
+        label=gettext_lazy("Rooms"),
     )
     days = forms.MultipleChoiceField(
-        required=False, widget=PickList(rows=6, noun="days selected", label="Days"), label="Days"
+        required=False,
+        widget=PickList(
+            rows=6,
+            noun=pgettext_lazy("after a number", "days selected"),
+            label=gettext_lazy("Days"),
+        ),
+        label=gettext_lazy("Days"),
     )
-    start = forms.TimeField(widget=_time_input(), label="From")
-    end = forms.TimeField(widget=_time_input(), label="To")
+    start = forms.TimeField(widget=_time_input(), label=pgettext_lazy("time", "From"))
+    end = forms.TimeField(widget=_time_input(), label=pgettext_lazy("time", "To"))
     replace = forms.BooleanField(
         required=False,
-        label="Replace already scheduled interviews",
-        help_text="Off: interviews already on the calendar, draft or published, stay as they are "
-        "and only the other teams are planned. On: every team is planned again; Preview lists "
-        "what Schedule replaces.",
+        label=gettext_lazy("Replace already scheduled interviews"),
+        help_text=gettext_lazy(
+            "Off: interviews already on the calendar, draft or published, stay as they are "
+            "and only the other teams are planned. On: every team is planned again; Preview lists "
+            "what Schedule replaces."
+        ),
     )
 
     def __init__(self, *args, interviews, tournament, **kwargs):
@@ -77,45 +96,50 @@ class ScheduleForm(forms.Form):
         )
         self.fields["interviews"].label_from_instance = lambda i: f"{i.name} · {i.league.abbrev}"
         self.fields["rooms"].queryset = rooms
-        self.fields["days"].choices = [(d.isoformat(), f"{d:%a %-d %b}") for d in days]
+        day_format = pgettext("date format", "D j M")
+        self.fields["days"].choices = [(d.isoformat(), date_format(d, day_format)) for d in days]
 
     def clean(self):
         data = super().clean()
         if data.get("start") and data.get("end") and data["end"] <= data["start"]:
-            self.add_error("end", "The window must end after it starts.")
+            self.add_error("end", _("The window must end after it starts."))
         return data
 
 
 def _also_text(plan) -> str:
-    return (
-        "Also re-planned: "
-        + "; ".join(
-            f"{name}, because it shares calendar items with {other}" for name, other in plan.also
+    return _("Also re-planned: %(interviews)s.") % {
+        "interviews": "; ".join(
+            _("%(name)s, because it shares calendar items with %(other)s")
+            % {"name": name, "other": other}
+            for name, other in plan.also
         )
-        + "."
-    )
+    }
 
 
 def _kept_text(kept) -> str:
     """The teams left alone because they already have an interview on the calendar (one entry
     per interview and team: a group of several teams is one calendar item)."""
-    published = sum(1 for _, p in kept if p)
+    published = sum(1 for _name, p in kept if p)
     drafts = len(kept) - published
     states = ", ".join(
         part
         for part in (
-            f"{drafts} in a draft" if drafts else "",
-            f"{published} published" if published else "",
+            _("%(count)s in a draft") % {"count": drafts} if drafts else "",
+            _("%(count)s published") % {"count": published} if published else "",
         )
         if part
     )
-    many = len(kept) != 1
-    return (
-        f"{len(kept)} team{'s' if many else ''} already {'have' if many else 'has'} an interview "
-        f"on the calendar ({states}) and {'are' if many else 'is'} left as "
-        f"{'they are' if many else 'it is'}: {', '.join(dict.fromkeys(n for n, _ in kept))}. "
-        f"Tick “Replace already scheduled interviews” to plan {'them' if many else 'it'} again."
-    )
+    return ngettext(
+        "%(count)s team already has an interview on the calendar (%(states)s) and is left as it "
+        "is: %(teams)s. Tick “Replace already scheduled interviews” to plan it again.",
+        "%(count)s teams already have an interview on the calendar (%(states)s) and are left as "
+        "they are: %(teams)s. Tick “Replace already scheduled interviews” to plan them again.",
+        len(kept),
+    ) % {
+        "count": len(kept),
+        "states": states,
+        "teams": ", ".join(dict.fromkeys(name for name, _published in kept)),
+    }
 
 
 class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
@@ -220,12 +244,15 @@ class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
         messages.success(
             request,
             format_html(
-                'Saved {} interview{} as draft calendar items. Publish {} on the <a href="{}">'
-                "calendar</a>.",
-                count,
-                "" if count == 1 else "s",
-                "it" if count == 1 else "them",
-                reverse("tournament:calendar", kwargs={"slug": self.tournament.slug}),
+                ngettext(
+                    "Saved {count} interview as draft calendar items. Publish it on the "
+                    '<a href="{url}">calendar</a>.',
+                    "Saved {count} interviews as draft calendar items. Publish them on the "
+                    '<a href="{url}">calendar</a>.',
+                    count,
+                ),
+                count=count,
+                url=reverse("tournament:calendar", kwargs={"slug": self.tournament.slug}),
             ),
         )
         return redirect(self.url("interviews:schedule"))

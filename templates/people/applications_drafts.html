@@ -1,24 +1,25 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 {# The Drafts tab of Volunteer applications: who started and did not send, and who reminded them when. Needs tabs, drafts, last_reminder and closed (core.people.applications.applications_closed: no reminders then). #}
 
 {% block tournament_content %}
+{% translate "j M Y" context "date format" as date_format %}{% translate "j M, H:i T" context "date format" as when_format %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Volunteer applications</h2>
-{% page_tabs tabs label="Volunteer applications" %}
-<p class="small mb-2">These people started an application and did not send it. You cannot read a draft.</p>
+<h2 class="h4 mb-3">{% translate "Volunteer applications" %}</h2>
+{% page_tabs tabs label=_("Volunteer applications") %}
+<p class="small mb-2">{% translate "These people started an application and did not send it. You cannot read a draft." %}</p>
 {% url 'tournament:applications_remind_drafts' slug=tournament.slug as remind_action %}
 {% if drafts %}
 {% if closed %}
-<p class="small mb-2" data-drafts-closed>Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}, so drafts get no more reminders.</p>
+<p class="small mb-2" data-drafts-closed>{% blocktranslate trimmed with date=tournament.volunteer_applications_close_on|date:date_format %}Applications closed on {{ date }}, so drafts get no more reminders.{% endblocktranslate %}</p>
 {% else %}
-{% card title="Remind drafts" %}
-  <p class="card-intro">Sends the text Draft reminder to {% if drafts|length == 1 %}the person{% else %}all {{ drafts|length }} people{% endif %} below.{% if last_reminder %} Last sent {% if last_reminder.last_reminded_by %}by {{ last_reminder.last_reminded_by.email }}{% else %}by the timer{% endif %} on {{ last_reminder.last_reminded_at|date:"j M, H:i T" }}.{% endif %} Nobody gets two reminders on one day.</p>
+{% card title=_("Remind drafts") %}
+  <p class="card-intro">{% blocktranslate trimmed count n=drafts|length %}Sends the text Draft reminder to the person below.{% plural %}Sends the text Draft reminder to all {{ n }} people below.{% endblocktranslate %}{% if last_reminder %} {% if last_reminder.last_reminded_by %}{% blocktranslate trimmed with email=last_reminder.last_reminded_by.email when=last_reminder.last_reminded_at|date:when_format %}Last sent by {{ email }} on {{ when }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with when=last_reminder.last_reminded_at|date:when_format %}Last sent by the timer on {{ when }}.{% endblocktranslate %}{% endif %}{% endif %} {% translate "Nobody gets two reminders on one day." %}</p>
   {% card_actions %}
     <form method="post" action="{{ remind_action }}">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
-      <button class="btn btn-primary" type="submit">Remind drafts now</button>
+      <button class="btn btn-primary" type="submit">{% translate "Remind drafts now" %}</button>
     </form>
   {% endcard_actions %}
 {% endcard %}
@@ -27,26 +28,26 @@
   <table class="table table-sm align-middle stack">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Started</th>
-        <th scope="col">Last saved</th>
-        <th scope="col">Reminded</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col">{% translate "Name" %}</th>
+        <th scope="col">{% translate "Started" %}</th>
+        <th scope="col">{% translate "Last saved" %}</th>
+        <th scope="col">{% translate "Reminded" %}</th>
+        <th scope="col" class="text-end">{% translate "Actions" %}</th>
       </tr>
     </thead>
     <tbody>
       {% for draft in drafts %}
         <tr id="draft-{{ draft.pk }}">
           <td class="stack-title">{{ draft.user.email }}{% if draft.user.first_name %}<div><small class="text-muted">{{ draft.user.first_name }} {{ draft.user.last_name }}</small></div>{% endif %}</td>
-          <td data-label="Started">{{ draft.created_at|date:"j M, H:i T" }}</td>
-          <td data-label="Last saved">{{ draft.updated_at|date:"j M, H:i T" }}</td>
-          <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i T" }}<div><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td data-label="{% translate "Started" %}">{{ draft.created_at|date:when_format }}</td>
+          <td data-label="{% translate "Last saved" %}">{{ draft.updated_at|date:when_format }}</td>
+          <td data-label="{% translate "Reminded" %}">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:when_format }}<div><small class="text-muted">{% if draft.last_reminded_by %}{% blocktranslate trimmed with email=draft.last_reminded_by.email %}by {{ email }}{% endblocktranslate %}{% else %}{% translate "by the timer" %}{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
             {% if not closed %}
             <form method="post" action="{{ remind_action }}" class="d-inline">
               {% csrf_token %}
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <button class="btn btn-sm btn-outline-secondary" type="submit" name="draft" value="{{ draft.pk }}">Remind</button>
+              <button class="btn btn-sm btn-outline-secondary" type="submit" name="draft" value="{{ draft.pk }}">{% translate "Remind" %}</button>
             </form>
             {% endif %}
           </td>
@@ -56,7 +57,7 @@
   </table>
 </div>
 {% else %}
-  <p class="text-muted">Nobody has an unsent draft.</p>
+  <p class="text-muted">{% translate "Nobody has an unsent draft." %}</p>
 {% endif %}
-<p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">Messages sent to volunteers</a></p>
+<p class="small mt-3"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">{% translate "Messages sent to volunteers" %}</a></p>
 {% endblock %}

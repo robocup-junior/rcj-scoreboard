@@ -15,7 +15,10 @@ import datetime
 from dataclasses import dataclass, field
 
 from django.conf import settings
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop, ngettext, pgettext, pgettext_lazy
 
+from core.i18n.marks import pgettext_noop
 from core.mail.models import Mailing, OutboundEmail
 from core.models import Team
 from core.notifications.planner import plan_tournament, short_notice_minutes
@@ -25,6 +28,47 @@ HORIZON = datetime.timedelta(days=7)
 
 #: ``MailRow.source`` values.
 QUEUED, MAILING, HELD, REMINDER, SENT = "queued", "mailing", "held", "reminder", "sent"
+
+
+#: The built-in categories by key, as ``category_label`` words them.
+CATEGORY_LABELS = (
+    gettext_noop("Match"),
+    gettext_noop("Shift"),
+    gettext_noop("Briefing"),
+    gettext_noop("Lunch"),
+    gettext_noop("Interview"),
+    gettext_noop("Technical challenge"),
+    gettext_noop("Presentation"),
+    gettext_noop("Recap"),
+    gettext_noop("Ceremony"),
+    gettext_noop("Award"),
+    gettext_noop("Other"),
+)
+#: What the pills of a row show: the keys of the built-in categories and of the message types.
+PILLS = (
+    pgettext_noop("pill", "match"),
+    pgettext_noop("pill", "shift"),
+    pgettext_noop("pill", "briefing"),
+    pgettext_noop("pill", "lunch"),
+    pgettext_noop("pill", "interview"),
+    pgettext_noop("pill", "technical_challenge"),
+    pgettext_noop("pill", "presentation"),
+    pgettext_noop("pill", "recap"),
+    pgettext_noop("pill", "ceremony"),
+    pgettext_noop("pill", "award"),
+    pgettext_noop("pill", "other"),
+    pgettext_noop("pill", "compose"),
+    pgettext_noop("pill", "enquiry"),
+    pgettext_noop("pill", "welcome"),
+    pgettext_noop("pill", "reminder"),
+    pgettext_noop("pill", "change"),
+    pgettext_noop("pill", "follow_confirm"),
+    pgettext_noop("pill", "handin_reminder"),
+    pgettext_noop("pill", "review_digest"),
+    pgettext_noop("pill", "archive_prompt"),
+    pgettext_noop("pill", "volunteer"),
+)
+QUEUED_LABEL = pgettext_lazy("message state", "Queued")
 
 
 @dataclass
@@ -61,20 +105,42 @@ class MailRow:
     #: A waiting row whose body links to the test-mode address (Rewrite links to this server).
     rewritable: bool = False
 
+    @property
+    def category_name(self) -> str:
+        return pgettext("pill", self.category)
+
+    @property
+    def mail_type_names(self) -> list[str]:
+        return [pgettext("pill", tag) for tag in self.mail_types]
+
 
 def category_label(category: str) -> str:
-    return category.replace("_", " ").replace(".", " ").capitalize() if category else ""
+    if not category:
+        return ""
+    label = category.replace("_", " ").replace(".", " ").capitalize()
+    return _(label)
 
 
 def _reminder_reason(up) -> str:
     minutes = round((up.start - up.when).total_seconds() / 60)
     if up.point.startswith("m") and minutes >= 0:
         if minutes % 1440 == 0 and minutes:
-            return f"reminder {minutes // 1440} day{'s' if minutes > 1440 else ''} before"
+            days = minutes // 1440
+            text = ngettext("reminder %(count)s day before", "reminder %(count)s days before", days)
+            return text % {"count": days}
         if minutes % 60 == 0 and minutes:
-            return f"reminder {minutes // 60} h before"
-        return f"reminder {minutes} min before"
-    return "reminder"
+            return _("reminder %(count)s h before") % {"count": minutes // 60}
+        return _("reminder %(count)s min before") % {"count": minutes}
+    return pgettext("pill", "reminder")
+
+
+def _changes_subject(tournament, count: int) -> str:
+    text = ngettext(
+        "Schedule changes for %(tournament)s (%(count)s item)",
+        "Schedule changes for %(tournament)s (%(count)s items)",
+        count,
+    )
+    return text % {"tournament": tournament.name, "count": count}
 
 
 def stored_rows(emails, now, tz) -> list[MailRow]:
@@ -90,8 +156,10 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
             teams.append(mail.team)
         reason = ""
         if future:
-            reason = mail.reason or (
-                f"scheduled for {fmt_when(when, tz)}" if when > now else "waiting for the next pass"
+            reason = mail.reason_text or (
+                _("scheduled for %(when)s") % {"when": fmt_when(when, tz)}
+                if when > now
+                else _("waiting for the next pass")
             )
         rows.append(
             MailRow(
@@ -109,7 +177,7 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
                 status=mail.status,
                 status_label=mail.get_status_display(),
                 pill_class=mail.pill_class,
-                reason=reason or mail.reason,
+                reason=reason or mail.reason_text,
                 team_ids={t.pk for t in teams},
                 team_label=", ".join(t.name for t in teams) or mail.team_name,
                 league_ids={t.league_id for t in teams if t.league_id},
@@ -149,8 +217,9 @@ def mailing_rows(mailings, tz) -> list[MailRow]:
                 mail_type_label=OutboundEmail.Kind.COMPOSE.label,
                 mail_types=[OutboundEmail.Kind.COMPOSE],
                 status=OutboundEmail.Status.QUEUED,
-                status_label="Queued",
-                reason=f"scheduled {fmt_when(mailing.send_at, tz)} · {who}",
+                status_label=QUEUED_LABEL,
+                reason=_("scheduled %(when)s · %(who)s")
+                % {"when": fmt_when(mailing.send_at, tz), "who": who},
                 team_ids=team_ids,
                 league_ids={team_leagues[tid] for tid in team_ids if tid in team_leagues},
                 actions=True,
@@ -186,7 +255,6 @@ def planned_rows(
                 fp = st.current_fp or st.notified_fp or {}
                 if fp.get("start"):
                     starts.append(datetime.datetime.fromisoformat(fp["start"]))
-            count = len(pending)
             rows.append(
                 MailRow(
                     source=HELD,
@@ -194,13 +262,13 @@ def planned_rows(
                     future=True,
                     key=f"held-{plan.email}",
                     to=[plan.email],
-                    subject=f"Schedule changes for {tournament.name} ({count} item{'s' if count > 1 else ''})",
+                    subject=_changes_subject(tournament, len(pending)),
                     about=", ".join(sorted({st.title for st in pending}))[:200],
                     mail_type=OutboundEmail.Kind.CHANGE,
                     mail_type_label=OutboundEmail.Kind.CHANGE.label,
                     mail_types=[OutboundEmail.Kind.CHANGE],
                     status=OutboundEmail.Status.QUEUED,
-                    status_label="Queued",
+                    status_label=QUEUED_LABEL,
                     reason=plan.held,
                     team_ids=set(plan.audience_team_ids),
                     league_ids={
@@ -224,14 +292,15 @@ def planned_rows(
                     when=up.when,
                     future=True,
                     key=f"reminder-{len(groups)}",
-                    subject=f"Reminder: {up.title} at {fmt_when(up.start, tz)}",
+                    subject=_("Reminder: %(item)s at %(when)s")
+                    % {"item": up.title, "when": fmt_when(up.start, tz)},
                     about=str(up.title),
                     category=up.item_kind,
                     mail_type=OutboundEmail.Kind.REMINDER,
                     mail_type_label=OutboundEmail.Kind.REMINDER.label,
                     mail_types=[OutboundEmail.Kind.REMINDER],
                     status=OutboundEmail.Status.QUEUED,
-                    status_label="Queued",
+                    status_label=QUEUED_LABEL,
                     reason=_reminder_reason(up),
                     urgent=up.start - now <= warn,
                 )

@@ -1,35 +1,36 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load document_tags ui tz %}
+{% load i18n document_tags ui tz %}
 
-{% block tournament_heading %}My reviews{% endblock %}
+{% block tournament_heading %}{% translate "My reviews" %}{% endblock %}
 
 {% block tournament_content %}
+{% translate "j M H:i T" context "date format" as submitted_format %}
 {% for card in cards %}
   {% with pk=card.document.pk|stringformat:"s" %}
   {% card title=card.document.name subtitle=card.league.abbrev collapsible=True remember=True id="review-"|add:pk flush=True %}
-    {% card_pills %}<span class="pill {% if card.rows and card.done == card.total %}ok{% else %}mute{% endif %}">{{ card.done }} of {{ card.total }} done</span>{% endcard_pills %}
-    {% if card.next_row %}{% card_actions %}<a class="btn btn-sm btn-primary" href="{{ card.next_row.url }}">Next to review</a>{% endcard_actions %}{% endif %}
+    {% card_pills %}<span class="pill {% if card.rows and card.done == card.total %}ok{% else %}mute{% endif %}">{% blocktranslate with done=card.done total=card.total %}{{ done }} of {{ total }} done{% endblocktranslate %}</span>{% endcard_pills %}
+    {% if card.next_row %}{% card_actions %}<a class="btn btn-sm btn-primary" href="{{ card.next_row.url }}">{% translate "Next to review" %}</a>{% endcard_actions %}{% endif %}
     {% if card.rows %}
       <div class="table-wrap">
-        <table class="table table-sm stack" aria-label="Teams to review in {{ card.document.name }}, {{ card.league.abbrev }}">
+        <table class="table table-sm stack" aria-label="{% blocktranslate with document=card.document.name league=card.league.abbrev %}Teams to review in {{ document }}, {{ league }}{% endblocktranslate %}">
           <thead>
-            <tr><th scope="col">Team</th><th scope="col">Submitted</th><th scope="col">Your review</th><th scope="col" class="text-end"><span class="visually-hidden">Action</span></th></tr>
+            <tr><th scope="col">{% translate "Team" %}</th><th scope="col">{% translate "Submitted" %}</th><th scope="col">{% translate "Your review" %}</th><th scope="col" class="text-end"><span class="visually-hidden">{% translate "Action" %}</span></th></tr>
           </thead>
           <tbody>
             {% for row in card.rows %}
               <tr>
-                <td data-label="Team">{{ row.team.name }}</td>
-                <td data-label="Submitted">
-                  {% timezone tournament.timezone %}{{ row.submission.submitted_at|date:"j M H:i T" }}{% endtimezone %}{% if row.late %} <span class="pill mute">submitted late</span>{% endif %}
+                <td data-label="{% translate "Team" %}">{{ row.team.name }}</td>
+                <td data-label="{% translate "Submitted" %}">
+                  {% timezone tournament.timezone %}{{ row.submission.submitted_at|date:submitted_format }}{% endtimezone %}{% if row.late %} <span class="pill mute">{% translate "submitted late" %}</span>{% endif %}
                 </td>
-                <td data-label="Your review">
-                  {% if row.state == "submitted" %}<span class="pill ok">Submitted</span>
-                  {% elif row.state == "changed" %}<span class="pill accent">Changed</span>
-                  {% elif row.state == "in_progress" %}<span class="pill warn">In progress ({{ row.scored }} of {{ row.total }} scored)</span>
-                  {% else %}<span class="pill mute">Not started</span>{% endif %}
+                <td data-label="{% translate "Your review" %}">
+                  {% if row.state == "submitted" %}<span class="pill ok">{% translate "Submitted" %}</span>
+                  {% elif row.state == "changed" %}<span class="pill accent">{% translate "Changed" %}</span>
+                  {% elif row.state == "in_progress" %}<span class="pill warn">{% blocktranslate with scored=row.scored total=row.total %}In progress ({{ scored }} of {{ total }} scored){% endblocktranslate %}</span>
+                  {% else %}<span class="pill mute">{% translate "Not started" %}</span>{% endif %}
                 </td>
                 <td data-label="" class="text-end">
-                  <a class="btn btn-sm{% if row.state == 'not_started' or row.state == 'changed' %} btn-primary{% endif %}" href="{{ row.url }}">{% if row.state == "submitted" %}View{% elif row.state == "in_progress" or row.state == "changed" %}Continue{% else %}Start{% endif %}</a>
+                  <a class="btn btn-sm{% if row.state == 'not_started' or row.state == 'changed' %} btn-primary{% endif %}" href="{{ row.url }}">{% if row.state == "submitted" %}{% translate "View" context "button" %}{% elif row.state == "in_progress" or row.state == "changed" %}{% translate "Continue" context "button" %}{% else %}{% translate "Start" context "button" %}{% endif %}</a>
                 </td>
               </tr>
             {% endfor %}
@@ -37,13 +38,13 @@
         </table>
       </div>
     {% else %}
-      {% card_empty "No team has handed this in yet." %}
+      {% card_empty _("No team has handed this in yet.") %}
     {% endif %}
   {% endcard %}
   {% endwith %}
 {% empty %}
-  {% card title="Nothing to review yet" %}
-    {% card_empty "No documents are waiting for you in this tournament. Ask an organizer which sections you review." %}
+  {% card title=_("Nothing to review yet") %}
+    {% card_empty _("No documents are waiting for you in this tournament. Ask an organizer which sections you review.") %}
   {% endcard %}
 {% endfor %}
 {% endblock %}

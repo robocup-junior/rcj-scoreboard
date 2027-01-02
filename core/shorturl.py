@@ -34,6 +34,8 @@ from django.db.models import F
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import CreateView, ListView, UpdateView, View
 
 from core.concurrency import ModelForm
@@ -59,12 +61,16 @@ class ShortLink(models.Model):
     a ``ShortLink`` is the only way to retire a code.
     """
 
-    name = models.CharField(max_length=200, help_text="Internal label -- never shown to visitors.")
+    name = models.CharField(
+        max_length=200, help_text=_("Internal label -- never shown to visitors.")
+    )
     code = models.CharField(
         max_length=64,
         unique=True,
         validators=[validate_slug],
-        help_text="Letters, numbers, hyphens and underscores only. Public URL will be /s/<code>/.",
+        help_text=_(
+            "Letters, numbers, hyphens and underscores only. Public URL will be /s/<code>/."
+        ),
     )
     target_url = models.URLField(max_length=2000)
     created_by = models.ForeignKey(
@@ -93,10 +99,11 @@ class ShortLinkForm(ModelForm):
     class Meta:
         model = ShortLink
         fields = ["name", "code", "target_url"]
+        labels = {"name": _("Name"), "code": _("Code"), "target_url": _("Target url")}
 
 
 class _ShortLinkAdminMixin(SiteAdminRequiredMixin):
-    denied_message = "Only site admins can manage short links."
+    denied_message = _("Only site admins can manage short links.")
 
 
 # ---------------------------------------------------------------------------
@@ -150,7 +157,7 @@ class _ShortLinkFormMixin(_ShortLinkAdminMixin, FailedSaveStatusMixin, SuccessMe
 
 
 class ShortLinkCreateView(_ShortLinkFormMixin, CreateView):
-    success_message = "Short link created."
+    success_message = _("Short link created.")
 
     def form_valid(self, form):
         form.instance.created_by = self.request.user
@@ -159,7 +166,7 @@ class ShortLinkCreateView(_ShortLinkFormMixin, CreateView):
 
 class ShortLinkEditView(_ShortLinkFormMixin, UpdateView):
     model = ShortLink
-    success_message = "Short link saved."
+    success_message = _("Short link saved.")
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -175,7 +182,7 @@ class ShortLinkDeleteView(_ShortLinkAdminMixin, View):
     def post(self, request, *args, **kwargs):
         link = get_object_or_404(ShortLink, pk=kwargs["pk"])
         link.delete()
-        messages.success(request, "Short link deleted.")
+        messages.success(request, gettext("Short link deleted."))
         return redirect("core:shortlink_list")
 
 

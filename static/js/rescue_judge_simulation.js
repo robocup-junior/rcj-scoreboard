@@ -89,7 +89,7 @@
   function stopClock() {
     running = false;
     window.clearTimeout(intervalId);
-    clockToggle.textContent = "Start";
+    clockToggle.textContent = pgettext("button", "Start");
     clockToggle.classList.remove("btn-danger");
     clockToggle.classList.add("btn-success");
   }
@@ -103,7 +103,7 @@
     } else {
       startWallClock = Date.now();
       running = true;
-      clockToggle.textContent = "Stop";
+      clockToggle.textContent = pgettext("stopwatch", "Stop");
       clockToggle.classList.remove("btn-success");
       clockToggle.classList.add("btn-danger");
       tick();
@@ -138,8 +138,8 @@
     );
     const minutesOut = Math.floor(result.timeSeconds / 60);
     const secondsOut = result.timeSeconds % 60;
-    livePreview.textContent =
-      "score " + result.score + " \u00b7 time " + pad2(minutesOut) + ":" + pad2(secondsOut);
+    livePreview.textContent = interpolate(gettext("score %(score)s \u00b7 time %(time)s"),
+      { score: result.score, time: pad2(minutesOut) + ":" + pad2(secondsOut) }, true);
   }
 
   [scoreInput, minutesInput, secondsInput].forEach(function (input) {

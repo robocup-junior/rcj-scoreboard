@@ -14,7 +14,7 @@
 
 {% block tournament_actions %}
   {% if "tournament.settings" in caps %}
-    <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}?next={{ request.get_full_path|urlencode }}" translate="no">Schedule settings</a>
+    <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}?next={{ request.get_full_path|urlencode }}">{% translate "Schedule settings" %}</a>
   {% endif %}
 {% endblock %}
 

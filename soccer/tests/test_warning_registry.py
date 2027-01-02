@@ -167,13 +167,23 @@ def _a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
 def _the_include_renders_amber_and_red_buttons_from_one_template():
     amber = render_to_string(
         "soccer/_warning_confirm.html",
-        {"part": "buttons", "level": "amber", "kinds": ["team_rest"], "verb": "Schedule it"},
+        {
+            "part": "buttons",
+            "level": "amber",
+            "kinds": ["team_rest"],
+            "label": "Schedule it anyway",
+        },
     )
     assert "Schedule it anyway" in amber and 'name="confirm_blocked"' in amber
     assert 'value="team_rest"' in amber and "btn-danger" not in amber
     red = render_to_string(
         "soccer/_warning_confirm.html",
-        {"part": "buttons", "level": "red", "kinds": ["team_overlap"], "verb": "Schedule it"},
+        {
+            "part": "buttons",
+            "level": "red",
+            "kinds": ["team_overlap"],
+            "label": "Schedule it anyway",
+        },
     )
     assert 'name="confirm_red"' in red and "btn-danger" in red
     assert f"Schedule it anyway{registry.RED_BUTTON_SUFFIX}" in red

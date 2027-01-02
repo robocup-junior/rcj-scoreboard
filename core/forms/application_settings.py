@@ -1,6 +1,7 @@
 """Volunteer application settings forms: approval rules/on-site switches and response times."""
 
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.models import Tournament
@@ -26,8 +27,8 @@ class ApplicationRulesForm(ModelForm):
             "vouchers_enabled",
         )
         widgets = {
-            "approval_mode": PickList(single=True, label="Approval mode"),
-            "visa_letters_by": PickList(single=True, label="Who sends visa letters?"),
+            "approval_mode": PickList(single=True, label=_("Approval mode")),
+            "visa_letters_by": PickList(single=True, label=_("Who sends visa letters?")),
             "peer_approval_from": forms.DateInput(attrs={"type": "date"}),
         }
 
@@ -70,8 +71,8 @@ class ResponseTimesForm(ModelForm):
         super().__init__(*args, **kwargs)
         for kind in KINDS:
             days, by = self.fields[kind.days_field], self.fields[kind.by_field]
-            days.label = f"{kind.label}: days after {kind.after}"
-            by.label = f"{kind.label}: due by"
+            days.label = f"{kind.label}: {kind.days_after}"
+            by.label = _("%(todo)s: due by") % {"todo": kind.label}
             days.widget.attrs.update({"class": "form-control", "min": 0})
             by.widget.attrs["class"] = "form-control"
 

@@ -7,6 +7,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
@@ -47,7 +48,7 @@ def is_complete(check: dict, doc: dict) -> bool:
 def apply(check: dict, doc: dict, keys: list[str], on: bool, by: dict, at: str) -> dict:
     known = set(tiles(doc))
     if not keys or not all(isinstance(k, str) and k in known for k in keys):
-        raise ValueError("Not a tile of this map.")
+        raise ValueError("Not a tile of this map.")  # not translated
     out = {k: v for k, v in check.items() if k in known}
     for key in keys:
         if not on:
@@ -137,7 +138,7 @@ class RescueMapCheckTickView(CapabilityRequiredMixin, StageScopedMixin, View):
                 timezone.now().isoformat(),
             )
         except ValueError, KeyError, TypeError:
-            return JsonResponse({"error": "Not a tick of this map."}, status=400)
+            return JsonResponse({"error": "Not a tick of this map."}, status=400)  # not translated
         course.save(update_fields=["course_check"])  # only its own field: never a Draft reset
         return JsonResponse(_state(course, document))
 
@@ -159,10 +160,10 @@ class RescueMapReadyView(CapabilityRequiredMixin, StageScopedMixin, View):
         else:
             document = map_model.load(course)
             if not is_complete(course.course_check, document):
-                messages.error(request, "Tick every tile before marking the map ready.")
+                messages.error(request, _("Tick every tile before marking the map ready."))
                 return self._back(kwargs, stage)
             if _must_fix(stage, document):
-                messages.error(request, "Fix what the checks list under Must fix first.")
+                messages.error(request, _("Fix what the checks list under Must fix first."))
                 return self._back(kwargs, stage)
             course.is_finished = True
         course.save(update_fields=["is_finished"])

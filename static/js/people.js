@@ -103,13 +103,13 @@
   function readJson(response) {
     var type = response.headers.get("content-type") || "";
     if (type.indexOf("application/json") === -1) {
-      throw new Error("Save failed (HTTP " + response.status + "). Reload the page.");
+      throw new Error(interpolate(gettext("Save failed (HTTP %(status)s). Reload the page."), { status: response.status }, true));
     }
     return response.json().then(function (data) {
       if (!response.ok || !data.ok) {
         // A refusal that changed nothing puts the row back (data.revert): no reload needed.
-        var reload = data.revert ? "" : " Reload the page and try again.";
-        var error = new Error((data.message || "Save failed.") + reload);
+        var text = data.message || gettext("Save failed.");
+        var error = new Error(data.revert ? text : text + " " + gettext("Reload the page and try again."));
         error.revert = !!data.revert;
         throw error;
       }
@@ -186,7 +186,7 @@
           delete queued[pk]; // the row goes back to what is saved: nothing is left to send
           restore(row);
         }
-        note(network ? "Save failed (network error). Reload the page." : error.message, "error");
+        note(network ? gettext("Save failed (network error). Reload the page.") : error.message, "error");
       })
       .finally(function () {
         delete inFlight[pk];
@@ -212,14 +212,14 @@
         // Taking a reviewer role drops the reviews they submitted: say so before saving.
         target.checked = true;
         window.rcjConfirm(
-          warning + ". Remove the role anyway?",
+          interpolate(gettext("%(warning)s. Remove the role anyway?"), { warning: warning }, true),
           function () {
             target.checked = false;
             target.removeAttribute("data-drop-warning");
             summarise(row);
             save(row);
           },
-          "Remove the role",
+          gettext("Remove the role"),
           { danger: true, anchor: target }
         );
         return;

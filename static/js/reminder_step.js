@@ -76,7 +76,8 @@
     (at || []).forEach(function (value) {
       var li = document.createElement("li");
       li.className = "mb-1";
-      li.innerHTML = '<input type="datetime-local" class="form-control form-control-sm d-inline-block" style="width: 14rem" name="rem_at"> <button type="button" class="btn btn-sm btn-outline-secondary" data-once-remove>Remove</button>';
+      li.innerHTML = '<input type="datetime-local" class="form-control form-control-sm d-inline-block" style="width: 14rem" name="rem_at"> <button type="button" class="btn btn-sm btn-outline-secondary" data-once-remove></button>';
+      li.querySelector("button").textContent = pgettext("button", "Remove");
       li.querySelector("input").value = value;
       times.appendChild(li);
     });
@@ -101,8 +102,8 @@
   }
 
   function paint(data) {
-    line.textContent = "This sets the reminders for " + data.line;
-    now.textContent = "Now in effect: " + data.now;
+    line.textContent = interpolate(gettext("This sets the reminders for %(items)s"), { items: data.line }, true);
+    now.textContent = interpolate(gettext("Now in effect: %(reminders)s"), { reminders: data.now }, true);
   }
 
   async function load() {
@@ -112,7 +113,7 @@
     var url = api + "?category=" + encodeURIComponent(categoryValue()) + "&level=" + encodeURIComponent(level);
     var r = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
     var data = await r.json();
-    if (!r.ok) return show((data.errors || [data.error || "Could not load."])[0]);
+    if (!r.ok) return show((data.errors || [data.error || gettext("Could not load.")])[0]);
     paint(data);
     fillRows(data.rows, data.at);
     token = data.token;
@@ -130,10 +131,10 @@
     });
     var data = await r.json();
     if (!r.ok) {
-      show((data.errors || [data.error || "Nothing was saved."])[0]);
+      show((data.errors || [data.error || gettext("Nothing was saved.")])[0]);
       // Someone saved this level meanwhile: the draft rows stay, the newest ones open in a new tab.
       if (data.stale) {
-        window.rcj.dialog.info({ title: "Changed meanwhile", body: data.error, latest: true, action: "Close" });
+        window.rcj.dialog.info({ title: gettext("Changed meanwhile"), body: data.error, latest: true, action: pgettext("button", "Close") });
       }
       return null;
     }
@@ -171,7 +172,7 @@
   }
 
   async function saveCurrent(verb) {
-    if (!ready) { show("Wait for the current reminders to load before saving."); return false; }
+    if (!ready) { show(gettext("Wait for the current reminders to load before saving.")); return false; }
     clearTimeout(timer);
     try {
       var data = await send(verb, false);
@@ -186,7 +187,7 @@
       toast.hidden = false;
       return true;
     } catch (error) {
-      show("Could not save the reminders. Stay here and try again.");
+      show(gettext("Could not save the reminders. Stay here and try again."));
       return false;
     }
   }
@@ -201,7 +202,7 @@
     button.addEventListener("click", function () {
       var verb = button.dataset.remDo;
       if (verb === "remove") {
-        window.rcjConfirm("Remove every reminder here? They fall back to nothing, not to the default.", function () { saveCurrent(verb); }, "Remove all reminders here", { danger: true, anchor: button });
+        window.rcjConfirm(gettext("Remove every reminder here? They fall back to nothing, not to the default."), function () { saveCurrent(verb); }, gettext("Remove all reminders here"), { danger: true, anchor: button });
         return;
       }
       saveCurrent(verb);

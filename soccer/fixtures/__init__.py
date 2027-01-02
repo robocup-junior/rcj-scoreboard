@@ -1,6 +1,8 @@
 """Fixture generators: ``generate_fixtures`` dispatches on ``stage.stage_type``."""
 
-from soccer.fixtures.common import FixtureGenerationError
+from django.utils.translation import gettext as _
+
+from soccer.fixtures.common import FixtureGenerationError, no_config_message
 from soccer.fixtures.edits import EditReview, FixtureEdits, review
 from soccer.fixtures.fill_checks import FillNeedsConfirmation
 from soccer.fixtures.proposal import (
@@ -60,7 +62,8 @@ def _for_type(table, stage):
         return table[stage.stage_type]
     except KeyError:
         raise FixtureGenerationError(
-            f"Stage {stage.name!r} has unsupported stage_type={stage.stage_type!r}."
+            _("Stage %(stage)s has unsupported stage_type=%(type)s.")
+            % {"stage": repr(stage.name), "type": repr(stage.stage_type)}
         ) from None
 
 
@@ -68,7 +71,7 @@ def plan_fixtures(stage, roster=None) -> FixtureProposal:
     """What generating ``stage`` (or its next Swiss round) would create; writes nothing."""
     config = getattr(stage, "soccer_config", None)
     if config is None:
-        raise FixtureGenerationError(f"Stage {stage.name!r} has no SoccerStageConfig.")
+        raise FixtureGenerationError(no_config_message(stage))
     return _for_type(_PLANNERS, stage)(stage, config, roster)
 
 
@@ -76,7 +79,7 @@ def review_fixtures(stage, edits=None):
     """The plan with ``edits`` applied (``EditReview``); writes nothing."""
     config = getattr(stage, "soccer_config", None)
     if config is None:
-        raise FixtureGenerationError(f"Stage {stage.name!r} has no SoccerStageConfig.")
+        raise FixtureGenerationError(no_config_message(stage))
     return review(stage, config, _for_type(_PLANNERS, stage), load_roster(stage), edits)
 
 

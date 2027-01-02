@@ -11,11 +11,13 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView
 
 from core.forms.tournament import OrganizerRequestForm, TournamentCreateForm
 from core.models import OrganizerRequest, PendingToast, User
+from core.regions import REGIONS
 from core.scopes import can_create_tournaments, reviewable_requests
 from core.views.tournament import SLUG_RACE_MESSAGE, create_tournament
 
@@ -68,35 +70,38 @@ class OrganizerRequestCreateView(LoginRequiredMixin, FormView):
         if pending >= MAX_PENDING_PER_USER:
             form.add_error(
                 None,
-                f"You already have {pending} requests waiting for a decision. "
-                "Wait for an answer before asking for more.",
+                _(
+                    "You already have %(count)s requests waiting for a decision. "
+                    "Wait for an answer before asking for more."
+                )
+                % {"count": pending},
             )
             return self.form_invalid(form)
         try:
             with transaction.atomic():
                 organizer_request = form.save()
         except IntegrityError:
-            form.add_error("slug", "You already have a pending request for this slug.")
+            form.add_error("slug", _("You already have a pending request for this slug."))
             return self.form_invalid(form)
         review_url = self.request.build_absolute_uri(
             reverse("core:organizer_request_review", kwargs={"pk": organizer_request.pk})
         )
-        _notify(
+        _notify(  # to somebody else: in English
             reviewers_for(organizer_request),
             level=PendingToast.Level.INFO,
             text=f"{self.request.user.email} asked to organize {organizer_request.name}.",
-            subject=f"Tournament request: {organizer_request.name}",
+            subject=f"Tournament request: {organizer_request.name}",  # not translated
             body=(
                 f"{self.request.user.email} would like to organize "
                 f"{organizer_request.name} ({organizer_request.start_date} to "
-                f"{organizer_request.end_date}) in {organizer_request.get_region_display()}.\n\n"
+                f"{organizer_request.end_date}) in {REGIONS[organizer_request.region].name}.\n\n"
                 f"{organizer_request.message}\n\nReview it here:\n{review_url}\n"
             ),
         )
         messages.success(
             self.request,
-            f"Request sent to the {organizer_request.get_region_display()} admins. "
-            "You will be notified here once they decide.",
+            _("Request sent to the %(region)s admins. You will be notified here once they decide.")
+            % {"region": organizer_request.get_region_display()},
         )
         return redirect("core:organizer_request_list")
 
@@ -168,17 +173,17 @@ class OrganizerRequestReviewView(LoginRequiredMixin, FormView):
         with transaction.atomic():
             req = self._lock_pending()
             self._mark_decided(req, OrganizerRequest.Status.DECLINED)
-        _notify(
+        _notify(  # to somebody else: in English
             [req.requester],
             level=PendingToast.Level.WARNING,
-            text=f"Your request to organize {req.name} was declined.",
-            subject=f"Tournament request declined: {req.name}",
+            text=f"Your request to organize {req.name} was declined.",  # not translated
+            subject=f"Tournament request declined: {req.name}",  # not translated
             body=(
-                f"Your request to organize {req.name} in {req.get_region_display()} was declined. "
-                "Contact the region admins for details.\n"
+                f"Your request to organize {req.name} in {REGIONS[req.region].name} was declined. "
+                "Contact the region admins for details.\n"  # not translated
             ),
         )
-        messages.info(self.request, f"Declined {req.name}.")
+        messages.info(self.request, _("Declined %(name)s.") % {"name": req.name})
         return redirect("core:organizer_request_list")
 
     def form_valid(self, form):
@@ -193,15 +198,18 @@ class OrganizerRequestReviewView(LoginRequiredMixin, FormView):
         dashboard_url = self.request.build_absolute_uri(
             reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         )
-        _notify(
+        _notify(  # to somebody else: in English
             [req.requester],
             level=PendingToast.Level.SUCCESS,
             text=f"{tournament.name} was approved. You are its host.",
-            subject=f"Tournament approved: {tournament.name}",
+            subject=f"Tournament approved: {tournament.name}",  # not translated
             body=(
                 f"Your request to organize {tournament.name} was approved and you are "
-                f"its host. Start setting it up here:\n{dashboard_url}\n"
+                f"its host. Start setting it up here:\n{dashboard_url}\n"  # not translated
             ),
         )
-        messages.success(self.request, f"Created {tournament.name}; {req.requester} is host.")
+        created = _("Created %(tournament)s; %(person)s is host.")
+        messages.success(
+            self.request, created % {"tournament": tournament.name, "person": req.requester}
+        )
         return redirect("tournament:dashboard", slug=tournament.slug)

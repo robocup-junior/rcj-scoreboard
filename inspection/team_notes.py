@@ -8,6 +8,8 @@ comment can be about and the pages around the review.
 from django import forms
 from django.contrib import messages
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.concurrency import Stale, check_token
 
@@ -15,7 +17,9 @@ NOTE_MAX = 2000
 
 
 class TeamDecision(forms.Form):
-    decision = forms.ChoiceField(widget=forms.RadioSelect, label="What carries forward?")
+    decision = forms.ChoiceField(
+        widget=forms.RadioSelect, label=gettext_lazy("What carries forward?")
+    )
     # Its length is checked only for a kept note: the field starts out as the whole comment,
     # which may be longer, and is not saved for any other decision.
     note = forms.CharField(
@@ -28,8 +32,8 @@ class TeamDecision(forms.Form):
         self.team = team
         self.review = review
         self.marked = marked
-        self.readers = words["readers"]
-        self.fields["note"].label = f"Note for {self.readers}"
+        self.words = words
+        self.fields["note"].label = words["note_label"]
         self.fields["decision"].choices = [
             ("none", words["nothing"]),
             ("note", words["note"]),
@@ -49,11 +53,12 @@ class TeamDecision(forms.Form):
         data = super().clean()
         if data.get("decision") == "note" and "note" in data:
             if not data["note"]:
-                self.add_error("note", f"Write the note the next {self.readers} should see.")
+                self.add_error("note", self.words["note_missing"])
             elif len(data["note"]) > NOTE_MAX:
                 self.add_error(
                     "note",
-                    f"Keep the note to {NOTE_MAX} characters (it has {len(data['note'])}).",
+                    _("Keep the note to %(max)s characters (it has %(length)s).")
+                    % {"max": NOTE_MAX, "length": len(data["note"])},
                 )
         return data
 
@@ -85,7 +90,11 @@ def next_conditions(kind, teams):
             if next_ids.get(team_id) != occasion_id:
                 continue
             choices[team_id] = [
-                (str(c.pk), f"Robot {robot.number} · {c.text}")
+                (
+                    str(c.pk),
+                    _("Robot %(number)s · %(condition)s")
+                    % {"number": robot.number, "condition": c.text},
+                )
                 for robot in block.cant_play
                 for c in robot.open_conditions
                 if not c.is_met
@@ -94,12 +103,11 @@ def next_conditions(kind, teams):
 
 
 class NoteReviewMixin:
-    """GET shows the review, POST saves one decision per team. A sport's view sets ``kind``,
-    ``template_name`` and ``readers`` and writes the hooks below."""
+    """GET shows the review, POST saves one decision per team. A sport's view sets ``kind`` and
+    ``template_name`` and writes the hooks below; ``words`` picks the texts by ``kind``."""
 
     kind = None  # the sport's ``OccasionKind``
     template_name = ""
-    readers = ""  # who sees a note: "referees" / "judges"
 
     def get_occasion(self):
         raise NotImplementedError
@@ -135,13 +143,28 @@ class NoteReviewMixin:
         return self.review(request, request.POST)
 
     def words(self) -> dict:
-        noun = self.kind.noun
+        if self.kind.noun == "run":
+            return {
+                "noun": "run",
+                "nothing": _("Nothing from this run"),
+                "note": _("Show a note to judges"),
+                "note_label": _("Note for judges"),
+                "note_missing": _("Write the note the next judges should see."),
+                "readers_see": _(
+                    "Judges see your note before every run until you change it or select "
+                    "“Nothing from this run”."
+                ),
+            }
         return {
-            "noun": noun,
-            "noun_plural": self.kind.noun_plural,
-            "readers": self.readers,
-            "nothing": f"Nothing from this {noun}",
-            "note": f"Show a note to {self.readers}",
+            "noun": "match",
+            "nothing": _("Nothing from this match"),
+            "note": _("Show a note to referees"),
+            "note_label": _("Note for referees"),
+            "note_missing": _("Write the note the next referees should see."),
+            "readers_see": _(
+                "Referees see your note before every match until you change it or select "
+                "“Nothing from this match”."
+            ),
         }
 
     def _stale(self, occasion, data) -> str:
@@ -189,7 +212,7 @@ class NoteReviewMixin:
             # arbitrary team or condition IDs supplied by the browser.
             drafts = []
             for key in data:
-                prefix, _, field = key.partition("-")
+                prefix, _dash, field = key.partition("-")
                 if field != "decision" and not (
                     field == "note" and data[key] and f"{prefix}-decision" not in data
                 ):
@@ -197,7 +220,9 @@ class NoteReviewMixin:
                 team = next((t for t in teams if t and str(t.pk) == prefix), None)
                 drafts.append(
                     {
-                        "team": team.name if team else f"Former participant #{prefix}",
+                        "team": team.name
+                        if team
+                        else _("Former participant #%(number)s") % {"number": prefix},
                         "decision": data.get(f"{prefix}-decision"),
                         "note": data.get(f"{prefix}-note"),
                         "saved": reviews.get(team.pk) if team else None,
@@ -233,7 +258,11 @@ class NoteReviewMixin:
         if data is not None and all([form.is_valid() for form in decisions]):
             for form in decisions:
                 form.save(occasion, request.user)
-            messages.success(request, f"Review confirmed for {self.occasion_label(occasion)}.")
+            messages.success(
+                request,
+                _("Review confirmed for %(occasion)s.")
+                % {"occasion": self.occasion_label(occasion)},
+            )
             return redirect(self.done_url(occasion))
 
         return render(

@@ -8,11 +8,12 @@ follows the hours of its leagues until someone paints them on the calendar (``co
 import re
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext as _
 
 from core.fields import types as field_types
 from core.models import Field
 
-DEFAULT_PREFIX = "Field"
+DEFAULT_PREFIX = "Field"  # not translated
 MAX_BULK = 60
 
 
@@ -59,7 +60,7 @@ def add_fields(
     location ``prefix`` as typed, no number. Raises ``NamesError`` for a name that is not
     valid. The caller holds the tournament lock in its transaction."""
     if exact and count != 1:
-        raise NamesError("Only one location is set up at a time from a calendar item.")
+        raise NamesError(_("Only one location is set up at a time from a calendar item."))
     leagues = list(leagues)
     made = []
     field_types.ensure_code(tournament, table_type)
@@ -75,8 +76,12 @@ def add_fields(
             else (name if tournament.fields.filter(name__iexact=name).exists() else None)
         )
         if taken is not None:
-            hint = "name" if exact else "name start"
-            raise NamesError(f"{taken!r} is already in use; pick another {hint}.")
+            text = (
+                _("%(name)s is already in use; pick another name.")
+                if exact
+                else _("%(name)s is already in use; pick another name start.")
+            )
+            raise NamesError(text % {"name": repr(taken)})
         field = Field.objects.create(
             tournament=tournament,
             group=group,

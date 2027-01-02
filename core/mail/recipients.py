@@ -18,6 +18,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 from core.ids import parse_pk
 from core.models import League, Team, TeamContact, Tournament
 
@@ -274,45 +277,50 @@ def describe(rule, tournament) -> str:
     leagues = {lg.pk: lg for lg in League.objects.filter(tournament=tournament)}
     team_parts, other_parts = [], []
     if audience.get("everyone"):
-        team_parts.append("Everyone")
+        team_parts.append(_("Everyone"))
     for discipline in audience.get("disciplines") or []:
-        team_parts.append(f"All {League.Type(discipline).label} teams")
+        team_parts.append(_("All %(sport)s teams") % {"sport": League.Type(discipline).label})
     for section in audience.get("sections") or []:
         kind, discipline = section.get("kind"), section.get("discipline")
-        label = League.Type(discipline).label if discipline else "General"
+        label = League.Type(discipline).label if discipline else _("General")
         named = [leagues[i].abbrev for i in section.get("leagues") or [] if i in leagues]
         if kind == "teams":
             if section.get("all"):
-                team_parts.append(f"{label} teams")
-            team_parts += [f"{abbrev} teams" for abbrev in named]
+                team_parts.append(_("%(group)s teams") % {"group": label})
+            team_parts += [_("%(group)s teams") % {"group": abbrev} for abbrev in named]
             if section.get("teams"):
-                team_parts.append(f"{len(section['teams'])} team(s)")
+                count = len(section["teams"])
+                team_parts.append(
+                    ngettext("%(count)s team(s)", "%(count)s team(s)", count) % {"count": count}
+                )
         elif kind == "referees":
-            other_parts.append(
-                f"{label} referees"
-                if section.get("all") or not named
-                else f"{', '.join(named)} referees"
-            )
+            group = label if section.get("all") or not named else ", ".join(named)
+            other_parts.append(_("%(group)s referees") % {"group": group})
         elif kind == "volunteers":
-            # The volunteers of no league are the "General Volunteers".
-            whole = f"{label} volunteers" if discipline else "General Volunteers"
-            other_parts.append(
-                whole if section.get("all") or not named else f"{', '.join(named)} volunteers"
-            )
+            if named and not section.get("all"):
+                other_parts.append(_("%(group)s volunteers") % {"group": ", ".join(named)})
+            elif discipline:
+                other_parts.append(_("%(group)s volunteers") % {"group": label})
+            else:  # the volunteers of no league
+                other_parts.append(_("General Volunteers"))
     text = ", ".join(dict.fromkeys(team_parts))
     if text and rule.get("handin") == HANDIN_MISSING:
         items = rule.get("items") or []
-        text += (
-            " still missing the " + " or the ".join(items) if items else " still missing something"
-        )
+        if items:
+            missing = _(" or the ").join(items)
+            text = _("%(teams)s still missing the %(items)s") % {"teams": text, "items": missing}
+        else:
+            text = _("%(teams)s still missing something") % {"teams": text}
     elif text and rule.get("handin") == HANDIN_COMPLETE:
-        text += " that handed in everything"
+        text = _("%(teams)s that handed in everything") % {"teams": text}
     if text:
-        text += f" ({len(result.teams)} now)"
+        text = _("%(teams)s (%(count)s now)") % {"teams": text, "count": len(result.teams)}
     parts = [text] if text else []
     parts += list(dict.fromkeys(other_parts))
     names = [u["name"] for u in result.users if u["name"]]
     if audience.get("people"):
-        shown = names[:3]
-        parts.append(", ".join(shown) + (f" and {len(names) - 3} more" if len(names) > 3 else ""))
-    return " · ".join(p for p in parts if p) or "nobody"
+        shown = ", ".join(names[:3])
+        if len(names) > 3:
+            shown = _("%(names)s and %(count)s more") % {"names": shown, "count": len(names) - 3}
+        parts.append(shown)
+    return " · ".join(p for p in parts if p) or _("nobody")

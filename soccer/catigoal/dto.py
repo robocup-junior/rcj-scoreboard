@@ -4,6 +4,8 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass
 
+from django.utils.translation import gettext as _
+
 from soccer.catigoal.client import CatigoalError
 
 
@@ -22,7 +24,9 @@ def _validate_values(mp):
         try:
             zoneinfo.ZoneInfo(tz)
         except (zoneinfo.ZoneInfoNotFoundError, ValueError) as exc:
-            raise CatigoalError(f"Feed timezone {tz!r} is not a valid IANA zone.") from exc
+            raise CatigoalError(
+                _("Feed timezone %(zone)s is not a valid IANA zone.") % {"zone": repr(tz)}
+            ) from exc
     for m in mp.get("matches", []):
         for field, parse in (
             ("start", datetime.datetime.fromisoformat),
@@ -34,7 +38,8 @@ def _validate_values(mp):
                     parse(value)
             except (ValueError, TypeError) as exc:
                 raise CatigoalError(
-                    f"Match {m.get('number')} has an invalid {field} {value!r}."
+                    _("Match %(number)s has an invalid %(field)s %(value)s.")
+                    % {"number": m.get("number"), "field": field, "value": repr(value)}
                 ) from exc
 
 
@@ -93,7 +98,8 @@ def parse_feed(raw):
         return _parse_feed(raw)
     except (KeyError, TypeError, AttributeError) as exc:
         raise CatigoalError(
-            f"Malformed CatiGoal feed for {raw.slug!r}: missing or invalid field ({exc})."
+            _("Malformed CatiGoal feed for %(slug)s: missing or invalid field (%(problem)s).")
+            % {"slug": repr(raw.slug), "problem": exc}
         ) from exc
 
 

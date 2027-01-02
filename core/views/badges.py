@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseBadRequest
+from django.utils.translation import gettext as _
 
 from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, render
@@ -45,7 +46,11 @@ def badge_context(view, badges, back_label, pdf_route, query):
             " · ".join(
                 filter(
                     None,
-                    (badge.name or "Blank name", badge.group, badge.role or names.get(badge.kind)),
+                    (
+                        badge.name or _("Blank name"),
+                        badge.group,
+                        badge.role or names.get(badge.kind),
+                    ),
                 )
             ),
         )
@@ -66,7 +71,7 @@ def badge_pdf(request, tournament, badges):
     picks = set(request.POST.get("picks", "").split(","))
     chosen = [badge for badge in badges if badge.key in picks]
     if not chosen:
-        return HttpResponseBadRequest("Pick at least one badge.", content_type="text/plain")
+        return HttpResponseBadRequest(_("Pick at least one badge."), content_type="text/plain")
     form = BadgeLayoutForm(request.POST)
     if not form.is_valid():
         errors = " ".join(e for errs in form.errors.values() for e in errs)
@@ -105,7 +110,7 @@ def team_badges(teams, tournament):
             named = bool(team.mentor_name.strip())
             yield Badge(
                 team.mentor_name.strip(),
-                mentor if named else "Team",
+                mentor if named else "Team",  # not translated: printed on the badge
                 group,
                 badge_kinds.MENTOR if named else badge_kinds.PARTICIPANT,
                 f"t{team.pk}",
@@ -173,4 +178,4 @@ def people_badge_context(view, people) -> dict:
     if view.sport:
         query["sport"] = view.sport
     badges = people_list_badges(view, people)
-    return badge_context(view, badges, "People", "tournament:people_badges_pdf", query)
+    return badge_context(view, badges, _("People"), "tournament:people_badges_pdf", query)

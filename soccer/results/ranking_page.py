@@ -14,6 +14,8 @@ from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
 from django.http import Http404
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, override
 from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
@@ -30,12 +32,19 @@ from soccer.models import AwardScore
 from soccer.results.award_ranking import award_ranking, maxima_of, override_token
 
 TABS = (
-    ("overall", "Overall", "soccer:ranking_overall"),
-    ("matches", "Matches", "soccer:ranking_matches"),
-    ("documents", "Documents", "soccer:ranking_documents"),
-    ("interviews", "Interviews", "soccer:ranking_interviews"),
-    ("graph", "Scoring graph", "soccer:ranking_graph"),
+    ("overall", gettext_lazy("Overall"), "soccer:ranking_overall"),
+    ("matches", gettext_lazy("Matches"), "soccer:ranking_matches"),
+    ("documents", gettext_lazy("Documents"), "soccer:ranking_documents"),
+    ("interviews", gettext_lazy("Interviews"), "soccer:ranking_interviews"),
+    ("graph", gettext_lazy("Scoring graph"), "soccer:ranking_graph"),
 )
+
+#: The hand-entered scores by their short names, for the cells of the Overall table.
+CELL_LABELS = {
+    AwardScore.Criterion.INTERVIEW: gettext_lazy("Interview"),
+    AwardScore.Criterion.SPORTSMANSHIP: gettext_lazy("Sportsmanship"),
+    AwardScore.Criterion.COMMUNITY: gettext_lazy("Community"),
+}
 
 
 def parse_points(raw: str, maximum: Decimal | None) -> Decimal | None:
@@ -48,14 +57,14 @@ def parse_points(raw: str, maximum: Decimal | None) -> Decimal | None:
     try:
         value = Decimal(text)
     except InvalidOperation:
-        raise ValueError(f"\u201c{raw.strip()}\u201d is not a number.") from None
-    if not value.is_finite():
-        raise ValueError(f"\u201c{raw.strip()}\u201d is not a number.")
+        value = None
+    if value is None or not value.is_finite():
+        raise ValueError(_("“%(value)s” is not a number.") % {"value": raw.strip()})
     if value < 0 or (maximum is not None and value > maximum):
         raise ValueError(
-            f"{value:g} is outside 0 to {maximum:g}."
+            _("%(value)s is outside 0 to %(max)s.") % {"value": f"{value:g}", "max": f"{maximum:g}"}
             if maximum is not None
-            else f"{value:g} is below 0."
+            else _("%(value)s is below 0.") % {"value": f"{value:g}"}
         )
     return value.quantize(Decimal("0.01"))
 
@@ -101,6 +110,7 @@ class OverallView(_SoccerRanking):
                     "cells": [
                         {
                             "key": key,
+                            "label": CELL_LABELS[key],
                             "name": f"score_{row.team.pk}_{key}",
                             "maximum": ranking.maxima[key],
                             "saved": _plain(row.hand_saved.get(key)),
@@ -144,7 +154,8 @@ class OverallView(_SoccerRanking):
         notes it."""
         maxima = maxima_of(overall.graph_of(league))
         teams = {team.pk: team for team in league.teams.all()}
-        conflicts = conflict_reasons(request.user, league, list(teams.values()))
+        with override("en"):  # the reasons are only noted in the activity log
+            conflicts = conflict_reasons(request.user, league, list(teams.values()))
         blocked = not self.staff.everything
         errors, changes = {}, []
         for team_id, team in teams.items():
@@ -165,7 +176,7 @@ class OverallView(_SoccerRanking):
                 if value != orig:
                     changes.append((team, criterion, orig, value))
         if errors:
-            return "Nothing was saved: " + " ".join(errors.values()), ""
+            return _("Nothing was saved: %(reasons)s") % {"reasons": " ".join(errors.values())}, ""
 
         saved = 0
         self.stale_scores = {}
@@ -184,7 +195,9 @@ class OverallView(_SoccerRanking):
                 now = None if row is None else row.points
                 if not token_matches(_plain(now), _plain(orig)):
                     label = f"{team.name} ({AwardScore.Criterion(criterion).label})"
-                    self.stale_scores[label] = _plain(value) if value is not None else "Clear score"
+                    self.stale_scores[label] = (
+                        _plain(value) if value is not None else _("Clear score")
+                    )
                     continue
                 reasons = conflicts.get(team.pk)
                 note = {"conflict": "; ".join(reasons)} if reasons else None
@@ -192,11 +205,13 @@ class OverallView(_SoccerRanking):
                     saved += self._write(row, team, criterion, value)
                 self.saved_tokens[f"orig_{team.pk}_{criterion}"] = _plain(value)
         if self.stale_scores:
-            error = "Someone else changed these scores: " + ", ".join(self.stale_scores) + "."
+            error = _("Someone else changed these scores: %(scores)s.") % {
+                "scores": ", ".join(self.stale_scores)
+            }
             if saved:
-                error += " Your other changes were saved."
+                error += f" {_('Your other changes were saved.')}"
             return error, ""
-        return None, f"Saved {saved} score{'s' if saved != 1 else ''}."
+        return None, ngettext("Saved %(n)s score.", "Saved %(n)s scores.", saved) % {"n": saved}
 
     @staticmethod
     def _write(row, team, criterion, value) -> int:

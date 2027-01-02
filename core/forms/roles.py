@@ -2,6 +2,8 @@
 
 from auditlog.models import LogEntry
 from django import forms
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.activity.audit import created_changes, log_bulk
 from core.concurrency import ModelForm
@@ -11,7 +13,7 @@ from core.i18n.content import other_languages
 from core.mail.models import MailTemplate
 from core.models import League, Role
 from core.people.approval_models import ApprovalMode
-from core.people.names import built_in_role_name
+from core.people.names import built_in_role_name, shown_role_name
 from core.people.role_tokens import league_label, role_names
 from core.people.service import BUILTIN_BY_LABEL, builtin_role_names
 from core.roles import ROLES
@@ -29,22 +31,24 @@ class _TournamentPinnedForm(PinnedParentUniqueMixin, ModelForm):
 
 
 def _sport_choices():
-    return [("", "— no sport —"), *Role._meta.get_field("sport").choices]
+    return [("", _("— no sport —")), *Role._meta.get_field("sport").choices]
 
 
-SPORT_HELP = (
+SPORT_HELP = _(
     "For a general role: the sport whose committee may assign it, or none. A league role "
     "takes its league's sport."
 )
 
 
-ACCEPTANCE_HELP = (
+ACCEPTANCE_HELP = _(
     "This role's own acceptance e-mail: a person who gets the role receives it instead of the "
     "general text. Written as HTML, with the placeholders of Messages, Templates, such as "
     "${first_name}, ${role_names} and ${my_page_url}. Leave subject and text empty to send the "
     "general text."
 )
-ACCEPTANCE_TRANSLATIONS_HELP = " Once it is saved, you can translate it under Messages, Templates."
+ACCEPTANCE_TRANSLATIONS_HELP = _(
+    "Once it is saved, you can translate it under Messages, Templates."
+)
 
 
 class _AcceptanceTextMixin:
@@ -56,17 +60,21 @@ class _AcceptanceTextMixin:
         text = self.instance.acceptance_template if self.instance.pk else None
         translated = other_languages(self.instance.tournament)
         self.fields["acceptance_subject"] = forms.CharField(
-            label="Acceptance e-mail: subject",
+            label=_("Acceptance e-mail: subject"),
             required=False,
             max_length=255,
             initial=text.subject if text else "",
         )
         self.fields["acceptance_body"] = forms.CharField(
-            label="Acceptance e-mail: text",
+            label=_("Acceptance e-mail: text"),
             required=False,
             widget=forms.Textarea(attrs={"rows": 6}),
             initial=text.html_body if text else "",
-            help_text=ACCEPTANCE_HELP + (ACCEPTANCE_TRANSLATIONS_HELP if translated else ""),
+            help_text=(
+                f"{ACCEPTANCE_HELP} {ACCEPTANCE_TRANSLATIONS_HELP}"
+                if translated
+                else ACCEPTANCE_HELP
+            ),
         )
 
     def token_values(self, obj):
@@ -85,7 +93,7 @@ class _AcceptanceTextMixin:
         if bool(subject) != bool(body):
             self.add_error(
                 "acceptance_subject" if body else "acceptance_body",
-                "An acceptance e-mail needs a subject and a text.",
+                _("An acceptance e-mail needs a subject and a text."),
             )
         return cleaned
 
@@ -96,7 +104,8 @@ class _AcceptanceTextMixin:
         text = stale = role.acceptance_template
         if subject and body:
             text, stale = text or MailTemplate(tournament=role.tournament), None
-            text.name, text.subject, text.html_body = f"Role: {role.label}"[:120], subject, body
+            text.name = f"Role: {role.label}"[:120]  # not translated: stored
+            text.subject, text.html_body = subject, body
             text.save()
         role.acceptance_template = None if stale else text
         saved = super().save(commit)
@@ -123,22 +132,29 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
     """
 
     merge_into = forms.ChoiceField(
-        label="Replace by built-in role",
+        label=_("Replace by built-in role"),
         required=False,
-        help_text=(
+        help_text=_(
             "If this custom role means one of the built-in roles, replace it: everyone who "
             "holds it gets the staff role instead, with its permissions. This custom role is "
             "then removed."
         ),
-        widget=PickList(single=True, label="Replace by built-in role"),
+        widget=PickList(single=True, label=_("Replace by built-in role")),
     )
 
     class Meta:
         model = Role
         fields = ["league", "sport", "name", "position", "description", "beds_loc_only"]
+        labels = {
+            "league": _("League"),
+            "sport": _("Sport"),
+            "name": _("Name"),
+            "position": _("Position"),
+            "description": _("Description"),
+        }
         help_texts = {"sport": SPORT_HELP}
         widgets = {
-            "sport": PickList(single=True, label="Sport"),
+            "sport": PickList(single=True, label=_("Sport")),
             "description": forms.Textarea(attrs={"rows": 3}),
         }
 
@@ -154,14 +170,14 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
             return
         names = role_names(tournament)
         self.fields["merge_into"].choices = [
-            ("", "No, keep it a custom role"),
-            *((key, names[key]) for key in ROLES),
+            ("", _("No, keep it a custom role")),
+            *((key, shown_role_name(names[key])) for key in ROLES),
         ]
         self.fields["sport"].choices = _sport_choices()
         league_field = self.fields["league"]
-        league_field.widget = PickList(single=True, label="League")
+        league_field.widget = PickList(single=True, label=_("League"))
         league_field.queryset = tournament.leagues.all()
-        league_field.empty_label = "— General Volunteers (no league) —"
+        league_field.empty_label = _("— General Volunteers (no league) —")
         league_field.label_from_instance = league_label
 
     def clean(self):
@@ -184,6 +200,7 @@ class RoleDescriptionForm(_RoleTranslationsMixin, _TournamentPinnedForm):
     class Meta:
         model = Role
         fields = ["description"]
+        labels = {"description": _("Description")}
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, tournament, **kwargs):
@@ -208,8 +225,11 @@ def _custom_name(name: str, tournament, *, exclude=None) -> str:
     if name.strip().lower() in builtin_role_names(tournament, exclude=exclude):
         builtin = BUILTIN_BY_LABEL.get(name.strip().lower())
         raise forms.ValidationError(
-            f"{builtin.label if builtin else name.strip()!r} is a built-in role, which every "
-            "tournament already has: assign that one, so it has its effect."
+            _(
+                "%(role)s is a built-in role, which every "
+                "tournament already has: assign that one, so it has its effect."
+            )
+            % {"role": repr(builtin.label if builtin else name.strip())}
         )
     return name
 
@@ -223,7 +243,9 @@ def _builtin_name(name: str, tournament, *, exclude) -> str:
         own_name.lower() for own_name in (preset.label, preset.display_label)
     }
     if name.strip().lower() in taken:
-        raise forms.ValidationError(f"{name.strip()!r} is the name of another built-in role.")
+        raise forms.ValidationError(
+            _("%(name)s is the name of another built-in role.") % {"name": repr(name.strip())}
+        )
     return name
 
 
@@ -234,27 +256,34 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
     """
 
     name = forms.CharField(
+        label=_("Name"),
         max_length=Role._meta.get_field("name").max_length,
-        help_text="Shown with each league's short name in front, e.g. 'RMZ Judge'.",
+        help_text=_("Shown with each league's short name in front, e.g. 'RMZ Judge'."),
     )
     leagues = forms.ModelMultipleChoiceField(
+        label=_("Leagues"),
         queryset=League.objects.none(),
-        widget=PickList(noun="leagues selected"),
+        widget=PickList(noun=pgettext_lazy("after a number", "leagues selected")),
         required=False,
-        help_text=(
+        help_text=_(
             "One role is created per ticked league. Tick none for a general role "
             "(registration desk, IT, ...), which anyone can be given."
         ),
     )
     position = forms.IntegerField(
+        label=_("Position"),
         min_value=0,
         initial=0,
         help_text=Role._meta.get_field("position").help_text,
     )
     sport = forms.ChoiceField(
-        required=False, help_text=SPORT_HELP, widget=PickList(single=True, label="Sport")
+        label=_("Sport"),
+        required=False,
+        help_text=SPORT_HELP,
+        widget=PickList(single=True, label=_("Sport")),
     )
     description = forms.CharField(
+        label=_("Description"),
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
         help_text=Role._meta.get_field("description").help_text,
@@ -283,9 +312,13 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
             taken = same_name.filter(league__in=leagues).select_related("league")
             if taken:
                 abbrevs = ", ".join(role.league.abbrev for role in taken)
-                self.add_error("leagues", f"{name!r} already exists in: {abbrevs}.")
+                self.add_error(
+                    "leagues",
+                    _("%(name)s already exists in: %(leagues)s.")
+                    % {"name": repr(name), "leagues": abbrevs},
+                )
         elif same_name.filter(league__isnull=True).exists():
-            self.add_error("name", "There is already a general role with that name.")
+            self.add_error("name", _("There is already a general role with that name."))
         return cleaned
 
     def save(self) -> list[Role]:

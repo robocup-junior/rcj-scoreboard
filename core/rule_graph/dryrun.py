@@ -8,6 +8,8 @@ import logging
 from fractions import Fraction
 from itertools import islice, product
 
+from django.utils.translation import gettext as _
+
 from core.rule_graph import catalogue, model
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.check import Problem, analyse, errors
@@ -17,8 +19,6 @@ from core.rule_graph.units import parse_decimal, whole
 
 logger = logging.getLogger(__name__)
 
-#: How every dry-run problem starts; scoring strips it, as its own refusal already says so.
-CANNOT_SCORE = "The rules cannot be scored: "
 MAX_ROWS = 12
 _FALLBACK_MAX = 3
 
@@ -150,7 +150,7 @@ def _scoring_problems(graph) -> dict:
         try:
             evaluate_scores(graph, runs, strict=True)
         except NodeError as error:
-            found.setdefault(error.node_id, f"{CANNOT_SCORE}{error}")
+            found.setdefault(error.node_id, str(error))
     return found
 
 
@@ -166,19 +166,25 @@ def problems(graph) -> list[Problem]:
         except NodeError as error:
             if not isinstance(error.__cause__, (RuleError, type(None))):
                 logger.exception("Dry run of a rule graph failed in a node")  # an engine fault
-            found.setdefault(error.node_id, f"{CANNOT_SCORE}{error}")
+            found.setdefault(error.node_id, str(error))
         except Exception as error:  # a garbled graph must come back as a problem, whatever broke
             logger.exception("Dry run of a rule graph failed")
-            found.setdefault(None, f"{CANNOT_SCORE}{type(error).__name__}: {error}")
+            found.setdefault(None, f"{type(error).__name__}: {error}")
     if scoring:
         try:
             found = _scoring_problems(graph)
         except Exception as error:  # a garbled graph must come back as a problem, whatever broke
             logger.exception("Dry run of a scoring graph failed")
-            found = {None: f"{CANNOT_SCORE}{type(error).__name__}: {error}"}
+            found = {None: f"{type(error).__name__}: {error}"}
     return [
-        Problem("error", "dry-run", message, [] if node_id is None else [node_id])
-        for node_id, message in found.items()
+        Problem(
+            "error",
+            "dry-run",
+            _("The rules cannot be scored: %(problem)s") % {"problem": reason},
+            [] if node_id is None else [node_id],
+            reason=reason,
+        )
+        for node_id, reason in found.items()
     ]
 
 

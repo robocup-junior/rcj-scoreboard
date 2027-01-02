@@ -1,7 +1,12 @@
 {% comment %}U006: a host viewing a team whose matches are internal.{% endcomment %}
-{% if internal %}
+{% load i18n %}{% if internal %}
 <p class="alert alert-info small" role="status" id="team-not-published">
-  Not published yet &ndash; teams can&rsquo;t see these matches ({{ internal }} match{{ internal|pluralize:"es" }}).
+  {% blocktranslate trimmed count count=internal %}
+  Not published yet &ndash; teams can&rsquo;t see these matches ({{ count }} match).
   Publish them from a stage&rsquo;s <em>Publish</em> page (stage progress).
+  {% plural %}
+  Not published yet &ndash; teams can&rsquo;t see these matches ({{ count }} matches).
+  Publish them from a stage&rsquo;s <em>Publish</em> page (stage progress).
+  {% endblocktranslate %}
 </p>
 {% endif %}

@@ -17,6 +17,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from core import audience
 from core.calendar.hours import DEFAULT_DAY_START
@@ -39,9 +40,9 @@ FALLBACK_START = DEFAULT_DAY_START
 #: The one closing line (DW7-L40): the Award / closing ceremony. Anyone who wants more adds
 #: calendar items with the ordinary form. Its default start, on the last day (SRC-WIZ-2).
 AWARD_START = datetime.time(15, 0)
-AWARD_NAME = "Award / closing ceremony"
+AWARD_NAME = "Award / closing ceremony"  # not translated: a stored name
 #: Names an earlier version of this step gave the same line; an event with one still counts as there.
-LEGACY_NAMES = {"award": ("Award ceremony",)}
+LEGACY_NAMES = {"award": ("Award ceremony",)}  # not translated: a stored name
 
 DISCIPLINE_OF = {
     League.Type.RESCUE: TeamEvent.Discipline.RESCUE,
@@ -54,7 +55,7 @@ DISCIPLINE_OF = {
 class Line:
     key: str  # the form value, unique
     label: str
-    name: str  # the event's name
+    name: str  # the event's name as it is stored: English
     kind: str
     day: str  # "each", "first" or "last"
     start: datetime.time  # the default start
@@ -70,7 +71,11 @@ class Line:
 
     @property
     def days_label(self) -> str:
-        return {"each": "every day", "first": "the first day", "last": "the last day"}[self.day]
+        return {
+            "each": _("every day"),
+            "first": _("the first day"),
+            "last": _("the last day"),
+        }[self.day]
 
 
 def event_days(tournament) -> list[datetime.date]:
@@ -100,11 +105,20 @@ def lines(tournament) -> list[Line]:
     """The lines on offer, each with the days that already have its event."""
     start = tournament.day_starts_at or FALLBACK_START
     specs = [
-        ("lunch", "Lunch", "Lunch", TeamEvent.Kind.LUNCH, "each", datetime.time(12, 0), 60, ""),
+        (
+            "lunch",
+            _("Lunch"),
+            "Lunch",  # not translated: the stored name
+            TeamEvent.Kind.LUNCH,
+            "each",
+            datetime.time(12, 0),
+            60,
+            "",
+        ),
         (
             "opening",
-            "Opening ceremony",
-            "Opening ceremony",
+            _("Opening ceremony"),
+            "Opening ceremony",  # not translated: the stored name
             TeamEvent.Kind.CEREMONY,
             "first",
             _shift(start, 60),
@@ -113,7 +127,7 @@ def lines(tournament) -> list[Line]:
         ),
         (
             "award",
-            "Award / closing ceremony",
+            _("Award / closing ceremony"),
             AWARD_NAME,
             TeamEvent.Kind.AWARD,
             "last",
@@ -130,8 +144,8 @@ def lines(tournament) -> list[Line]:
         specs.append(
             (
                 f"briefing-{discipline.value}",
-                f"Referee briefing ({discipline.label})",
-                f"Referee briefing, {discipline.label}",
+                _("Referee briefing (%(sport)s)") % {"sport": discipline.label},
+                f"Referee briefing, {discipline.label}",  # not translated: the stored name
                 TeamEvent.Kind.BRIEFING,
                 "first",
                 _shift(start, -30),
@@ -209,19 +223,25 @@ def create(
             continue
         at = parse_time(raw) if raw else line.start
         if at is None:
-            errors.append(f"{line.label}: {raw!r} is not a time (use HH:MM).")
+            errors.append(
+                _("%(item)s: %(typed)s is not a time (use HH:MM).")
+                % {"item": line.label, "typed": repr(raw)}
+            )
             continue
         raw_minutes = (minutes or {}).get(key, "")
         length_min = parse_minutes(raw_minutes) if raw_minutes else line.minutes
         if length_min is None:
-            errors.append(f"{line.label}: {raw_minutes!r} is not a length in minutes (1 to 480).")
+            errors.append(
+                _("%(item)s: %(typed)s is not a length in minutes (1 to 480).")
+                % {"item": line.label, "typed": repr(raw_minutes)}
+            )
             continue
         length = datetime.timedelta(minutes=length_min)
         for day in line.missing:
             starts = datetime.datetime.combine(day, at, tzinfo=tz)
             ends = starts + length
             if ends.date() != day:
-                errors.append(f"{line.label}: it would run past midnight.")
+                errors.append(_("%(item)s: it would run past midnight.") % {"item": line.label})
                 break
             plan.append((line, starts, ends))
     if errors:
@@ -346,9 +366,12 @@ class HoursCut:
 
     @property
     def reason(self) -> str:
-        if self.after:
-            return f"It opens late because the {self.name} runs until {self.at:%H:%M}."
-        return f"It closes early because the {self.name} starts at {self.at:%H:%M}."
+        text = (
+            _("It opens late because the %(item)s runs until %(time)s.")
+            if self.after
+            else _("It closes early because the %(item)s starts at %(time)s.")
+        )
+        return text % {"item": self.name, "time": f"{self.at:%H:%M}"}
 
 
 def hours_cuts(tournament) -> dict[datetime.date, list[HoursCut]]:

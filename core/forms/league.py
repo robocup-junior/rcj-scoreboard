@@ -9,6 +9,8 @@ from django import forms
 from django.db import transaction
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
@@ -50,14 +52,14 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
     if existing:
         submitted = cleaned_data.get("league_type")
         if submitted is not None and submitted != instance.league_type and add_error is not None:
-            add_error("league_type", "What a league plays cannot be changed after creation.")
+            add_error("league_type", _("What a league plays cannot be changed after creation."))
         cleaned_data["league_type"] = instance.league_type
     league_type = cleaned_data.get("league_type")
     if league_type == League.Type.SOCCER:
         for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
             if cleaned_data.get(field_name) in (None, ""):
                 if add_error is not None:
-                    add_error(field_name, "This field is required for soccer leagues.")
+                    add_error(field_name, _("This field is required for soccer leagues."))
                 else:
                     cleaned_data[field_name] = default
     elif league_type in {League.Type.RESCUE, League.Type.ONSTAGE}:
@@ -71,21 +73,22 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
     if existing or league_type != League.Type.RESCUE:
         cleaned_data.pop("rescue_subleague", None)
     elif cleaned_data.get("rescue_subleague") in (None, "") and add_error is not None:
-        add_error("rescue_subleague", "Choose which Rescue league this competes in.")
+        add_error("rescue_subleague", _("Choose which Rescue league this competes in."))
     return cleaned_data
 
 
 def rescue_subleague_field():
     """Create-only form field; the choice is stored by ``rescue.league_provisioning``."""
     return forms.ChoiceField(
+        label=_("Rescue subleague"),
         choices=[("", "---------"), *RescueLeagueConfig.Subleague.choices],
         required=False,
-        help_text=(
+        help_text=_(
             "Rescue only: which of the five source leagues this competes in. A Main "
             "competition stage is created automatically. "
             "Cannot be changed later."
         ),
-        widget=PickList(single=True, label="Rescue subleague"),
+        widget=PickList(single=True, label=_("Rescue subleague")),
     )
 
 
@@ -101,12 +104,12 @@ class CatalogLeaguePicker(PickList):
         text = format_html("<strong>{}</strong> — {}", row.abbrev, row.name)
         if row.also_called:
             text = format_html(
-                '{} <span class="small text-muted">&middot; also called {}</span>',
+                '{} <span class="small text-muted">&middot; {}</span>',
                 text,
-                row.also_called,
+                _("also called %(names)s") % {"names": row.also_called},
             )
         if not row.entry.selectable and not row.league:
-            text = format_html('{} <span class="pill mute">coming soon</span>', text)
+            text = format_html('{} <span class="pill mute">{}</span>', text, _("coming soon"))
         option = super().create_option(name, value, text, selected, index, subindex, attrs)
         option["attrs"].update(id=f"league-{value}", disabled=row.disabled)
         if row.note:
@@ -158,13 +161,14 @@ class TiebreakOrderWidget(forms.Widget):
 
     def render(self, name, value, attrs=None, renderer=None):
         chosen = self.format_value(value)
+        criteria = {key: gettext(label) for key, label in TIEBREAK_CRITERIA.items()}
         wid = (attrs or {}).get("id") or f"id_{name}"
         options = format_html_join(
             "",
             '<option value="{}"{}>{}</option>',
             (
                 (key, mark_safe(" selected") if key in chosen else "", label)
-                for key, label in TIEBREAK_CRITERIA.items()
+                for key, label in criteria.items()
             ),
         )
         positions = format_html_join(
@@ -174,12 +178,12 @@ class TiebreakOrderWidget(forms.Widget):
             (
                 (
                     label,
-                    len(TIEBREAK_CRITERIA),
+                    len(criteria),
                     name,
                     key,
                     chosen.index(key) + 1 if key in chosen else "",
                 )
-                for key, label in TIEBREAK_CRITERIA.items()
+                for key, label in criteria.items()
             ),
         )
         return format_html(
@@ -188,11 +192,12 @@ class TiebreakOrderWidget(forms.Widget):
             '<input type="hidden" name="{name}__sent" value="1">'
             '<div class="tiebreak-fallback" data-tiebreak-fallback>'
             '<select multiple size="{size}" class="form-select" id="{wid}" name="{name}">{options}</select>'
-            '<div class="tiebreak-positions">Order numbers (1 = first): {positions}</div>'
+            '<div class="tiebreak-positions">{order} {positions}</div>'
             "</div></div>",
             name=name,
-            criteria=json.dumps(TIEBREAK_CRITERIA),
-            size=len(TIEBREAK_CRITERIA),
+            criteria=json.dumps(criteria),
+            size=len(criteria),
+            order=_("Order numbers (1 = first):"),
             wid=wid,
             options=options,
             positions=positions,
@@ -225,9 +230,9 @@ class TiebreakOrderField(forms.Field):
 
 #: The answers to "What does this league play?": the sport and how it is ranked (LF-004).
 _PLAYS_LABELS = {
-    League.Type.RESCUE: "Rescue (score-based)",
-    League.Type.ONSTAGE: "OnStage (score-based)",
-    League.Type.SOCCER: "Soccer (head-to-head)",
+    League.Type.RESCUE: _("Rescue (score-based)"),
+    League.Type.ONSTAGE: _("OnStage (score-based)"),
+    League.Type.SOCCER: _("Soccer (head-to-head)"),
 }
 
 
@@ -242,53 +247,53 @@ class LeagueForm(ModelForm):
 
     abbrev = forms.CharField(
         max_length=10,
-        label="Short code",
-        help_text=(
+        label=_("Short code"),
+        help_text=_(
             "Part of this league's URLs, match codes and QR codes, so it cannot be changed "
             "once the league is in use."
         ),
     )
     league_type = forms.ChoiceField(
         choices=[(key, _PLAYS_LABELS[key]) for key, _label in League.Type.ordered_choices()],
-        label="What does this league play?",
-        help_text=(
+        label=_("What does this league play?"),
+        help_text=_(
             "Score-based: each team plays on its own and is ranked by its score. Head-to-head: "
             "two teams play a match against each other. Cannot be changed after the league is "
             "created."
         ),
-        widget=PickList(single=True, start_empty=True, label="What does this league play?"),
+        widget=PickList(single=True, start_empty=True, label=_("What does this league play?")),
     )
     points_win = forms.IntegerField(
         initial=SOCCER_POINTS_WIN_DEFAULT,
         required=False,
         min_value=0,
-        label="Win points",
+        label=_("Win points"),
     )
     points_draw = forms.IntegerField(
         initial=SOCCER_POINTS_DRAW_DEFAULT,
         required=False,
         min_value=0,
-        label="Draw points",
+        label=_("Draw points"),
     )
     points_loss = forms.IntegerField(
         initial=SOCCER_POINTS_LOSS_DEFAULT,
         required=False,
         min_value=0,
-        label="Loss points",
+        label=_("Loss points"),
     )
     bye_home_goals = forms.IntegerField(
         initial=10,
         required=False,
         min_value=0,
-        label="Goals awarded for a bye",
-        help_text="Credited to the team that gets a bye.",
+        label=_("Goals awarded for a bye"),
+        help_text=_("Credited to the team that gets a bye."),
     )
     goal_diff_cap = forms.IntegerField(
         initial=SOCCER_GOAL_DIFF_CAP_DEFAULT,
         required=False,
         min_value=1,
-        label="Goal difference cap",
-        help_text=(
+        label=_("Goal difference cap"),
+        help_text=_(
             "A match counts for at most this goal difference in the standings: with 10, "
             "15:3 counts as 13:3. Results keep the actual score. Leave empty for no cap."
         ),
@@ -296,8 +301,8 @@ class LeagueForm(ModelForm):
     tiebreak_order = TiebreakOrderField(
         required=False,
         initial=list(TIEBREAK_ORDER_DEFAULT),
-        label="Tiebreak order",
-        help_text=(
+        label=_("Tiebreak order"),
+        help_text=_(
             "How teams level on points are separated, in order. Drag criteria from the "
             "available box into the list (or remove all for points only). Teams still "
             "level share the place."
@@ -307,8 +312,8 @@ class LeagueForm(ModelForm):
     match_duration_minutes = forms.IntegerField(
         min_value=1,
         required=False,
-        label="Slot length (minutes)",
-        help_text=(
+        label=_("Slot length (minutes)"),
+        help_text=_(
             "Soccer only. The time one match reserves on its field, setup and buffer included. "
             "Leave blank to use the tournament default."
         ),
@@ -316,17 +321,17 @@ class LeagueForm(ModelForm):
 
     grid_anchor = forms.TimeField(
         required=False,
-        label="Grid start",
+        label=_("Grid start"),
         widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
-        help_text=(
+        help_text=_(
             "Soccer only. When this league's first slot of the day starts. "
             "Blank uses the tournament's grid start."
         ),
     )
     apply_grid_anchor_to_leagues = forms.BooleanField(
         required=False,
-        label="Set this start on every soccer league now",
-        help_text=(
+        label=_("Set this start on every soccer league now"),
+        help_text=_(
             "Makes it the tournament's grid start and removes any league-specific start, so "
             "all soccer leagues share one grid."
         ),
@@ -348,7 +353,7 @@ class LeagueForm(ModelForm):
             "goal_diff_cap",
             "table_type",
         ]
-        labels = _DAY_WINDOW_LABELS
+        labels = {**_DAY_WINDOW_LABELS, "name": _("Name"), "table_type": _("Field type")}
         widgets = _DAY_WINDOW_WIDGETS
 
     def __init__(
@@ -372,7 +377,7 @@ class LeagueForm(ModelForm):
             field = self.fields["league_type"]
             field.choices = [(key, label) for key, label in field.choices if key == sport]
             self.initial["league_type"] = sport  # the model default (soccer) would win otherwise
-            field.help_text = "Cannot be changed after the league is created."
+            field.help_text = _("Cannot be changed after the league is created.")
         elif not self.instance.pk and not answered:
             # A new league asks what it plays first: no answer is picked for the host (the model
             # default would pick Soccer).
@@ -381,10 +386,10 @@ class LeagueForm(ModelForm):
             # The code is in URLs, match codes and printed QR codes: it never changes once used.
             field = self.fields["abbrev"]
             field.disabled = True
-            field.help_text = (
-                f"{in_use} The code is part of this league's URLs, match codes and QR codes, "
+            field.help_text = _(
+                "%(in_use)s The code is part of this league's URLs, match codes and QR codes, "
                 "so it stays as it is."
-            )
+            ) % {"in_use": in_use}
         self.renamed_matches, self.rename_example = 0, None
         if self.instance.pk and not in_use:
             self.renamed_matches, self.rename_example = rename_preview(self.instance)
@@ -397,8 +402,7 @@ class LeagueForm(ModelForm):
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
-            self.fields["league_type"].help_text = "Fixed when the league was created."
-            self.fields["table_type"].label = "Field type"
+            self.fields["league_type"].help_text = _("Fixed when the league was created.")
             del self.fields["rescue_subleague"]
             if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
@@ -418,7 +422,7 @@ class LeagueForm(ModelForm):
                 label=self.fields["table_type"].label,
                 help_text=self.fields["table_type"].help_text,
                 required=False,
-                choices=[("", "None"), *field_types.choices(owner)],
+                choices=[("", pgettext_lazy("field type", "None")), *field_types.choices(owner)],
                 widget=PickList(single=True, label=self.fields["table_type"].label),
             )
         self.tournament_window = None
@@ -535,7 +539,7 @@ class LeagueForm(ModelForm):
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()
         if not re.fullmatch(r"[A-Z0-9]+", abbrev):
-            raise forms.ValidationError("Use uppercase letters and digits only.")
+            raise forms.ValidationError(_("Use uppercase letters and digits only."))
         return abbrev
 
 

@@ -55,7 +55,7 @@
       focusFirst(target.field);
     }).catch(function (error) {
       if (mine === ticket && window.rcj && window.rcj.dialog) {
-        window.rcj.dialog.info({ title: "That did not work", body: error.message, action: "OK" });
+        window.rcj.dialog.info({ title: gettext("That did not work"), body: error.message, action: gettext("OK") });
       }
     });
   });
@@ -245,8 +245,11 @@
     var node = RG.state.graph.nodes.filter(function (n) { return n.id === id; })[0];
     var gone = RG.state.graph.links.filter(function (l) { return l.from.node === id || l.to.node === id; }).length;
     var name = (node && node.label) || id;
-    confirmRemove(button, "Remove “" + name + "”" + (gone ? " and its " + gone + " link" + (gone === 1 ? "" : "s") : "") + "?",
-      "Remove node", function () {
+    var question = gone
+      ? ngettext("Remove “%(name)s” and its %(count)s link?", "Remove “%(name)s” and its %(count)s links?", gone)
+      : gettext("Remove “%(name)s”?");
+    confirmRemove(button, interpolate(question, { name: name, count: gone }, true),
+      gettext("Remove node"), function () {
         RG.update(function (graph) {
           graph.nodes = graph.nodes.filter(function (n) { return n.id !== id; });
           graph.links = graph.links.filter(function (l) { return l.from.node !== id && l.to.node !== id; });
@@ -257,7 +260,7 @@
   }
 
   function removeLink(id, button) {
-    confirmRemove(button, "Remove this link?", "Remove link", function () {
+    confirmRemove(button, gettext("Remove this link?"), gettext("Remove link"), function () {
       RG.update(function (graph) {
         graph.links = graph.links.filter(function (l) { return l.id !== id; });
       });
@@ -321,7 +324,7 @@
     }
     message.textContent = "";
     if (!radio || !radio.value) {
-      message.textContent = "Choose what to connect to first.";
+      message.textContent = gettext("Choose what to connect to first.");
       return;
     }
     var at = radio.value.lastIndexOf("/");
@@ -332,7 +335,7 @@
     RG.post("connect", { from_node: from.node, from_port: from.port, to_node: to.node, to_port: to.port })
       .then(function (result) {
         if (!result.ok) {
-          message.textContent = result.reason || "That wire is not allowed.";
+          message.textContent = result.reason || gettext("That wire is not allowed.");
           return;
         }
         RG.update(function (graph) {
@@ -343,7 +346,7 @@
             to: to,
           });
         });
-        say("Connected.");
+        say(gettext("Connected."));
         return refreshConnections(button.dataset.rgConnect + "/" + button.dataset.port);
       }).catch(function (error) {
         message.textContent = error.message;

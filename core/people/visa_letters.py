@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F, Q
+from django.utils.translation import gettext as _
 
 from core.concurrency import snapshot_token
 from core.mail.models import MailTemplate, OutboundEmail
@@ -160,7 +161,7 @@ def upload(person, file, then: Callable[[bool], None]) -> None:
     account; without one, the account of their address is linked first. Raises ValidationError
     when they have no address, or its account is another volunteer's here."""
     if not address(person):
-        raise ValidationError("Add an e-mail address on their page first.")
+        raise ValidationError(_("Add an e-mail address on their page first."))
     with transaction.atomic():
         Person.objects.select_for_update(no_key=True).get(pk=person.pk)
         account = link_account(person)

@@ -11,6 +11,8 @@ target stage's entries.
 from dataclasses import dataclass, field
 
 from django.db import transaction
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage, StageEntry
@@ -79,7 +81,12 @@ def advance_state(target: Stage) -> AdvanceState:
     if state.blocking_count:
         return state.block(
             Reason.SOURCE_INCOMPLETE,
-            f"Source stage has {state.blocking_count} matches outstanding.",
+            ngettext(
+                "Source stage has %(count)s match outstanding.",
+                "Source stage has %(count)s matches outstanding.",
+                state.blocking_count,
+            )
+            % {"count": state.blocking_count},
         )
     if not source_played_matches(source).exists():
         return state.block(Reason.SOURCE_NO_RESULTS, no_results_message(source, target))
@@ -225,8 +232,10 @@ def save_seed_order(target: Stage, ordered_team_ids, *, actor=None) -> int:
             not is_planned_row(m) for m in Match.objects.filter(stage=locked)
         ):
             raise AutoSeedError(
-                "This stage already has fixtures, so its seeds can no longer be changed here. "
-                "Delete all matches of this stage first if you want to generate them again."
+                _(
+                    "This stage already has fixtures, so its seeds can no longer be changed here. "
+                    "Delete all matches of this stage first if you want to generate them again."
+                )
             )
         entries = {
             e.team_id: e
@@ -234,7 +243,7 @@ def save_seed_order(target: Stage, ordered_team_ids, *, actor=None) -> int:
         }
         order = list(dict.fromkeys(int(i) for i in ordered_team_ids))
         if set(order) != set(entries):
-            raise AutoSeedError("The team list changed meanwhile. Open the step again.")
+            raise AutoSeedError(_("The team list changed meanwhile. Open the step again."))
         changed = 0
         for seed, team_id in enumerate(order, start=1):
             entry = entries[team_id]

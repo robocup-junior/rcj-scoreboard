@@ -24,16 +24,17 @@ from dataclasses import dataclass, field
 
 from django.db.models import Count
 from django.utils import timezone
+from django.utils.translation import pgettext_lazy
 
 from core.models import League, Team, tournament_tz
 from inspection.models import Inspection, InspectionPoint, LeagueInspection, Robot
 from inspection.nav import team_url
 from inspection.rules import (
-    NEED_TEXT,
     Need,
     attach_occasion_starts,
     blocking_record,
     judge_point,
+    need_text,
     worst_status,
 )
 from inspection.service import robots_per_team
@@ -41,11 +42,24 @@ from inspection.sports import Occasion, hooks_for, hooks_of_key
 
 # The Status filter's values ("passed" is a robot status of "ok") and their words.
 STATUSES = (
-    ("passed", "Passed"),
-    ("conditional", "Conditional"),
-    ("failed", "Failed"),
-    ("missing", "Missing"),
+    ("passed", pgettext_lazy("inspection", "Passed")),
+    ("conditional", pgettext_lazy("inspection", "Conditional")),
+    ("failed", pgettext_lazy("inspection", "Failed")),
+    ("missing", pgettext_lazy("inspection", "Missing")),
 )
+#: The words of a robot's marker and of a row's pill.
+CELL_WORDS = {
+    "ok": pgettext_lazy("inspection", "Ok"),
+    "conditional": pgettext_lazy("inspection", "Conditional"),
+    "failed": pgettext_lazy("inspection", "Failed"),
+    "missing": pgettext_lazy("inspection", "Missing"),
+}
+ROW_WORDS = {
+    "ok": pgettext_lazy("inspection", "passed"),
+    "conditional": pgettext_lazy("inspection", "conditional"),
+    "failed": pgettext_lazy("inspection", "failed"),
+    "missing": pgettext_lazy("inspection", "missing"),
+}
 MARKERS = {"ok": "✔", "conditional": "!", "failed": "✕", "missing": "•"}
 
 
@@ -56,6 +70,10 @@ class RobotCell:
     marker: str
     url: str
     due: bool = False  # has work an inspector can do on the row's day (``_is_due``)
+
+    @property
+    def words(self) -> str:
+        return CELL_WORDS[self.status]
 
 
 @dataclass
@@ -74,6 +92,10 @@ class Row:
     @property
     def status(self) -> str:
         return worst_status(cell.status for cell in self.robots)
+
+    @property
+    def status_words(self) -> str:
+        return ROW_WORDS[self.status]
 
     @property
     def inspect_url(self) -> str | None:
@@ -252,7 +274,7 @@ def rows(
             continue
         points = points_of[league.pk]
         hooks = hooks_for(league.league_type)
-        need = NEED_TEXT[Need.PREGAME_INSPECTION].format(noun=hooks.noun) if hooks else ""
+        need = need_text(Need.PREGAME_INSPECTION, hooks.noun) if hooks else ""
         count = robots_per_team(setups[league.pk])
         for team in teams:
             occasion = occasions.get(team.pk)

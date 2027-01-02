@@ -13,7 +13,8 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone, translation
 from django.utils.decorators import method_decorator
-from django.utils.translation import gettext, gettext_lazy
+from django.utils.formats import date_format
+from django.utils.translation import gettext, gettext_lazy, ngettext, pgettext, pgettext_lazy
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
@@ -77,14 +78,16 @@ class NotificationSettingsForm(ModelForm):
             "reply_to",
         ]
         labels = {
-            "reminders_enabled": "Reminders",
-            "changes_enabled": "Schedule change e-mails",
+            "enabled": pgettext_lazy("notifications", "Enabled"),
+            "reminders_enabled": gettext_lazy("Reminders"),
+            "changes_enabled": gettext_lazy("Schedule change e-mails"),
+            "reply_to": gettext_lazy("Reply to"),
         }
 
     def clean_batch_minutes(self):
         value = self.cleaned_data["batch_minutes"]
         if not 0 <= value <= 60:
-            raise forms.ValidationError("Choose between 0 and 60 minutes.")
+            raise forms.ValidationError(gettext("Choose between 0 and 60 minutes."))
         return value
 
 
@@ -96,13 +99,13 @@ class NotificationSettingsView(
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = NotificationSettingsForm
     template_name = "notifications/settings.html"
-    submit_label = "Save"
+    submit_label = pgettext_lazy("button", "Save")
 
     def get_object(self, queryset=None):
         return NotificationSettings.for_tournament(self.tournament)
 
     def get_form_title(self):
-        return "Notifications"
+        return gettext("Notifications")
 
     def get_cancel_url(self):
         return self.url("tournament:dashboard")
@@ -175,11 +178,14 @@ class NotificationSettingsView(
                 self.tournament, recorded_by=self.request.user
             )
             if added:
-                messages.info(
-                    self.request,
-                    f"{added} referee{'s' if added != 1 else ''} without an account yet will get "
+                text = ngettext(
+                    "%(count)s referee without an account yet will get "
                     "a welcome message and then the schedule emails.",
+                    "%(count)s referees without an account yet will get "
+                    "a welcome message and then the schedule emails.",
+                    added,
                 )
+                messages.info(self.request, text % {"count": added})
         return response
 
     def get_context_data(self, **kwargs):
@@ -227,7 +233,9 @@ class WelcomeEmailView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templ
     def post(self, request, *args, **kwargs):
         conf = NotificationSettings.objects.filter(tournament=self.tournament, enabled=True)
         if not conf.exists():
-            messages.error(request, "Switch notifications on first: nobody is messaged while off.")
+            messages.error(
+                request, gettext("Switch notifications on first: nobody is messaged while off.")
+            )
             return redirect(self.url("tournament:notification_welcome"))
         if request.POST.get("confirm") != "1":
             # First step: show who gets it, then ask (every mass mail is confirmed).
@@ -239,13 +247,16 @@ class WelcomeEmailView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templ
         chosen = self._chosen()
         with audit_context(actor=request.user):
             count = optins.send_welcomes(self.tournament, chosen)
-        messages.success(request, f"Queued {count} welcome email{'s' if count != 1 else ''}.")
+        text = ngettext(
+            "Queued %(count)s welcome email.", "Queued %(count)s welcome emails.", count
+        )
+        messages.success(request, text % {"count": count})
         return redirect(self.url("tournament:notification_welcome"))
 
 
 def _is_one_click(request) -> bool:
     """A mail program's RFC 8058 one-click opt-out, not a person on the page."""
-    return request.POST.get("List-Unsubscribe") == "One-Click"
+    return request.POST.get("List-Unsubscribe") == "One-Click"  # not translated
 
 
 class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, View):
@@ -461,11 +472,13 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             ).first()
         reasons = []
         if conf is None or not conf.enabled:
-            reasons.append("Notifications are switched off for this tournament.")
+            reasons.append(gettext("Notifications are switched off for this tournament."))
         if not teams and not referees and not follows:
             reasons.append(
-                "This address is not a team contact or an active referee sign-in in this "
-                "tournament (a removed contact or inactive referee stops getting messages)."
+                gettext(
+                    "This address is not a team contact or an active referee sign-in in this "
+                    "tournament (a removed contact or inactive referee stops getting messages)."
+                )
             )
         if (
             follows
@@ -474,12 +487,13 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             and not conf.public_follow_enabled
             and recipient is None
         ):
-            reasons.append("Public team following is switched off for this tournament.")
+            reasons.append(gettext("Public team following is switched off for this tournament."))
         if can_view_consent and optin is None and not follows:
-            reasons.append("They have not opted in: nobody recorded their consent.")
+            reasons.append(gettext("They have not opted in: nobody recorded their consent."))
         elif optin is not None and not optin.active and not follows:
             opted_out = timezone.localtime(optin.opted_out_at, tournament_tz(self.tournament))
-            reasons.append(f"They opted out on {opted_out.day} {opted_out:%b %Y %H:%M %Z}.")
+            day = date_format(opted_out, pgettext("date format", "j M Y H:i T"))
+            reasons.append(gettext("They opted out on %(day)s.") % {"day": day})
         rows, held = [], ""
         if not reasons:
             plans = plan_tournament(self.tournament, timezone.now(), only_email=email, dry_run=True)

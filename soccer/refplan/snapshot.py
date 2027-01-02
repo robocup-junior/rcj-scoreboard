@@ -52,7 +52,7 @@ class MatchInfo:
     code: str
     start: datetime.datetime
     importance: float
-    why: str
+    why: tuple  # ``soccer.importance.Importance.reason``
     fingerprint: str
     current: list[dict]  # {"referee": id, "role": str, "pinned": bool, "kept": bool}
 
@@ -148,7 +148,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
             code=m.code,
             start=m.scheduled_start,
             importance=score.value,
-            why=score.why,
+            why=score.reason,
             fingerprint=match_fingerprint(m, rows_by_match.get(m.pk, [])),
             current=[],
         )

@@ -11,6 +11,8 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext
 
 from core.archive import locks_tournament
 from core.roles import Cap
@@ -20,12 +22,7 @@ from documents.graphs import overall, rubric
 from documents.scoring import counting_documents
 
 #: How the documents and the interviews are named in the one-line summary of the overall score.
-GROUPS = {"document": "documents", "interview": "interviews"}
-
-
-def _base_weight(text: str) -> str:
-    """``"20%"`` of ``"20% shared by 3 parts"``."""
-    return text.split(" shared by ")[0]
+GROUPS = {"document": gettext_lazy("documents"), "interview": gettext_lazy("interviews")}
 
 
 def _summary_line(parts, rows) -> str:
@@ -40,21 +37,22 @@ def _summary_line(parts, rows) -> str:
         else:
             pieces.append(_piece(row["label"], row, 1))
     for group, members in grouped.items():
-        same = len({(_base_weight(r["weight"]), r["normalize"]) for r in members}) == 1
+        same = len({(r["base"], r["normalize"]) for r in members}) == 1
         if same:
             pieces.append(_piece(group, members[0], len(members)))
         else:
             pieces += [_piece(r["label"], r, 1) for r in members]
-    return ", ".join(pieces) or "No part counts yet"
+    return ", ".join(pieces) or _("No part counts yet")
 
 
 def _piece(name, row, count) -> str:
     if not row["weight"]:
-        return f"{name} ({row['status']})"
+        status = row["status"]  # its texts are marked in ranking/_overall_summary.html
+        return f"{name} ({pgettext('part of a score', status)})"
     notes = [row["normalize"]] if row["normalize"] else []
     if count > 1:
-        notes.append(f"shared by {count}")
-    return f"{name} {_base_weight(row['weight'])}" + (f" ({', '.join(notes)})" if notes else "")
+        notes.append(_("shared by %(count)s") % {"count": count})
+    return f"{name} {row['base']}" + (f" ({', '.join(notes)})" if notes else "")
 
 
 class RankingPageMixin(SportTabMixin):
@@ -135,7 +133,7 @@ class RankingPageMixin(SportTabMixin):
         action = request.POST.get("action") or ""
         league = self.league_of(request) if request.POST.get("league") else None
         error, text = self.act(request, action, league)
-        wants_json = "application/json" in request.headers.get("Accept", "")
+        wants_json = "application/json" in request.headers.get("Accept", "")  # not translated
         form = getattr(self, "stale_form", None)
         scores = getattr(self, "stale_scores", None)
         if form or scores:
@@ -150,12 +148,12 @@ class RankingPageMixin(SportTabMixin):
                 return JsonResponse({"error": error}, status=400)
             # Each key is the name of the hidden field the next autosave will submit.
             return JsonResponse(
-                {"message": text or "Saved", "tokens": getattr(self, "saved_tokens", {})}
+                {"message": text or _("Saved"), "tokens": getattr(self, "saved_tokens", {})}
             )
         if error:
-            messages.error(request, f"{error} Nothing was saved.")
+            messages.error(request, _("%(problem)s Nothing was saved.") % {"problem": error})
         else:
-            messages.success(request, text or "Saved.")
+            messages.success(request, text or _("Saved."))
         return redirect(request.get_full_path())
 
 

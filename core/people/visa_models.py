@@ -14,6 +14,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils.translation import gettext_lazy as _
 
 from core.storage import delete_storage_file_on_commit
 
@@ -21,8 +22,8 @@ from core.storage import delete_storage_file_on_commit
 class VisaLettersBy(models.TextChoices):
     """Who sends a tournament's visa invitation letters."""
 
-    CVENT = "cvent", "Cvent"
-    ORGANIZERS = "organizers", "The organizers"
+    CVENT = "cvent", "Cvent"  # not translated
+    ORGANIZERS = "organizers", _("The organizers")
 
 
 def visa_letter_path(instance, filename):
@@ -43,13 +44,17 @@ class VisaLetter(models.Model):
     person = models.OneToOneField(
         "core.Person", on_delete=models.SET_NULL, null=True, related_name="visa_letter_file"
     )
-    name = models.CharField(max_length=255, help_text="The volunteer's name at the upload.")
+    name = models.CharField(
+        max_length=255,
+        help_text="The volunteer's name at the upload.",  # not translated
+    )
     account = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
         related_name="+",
-        help_text="The volunteer's account at the upload; empty once that account is deleted.",
+        help_text="The volunteer's account at the upload; "  # not translated
+        "empty once that account is deleted.",
     )
     file = models.FileField(upload_to=visa_letter_path, max_length=255)
     original_name = models.CharField(max_length=255)
@@ -57,7 +62,7 @@ class VisaLetter(models.Model):
 
     def __str__(self) -> str:
         # The audit entry's name: never the file's, which may name the volunteer.
-        return "Visa letter"
+        return "Visa letter"  # not translated
 
 
 def detach_letter(person) -> None:

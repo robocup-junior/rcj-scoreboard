@@ -11,8 +11,10 @@ from __future__ import annotations
 import zoneinfo
 
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from core.calendar.api_replies import json_reply
+from core.calendar.hours import day_time
 from core.publish import bar as publish_bar
 from core.roles import Cap
 from core.team_events.models import SEAT_ROWS
@@ -24,11 +26,11 @@ from soccer.publish.snapshot import CHANGED, FIELD_LABELS, changed_fields, snaps
 def _what(match, tz) -> str:
     """ "was moved to Sat 14:20", "is new", "changed: table, referees"."""
     if not match.is_published:
-        return "is new"
+        return _("is new")
     keys = changed_fields(match.published_snapshot, snapshot_of(match))
     if keys == ["start"] and match.scheduled_start:
-        return f"was moved to {match.scheduled_start.astimezone(tz):%a %H:%M %Z}"
-    return "changed: " + ", ".join(FIELD_LABELS[k] for k in keys)
+        return _("was moved to %(when)s") % {"when": day_time(match.scheduled_start.astimezone(tz))}
+    return _("changed: %(what)s") % {"what": ", ".join(str(FIELD_LABELS[k]) for k in keys)}
 
 
 class CalendarPublishPreviewView(_Api):
@@ -62,9 +64,10 @@ class CalendarPublishPreviewView(_Api):
                 {
                     "id": m.pk,
                     "code": m.code.partition(":")[2] or m.code,
-                    "public": f"{m.public_home_label} vs {m.public_away_label}",
+                    "public": _("%(home)s vs %(away)s")
+                    % {"home": m.public_home_label, "away": m.public_away_label},
                     "what": _what(m, tz),
-                    "start": start.astimezone(tz).strftime("%a %H:%M %Z") if start else "",
+                    "start": day_time(start.astimezone(tz)) if start else "",
                     "minutes": minutes,
                     "urgent": minutes is not None and 0 <= minutes <= limit,
                     "table": m.field_id,
@@ -121,10 +124,11 @@ class CalendarPublishPreviewView(_Api):
                     "id": e.pk,
                     "kind": "event",
                     "code": e.name,
-                    "what": "is new"
+                    "what": _("is new")
                     if state == publish_state.DRAFT
-                    else "changed: " + ", ".join(change_lines(e, tz) or ["details"]),
-                    "start": e.starts_at.astimezone(tz).strftime("%a %H:%M %Z"),
+                    else _("changed: %(what)s")
+                    % {"what": ", ".join(change_lines(e, tz) or [_("details")])},
+                    "start": day_time(e.starts_at.astimezone(tz)),
                     "minutes": minutes,
                     "urgent": 0 <= minutes <= limit,
                     "table": None,

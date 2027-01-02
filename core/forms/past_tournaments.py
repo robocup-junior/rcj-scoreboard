@@ -25,14 +25,6 @@ from core.people.past_tournaments import (
 MAX_ENTRIES = 200
 
 
-def _role_labels() -> list[tuple[str, str]]:
-    return [
-        (PastRole.PARTICIPANT.value, gettext("Participant")),
-        (PastRole.VOLUNTEER.value, gettext("Volunteer")),
-        (PastRole.ORGANIZER.value, gettext("Organizer / committee")),
-    ]
-
-
 def _key(entry) -> tuple[int, str]:
     return same_key(entry["name"], entry["year"])
 
@@ -74,7 +66,6 @@ class PastTournamentsWidget(forms.Widget):
         context = super().get_context(name, None, attrs)
         posted = isinstance(value, dict)
         entries = value["entries"] if posted else value or []
-        roles = _role_labels()
         rows = {same_key(title, year): (title, year, "") for title, year in offered()}
         for entry in entries:
             title = rows.get(_key(entry), (entry["name"],))[0]
@@ -91,7 +82,7 @@ class PastTournamentsWidget(forms.Widget):
                 }
                 for year, group in groupby(ordered, key=lambda row: row[1])
             ],
-            roles=roles,
+            roles=PastRole.choices,
             own=value["own"] if posted else {},
             first_year=FIRST_YEAR,
             this_year=timezone.localdate().year,

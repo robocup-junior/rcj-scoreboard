@@ -10,6 +10,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 #: The year of the first RoboCup.
 FIRST_YEAR = 1997
@@ -30,7 +31,7 @@ class PastTournament(models.Model):
                 Lower("name"),
                 "year",
                 name="core_past_tournament_uniq",
-                violation_error_message="This tournament is already on the list.",
+                violation_error_message=_("This tournament is already on the list."),
             )
         ]
 
@@ -41,9 +42,9 @@ class PastTournament(models.Model):
 class PastRole(models.TextChoices):
     """What somebody was at a past tournament."""
 
-    PARTICIPANT = "participant", "Participant"
-    VOLUNTEER = "volunteer", "Volunteer"
-    ORGANIZER = "organizer", "Organizer / committee"
+    PARTICIPANT = "participant", _("Participant")
+    VOLUNTEER = "volunteer", _("Volunteer")
+    ORGANIZER = "organizer", _("Organizer / committee")
 
 
 #: The roles that count as experience of working at a tournament.

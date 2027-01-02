@@ -10,14 +10,14 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
-from django.utils.translation import pgettext_lazy
+from django.utils.translation import gettext_lazy, ngettext, pgettext_lazy
 from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.affiliation import region_name
 from core.archive import lock_tournament
 from core.concurrency import FORM_STALE, posted_token_matches
 from core.forms.team import TeamContactFormSet, TeamEditForm, TeamForm, TeamWithdrawForm
-from core.i18n import choice
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -29,7 +29,6 @@ from core.notifications import reminders
 from core.notifications.audience import follows_on
 from core.regions import REGIONS
 from core.roles import Cap
-from core.scopes import is_below_committee
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
 from core.teams.withdrawal import consequences, withdraw_from_tournament
@@ -72,8 +71,6 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
         return self.league.teams.all()
 
     def get_context_data(self, **kwargs):
-        if Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league):
-            choice.keep_english(self.request)  # adding and editing teams is not translated yet
         ctx = super().get_context_data(**kwargs)
         first = ctx["teams"][0] if ctx["teams"] else None
         ctx["can_view_as"] = bool(first) and can_view_as_team_cached(
@@ -168,8 +165,6 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         )
 
     def get_context_data(self, **kwargs):
-        if not is_below_committee(self.staff):
-            choice.keep_english(self.request)  # adding and editing teams is not translated yet
         ctx = super().get_context_data(**kwargs)
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         values = state.values
@@ -240,10 +235,10 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             self.template_name = "badges/preview.html"
             badges = team_badges(roster, self.tournament)
             route = "tournament:team_badges_pdf"
-            words = badge_context(self, badges, "Teams", route, self.request.GET)  # not translated
+            words = badge_context(self, badges, _("Teams"), route, self.request.GET)
             return {**ctx, **words}
         total = all_teams.count()
-        region_names = {slug: REGIONS[slug].name for slug in self.region_slugs}
+        region_names = {slug: region_name(slug) for slug in self.region_slugs}
         ctx.update(
             filter_bar_context(
                 self.filter_spec,
@@ -292,7 +287,7 @@ class _TeamFormMixin(UniqueRaceMixin, NextUrlMixin, FormPageMixin, _TeamMixin):
 
     form_class = TeamForm
     template_name = "team/form.html"
-    integrity_error_message = (
+    integrity_error_message = gettext_lazy(
         "A team with this name or start_number already exists in this league. "
         "Try a different value."
     )
@@ -338,7 +333,8 @@ class _TeamFormMixin(UniqueRaceMixin, NextUrlMixin, FormPageMixin, _TeamMixin):
                 contacts.save()
         except IntegrityError:
             form.add_error(
-                None, "A team or contact with these details already exists. Reload and try again."
+                None,
+                _("A team or contact with these details already exists. Reload and try again."),
             )
             return self.form_invalid(form)
         return response
@@ -372,29 +368,51 @@ def _team_rule(rules, team):
     )
 
 
-def _level_label(rule, team) -> str:
-    """Where a rule comes from, in words: "this team's own", "the SE league's", ..."""
-    lvl = reminders.level(rule)
-    if lvl == "team":
-        return "this team's own"
-    if lvl == "league":
-        return f"the {team.league.name} league's"
-    if lvl == "discipline":
-        return f"{team.league.get_league_type_display()}'s"
-    if lvl == "item":
-        return "one match's own"
-    return "the tournament's"
+#: Whose reminders a rule of a level above the team is: alone ("Back to ..."), and as the whole
+#: source line, for matches and for every calendar item category.
+_LEVEL_TEXTS = {
+    "league": (
+        gettext_lazy("the %(league)s league's"),
+        gettext_lazy("These come from the %(league)s league's reminders."),
+        gettext_lazy(
+            "These come from the %(league)s league's reminders for every calendar item category."
+        ),
+    ),
+    "discipline": (
+        gettext_lazy("%(sport)s's"),
+        gettext_lazy("These come from %(sport)s's reminders."),
+        gettext_lazy("These come from %(sport)s's reminders for every calendar item category."),
+    ),
+    "item": (
+        gettext_lazy("one match's own"),
+        gettext_lazy("These come from one match's own reminders."),
+        gettext_lazy("These come from one match's own reminders for every calendar item category."),
+    ),
+    "tournament": (
+        gettext_lazy("the tournament's"),
+        gettext_lazy("These come from the tournament's reminders."),
+        gettext_lazy(
+            "These come from the tournament's reminders for every calendar item category."
+        ),
+    ),
+}
+
+
+def _level_texts(rule, team) -> list[str]:
+    """The ``_LEVEL_TEXTS`` of the rule's level; without a rule the tournament's."""
+    level = reminders.level(rule) if rule else "tournament"
+    names = {"league": team.league.name, "sport": team.league.get_league_type_display()}
+    return [text % names for text in _LEVEL_TEXTS.get(level, _LEVEL_TEXTS["tournament"])]
 
 
 def _source_line(effective, team) -> str:
     """ "These come from the tournament's reminders for any event category."""
     if effective.rule is None:
-        return "No reminders apply to this team's matches."
-    where = _level_label(effective.rule, team)
-    for_what = "" if effective.rule.category else " for every calendar item category"
+        return _("No reminders apply to this team's matches.")
     if reminders.level(effective.rule) == "team":
-        return "These are this team's own reminders."
-    return f"These come from {where} reminders{for_what}."
+        return _("These are this team's own reminders.")
+    _whose, for_matches, for_all = _level_texts(effective.rule, team)
+    return for_matches if effective.rule.category else for_all
 
 
 def _team_reminder_token(team, rules):
@@ -419,18 +437,17 @@ def team_reminder_context(team) -> dict:
         "reminder_rows": reminders.rows(effective.befores),
         "reminder_source": _source_line(effective, team),
         "reminder_floor": [reminders.describe(m) for m in floor],
-        "reminder_units": [unit for unit, _ in reminders.UNITS],
+        "reminder_units": reminders.unit_choices(),
     }
     if own is not None:
         # What "Back to ..." puts in the place of the team's own list, and where it comes from.
         inherited = reminders.effective_with_source([r for r in rules if r is not own], target)
-        context["reminder_back_label"] = (
-            _level_label(inherited.rule, team) if inherited.rule else "the tournament's"
-        )
+        context["reminder_back_label"] = _level_texts(inherited.rule, team)[0]
         context["reminder_back_text"] = (
-            ", ".join(reminders.describe(m) for m in inherited.befores) + " before"
+            _("%(times)s before")
+            % {"times": ", ".join(reminders.describe(m) for m in inherited.befores)}
             if inherited.befores
-            else "no reminders"
+            else _("no reminders")
         )
         context["reminder_own_text"] = ", ".join(
             reminders.describe(m) for m in reminders.rows_minutes(own)
@@ -452,8 +469,9 @@ class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
         )
         rules = reminders.load_rules(self.tournament)
         if not posted_token_matches(_team_reminder_token(team, rules), request.POST):
+            units = dict(reminders.unit_choices())
             rows = ", ".join(
-                f"{value} {unit}"
+                f"{value} {units.get(unit, unit)}"
                 for value, unit in zip(
                     request.POST.getlist("own__value"),
                     request.POST.getlist("own__unit"),
@@ -467,7 +485,7 @@ class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
                     "error": FORM_STALE,
                     "latest_url": edit,
                     "settings": {
-                        "Match reminders": "Use default"
+                        _("Match reminders"): _("Use default")
                         if request.POST.get("action") == "default"
                         else rows
                     },
@@ -478,15 +496,17 @@ class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
         if request.POST.get("action") == "default":
             if own_rule is not None:
                 own_rule.delete()
-            message = f"{team.name} uses the tournament's reminders."
+            message = _("%(team)s uses the tournament's reminders.") % {"team": team.name}
         else:
             try:
                 own = reminders.parse_rows(request.POST, "own")
                 if not own:
-                    raise reminders.ReminderError("Add at least one reminder, or use the default.")
+                    raise reminders.ReminderError(
+                        _("Add at least one reminder, or use the default.")
+                    )
                 reminders.check_lower_level(rules, _team_match_target(team), own, _TEAM_RULE)
             except reminders.ReminderError as exc:
-                messages.error(request, f"Nothing was saved. {exc}")
+                messages.error(request, f"{_('Nothing was saved.')} {exc}")
                 return redirect(edit)
             ReminderRule.objects.update_or_create(
                 tournament=self.tournament,
@@ -497,16 +517,16 @@ class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
                 item_key="",
                 defaults={"reminders": reminders.as_entries(own), "set_by": request.user},
             )
-            message = f"Saved the match reminders of {team.name}."
+            message = _("Saved the match reminders of %(team)s.") % {"team": team.name}
         messages.success(request, message)
         return redirect(edit)
 
 
 class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
-    submit_label = "Create"
+    submit_label = gettext_lazy("Create")
 
     def get_form_title(self):
-        return f"New team in {self.league.name}"
+        return _("New team in %(league)s") % {"league": self.league.name}
 
 
 class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
@@ -547,14 +567,19 @@ class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
             if new:
                 messages.warning(
                     self.request,
-                    f"{len(new)} assigned referee{'s' if len(new) != 1 else ''} now "
-                    f"conflict{'s' if len(new) == 1 else ''} with {self.object.name}. They were not "
-                    "unassigned: someone who manages referees needs to review them.",
+                    ngettext(
+                        "%(count)s assigned referee now conflicts with %(team)s. They were not "
+                        "unassigned: someone who manages referees needs to review them.",
+                        "%(count)s assigned referees now conflict with %(team)s. They were not "
+                        "unassigned: someone who manages referees needs to review them.",
+                        len(new),
+                    )
+                    % {"count": len(new), "team": self.object.name},
                 )
         return response
 
     def get_form_title(self):
-        return f"Edit team: {self.object.name}"
+        return _("Edit team: %(name)s") % {"name": self.object.name}
 
 
 class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
@@ -573,44 +598,52 @@ class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         entries, matches = self.counts()
-        in_use = []
-        cleanup = []
-        if entries:
-            in_use.append(f"{entries} stage(s)")
-            cleanup.append("its place in its stages is withdrawn")
-        if matches:
-            in_use.append(f"{matches} match(es)")
-            cleanup.append("its matches are removed")
-        if in_use:
-            warning = (
-                f"This team is currently in {' and '.join(in_use)}; deletion will be "
-                f"blocked until {' and '.join(cleanup)}."
+        if entries and matches:
+            warning = _(
+                "This team is currently in %(stages)s stage(s) and %(matches)s match(es); deletion "
+                "will be blocked until its place in its stages is withdrawn and its matches are "
+                "removed."
+            )
+        elif entries:
+            warning = _(
+                "This team is currently in %(stages)s stage(s); deletion will be blocked until its "
+                "place in its stages is withdrawn."
+            )
+        elif matches:
+            warning = _(
+                "This team is currently in %(matches)s match(es); deletion will be blocked until "
+                "its matches are removed."
             )
         else:
-            warning = "This team is in no stage and has no matches; deletion will succeed."
+            warning = _("This team is in no stage and has no matches; deletion will succeed.")
         ctx.update(
-            confirm_heading=f"Delete team: {self.object.name}",
-            confirm_warning=warning,
-            submit_label="Delete team",
+            confirm_heading=_("Delete team: %(name)s") % {"name": self.object.name},
+            confirm_warning=warning % {"stages": entries, "matches": matches},
+            submit_label=_("Delete team"),
         )
         return ctx
 
     def on_protected(self):
         entries, matches = self.counts()
-        reasons = []
-        remedies = []
-        if entries:
-            reasons.append("is entered in one or more stages")
-            remedies.append("withdraw it from its stages")
-        if matches:
-            reasons.append("plays in one or more matches")
-            remedies.append("remove its matches")
-        if not reasons:
+        if entries and matches:
+            refusal = _(
+                "This team cannot be deleted because it is entered in one or more stages and plays "
+                "in one or more matches. Withdraw it from its stages and remove its matches first, "
+                "or delete the stage."
+            )
+        elif entries:
+            refusal = _(
+                "This team cannot be deleted because it is entered in one or more stages. Withdraw "
+                "it from its stages first, or delete the stage."
+            )
+        elif matches:
+            refusal = _(
+                "This team cannot be deleted because it plays in one or more matches. Remove its "
+                "matches first, or delete the stage."
+            )
+        else:
             return super().on_protected()
-        return self.refuse(
-            f"This team cannot be deleted because it {' and '.join(reasons)}. "
-            f"{' and '.join(remedies).capitalize()} first, or delete the stage."
-        )
+        return self.refuse(refusal)
 
 
 class TeamWithdrawView(TournamentLockedPostMixin, NextUrlMixin, _TeamMixin, TemplateView):
@@ -637,7 +670,7 @@ class TeamWithdrawView(TournamentLockedPostMixin, NextUrlMixin, _TeamMixin, Temp
         tz = tournament_tz(self.tournament)
         slug = self.tournament.slug
         ctx.update(
-            page_crumb="Withdraw",
+            page_crumb=_("Withdraw"),
             team=team,
             form=form or TeamWithdrawForm(team=team),
             changes=found,
@@ -679,9 +712,11 @@ class TeamWithdrawView(TournamentLockedPostMixin, NextUrlMixin, _TeamMixin, Temp
         entries = withdraw_from_tournament(team)
         if entries:
             stages = ", ".join(entry.stage.name for entry in entries)
-            messages.success(request, f"{team.name} is withdrawn from {stages}.")
+            done = _("%(team)s is withdrawn from %(stages)s.")
+            messages.success(request, done % {"team": team.name, "stages": stages})
         else:
-            messages.info(request, f"{team.name} is not active in any stage. Nothing changed.")
+            nothing = _("%(team)s is not active in any stage. Nothing changed.")
+            messages.info(request, nothing % {"team": team.name})
         return redirect(self.back_url())
 
 

@@ -4,7 +4,7 @@
   calendar / fixtures selection. Context: ``button_id`` and ``verb_id`` (element ids), ``calendar``
   (true on the calendar, which finds its button by ``data-calendar-publish``). The button starts
   disabled; the page's script enables it.
-{% endcomment %}{% load picklist_tags form_extras %}<span class="btn-group" role="group" aria-label="Apply to the ticked matches" data-split-button{% if calendar %} data-calendar-publish{% endif %}>
-  {% picklist "verb" ""|and_choice:"publish:Publish"|and_choice:"unpublish:Unpublish"|and_choice:"hide_placeholders:Hide placeholders"|and_choice:"show_placeholders:Show placeholders" selected="publish" single=True popover="Action" submit=False label="What to do with the ticked matches" id=verb_id %}
-  <button type="submit" name="action" value="selected" class="btn btn-primary btn-sm" id="{{ button_id }}" disabled>selected</button>
+{% endcomment %}{% load i18n picklist_tags form_extras %}{% translate "Publish" as publish_word %}{% translate "Unpublish" as unpublish_word %}{% translate "Hide placeholders" as hide_word %}{% translate "Show placeholders" as show_word %}<span class="btn-group" role="group" aria-label="{% translate "Apply to the ticked matches" %}" data-split-button{% if calendar %} data-calendar-publish{% endif %}>
+  {% with publish="publish:"|add:publish_word unpublish="unpublish:"|add:unpublish_word hide="hide_placeholders:"|add:hide_word show="show_placeholders:"|add:show_word %}{% picklist "verb" ""|and_choice:publish|and_choice:unpublish|and_choice:hide|and_choice:show selected="publish" single=True popover=_("Action") submit=False label=_("What to do with the ticked matches") id=verb_id %}{% endwith %}
+  <button type="submit" name="action" value="selected" class="btn btn-primary btn-sm" id="{{ button_id }}" disabled>{% translate "selected" context "after a number" %}</button>
 </span>

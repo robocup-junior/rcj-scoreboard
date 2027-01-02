@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui static %}
+{% load i18n ui static %}
 {% comment %}
   The team inspection page (inspection.team_views.TeamView): the team photo (when the checklists ask
   for one), then one card per robot with its status per point, open conditions, photos by slot,
@@ -7,17 +7,18 @@
   choosing one opens its form. One robot is "the robot". A sport's own panel per robot is its
   hook's HTML.
 {% endcomment %}
-{% block page_title %}{{ team.name }} · Inspection · {% endblock %}
+{% block page_title %}{{ team.name }} · {% translate "Inspection" %} · {% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ team.name }}</span>{% endblock %}
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {{ team.name }}{% endblock %}
 
 {% block tournament_content %}
 {% if team_photos %}
-{% card title="Team" %}
-  {% include "inspection/_team_photos.html" with photos=team_photos label="Team photo" robot=None slot=None required=False missing=False %}
+{% card title=_("Team") %}
+  {% include "inspection/_team_photos.html" with photos=team_photos label=_("Team photo") robot=None slot=None required=False missing=False %}
 {% endcard %}
 {% endif %}
 
+{% translate "j M" context "date format" as day_format %}
 <div class="insp-robots{% if not single %} insp-robots-multi{% endif %}">
 {% for s in sections %}
   {% card title=s.heading id=s.anchor %}
@@ -27,7 +28,7 @@
     {% endif %}
 
     {% if s.points %}
-      <ul class="insp-points" aria-label="Status per inspection point">
+      <ul class="insp-points" aria-label="{% translate "Status per inspection point" %}">
         {% for p in s.points %}
           <li data-point-status="{{ p.status }}"><span>{{ p.point.name }}</span> <span class="pill {% if p.status == 'ok' %}ok{% elif p.status == 'failed' %}danger{% elif p.status == 'missing' %}mute{% else %}warn{% endif %}">{{ p.text }}</span></li>
         {% endfor %}
@@ -36,12 +37,16 @@
 
     {% if s.open_block %}
       <div class="insp-open" id="open-conditions-{{ s.robot.number }}">
-        <strong>Open conditions</strong>
-        <p class="muted mb-2">Inspected {{ s.open_block.inspection.inspection_date }}. They are ticked off at the next match or run{% if can_clear %}, or cleared here{% endif %}.</p>
+        <strong>{% translate "Open conditions" %}</strong>
+        <p class="muted mb-2">{% if can_clear %}{% blocktranslate trimmed with date=s.open_block.inspection.inspection_date %}
+          Inspected {{ date }}. They are ticked off at the next match or run, or cleared here.
+        {% endblocktranslate %}{% else %}{% blocktranslate trimmed with date=s.open_block.inspection.inspection_date %}
+          Inspected {{ date }}. They are ticked off at the next match or run.
+        {% endblocktranslate %}{% endif %}</p>
         <ul class="mb-3">
           {% for condition in s.open_block.open_conditions %}
             <li>{{ condition.text }}
-              {% if condition.met_at %}<span class="pill ok" data-met>{{ condition.met_text }}</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
+              {% if condition.met_at %}<span class="pill ok" data-met>{{ condition.met_text }}</span>{% else %}<span class="pill warn">{% translate "open" context "condition" %}</span>{% endif %}</li>
           {% endfor %}
         </ul>
         {% if can_clear and can_write %}
@@ -50,8 +55,8 @@
             <input type="hidden" name="robot" value="{{ s.robot.number }}">
             <input type="hidden" name="inspection" value="{{ s.open_block.inspection.pk }}">
             <input type="text" name="clear_note" class="form-control" required maxlength="500"
-                   placeholder="Why are the conditions cleared?" aria-label="Why are the conditions cleared?">
-            <button type="submit" class="btn btn-outline-primary">Clear conditions</button>
+                   placeholder="{% translate "Why are the conditions cleared?" %}" aria-label="{% translate "Why are the conditions cleared?" %}">
+            <button type="submit" class="btn btn-outline-primary">{% translate "Clear conditions" %}</button>
           </form>
         {% endif %}
       </div>
@@ -59,11 +64,11 @@
 
     {% if s.past_conditions %}
       <details class="row-disclosure mb-3" data-past-conditions>
-        <summary>Past conditions ({{ s.past_conditions|length }})</summary>
+        <summary>{% blocktranslate with n=s.past_conditions|length %}Past conditions ({{ n }}){% endblocktranslate %}</summary>
         <ul class="mb-0">
           {% for condition in s.past_conditions %}
-            <li data-past-condition="{{ condition.pk }}" data-state="{% if condition.replaced_at %}replaced{% elif condition.met_at %}met{% elif condition.inspection.cleared_at %}cleared{% else %}not-met{% endif %}"><span class="muted">{{ condition.created_at|date:"j M" }}</span> {{ condition.text }}
-              {% if condition.replaced_at %}<span class="pill mute">Replaced</span>{% elif condition.met_at %}<span class="pill ok">{{ condition.met_text|capfirst }}</span>{% elif condition.inspection.cleared_at %}<span class="pill ok">Cleared</span>{% else %}<span class="pill warn">Not met</span>{% endif %}</li>
+            <li data-past-condition="{{ condition.pk }}" data-state="{% if condition.replaced_at %}replaced{% elif condition.met_at %}met{% elif condition.inspection.cleared_at %}cleared{% else %}not-met{% endif %}"><span class="muted">{{ condition.created_at|date:day_format }}</span> {{ condition.text }}
+              {% if condition.replaced_at %}<span class="pill mute">{% translate "Replaced" %}</span>{% elif condition.met_at %}<span class="pill ok">{{ condition.met_text|capfirst }}</span>{% elif condition.inspection.cleared_at %}<span class="pill ok">{% translate "Cleared" context "condition" %}</span>{% else %}<span class="pill warn">{% translate "Not met" %}</span>{% endif %}</li>
           {% endfor %}
         </ul>
       </details>
@@ -76,7 +81,7 @@
           <span data-occasion="{{ occasion.key }}">{{ occasion.label }}</span>
           <a class="btn btn-sm {% if forloop.first %}btn-primary{% else %}btn-outline-primary{% endif %}" aria-label="{{ s.occasion_action }}: {{ occasion.label }}" href="{{ s.occasion_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ s.occasion_action }}</a>
         {% endfor %}
-        <span class="muted small">All times in {{ tournament.timezone }}.</span>
+        <span class="muted small">{% blocktranslate with timezone=tournament.timezone %}All times in {{ timezone }}.{% endblocktranslate %}</span>
       </div>
     {% endif %}
 
@@ -90,29 +95,29 @@
         {% csrf_token %}
         <input type="hidden" name="robot" value="{{ s.robot.number }}">
         <input type="text" name="name" value="{{ s.robot.name }}" maxlength="100" class="form-control"
-               placeholder="Robot name (optional)" aria-label="Robot {{ s.robot.number }} name">
-        <button type="submit" class="btn btn-outline-secondary">Rename</button>
+               placeholder="{% translate "Robot name (optional)" %}" aria-label="{% blocktranslate with number=s.robot.number %}Robot {{ number }} name{% endblocktranslate %}">
+        <button type="submit" class="btn btn-outline-secondary">{% translate "Rename" %}</button>
       </form>
     {% endif %}
 
-    <h3 class="insp-sub">History</h3>
+    <h3 class="insp-sub">{% translate "History" %}</h3>
     {% if s.history %}
       <div class="table-wrap">
-        <table class="table table-sm mb-0" aria-label="History of {{ s.words }}">
+        <table class="table table-sm mb-0" aria-label="{% if single %}{% translate "History of the robot" %}{% else %}{% blocktranslate with number=s.robot.number %}History of robot {{ number }}{% endblocktranslate %}{% endif %}">
           <tbody>
             {% for h in s.history %}
               <tr data-inspection="{{ h.inspection.pk }}">
-                <td>{{ h.inspection.inspection_date|date:"j M" }}{% if h.today %} <span class="muted">today</span>{% endif %}</td>
+                <td>{{ h.inspection.inspection_date|date:day_format }}{% if h.today %} <span class="muted">{% translate "today" %}</span>{% endif %}</td>
                 <td>{{ h.label }}</td>
-                <td data-history-result="{% if h.inspection.is_cleared %}cleared{% else %}{{ h.inspection.result }}{% endif %}">{% if h.inspection.is_cleared %}Cleared{% else %}{{ h.inspection.get_result_display }}{% if h.inspection.result == "conditional" %} (open){% endif %}{% endif %}</td>
-                <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="?robot={{ s.robot.number }}&amp;inspection={{ h.inspection.pk }}">View</a></td>
+                <td data-history-result="{% if h.inspection.is_cleared %}cleared{% else %}{{ h.inspection.result }}{% endif %}">{% if h.inspection.is_cleared %}{% translate "Cleared" context "inspection" %}{% elif h.inspection.result == "conditional" %}{% translate "Conditional (open)" context "inspection" %}{% else %}{{ h.inspection.get_result_display }}{% endif %}</td>
+                <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="?robot={{ s.robot.number }}&amp;inspection={{ h.inspection.pk }}">{% translate "View" context "button" %}</a></td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
     {% else %}
-      <p class="muted mb-0">Not inspected yet.</p>
+      <p class="muted mb-0">{% translate "Not inspected yet." %}</p>
     {% endif %}
 
     {{ s.extras }}

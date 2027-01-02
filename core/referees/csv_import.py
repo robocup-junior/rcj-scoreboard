@@ -14,7 +14,8 @@ from typing import IO
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.utils.translation import gettext
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 
 from core.affiliation import name_key, region_name
 from core.csv_io import (
@@ -35,6 +36,7 @@ from core.csv_io import (
     file_error as _file_error,
 )
 from core.csv_safe import csv_unsafe
+from core.i18n.sentences import joined
 from core.models import League, PersonAvailability, Team
 from core.notifications.wording import fmt_when
 from core.people.availability import check_window_in_tournament, format_window
@@ -71,7 +73,9 @@ COLUMNS = (
 )
 #: Columns old files still carry: accepted so they import, ignored, and warned about.
 LEGACY_COLUMNS = ("position",)
-LEGACY_POSITION_WARNING = "The Position (priority) column is no longer used and was ignored."
+LEGACY_POSITION_WARNING = gettext_lazy(
+    "The Position (priority) column is no longer used and was ignored."
+)
 REQUIRED_COLUMNS = ("first_name", "last_name")
 #: Row actions, in summary order. "unchanged" is an existing referee the file leaves as is.
 ACTIONS = ("create", "update", "unchanged", "error")
@@ -113,7 +117,10 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     try:
         tz = zoneinfo.ZoneInfo(tournament.timezone)
     except zoneinfo.ZoneInfoNotFoundError, ValueError:
-        return _file_error(f"Tournament timezone {tournament.timezone!r} is not a valid IANA zone.")
+        return _file_error(
+            _("Tournament timezone %(zone)s is not a valid IANA zone.")
+            % {"zone": repr(tournament.timezone)}
+        )
 
     loaded = _load_json(text) if is_json else _load_csv(text)
     if isinstance(loaded, ParsedImport):
@@ -122,27 +129,30 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     if "region" in header and "regions" not in header:
         # The old single-region column: read as the list column.
         header = ["regions" if h == "region" else h for h in header]
-        for _, raw in records:
+        for _number, raw in records:
             if "region" in raw:
                 raw["regions"] = raw.pop("region")
 
     file_errors = []
     dupes = sorted(name for name, count in Counter(header).items() if count > 1)
     if dupes:
-        file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
+        file_errors.append(_("Duplicate column(s): %(names)s") % {"names": ", ".join(dupes)})
     missing = [c for c in REQUIRED_COLUMNS if c not in header]
-    extra = sorted({h or "(blank)" for h in header} - set(COLUMNS) - set(LEGACY_COLUMNS))
+    extra = sorted({h or _("(blank)") for h in header} - set(COLUMNS) - set(LEGACY_COLUMNS))
     if missing:
-        file_errors.append(f"Missing columns: {', '.join(missing)}")
+        file_errors.append(_("Missing columns: %(names)s") % {"names": ", ".join(missing)})
     if extra:
-        file_errors.append(f"Unexpected columns: {', '.join(extra)}")
+        file_errors.append(_("Unexpected columns: %(names)s") % {"names": ", ".join(extra)})
     if file_errors:
         return _file_error(*file_errors)
 
     if not records:
-        return _file_error("The file has no referee rows.")
+        return _file_error(_("The file has no referee rows."))
     if len(records) > MAX_ROWS:
-        return _file_error(f"Too many rows ({len(records)}). Max {MAX_ROWS} per import.")
+        return _file_error(
+            _("Too many rows (%(n)s). Max %(max)s per import.")
+            % {"n": len(records), "max": MAX_ROWS}
+        )
 
     rows = _validate_and_classify(records, set(header), tournament, tz)
     counts = Counter(row.action for row in rows)
@@ -162,16 +172,16 @@ def _load_json(text: str):
     try:
         items = json.loads(text)
     except json.JSONDecodeError as exc:
-        return _file_error(f"File is not valid JSON: {exc}")
+        return _file_error(_("File is not valid JSON: %(problem)s") % {"problem": exc})
     except RecursionError:
-        return _file_error("File is not valid JSON: it is nested too deeply.")
+        return _file_error(_("File is not valid JSON: it is nested too deeply."))
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
-        return _file_error("JSON file must be an array of objects.")
+        return _file_error(_("JSON file must be an array of objects."))
     # A cell is a scalar or a flat list, as in the CSV. Deeper nesting json.loads still
     # accepts would overflow the recursion in ``_text``.
     if any(not _is_cell(value) for item in items for value in item.values()):
         return _file_error(
-            "JSON values must be text, numbers, true/false, null or a list of those."
+            _("JSON values must be text, numbers, true/false, null or a list of those.")
         )
     # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
     if contains_nul(items):
@@ -194,11 +204,11 @@ def _load_csv(text: str):
     try:
         raw_rows = list(csv.reader(io.StringIO(text)))
     except csv.Error as exc:
-        return _file_error(f"File is not valid CSV: {exc}")
+        return _file_error(_("File is not valid CSV: %(problem)s") % {"problem": exc})
     header = [h.strip() for h in raw_rows[0]] if raw_rows else []
     # Excel exports Europe's CSV with ``;``; the whole header then lands in one cell.
     if len(header) == 1 and ";" in header[0]:
-        return _file_error("File looks semicolon-separated; save it as comma-separated CSV.")
+        return _file_error(_("File looks semicolon-separated; save it as comma-separated CSV."))
     records = []
     # Row numbers count the header as row 1 and blank rows, as a spreadsheet does.
     for row_number, cells in enumerate(raw_rows[1:], start=2):
@@ -255,9 +265,11 @@ def _parse_leagues(text: str, lookups: _Lookups, errors: dict, data: dict) -> No
         elif pk not in ids:
             ids.append(pk)
     if unknown:
-        valid = ", ".join(lookups.league_codes) or "no leagues yet"
+        valid = ", ".join(lookups.league_codes) or _("no leagues yet")
         errors["eligible_leagues"] = "; ".join(
-            f'unknown league "{code}". This tournament has {valid}' for code in unknown
+            _('unknown league "%(code)s". This tournament has %(leagues)s')
+            % {"code": code, "leagues": valid}
+            for code in unknown
         )
     else:
         data["league_ids"] = ids
@@ -285,10 +297,13 @@ def _parse_teams(text: str, lookups: _Lookups, errors: dict, data: dict) -> None
     for name in _team_names(text, lookups):
         matches = lookups.teams_by_name.get(normalize_name(name), [])
         if not matches:
-            problems.append(f'unknown team "{name}"')
+            problems.append(_('unknown team "%(name)s"') % {"name": name})
         elif len(matches) > 1:
-            where = ", ".join(sorted(abbrev for _, abbrev in matches))
-            problems.append(f'ambiguous team "{name}": found in {where}')
+            where = ", ".join(sorted(abbrev for _pk, abbrev in matches))
+            problems.append(
+                _('ambiguous team "%(name)s": found in %(leagues)s')
+                % {"name": name, "leagues": where}
+            )
         elif matches[0][0] not in ids:
             ids.append(matches[0][0])
     if problems:
@@ -324,7 +339,9 @@ def _parse_experience(text: str, errors: dict, data: dict) -> None:
         if not 0 <= value <= 5:
             raise ValueError
     except ValueError, ArithmeticError:
-        errors["experience"] = f"Not a level from 0 to 5 with at most one decimal: {text!r}"
+        errors["experience"] = _("Not a level from 0 to 5 with at most one decimal: %(value)s") % {
+            "value": repr(text)
+        }
     else:
         # A string in ``data``: the preview rows are stored in the JSON session.
         data["experience"] = str(value.quantize(Decimal("0.1")))
@@ -338,7 +355,7 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
         return _text(raw.get(key))
 
     if any(_text(extra) for extra in raw.get(_EXTRA_CELLS_KEY) or []):
-        errors["__all__"] = "Row has extra cells beyond the header columns."
+        errors["__all__"] = _("Row has extra cells beyond the header columns.")
 
     data: dict = {}
     for key in REQUIRED_COLUMNS:
@@ -346,9 +363,9 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
         value = " ".join(unicodedata.normalize("NFC", cell(key)).split())
         data[key] = value
         if not value:
-            errors[key] = "Required."
+            errors[key] = _("Required.")
         elif len(value) > _NAME_MAX_LENGTH:
-            errors[key] = f"Too long (max {_NAME_MAX_LENGTH} characters)."
+            errors[key] = _("Too long (max %(max)s characters).") % {"max": _NAME_MAX_LENGTH}
 
     if "active" in present:
         active = cell("active").casefold()
@@ -357,7 +374,7 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
         elif active in _FALSE:
             data["active"] = False
         else:
-            errors["active"] = f"Not a yes/no value: {cell('active')!r}"
+            errors["active"] = _("Not a yes/no value: %(value)s") % {"value": repr(cell("active"))}
 
     if "experience" in present:
         _parse_experience(cell("experience"), errors, data)
@@ -372,7 +389,9 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
                 if not 0 <= value <= _PAST_EVENTS_MAX:
                     raise ValueError
             except ValueError:
-                errors["past_events"] = f"Not a whole number of past tournaments: {past_events!r}"
+                errors["past_events"] = _("Not a whole number of past tournaments: %(value)s") % {
+                    "value": repr(past_events)
+                }
             else:
                 data["past_events"] = value
 
@@ -398,7 +417,9 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
             if email:
                 validate_email(email)
         except ValidationError:
-            errors["login_email"] = f"Not an email address: {cell('login_email')!r}"
+            errors["login_email"] = _("Not an email address: %(value)s") % {
+                "value": repr(cell("login_email"))
+            }
         else:
             data["login_email"] = email
     if "notify_consent" in present:
@@ -408,7 +429,9 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
         elif consent in _TRUE:
             data["notify_consent"] = True
         else:
-            errors["notify_consent"] = f"Not a yes/no value: {cell('notify_consent')!r}"
+            errors["notify_consent"] = _("Not a yes/no value: %(value)s") % {
+                "value": repr(cell("notify_consent"))
+            }
 
     return ParsedRow(
         row_number=row_number,
@@ -439,10 +462,10 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
     for row in named:
         matches = existing_by_name.get(_name_key(row.data), [])
         if len(matches) > 1:
-            row.errors["name"] = (
-                f"{len(matches)} referees in this tournament are already named "
-                f"{full_name(row.data)}; rename or delete the extras first."
-            )
+            row.errors["name"] = _(
+                "%(n)s referees in this tournament are already named %(name)s; rename or delete "
+                "the extras first."
+            ) % {"n": len(matches), "name": full_name(row.data)}
             row.action = "error"
         elif matches:
             row.existing_pk = matches[0].pk
@@ -504,10 +527,18 @@ def _warn_replaced_windows(row: ParsedRow, tournament, tz) -> None:
     wanted = sorted(windows_from_iso(row.data.get("windows", [])))
     if have and have != wanted:
         before = "; ".join(format_window(start, end, tz) for start, end in have)
-        after = "the file's windows replace it" if wanted else "all their windows are removed"
-        row.warnings["replaced_windows"] = (
-            f"Joins {person.full_name}, who already gave availability ({before}): {after}."
+        text = (
+            _(
+                "Joins %(name)s, who already gave availability (%(windows)s): the file's windows "
+                "replace it."
+            )
+            if wanted
+            else _(
+                "Joins %(name)s, who already gave availability (%(windows)s): all their windows "
+                "are removed."
+            )
         )
+        row.warnings["replaced_windows"] = text % {"name": person.full_name, "windows": before}
 
 
 def _unassign_lines(matches, data) -> list[dict]:
@@ -521,13 +552,13 @@ def _unassign_lines(matches, data) -> list[dict]:
             for team in (match.home_team, match.away_team)
             if team is not None and team.pk in added
         ]
-        lines.append({"match": match.code, "teams": " and ".join(names)})
+        lines.append({"match": match.code, "teams": joined(names)})
     return lines
 
 
 def _unassign_text(lines) -> str:
-    parts = [f"{line['match']} (conflict with {line['teams']})" for line in lines]
-    return "from " + ", ".join(parts) + " when imported"
+    parts = [_("%(match)s (conflict with %(teams)s)") % line for line in lines]
+    return _("from %(matches)s when imported") % {"matches": ", ".join(parts)}
 
 
 def _flag_duplicate_names(rows: list[ParsedRow]) -> None:
@@ -539,9 +570,13 @@ def _flag_duplicate_names(rows: list[ParsedRow]) -> None:
         if len(dup_rows) < 2:
             continue
         for row in dup_rows:
-            others = ", ".join(str(r.row_number) for r in dup_rows if r is not row)
+            others = [str(r.row_number) for r in dup_rows if r is not row]
             row.action = "error"
-            row.errors["name"] = f"Duplicate of row(s) {others} in this file."
+            row.errors["name"] = ngettext(
+                "Duplicate of row(s) %(rows)s in this file.",
+                "Duplicate of row(s) %(rows)s in this file.",
+                len(others),
+            ) % {"rows": ", ".join(others)}
 
 
 class _ExistingState:
@@ -588,7 +623,8 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     current_email = referee_email(referee)
     data.setdefault("login_email", current_email)
     if data["login_email"] != current_email:
-        row.diff["login_email"] = f"{current_email or 'none'} → {data['login_email'] or 'none'}"
+        none = _("none")
+        row.diff["login_email"] = f"{current_email or none} → {data['login_email'] or none}"
 
     person = referee.person
     old_name = person.full_name.strip()
@@ -638,14 +674,18 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
             new_windows,
         ),
         "cannot_host": (
-            {lookups.team_label.get(i, f"team #{i}") for i in old_team_ids},
-            {lookups.team_label.get(i, f"team #{i}") for i in data["conflict_team_ids"]},
+            {_team_label(lookups, i) for i in old_team_ids},
+            {_team_label(lookups, i) for i in data["conflict_team_ids"]},
         ),
     }
     for key, (before, after) in changes.items():
         if before != after:
             row.diff[key] = f"{_show(before, tz)} → {_show(after, tz)}"
     _check_notify_consent(row, lookups.tournament)
+
+
+def _team_label(lookups: _Lookups, pk: int) -> str:
+    return lookups.team_label.get(pk) or _("team #%(id)s") % {"id": pk}
 
 
 def _check_login_emails(rows, existing: dict, tournament) -> None:
@@ -667,10 +707,11 @@ def _check_login_emails(rows, existing: dict, tournament) -> None:
         for row in group:
             others = [r for r in group if r is not row]
             if others:
-                names = ", ".join(str(r.row_number) for r in others)
-                row.errors["login_email"] = (
-                    f"Also the sign-in email of row(s) {names} in this file."
-                )
+                row.errors["login_email"] = ngettext(
+                    "Also the sign-in email of row(s) %(rows)s in this file.",
+                    "Also the sign-in email of row(s) %(rows)s in this file.",
+                    len(others),
+                ) % {"rows": ", ".join(str(r.row_number) for r in others)}
             else:
                 own = existing.get(row.existing_pk)
                 kind, _other = referee_email_holder(
@@ -681,16 +722,16 @@ def _check_login_emails(rows, existing: dict, tournament) -> None:
                     new=own is None,
                 )
                 if kind in HOLDER_ERRORS:
-                    row.errors["login_email"] = HOLDER_ERRORS[kind]
+                    row.errors["login_email"] = str(HOLDER_ERRORS[kind])
             if "login_email" in row.errors:
                 row.action = "error"
 
 
 #: Why a row's sign-in email is refused (``core.people.service.referee_email_holder``).
 HOLDER_ERRORS = {
-    "referee_email": "Already the sign-in email of another referee here.",
-    "referee_account": "That account is already linked to another referee.",
-    "person": "Another person here already uses that email or its sign-in account.",
+    "referee_email": gettext_lazy("Already the sign-in email of another referee here."),
+    "referee_account": gettext_lazy("That account is already linked to another referee."),
+    "person": gettext_lazy("Another person here already uses that email or its sign-in account."),
 }
 
 
@@ -711,7 +752,7 @@ def _check_notify_consent(row: ParsedRow, tournament) -> None:
         return
     email = row.data.get("login_email") or ""
     if not email:
-        row.warnings["notify_consent"] = (
+        row.warnings["notify_consent"] = _(
             "Schedule emails not switched on: this referee has no sign-in email yet."
         )
         row.data["notify_consent"] = False
@@ -720,14 +761,14 @@ def _check_notify_consent(row: ParsedRow, tournament) -> None:
 
     if has_opted_out(tournament, email):
         # Only the host can switch emails back on, on the person's page (never by a re-import).
-        row.warnings["notify_consent"] = (
+        row.warnings["notify_consent"] = _(
             "Schedule emails not switched on: this address opted out. Only organizers can switch "
             "them on again, on the referee's page."
         )
         row.data["notify_consent"] = False
         return
     if not has_active_optin(tournament, email):
-        row.diff["notify_consent"] = "no → yes (schedule emails)"
+        row.diff["notify_consent"] = _("no → yes (schedule emails)")
 
 
 def _level_text(level) -> str | None:
@@ -736,21 +777,21 @@ def _level_text(level) -> str | None:
 
 
 def _list_text(items) -> str:
-    return "; ".join(items) or "(none)"
+    return "; ".join(items) or _("(none)")
 
 
 def _yes_no(value: bool) -> str:
-    return "yes" if value else "no"
+    return _("yes") if value else _("no")
 
 
 def _or_none(value) -> str:
-    return "(none)" if value is None else str(value)
+    return _("(none)") if value is None else str(value)
 
 
 def _show(items: set, tz) -> str:
     """Leagues / teams are strings, windows are ``(start, end)`` pairs."""
     shown = sorted(format_window(*item, tz) if isinstance(item, tuple) else item for item in items)
-    return ", ".join(shown) or "(none)"
+    return ", ".join(shown) or _("(none)")
 
 
 def _scheduled_assignments(referee_pks: list[int]) -> dict[int, list[MatchReferee]]:
@@ -819,23 +860,27 @@ def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict)
     problems = []
     for assignment in assignments:
         match = assignment.match
-        prefix = f"{name} is assigned to {match.code} but would no longer be"
+        said = {"name": name, "match": match.code}
         if not data["active"]:
-            problems.append(f"{prefix} active")
+            problems.append(
+                _("%(name)s is assigned to %(match)s but would no longer be active") % said
+            )
         start = match.scheduled_start
         if start is not None:
             end = start + effective_match_duration(match)
             if not any(w_start <= start and w_end >= end for w_start, w_end in windows):
                 tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
                 # Volunteers read this one too, when they send their form again.
-                text = gettext(
+                text = _(
                     "%(name)s is assigned to %(match)s but would no longer be available %(time)s"
                 )
-                when = fmt_when(start, tz)
-                problems.append(text % {"name": name, "match": match.code, "time": when})
+                problems.append(text % {**said, "time": fmt_when(start, tz)})
         league = match.stage.league
         if league.pk not in league_ids:
-            problems.append(f"{prefix} eligible for {league.abbrev}")
+            text = _(
+                "%(name)s is assigned to %(match)s but would no longer be eligible for %(league)s"
+            )
+            problems.append(text % {**said, "league": league.abbrev})
     return problems
 
 

@@ -1,4 +1,4 @@
-{% comment %}
+{% load i18n %}{% comment %}
   One join link: URL, copy button, QR code and code; expects ``entry`` (core.views.join.join_link_context).
 {% endcomment %}
 <div class="join-link">
@@ -8,11 +8,13 @@
     <div class="join-url-row">
       <input id="join-url-{{ entry.link.pk }}" class="form-control mono" type="text" readonly
              value="{{ entry.url }}">
-      <button type="button" class="btn btn-sm" data-copy-target="join-url-{{ entry.link.pk }}" hidden>Copy</button>
+      <button type="button" class="btn btn-sm" data-copy-target="join-url-{{ entry.link.pk }}" hidden>{% translate "Copy" %}</button>
     </div>
     <div class="form-text">
-      Or enter the code <strong class="mono">{{ entry.code }}</strong>
-      at <span class="mono">{{ entry.entry_url }}</span>
+      {% blocktranslate trimmed with code=entry.code url=entry.entry_url %}
+      Or enter the code <strong class="mono">{{ code }}</strong>
+      at <span class="mono">{{ url }}</span>
+      {% endblocktranslate %}
     </div>
   </div>
 </div>

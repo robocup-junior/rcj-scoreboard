@@ -35,6 +35,9 @@ from __future__ import annotations
 import math
 from itertools import combinations, pairwise
 
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext_lazy
+
 from rescue.maps.tile_library import drawing
 
 SIZE = drawing.SIZE_MM
@@ -44,14 +47,17 @@ OPPOSITE = {NORTH: SOUTH, EAST: WEST, SOUTH: NORTH, WEST: EAST}
 OUT = {NORTH: (0, -1), EAST: (1, 0), SOUTH: (0, 1), WEST: (-1, 0)}
 SIDE_OF_OUT = {v: k for k, v in OUT.items()}
 #: The words of the editor, and the sides of the older ``paths`` shape.
-WORD = {NORTH: "top", EAST: "right", SOUTH: "bottom", WEST: "left"}
+WORD = {
+    NORTH: pgettext_lazy("tile edge", "top"),
+    EAST: pgettext_lazy("tile edge", "right"),
+    SOUTH: pgettext_lazy("tile edge", "bottom"),
+    WEST: pgettext_lazy("tile edge", "left"),
+}
 LEGACY = {NORTH: "top", EAST: "right", SOUTH: "bottom", WEST: "left"}
 FROM_LEGACY = {v: k for k, v in LEGACY.items()}
 READING = (WEST, NORTH, EAST, SOUTH)  # the order the editor names sides in
 ROTATIONS = (0, 90, 180, 270)
 ROLES = ("normal", "start", "end")
-#: What the sentences call a role.
-ROLE_NAMES = {"start": "start", "end": "end"}
 #: The way a robot heads for a marker's ``angle``.
 HEADING = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}
 EDGE_MM = 1.0  # a line point this near the border is on it
@@ -233,7 +239,7 @@ def _gap_runs(tracks: list[_Track]):
             candidates.append((distance, (i, a), (j, b)))
     used: set = set()
     paired = []
-    for _, one, other in sorted(candidates):
+    for _distance, one, other in sorted(candidates):
         if one not in used and other not in used:
             used |= {one, other}
             paired.append((one, other))
@@ -244,10 +250,10 @@ def _gap_runs(tracks: list[_Track]):
             i = parent[i]
         return i
 
-    for (i, _), (j, _) in paired:
+    for (i, _a), (j, _b) in paired:
         parent[root(i)] = root(j)
     runs: dict[int, list[int]] = {}
-    for i in {i for pair in paired for i, _ in pair}:
+    for i in {end[0] for pair in paired for end in pair}:
         runs.setdefault(root(i), []).append(i)
     return list(runs.values()), used
 
@@ -393,12 +399,16 @@ def describe(design) -> str:
     words = []
     for group in groups:
         names = [
-            WORD[p["side"]]
+            str(WORD[p["side"]])
             + (f" {p['at']:g} mm" if sum(q["side"] == p["side"] for q in group) > 1 else "")
             for p in group
         ]
-        words.append(", ".join(names[:-1]) + " and " + names[-1])
-    return "Connects " + "; ".join(words) if words else "Joins no edges"
+        words.append(
+            _("%(list)s and %(last)s") % {"list": ", ".join(names[:-1]), "last": names[-1]}
+        )
+    if not words:
+        return _("Joins no edges")
+    return _("Connects %(edges)s") % {"edges": "; ".join(words)}
 
 
 # --- rotation and mirror ------------------------------------------------------------------------
@@ -415,7 +425,7 @@ def turn_point(p: dict, rotation: int = 0, mirror: bool = False) -> dict:
             {EAST: WEST, WEST: EAST}.get(side, side),
             (SIZE - at if side in (NORTH, SOUTH) else at),
         )
-    for _ in range(rotation // 90):
+    for _turn in range(rotation // 90):
         side, at = (
             {NORTH: EAST, EAST: SOUTH, SOUTH: WEST, WEST: NORTH}[side],
             (at if side in (NORTH, SOUTH) else SIZE - at),
@@ -472,20 +482,31 @@ def check_design(design) -> list[str]:
     shapes = _shapes(design)
     role = _get(design, "role", "normal")
     if role not in ROLES:
-        return ["The role is normal, start or end."]
+        return [_("The role is normal, start or end.")]
     ends = _analyse(shapes)[2]
     edges = design_edges(design)
     problems = []
     if role != "normal":
         if len(edges) != 1:
-            problems.append(
-                f"The {ROLE_NAMES[role]} tile has exactly one connection: its line begins or ends "
-                f"inside the tile and leaves by one edge. This one meets {len(edges)} edge points."
+            message = (
+                _(
+                    "The start tile has exactly one connection: its line begins or ends "
+                    "inside the tile and leaves by one edge. This one meets %(count)s edge points."
+                )
+                if role == "start"
+                else _(
+                    "The end tile has exactly one connection: its line begins or ends "
+                    "inside the tile and leaves by one edge. This one meets %(count)s edge points."
+                )
             )
+            problems.append(message % {"count": len(edges)})
         return problems
     for x, y in sorted(ends):
         problems.append(
-            f"A line ends inside the tile, {x:g} mm from the left and {y:g} mm from the top, "
-            "without reaching an edge. Extend it to an edge, or remove it."
+            _(
+                "A line ends inside the tile, %(x)s mm from the left and %(y)s mm from the top, "
+                "without reaching an edge. Extend it to an edge, or remove it."
+            )
+            % {"x": f"{x:g}", "y": f"{y:g}"}
         )
     return problems

@@ -73,7 +73,7 @@ def _parse_range(header, size):
 def _ranged_inline(request, file, content_type, filename):
     """``file`` shown inline, honouring one HTTP Range (video players seek with it)."""
     size = file.size
-    span = _parse_range(request.headers.get("Range"), size)
+    span = _parse_range(request.headers.get("Range"), size)  # not translated
     if span is False:
         file.close()
         response = HttpResponse(status=416)

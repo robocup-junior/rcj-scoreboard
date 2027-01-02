@@ -21,6 +21,8 @@ from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView
@@ -367,7 +369,7 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
             return ctx | onsite_context(self)
         ctx["filters"] = self.filters
         ctx["filter_league_types"] = League.Type.ordered_choices()
-        discipline_pick = [*League.Type.ordered_choices(), (NOT_SET, "Not set")]
+        discipline_pick = [*League.Type.ordered_choices(), (NOT_SET, _("Not set"))]
         role_flat = {o.token: o.label for o in self.options}
         leagues = self.tournament.leagues.order_by("order", "abbrev")
         # Grouped like the grid and the pickers: general roles, each sport's (Referee with
@@ -386,12 +388,11 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
                 shown=page.paginator.count,
                 total=self.in_scope().count(),
                 noun="person",
-                plural="people",
-                q_label="Name or e-mail",
+                q_label=_("Name or e-mail"),
                 choices=(
-                    ("league_type", "Sport", dict(discipline_pick)),
-                    ("role", "Role", role_flat),
-                    ("unassigned", "Without roles", {"1": "yes"}),
+                    ("league_type", _("Sport"), dict(discipline_pick)),
+                    ("role", _("Role"), role_flat),
+                    ("unassigned", _("Without roles"), {"1": _("yes")}),
                 ),
             )
         )
@@ -435,7 +436,7 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
             return self._add_organizer(request)
         if action == "remove_organizer":
             return self._remove_organizer(request)
-        return HttpResponseBadRequest("Unknown action.")
+        return HttpResponseBadRequest(_("Unknown action."))
 
     def _add_organizer(self, request):
         email = (request.POST.get("email") or "").strip().lower()
@@ -443,22 +444,25 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
         with transaction.atomic():
             user = _get_or_create_user(email) if email else None
             if user is None:
-                messages.error(request, "Enter a valid email address.")
+                messages.error(request, _("Enter a valid email address."))
                 return back
             # Inactive accounts hold no rights (core.scopes): it would only wake on reactivation.
             if not user.is_active:
-                messages.error(request, f"{user.email} is deactivated. Pick an active account.")
+                messages.error(
+                    request,
+                    _("%(email)s is deactivated. Pick an active account.") % {"email": user.email},
+                )
                 return back
-            _, created = TournamentMembership.objects.update_or_create(
+            _membership, created = TournamentMembership.objects.update_or_create(
                 user=user,
                 tournament=self.tournament,
                 defaults={"role": TournamentMembership.Role.HOST},
             )
         if created:
-            messages.success(request, f"{user.email} is now an organizer.")
+            messages.success(request, _("%(email)s is now an organizer.") % {"email": user.email})
             notify_grant(user, self.tournament, [])
         else:
-            messages.info(request, f"{user.email} already is an organizer.")
+            messages.info(request, _("%(email)s already is an organizer.") % {"email": user.email})
         return back
 
     def _remove_organizer(self, request):
@@ -467,10 +471,13 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
             raise Http404
         membership = get_object_or_404(TournamentMembership, pk=pk, tournament=self.tournament)
         if membership.user_id == request.user.pk:
-            messages.error(request, "You cannot remove your own organizer permissions.")
+            messages.error(request, _("You cannot remove your own organizer permissions."))
         else:
             membership.delete()
-            messages.success(request, f"{membership.user.email} is no longer an organizer.")
+            messages.success(
+                request,
+                _("%(email)s is no longer an organizer.") % {"email": membership.user.email},
+            )
         return redirect(self.url("tournament:people"))
 
 
@@ -508,11 +515,12 @@ def _given_by(people) -> dict[int, dict[str, str]]:
 def _cell(person, token, warnings) -> dict:
     checked = token in person.assigned_tokens
     given_by = getattr(person, "given_by", {}).get(token, "")
+    title = _("Given by %(email)s") % {"email": given_by} if given_by else _("Given by: unknown")
     return {
         "checked": checked,
         "drop_warning": warnings.get(token, ""),
         # The hover text of a ticked box.
-        "title": (f"Given by {given_by}" if given_by else "Given by: unknown") if checked else "",
+        "title": title if checked else "",
     }
 
 
@@ -604,7 +612,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
             rows = in_discipline(rows, self.sport)
         people = list(rows)
         if not people:
-            return self.respond(request, "Nothing to save.", ok=False)
+            return self.respond(request, _("Nothing to save."), ok=False)
 
         types = {p.pk: request.POST.get(f"row_type_{p.pk}", "") for p in people}
         valid_types = {"", *League.Type.values}
@@ -612,14 +620,16 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
             if types[person.pk] not in valid_types:
                 return self.respond(
                     request,
-                    f"Unknown choice of Soccer, Rescue or OnStage for {person.full_name}.",
+                    _("Unknown choice of Soccer, Rescue or OnStage for %(name)s.")
+                    % {"name": person.full_name},
                     ok=False,
                 )
             if not self.is_host and types[person.pk] != person.league_type:
                 # A committee changes roles, preserving even a secondary helper's primary type.
                 return self.respond(
                     request,
-                    f"Only organizers can move {person.full_name} out of {self.sport}.",
+                    _("Only organizers can move %(name)s out of %(sport)s.")
+                    % {"name": person.full_name, "sport": self.sport},
                     ok=False,
                 )
 
@@ -636,7 +646,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
         except IntegrityError:
             return self.respond(
                 request,
-                "Could not save: a role or person changed in the meantime. Reload the page.",
+                _("Could not save: a role or person changed in the meantime. Reload the page."),
                 ok=False,
             )
         _notify(granted)
@@ -648,9 +658,10 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
                 "row_count": len(people),
             },
         )
-        message = (
-            f"Saved {people[0].full_name}." if len(people) == 1 else f"Saved {len(people)} row(s)."
-        )
+        if len(people) == 1:
+            message = _("Saved %(name)s.") % {"name": people[0].full_name}
+        else:
+            message = _("Saved %(count)s row(s).") % {"count": len(people)}
         notes = gained_warnings(self.tournament, people, held)
         notes += astray_warnings(self.tournament, people, astray)
         return self.respond(request, " ".join([message, *notes]), ok=True)
@@ -760,7 +771,7 @@ class PersonCreateView(_PersonFormMixin, _PeopleAccessMixin, CreateView):
     """Add a person, by e-mail with roles: organizers with any role; a sport's committee adds
     them to its sport with the roles it may give (``core.people.role_tokens.editable_options``)."""
 
-    submit_label = "Add person"
+    submit_label = gettext_lazy("Add person")
 
     @property
     def form_sport(self) -> str:
@@ -770,7 +781,7 @@ class PersonCreateView(_PersonFormMixin, _PeopleAccessMixin, CreateView):
         return self.list_url
 
     def get_form_title(self):
-        return "Add person"
+        return _("Add person")
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
@@ -827,7 +838,7 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
         return self.url("tournament:people")
 
     def get_confirm_heading(self):
-        return f"Delete {self.object.full_name}?"
+        return _("Delete %(name)s?") % {"name": self.object.full_name}
 
     @cached_property
     def _refusal(self) -> str | None:  # once per request: the refusal page asks again
@@ -846,11 +857,11 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
         return super().form_valid(form)
 
     def get_confirm_warning(self):
-        warning = (
+        warning = _(
             "Their roles, preferences and past tournaments go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
         if letter_of(self.object):
-            warning += " Their visa letter stays under People, Visa letters."
+            warning += " " + _("Their visa letter stays under People, Visa letters.")
         loss = None if self._refusal else referee_delete_loss(self.object)
         return f"{warning} {loss}" if loss else warning

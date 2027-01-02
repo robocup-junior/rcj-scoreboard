@@ -1,26 +1,27 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 {# One mail sent to a volunteer. Needs email (with kind_label) and body, its text as plain text. #}
 
 {% block page_title %}{{ email.subject }} · {% endblock %}
 {% block tournament_content %}
-<p class="mb-2"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">&larr; Messages sent to volunteers</a></p>
+<p class="mb-2"><a href="{% url 'tournament:applications_mail' slug=tournament.slug %}">&larr; {% translate "Messages sent to volunteers" %}</a></p>
 <h2 class="h4 mb-3">{{ email.subject }}</h2>
-{% card title="Details" %}
+{% translate "j M Y, H:i T" context "date format" as when_format %}
+{% card title=_("Details") %}
   <dl class="row mb-0">
-    <dt class="col-sm-2">To</dt>
+    <dt class="col-sm-2">{% translate "To" context "message" %}</dt>
     <dd class="col-sm-10">{{ email.to_email }}</dd>
-    <dt class="col-sm-2">Kind</dt>
+    <dt class="col-sm-2">{% translate "Kind" %}</dt>
     <dd class="col-sm-10">{{ email.kind_label|default:"—" }}</dd>
-    <dt class="col-sm-2">State</dt>
-    <dd class="col-sm-10"><span class="pill {{ email.pill_class }}">{{ email.get_status_display|lower }}</span>{% if email.reason %} <small class="text-muted">{{ email.reason }}</small>{% endif %}</dd>
-    <dt class="col-sm-2">Written</dt>
-    <dd class="col-sm-10">{{ email.created_at|date:"j M Y, H:i T" }}</dd>
-    <dt class="col-sm-2">Sent</dt>
-    <dd class="col-sm-10">{{ email.sent_at|date:"j M Y, H:i T"|default:"—" }}</dd>
+    <dt class="col-sm-2">{% translate "State" %}</dt>
+    <dd class="col-sm-10"><span class="pill {{ email.pill_class }}">{{ email.get_status_display|lower }}</span>{% if email.reason %} <small class="text-muted">{{ email.reason_text }}</small>{% endif %}</dd>
+    <dt class="col-sm-2">{% translate "Written" %}</dt>
+    <dd class="col-sm-10">{{ email.created_at|date:when_format }}</dd>
+    <dt class="col-sm-2">{% translate "Sent" %}</dt>
+    <dd class="col-sm-10">{{ email.sent_at|date:when_format|default:"—" }}</dd>
   </dl>
 {% endcard %}
-{% card title="Text" %}
+{% card title=_("Text") %}
   <pre class="mb-0" style="white-space: pre-wrap;">{{ body }}</pre>
 {% endcard %}
 {% endblock %}

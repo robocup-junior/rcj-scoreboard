@@ -7,6 +7,8 @@ import datetime
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext
 from django.views import View
 
 from core.concurrency import FORM_STALE, posted_token_matches
@@ -16,11 +18,11 @@ from core.notifications import reminders
 from core.roles import Cap
 from core.web.nav import safe_next_url
 
-#: The categories the editor shows, with their titles: ``(category, title, hint)``.
+#: The categories the editor shows, with their titles: ``(category, title)``.
 EDITOR_BLOCKS = (
-    (reminders.BRIEFING, "Referee briefing", "before the briefing"),
-    (reminders.SHIFT, "Referee shift", "before a shift starts"),
-    (reminders.MATCH, "Team match", "before each match (a team can set its own)"),
+    (reminders.BRIEFING, gettext_lazy("Referee briefing")),
+    (reminders.SHIFT, gettext_lazy("Referee shift")),
+    (reminders.MATCH, gettext_lazy("Team match")),
 )
 
 
@@ -30,7 +32,7 @@ def _tournament_rules(tournament) -> dict:
         rule.category: rule
         for rule in ReminderRule.objects.filter(
             tournament=tournament,
-            category__in=[kind for kind, _title, _hint in EDITOR_BLOCKS],
+            category__in=[kind for kind, _title in EDITOR_BLOCKS],
             discipline="",
             league=None,
             team=None,
@@ -103,21 +105,21 @@ class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMix
             )
         if request.POST.get("action") == "defaults":
             plan = reminder_defaults()
-            message = "The default reminders are back."
+            message = _("The default reminders are back.")
         else:
             try:
                 plan = plan_from_post(request.POST, tournament)
             except reminders.ReminderError as exc:
-                messages.error(request, f"Nothing was saved. {exc}")
+                messages.error(request, _("Nothing was saved. %(reason)s") % {"reason": exc})
                 return back
-            message = "Reminders saved."
+            message = _("Reminders saved.")
         with transaction.atomic():
             if not NotificationSettings.objects.filter(tournament=tournament).exists():
                 NotificationSettings.objects.create(tournament=tournament)
             if request.POST.get("action") == "defaults":
                 reminders.restore_suggested(tournament)
             else:
-                for kind, _title, _hint in EDITOR_BLOCKS:
+                for kind, _title in EDITOR_BLOCKS:
                     ReminderRule.objects.update_or_create(
                         tournament=tournament,
                         category=kind,
@@ -172,7 +174,9 @@ def _parse_times(post, name: str, tz) -> list:
         try:
             value = datetime.datetime.fromisoformat(raw)
         except ValueError as exc:
-            raise reminders.ReminderError(f"{raw!r} is not a date and time.") from exc
+            raise reminders.ReminderError(
+                _("%(value)s is not a date and time.") % {"value": repr(raw)}
+            ) from exc
         found.add(value.replace(tzinfo=tz) if value.tzinfo is None else value)
     return sorted(found)
 
@@ -182,7 +186,7 @@ def plan_from_post(post, tournament) -> dict:
     of ``__value``/``__unit``) and ``once_<event pk>`` (datetime-local inputs, tournament
     time) of the events the editor listed."""
     offsets, floor = {}, {}
-    for kind, _title, _hint in EDITOR_BLOCKS:
+    for kind, _title in EDITOR_BLOCKS:
         offsets[kind] = reminders.parse_rows(post, f"offsets_{kind}")
         low = reminders.parse_rows(post, f"minimum_{kind}")
         if low:
@@ -198,20 +202,25 @@ def plan_from_post(post, tournament) -> dict:
 def _plan_text(offsets: dict, floor: dict, fixed: int) -> str:
     """Reminders in words: the times per category, the least a team may be sent, one-offs."""
     parts = []
-    for kind, title, _hint in EDITOR_BLOCKS:
-        times = ", ".join(reminders.describe(m) for m in offsets.get(kind) or []) or "none"
-        parts.append(f"{title}: {times} before")
+    for kind, title in EDITOR_BLOCKS:
+        minutes = offsets.get(kind)
+        times = reminders.before(minutes) if minutes else pgettext("reminders", "none before")
+        parts.append(f"{title}: {times}")
     least = "; ".join(
         f"{title} {', '.join(reminders.describe(m) for m in floor[kind])}"
-        for kind, title, _hint in EDITOR_BLOCKS
+        for kind, title in EDITOR_BLOCKS
         if floor.get(kind)
     )
-    parts.append(f"least a team may be sent: {least or 'no minimum'}")
-    parts.append(
-        f"{fixed} fixed time{'s' if fixed != 1 else ''} for one-off calendar items"
-        if fixed
-        else "no fixed times for one-off calendar items"
-    )
+    parts.append(_("least a team may be sent: %(least)s") % {"least": least or _("no minimum")})
+    if fixed:
+        text = ngettext(
+            "%(count)s fixed time for one-off calendar items",
+            "%(count)s fixed times for one-off calendar items",
+            fixed,
+        )
+        parts.append(text % {"count": fixed})
+    else:
+        parts.append(_("no fixed times for one-off calendar items"))
     return "; ".join(parts)
 
 
@@ -223,14 +232,15 @@ def reminder_reset_text(saved, events) -> dict:
     fixed = sum(len(_fixed(rule.reminders)) for rule in events.values())
     return {
         "replaces": (
-            "nothing is saved yet, so only what you have typed on this page and not saved"
+            _("nothing is saved yet, so only what you have typed on this page and not saved")
             if not saved
-            else f"the saved reminders ({_plan_text(offsets, floor, fixed)}), "
-            "and anything typed on this page and not saved"
+            else _(
+                "the saved reminders (%(reminders)s), and anything typed on this page and not saved"
+            )
+            % {"reminders": _plan_text(offsets, floor, fixed)}
         ),
-        "by": (
-            f"the suggested reminders ({_plan_text(defaults['offsets'], defaults['minimum'], 0)})"
-        ),
+        "by": _("the suggested reminders (%(reminders)s)")
+        % {"reminders": _plan_text(defaults["offsets"], defaults["minimum"], 0)},
     }
 
 
@@ -257,5 +267,5 @@ def reminder_context(tournament, conf=None) -> dict:
         "reminders_unset": not saved,
         "reminder_reset": reminder_reset_text(saved, events),
         "reminder_reset_token": _reset_token(tournament, saved, events),
-        "reminder_units": [unit for unit, _ in reminders.UNITS],
+        "reminder_units": reminders.unit_choices(),
     }

@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.models import League
 from core.roles import Cap
@@ -68,15 +70,18 @@ def findings(league: League, data: LeagueDocuments, slug: str) -> list[dict]:
     hub = reverse("documents:hub", kwargs={"slug": slug})
     out = []
     if data.no_deadline:
-        many = data.no_deadline != 1
         out.append(
             {
                 "key": f"league:{league.pk}:no_deadline",
-                "title": (
-                    f"{data.no_deadline} document{'s' if many else ''} in {league.abbrev} "
-                    f"{'have' if many else 'has'} no deadline"
+                "title": ngettext(
+                    "%(count)s document in %(league)s has no deadline",
+                    "%(count)s documents in %(league)s have no deadline",
+                    data.no_deadline,
+                )
+                % {"count": data.no_deadline, "league": league.abbrev},
+                "hint": _(
+                    "Tick them on the documents page and set one deadline from the bar on top."
                 ),
-                "hint": "Tick them on the documents page and set one deadline from the bar on top.",
                 "url": hub,
                 "required": False,
                 "step": "item_deadline",
@@ -86,8 +91,11 @@ def findings(league: League, data: LeagueDocuments, slug: str) -> list[dict]:
         out.append(
             {
                 "key": f"league:{league.pk}:rubric:{pk}",
-                "title": f"{name} ({league.abbrev}) has no rubric yet",
-                "hint": "Reviewers need a rubric to score it. Set one in the document's settings.",
+                "title": _("%(name)s (%(league)s) has no rubric yet")
+                % {"name": name, "league": league.abbrev},
+                "hint": _(
+                    "Reviewers need a rubric to score it. Set one in the document's settings."
+                ),
                 "url": reverse(
                     "documents:settings",
                     kwargs={"slug": slug, "abbrev": league.abbrev, "pk": pk},
@@ -100,8 +108,9 @@ def findings(league: League, data: LeagueDocuments, slug: str) -> list[dict]:
         out.append(
             {
                 "key": f"league:{league.pk}:no_reviewers",
-                "title": f"{league.abbrev} has documents to review but no reviewers",
-                "hint": "Give someone the Document reviewer role under People.",
+                "title": _("%(league)s has documents to review but no reviewers")
+                % {"league": league.abbrev},
+                "hint": _("Give someone the Document reviewer role under People."),
                 "url": reverse("documents:reviewers", kwargs={"slug": slug}),
                 "required": True,
                 "step": "item_reviewers",

@@ -27,7 +27,7 @@ class WizardSaveMiddleware:
             return response
         if response.status_code not in (301, 302, 303, 307, 308):
             return response
-        location = response.headers.get("Location", "")
+        location = response.headers.get("Location", "")  # not translated
         queued = getattr(getattr(request, "_messages", None), "_queued_messages", [])
         refused = any(m.level >= constants.ERROR for m in queued)
         if not refused and not _is_login(location):

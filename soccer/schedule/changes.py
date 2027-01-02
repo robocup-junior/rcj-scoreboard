@@ -11,10 +11,13 @@ from dataclasses import dataclass
 
 from auditlog.models import LogEntry
 from django.db import transaction
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.activity.audit import created_changes, log_bulk, log_change
 from core.archive import TournamentArchived
+from core.i18n.catalogs import ENGLISH
 from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
@@ -29,7 +32,7 @@ from soccer.schedule.dependencies import (
 )
 from soccer.schedule.grid import is_five_minute_mark
 from soccer.schedule.occupancy import _build_preload
-from soccer.schedule.report import PlannedPlacement, Unplaced
+from soccer.schedule.report import PlannedPlacement, Unplaced, UnplacedReason
 from soccer.schedule.slot_checks import (
     _block_label,
     _changes_played_record,
@@ -67,6 +70,15 @@ CONFIRMABLE_KINDS = registry.CONFIRMABLE_KINDS
 
 #: Red kinds a placement is asked about (never refused): every red confirmable kind except PLAYED_MATCH.
 RED_ASKED_KINDS = registry.RED_CONFIRMABLE_KINDS - {PLAYED_MATCH}
+
+_UNPLACED_WORDS = {
+    UnplacedReason.TEAMS_NOT_RESOLVED: gettext_lazy("teams not resolved"),
+    UnplacedReason.NO_VALID_SLOT: gettext_lazy("no valid slot"),
+    UnplacedReason.INSUFFICIENT_REFEREES: gettext_lazy("insufficient referees"),
+    UnplacedReason.WAITS_FOR_SCHEDULE: gettext_lazy("waits for schedule"),
+    UnplacedReason.TEAM_REST: gettext_lazy("team rest"),
+    UnplacedReason.TEAM_EVENT: gettext_lazy("calendar item"),
+}
 
 
 class ScheduleChangeError(Exception):
@@ -136,11 +148,11 @@ def _assignments(change, fresh):
 
 def _fresh_changes(changes):
     if not changes:
-        raise ScheduleChangeError(["Select at least one match."])
+        raise ScheduleChangeError([_("Select at least one match.")])
     tournament = changes[0].match.stage.league.tournament
     ids = [change.match.pk for change in changes]
     if len(ids) != len(set(ids)):
-        raise ScheduleChangeError(["Select each match only once."])
+        raise ScheduleChangeError([_("Select each match only once.")])
     fresh = {
         match.pk: match
         for match in Match.objects.filter(pk__in=ids, stage__league__tournament=tournament)
@@ -165,15 +177,16 @@ def _fresh_changes(changes):
         pitch = usable.get(change.field.pk)
         if match is not None and pitch is None:
             # A table of another tournament (or deleted meanwhile): nothing to confirm.
-            field_errors.append(f"{match.code}: Choose a field in this tournament.")
+            field_errors.append(f"{match.code}: {_('Choose a field in this tournament.')}")
         elif match is None:
-            errors.append("All matches must belong to this tournament.")
+            errors.append(_("All matches must belong to this tournament."))
         elif match.version != change.version:
             errors.append(
-                f"{match.code} changed since you opened this page. Reload before trying again."
+                _("%(match)s changed since you opened this page. Reload before trying again.")
+                % {"match": match.code}
             )
         elif timezone.is_naive(change.start):
-            errors.append(f"{match.code}: enter a timezone-aware kickoff.")
+            errors.append(_("%(match)s: enter a timezone-aware kickoff.") % {"match": match.code})
         else:
             if change.duration is not KEEP_SLOT:
                 # In memory only: every check below sees the new slot; persisted with the move.
@@ -241,6 +254,22 @@ _AUDIT_KEY = {
 }
 
 
+def _stored(shown, build, *args, **kwargs):
+    """What the audit log keeps of a text the page shows: ``build(...)`` in English."""
+    if translation.get_language() == ENGLISH:
+        return shown
+    with translation.override(ENGLISH):
+        return build(*args, **kwargs)
+
+
+def _team_events_text(placement, state, tz, **parts) -> str:
+    return "; ".join(team_event_overlaps(placement, state, tz, **parts))
+
+
+def _off_five_minutes(local) -> str:
+    return _("%(time)s is not on the 5-minute grid") % {"time": f"{local:%H:%M:%S %Z}"}
+
+
 def _apply_changes(
     changes,
     *,
@@ -272,16 +301,30 @@ def _apply_changes(
         if _changes_played_record(placement):
             # Red (W-3): a played match is moved or re-staffed. Never refused; its result stays.
             text = registry.sentence(PLAYED_MATCH)
-            hits.append(_Hit(pk, PLAYED_MATCH, f"{match.code}: {text}", text))
-        for kind, error in placement_problems(placement, state, allow_unconfigured_field=True):
+            hits.append(
+                _Hit(
+                    pk,
+                    PLAYED_MATCH,
+                    f"{match.code}: {text}",
+                    _stored(text, registry.sentence, PLAYED_MATCH),
+                )
+            )
+        found = placement_problems(placement, state, allow_unconfigured_field=True)
+        stored = found
+        if any(kind == TEAM_OVERLAP for kind, _error in found):
+            stored = _stored(
+                found, placement_problems, placement, state, allow_unconfigured_field=True
+            )
+        for (kind, error), (_kind, stored_error) in zip(found, stored, strict=True):
             if kind is not None and (pk, kind) in accepted_problems:
                 # The host accepted this one (a ripple's "leave flagged"): it passes, logged.
                 flagged.setdefault(pk, []).append(kind)
             elif kind in RED_ASKED_KINDS:
-                hits.append(_Hit(pk, kind, f"{match.code}: {error}", error))
+                hits.append(_Hit(pk, kind, f"{match.code}: {error}", stored_error))
             else:
                 errors.append(f"{match.code}: {error}")
         if slot_changes(placement) and (short := rest_shortfalls(placement, state)):
+            # A key of the sentence, and what the audit log keeps.
             who = " and ".join(short).lower() + (" teams" if len(short) > 1 else " team")
             hits.append(
                 _Hit(
@@ -305,9 +348,12 @@ def _apply_changes(
     if errors:
         raise ScheduleChangeError(errors)
 
-    for pk, feeder_msgs in _feeder_warnings(placements, state).items():
-        for msg in sorted(feeder_msgs):
-            hits.append(_Hit(pk, BEFORE_FEEDERS, msg, msg))
+    if feeders := _feeder_warnings(placements, state):
+        text = registry.sentence(BEFORE_FEEDERS)
+        stored_text = _stored(text, registry.sentence, BEFORE_FEEDERS)
+        for pk, pairs in feeders.items():
+            for codes in sorted(pairs):
+                hits.append(_Hit(pk, BEFORE_FEEDERS, f"{codes}: {text}", f"{codes}: {stored_text}"))
 
     for placement in placements:
         match = placement.match
@@ -324,20 +370,17 @@ def _apply_changes(
                 )
             )
         moves = _moves_or_refields(placement)
-        if event_overlaps := team_event_overlaps(
-            placement,
-            state,
-            tz,
-            teams_and_table=moves,
-            referees=moves or _staffing_changes(placement),
-        ):
-            what = "; ".join(event_overlaps)
+        parts = {
+            "teams_and_table": moves,
+            "referees": moves or _staffing_changes(placement),
+        }
+        if what := _team_events_text(placement, state, tz, **parts):
             hits.append(
                 _Hit(
                     pk,
                     TEAM_EVENT_OVERLAP,
                     f"{match.code}: {registry.sentence(TEAM_EVENT_OVERLAP, what=what)}",
-                    what,
+                    _stored(what, _team_events_text, placement, state, tz, **parts),
                 )
             )
         if slot_changes(placement) and (overlaps := blocked_overlaps(placement, state)):
@@ -361,12 +404,14 @@ def _apply_changes(
                 )
             )
         grid_label = off_grid_label(placement, state) if check_grid else None
+        stored_label = _stored(grid_label, off_grid_label, placement, state) if grid_label else ""
         if not grid_label and check_five_minutes and placement.start != match.scheduled_start:
             local = placement.start.astimezone(tz)
             if not is_five_minute_mark(local):
-                grid_label = f"{local:%H:%M:%S %Z} is not on the 5-minute grid"
+                grid_label = _off_five_minutes(local)
+                stored_label = _stored(grid_label, _off_five_minutes, local)
         if grid_label:
-            hits.append(_Hit(pk, OFF_GRID, f"{match.code}: {grid_label}.", grid_label))
+            hits.append(_Hit(pk, OFF_GRID, f"{match.code}: {grid_label}.", stored_label))
 
     # ``confirmed_kinds`` accepts the warning kinds the host saw; ``accepted_problems`` only
     # the named ``(match pk, kind)`` pairs.
@@ -431,7 +476,8 @@ def _apply_changes(
             )
             if not updated:
                 raise ScheduleChangeError(
-                    [f"{match.code} changed. Reload before trying again."], stale=True
+                    [_("%(match)s changed. Reload before trying again.") % {"match": match.code}],
+                    stale=True,
                 )
             # Preserve assignment IDs and timestamps when only the slot changes.
             before = {row.referee_id: row.role for row in match.match_referees.all()}
@@ -502,7 +548,7 @@ def _check_expected(expected_versions):
     )
     if any(current.get(pk) != version for pk, version in expected_versions.items()):
         raise ScheduleChangeError(
-            ["A match this change was checked against has changed. Reload and preview again."],
+            [_("A match this change was checked against has changed. Reload and preview again.")],
             stale=True,
         )
 
@@ -543,7 +589,7 @@ def change_schedule(
     if not persist:
         return _apply_changes(changes, persist=False, **kwargs)
     if not changes:
-        raise ScheduleChangeError(["Select at least one match."])
+        raise ScheduleChangeError([_("Select at least one match.")])
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(changes[0].match.stage)
         _check_expected(expected_versions)
@@ -558,13 +604,13 @@ def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
             pk=match.pk
         )
         if match.version != version:
-            raise ScheduleChangeError(["Match changed. Reload before trying again."], stale=True)
+            raise ScheduleChangeError([_("Match changed. Reload before trying again.")], stale=True)
         if match.status != Match.Status.SCHEDULED or match.is_bye:
-            raise ScheduleChangeError(["Only scheduled, non-bye matches can be auto-resolved."])
+            raise ScheduleChangeError([_("Only scheduled, non-bye matches can be auto-resolved.")])
         template = match.stage.league.tournament.schedule_template
         if not template.autoplace_enabled:
             raise ScheduleChangeError(
-                ["Automatic scheduling is disabled in tournament schedule settings."]
+                [_("Automatic scheduling is disabled in tournament schedule settings.")]
             )
         count = referees_per_match_for(match.stage)[0]
         try:
@@ -586,21 +632,24 @@ def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
             waits = _waits_for(match, unscheduled, _unscheduled_source_matches(match.stage))
             if waits is not None:
                 raise ScheduleChangeError(
-                    [f"No automatic scheduling found: waits for {waits} to be scheduled."]
+                    [_("No automatic scheduling found: %(reason)s.") % {"reason": waits}]
                 )
             not_before = _dependency_floor(match, _stage_team_ends(match.stage))
         state = _build_preload(match.stage, exclude_match_ids=[match.pk])
         result = _attempt_match(match, state, count, not_before=not_before)
         if isinstance(result, Unplaced):
             raise ScheduleChangeError(
-                [f"No automatic scheduling found: {result.reason.value.replace('_', ' ')}."]
+                [
+                    _("No automatic scheduling found: %(reason)s.")
+                    % {"reason": _UNPLACED_WORDS[result.reason]}
+                ]
             )
         change = ScheduleChange(
             match,
             version,
             result.start,
             result.field,
-            [ref for ref, _ in result.assignments],
+            [ref for ref, _role in result.assignments],
             pin_referees=False,
         )
         try:
@@ -627,13 +676,16 @@ def swap_match_slots_check(a, b) -> None:
     """The refusals of ``swap_match_slots`` that need no schedule check (same match, another
     tournament, a match with no slot). Raises ``ScheduleChangeError``."""
     if a.pk == b.pk:
-        raise ScheduleChangeError(["Pick two different matches to swap."])
+        raise ScheduleChangeError([_("Pick two different matches to swap.")])
     if a.stage.league.tournament_id != b.stage.league.tournament_id:
-        raise ScheduleChangeError(["Both matches must be in the same tournament."])
+        raise ScheduleChangeError([_("Both matches must be in the same tournament.")])
     for match in (a, b):
         if match.scheduled_start is None or match.field_id is None:
             raise ScheduleChangeError(
-                [f"{match.code} has no slot yet, so there is nothing to swap."]
+                [
+                    _("%(match)s has no slot yet, so there is nothing to swap.")
+                    % {"match": match.code}
+                ]
             )
 
 

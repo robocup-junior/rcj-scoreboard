@@ -50,10 +50,6 @@ def _sorted(found: list[MapProblem]) -> list[MapProblem]:
     return sorted(found, key=lambda p: _ORDER[p.level])
 
 
-def _plural(n: int, word: str) -> str:
-    return f"{n} {word}{'' if n == 1 else 's'}"
-
-
 def _removed_inputs(doc: dict, graph: dict) -> list[MapProblem]:
     """A Note for each embedded type placed on the map whose input is not an element input of the
     rules (it left the rules, or the rule set is another one): it scores nothing there."""
@@ -67,8 +63,12 @@ def _removed_inputs(doc: dict, graph: dict) -> list[MapProblem]:
                 MapProblem(
                     NOTE,
                     "input-removed",
-                    f"{t['name']} is placed {_plural(len(here), 'time')}, but its input is not in "
-                    "the rules: it scores nothing.",
+                    ngettext(
+                        "%(type)s is placed %(count)s time, but its input is not in the rules: it scores nothing.",
+                        "%(type)s is placed %(count)s times, but its input is not in the rules: it scores nothing.",
+                        len(here),
+                    )
+                    % {"type": t["name"], "count": len(here)},
                     tile=_key_of(here[0]["tile"]),
                     element=here[0]["id"],
                 )
@@ -88,7 +88,12 @@ def _rules_todo(layout: dict, graph: dict) -> list[MapProblem]:
         MapProblem(
             TODO,
             RULES_TODO,
-            f"Judge screen: {todo} input{' is' if todo == 1 else 's are'} not set up yet.",
+            ngettext(
+                "Judge screen: %(count)s input is not set up yet.",
+                "Judge screen: %(count)s inputs are not set up yet.",
+                todo,
+            )
+            % {"count": todo},
         )
     ]
 
@@ -338,10 +343,13 @@ def _line_victims(doc: dict, layout: dict) -> list[MapProblem]:
             MapProblem(
                 TODO,
                 "no-victims",
-                "The map has no live or dead victims, so the judge has none to add in the last stretch.",
+                _(
+                    "The map has no live or dead victims, so the judge has none to add in the last stretch."
+                ),
             )
         ]
-    return [MapProblem(NOTE, "victims", f"Victims in the last stretch: {live} live, {dead} dead.")]
+    message = _("Victims in the last stretch: %(live)s live, %(dead)s dead.")
+    return [MapProblem(NOTE, "victims", message % {"live": live, "dead": dead})]
 
 
 def _unavailable(doc: dict, layout: dict) -> list[MapProblem]:
@@ -357,7 +365,8 @@ def _unavailable(doc: dict, layout: dict) -> list[MapProblem]:
             MapProblem(
                 TODO,
                 "design-unavailable",
-                f"Tile design {design.get('name') or key}: {what} {sets.NOT_AVAILABLE}.",
+                _("Tile design %(name)s: %(inputs)s not available with the current rule set.")
+                % {"name": design.get("name") or key, "inputs": what},
                 tile=tiles[0] if tiles else "",
                 tiles=tiles,
             )

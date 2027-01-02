@@ -30,7 +30,11 @@ import secrets
 from django.db import models
 from django.db.models import Lookup
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_noop, ngettext, pgettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
+from core.i18n.marks import pgettext_noop
+from core.mail.reasons import shown_reason
 from core.notifications.models import CHANNEL_CHOICES, CHANNEL_EMAIL
 
 
@@ -80,7 +84,17 @@ def new_tracking_token() -> str:
 
 
 #: The reason of a row that test mode "sent" without delivering it (``MAIL_TEST_MODE``).
-TEST_MODE_REASON = "would have been sent (test mode)"
+TEST_MODE_REASON = gettext_noop("would have been sent (test mode)")
+
+#: The steps ``OutboundEmail.events`` keeps in English; the page of a message translates them.
+EVENT_NAMES = (
+    pgettext_noop("message event", "queued"),
+    pgettext_noop("message event", "sent"),
+    pgettext_noop("message event", "opened"),
+    pgettext_noop("message event", "clicked"),
+    pgettext_noop("message event", "error"),
+    pgettext_noop("message event", "retry"),
+)
 
 
 class OutboundEmail(models.Model):
@@ -108,25 +122,25 @@ class OutboundEmail(models.Model):
     """
 
     class Status(models.TextChoices):
-        QUEUED = "queued", "Queued"
-        SENT = "sent", "Sent"
-        OPENED = "opened", "Opened"
-        CLICKED = "clicked", "Clicked"
-        ERROR = "error", "Error"
-        SENDING = "sending", "Sending"
-        DROPPED = "dropped", "Dropped"
+        QUEUED = "queued", pgettext_lazy("message state", "Queued")
+        SENT = "sent", pgettext_lazy("message state", "Sent")
+        OPENED = "opened", pgettext_lazy("message state", "Opened")
+        CLICKED = "clicked", pgettext_lazy("message state", "Clicked")
+        ERROR = "error", pgettext_lazy("message state", "Error")
+        SENDING = "sending", pgettext_lazy("message state", "Sending")
+        DROPPED = "dropped", pgettext_lazy("message state", "Dropped")
 
     class Kind(models.TextChoices):
-        COMPOSE = "compose", "Composed by an organizer"
-        ENQUIRY = "enquiry", "Answer to an enquiry"
-        WELCOME = "welcome", "Welcome"
-        REMINDER = "reminder", "Reminder"
-        CHANGE = "change", "Change notice"
-        FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
-        HANDIN_REMINDER = "handin_reminder", "Document reminder"
-        REVIEW_DIGEST = "review_digest", "Review digest"
-        ARCHIVE_PROMPT = "archive_prompt", "Archive reminder"
-        VOLUNTEER = "volunteer", "Volunteer application"
+        COMPOSE = "compose", _("Composed by an organizer")
+        ENQUIRY = "enquiry", _("Answer to an enquiry")
+        WELCOME = "welcome", _("Welcome")
+        REMINDER = "reminder", _("Reminder")
+        CHANGE = "change", _("Change notice")
+        FOLLOW_CONFIRM = "follow_confirm", _("Follow confirmation")
+        HANDIN_REMINDER = "handin_reminder", _("Document reminder")
+        REVIEW_DIGEST = "review_digest", _("Review digest")
+        ARCHIVE_PROMPT = "archive_prompt", _("Archive reminder")
+        VOLUNTEER = "volunteer", _("Volunteer application")
 
     #: Kinds the notifier queues and sends. Composed and volunteer mail are not here, so the
     #: schedule notification switches do not gate them. The reviewer digest and the host archive
@@ -258,6 +272,20 @@ class OutboundEmail(models.Model):
         sports = {self.sport} if self.sport else set(self.payload.get("recipient_sports") or {})
         return ", ".join(label for value, label in League.Type.ordered_choices() if value in sports)
 
+    @property
+    def reason_text(self) -> str:
+        """``reason`` in the reader's language."""
+        return shown_reason(self.reason)
+
+    @property
+    def event_rows(self) -> list[dict]:
+        """``events`` with their names in the reader's language."""
+        return [
+            {"time": row["time"], "event": pgettext("message event", name)}
+            for row in self.events
+            if (name := row["event"])
+        ]
+
     def record_event(self, event: str, *, status: str | None = None) -> None:
         """Append a timestamped event and, if given and forward-moving,
         advance ``status``. Callers control "forward-moving" (e.g. the
@@ -299,10 +327,10 @@ class Mailing(models.Model):
     """
 
     class Status(models.TextChoices):
-        DRAFT = "draft", "Draft"
-        SCHEDULED = "scheduled", "Scheduled"
-        SENDING = "sending", "Sending"
-        SENT = "sent", "Sent"
+        DRAFT = "draft", pgettext_lazy("message state", "Draft")
+        SCHEDULED = "scheduled", pgettext_lazy("message state", "Scheduled")
+        SENDING = "sending", pgettext_lazy("message state", "Sending")
+        SENT = "sent", pgettext_lazy("message state", "Sent")
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="mailings"
@@ -339,14 +367,14 @@ class Mailing(models.Model):
         """Who gets it, in words: the frozen list, or the rule that is checked when it goes."""
         if self.fixed:
             count = len(self.fixed_recipients or [])
-            return f"{count} recipient{'s' if count != 1 else ''} (fixed)"
+            text = ngettext("%(count)s recipient (fixed)", "%(count)s recipients (fixed)", count)
+            return text % {"count": count}
         if (self.recipient_rule or {}).get("audience") is not None:
             from core.mail.recipients import describe
 
-            return (
-                f"{describe(self.recipient_rule, self.tournament)} (checked again when it is sent)"
-            )
-        return "everyone who matches (checked again when it is sent)"
+            who = describe(self.recipient_rule, self.tournament)
+            return gettext("%(who)s (checked again when it is sent)") % {"who": who}
+        return gettext("everyone who matches (checked again when it is sent)")
 
     def hold(self, *, actor=None) -> bool:
         """ "Don't send": a scheduled Mailing becomes a draft. It has no rows yet, so nothing
@@ -394,22 +422,22 @@ class MailTemplate(models.Model):
     is_system = models.BooleanField(default=False)
 
     class Purpose(models.TextChoices):
-        HANDIN_REMINDER = "handin_reminder", "Document reminder"
-        APPLICATION_RECEIVED = "application_received", "Application received"
-        APPROVAL_WAITING = "approval_waiting", "Waiting for the other side"
-        ACCEPTED = "accepted", "Accepted"
-        ROLE_ASSIGNED = "role_assigned", "Role assigned"
-        REJECTED = "rejected", "Declined"
-        WAITLISTED = "waitlisted", "Waiting list"
-        PENDING_APPROVALS = "pending_approvals", "Pending approvals"
-        NEW_COMMENT = "new_comment", "New comment"
-        DRAFT_REMINDER = "draft_reminder", "Draft reminder"
-        NOTICE_CHANGED = "notice_changed", "Privacy notice changed"
-        CVENT_REGISTERED = "cvent_registered", "Registered in Cvent"
-        ACCOMMODATION_CONFIRMED = "accommodation_confirmed", "Accommodation confirmed"
-        BED_WAITLISTED = "bed_waitlisted", "Waiting list for a bed"
-        BED_DECLINED = "bed_declined", "Bed declined"
-        VISA_LETTER = "visa_letter", "Visa letter"
+        HANDIN_REMINDER = "handin_reminder", _("Document reminder")
+        APPLICATION_RECEIVED = "application_received", _("Application received")
+        APPROVAL_WAITING = "approval_waiting", _("Waiting for the other side")
+        ACCEPTED = "accepted", _("Accepted")
+        ROLE_ASSIGNED = "role_assigned", _("Role assigned")
+        REJECTED = "rejected", _("Declined")
+        WAITLISTED = "waitlisted", _("Waiting list")
+        PENDING_APPROVALS = "pending_approvals", _("Pending approvals")
+        NEW_COMMENT = "new_comment", _("New comment")
+        DRAFT_REMINDER = "draft_reminder", _("Draft reminder")
+        NOTICE_CHANGED = "notice_changed", _("Privacy notice changed")
+        CVENT_REGISTERED = "cvent_registered", _("Registered in Cvent")
+        ACCOMMODATION_CONFIRMED = "accommodation_confirmed", _("Accommodation confirmed")
+        BED_WAITLISTED = "bed_waitlisted", _("Waiting list for a bed")
+        BED_DECLINED = "bed_declined", _("Bed declined")
+        VISA_LETTER = "visa_letter", _("Visa letter")
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

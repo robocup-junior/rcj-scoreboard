@@ -42,7 +42,8 @@
     var list = add.parentElement.querySelector("[data-once-list]");
     var row = document.createElement("li");
     row.className = "mb-1";
-    row.innerHTML = '<input type="datetime-local" class="form-control form-control-sm d-inline-block" style="width: 14rem" name="' + add.getAttribute("data-name") + '"> <button type="button" class="btn btn-sm btn-outline-secondary" data-once-remove>Remove</button>';
+    row.innerHTML = '<input type="datetime-local" class="form-control form-control-sm d-inline-block" style="width: 14rem" name="' + add.getAttribute("data-name") + '"> <button type="button" class="btn btn-sm btn-outline-secondary" data-once-remove></button>';
+    row.querySelector("button").textContent = pgettext("button", "Remove");
     list.appendChild(row);
   });
   document.addEventListener("click", function (event) {

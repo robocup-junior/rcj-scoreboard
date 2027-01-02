@@ -1,29 +1,30 @@
 {% extends "crud/import_preview_base.html" %}
+{% load i18n %}
 
-{% block preview_heading %}Preview import — Volunteers{% endblock %}
+{% block preview_heading %}{% translate "Preview import — Volunteers" %}{% endblock %}
 
 {% block extra_summary_badges %}
   {% if summary.new_roles %}
-    <span class="badge bg-info text-dark">{{ summary.new_roles }} role{{ summary.new_roles|pluralize }} will be created</span>
+    <span class="badge bg-info text-dark">{% blocktranslate trimmed count n=summary.new_roles %}{{ n }} role will be created{% plural %}{{ n }} roles will be created{% endblocktranslate %}</span>
   {% endif %}
 {% endblock %}
 
 {% block table_head %}
   <tr>
-    <th scope="col">Row</th>
-    <th scope="col">Action</th>
-    <th scope="col">ID</th>
-    <th scope="col">First name</th>
-    <th scope="col">Last name</th>
-    <th scope="col">Email</th>
-    <th scope="col">Gender</th>
-    <th scope="col">Age</th>
-    <th scope="col">Country</th>
-    <th scope="col">English</th>
-    <th scope="col" class="text-end">Experience</th>
-    <th scope="col" class="text-end">Assigned roles</th>
-    <th scope="col">Preferences</th>
-    <th scope="col">Notes</th>
+    <th scope="col">{% translate "Row" %}</th>
+    <th scope="col">{% translate "Action" %}</th>
+    <th scope="col">{% translate "ID" %}</th>
+    <th scope="col">{% translate "First name" %}</th>
+    <th scope="col">{% translate "Last name" %}</th>
+    <th scope="col">{% translate "Email" %}</th>
+    <th scope="col">{% translate "Gender" %}</th>
+    <th scope="col">{% translate "Age" context "a person's age" %}</th>
+    <th scope="col">{% translate "Country" %}</th>
+    <th scope="col">{% translate "English" %}</th>
+    <th scope="col" class="text-end">{% translate "Experience" %}</th>
+    <th scope="col" class="text-end">{% translate "Assigned roles" %}</th>
+    <th scope="col">{% translate "Preferences" %}</th>
+    <th scope="col">{% translate "Notes" %}</th>
   </tr>
 {% endblock %}
 
@@ -32,9 +33,9 @@
     <tr class="{% if r.action == 'error' %}table-danger{% elif r.action == 'update' %}table-warning{% elif r.action == 'create' %}table-success{% endif %}">
       <td>{{ r.row_number }}</td>
       <td>
-        {% if r.action == 'create' %}<span class="badge bg-success">New</span>
-        {% elif r.action == 'update' %}<span class="badge bg-warning text-dark">Update #{{ r.existing_pk }}</span>
-        {% elif r.action == 'error' %}<span class="badge bg-danger">Error</span>
+        {% if r.action == 'create' %}<span class="badge bg-success">{% translate "New" %}</span>
+        {% elif r.action == 'update' %}<span class="badge bg-warning text-dark">{% blocktranslate trimmed with pk=r.existing_pk %}Update #{{ pk }}{% endblocktranslate %}</span>
+        {% elif r.action == 'error' %}<span class="badge bg-danger">{% translate "Error" %}</span>
         {% endif %}
       </td>
       <td><code>{{ r.data.external_id|default:"—" }}</code></td>
@@ -57,8 +58,8 @@
 {% block preview_after_table %}
   {% if not has_errors and default_roles and people %}
     <fieldset class="mt-3">
-      <legend class="h6 mb-1">Default roles for the {{ people|length }} new volunteer{{ people|length|pluralize }} with an email</legend>
-      <p class="form-text mt-0 mb-2">The tournament's default roles, on top of any roles in the file. Untick any to leave it out. New volunteers without an email get none.</p>
+      <legend class="h6 mb-1">{% blocktranslate trimmed count n=people|length %}Default roles for the {{ n }} new volunteer with an email{% plural %}Default roles for the {{ n }} new volunteers with an email{% endblocktranslate %}</legend>
+      <p class="form-text mt-0 mb-2">{% translate "The tournament's default roles, on top of any roles in the file. Untick any to leave it out. New volunteers without an email get none." %}</p>
       <input type="hidden" name="default_roles_shown" value="1" form="import-confirm">
       {% for role in default_roles %}
         <div class="form-check form-check-inline">
@@ -71,11 +72,11 @@
 
   {% if not has_errors and people %}
     <section class="mt-3" id="import-mail-list">
-      <h3 class="h6 mb-1">Who gets a sign-in account and a roles email</h3>
-      <p class="form-text mt-0 mb-2">Confirming creates a sign-in account for each person below who has none and emails them the roles they were given. Roles you untick above are left out; if none are left and the file names none, nobody is emailed.</p>
+      <h3 class="h6 mb-1">{% translate "Who gets a sign-in account and a roles email" %}</h3>
+      <p class="form-text mt-0 mb-2">{% translate "Confirming creates a sign-in account for each person below who has none and emails them the roles they were given. Roles you untick above are left out; if none are left and the file names none, nobody is emailed." %}</p>
       <ul class="list-unstyled mb-0">
         {% for person in people %}
-          <li>{{ person.name }} &lt;{{ person.email }}&gt; <span class="text-muted">({% if person.has_account %}has an account{% else %}new account{% endif %})</span></li>
+          <li>{{ person.name }} &lt;{{ person.email }}&gt; <span class="text-muted">{% if person.has_account %}{% translate "(has an account)" %}{% else %}{% translate "(new account)" %}{% endif %}</span></li>
         {% endfor %}
       </ul>
     </section>
@@ -97,24 +98,24 @@
         {% if replace_confirm %}{% include "_replace_confirm.html" with inline=True replaces=replace_confirm.replaces by=replace_confirm.by kind="warning" %}{% endif %}
         {% if needs_staff_confirmation %}
           <div class="confirm-box" data-testid="staff-confirm">
-            <h3>&#9888; This import also gives out staff roles</h3>
+            <h3>&#9888; {% translate "This import also gives out staff roles" %}</h3>
             <ul>
-              <li>{{ summary.staff_grants }} staff role{{ summary.staff_grants|pluralize }} granted</li>
-              <li>{{ summary.new_accounts }} sign-in account{{ summary.new_accounts|pluralize }} created</li>
-              <li>{{ summary.emails }} email{{ summary.emails|pluralize }} sent to tell people about their role</li>
+              <li>{% blocktranslate trimmed count n=summary.staff_grants %}{{ n }} staff role granted{% plural %}{{ n }} staff roles granted{% endblocktranslate %}</li>
+              <li>{% blocktranslate trimmed count n=summary.new_accounts %}{{ n }} sign-in account created{% plural %}{{ n }} sign-in accounts created{% endblocktranslate %}</li>
+              <li>{% blocktranslate trimmed count n=summary.emails %}{{ n }} email sent to tell people about their role{% plural %}{{ n }} emails sent to tell people about their role{% endblocktranslate %}</li>
             </ul>
             <label class="d-flex gap-2 align-items-center small mb-2">
               <input type="checkbox" name="confirm_staff" id="confirm-staff" data-enables="#import-go" required>
-              Yes, grant these roles, create these accounts and send these emails
+              {% translate "Yes, grant these roles, create these accounts and send these emails" %}
             </label>
           </div>
         {% endif %}
-        <button type="submit" class="btn btn-primary" id="import-go"{% if needs_staff_confirmation %} disabled{% endif %}>Confirm import</button>
+        <button type="submit" class="btn btn-primary" id="import-go"{% if needs_staff_confirmation %} disabled{% endif %}>{% translate "Confirm import" %}</button>
       </form>
     {% endif %}
     <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:people_import' slug=tournament.slug %}">Upload a different file</a>
+       href="{% url 'tournament:people_import' slug=tournament.slug %}">{% translate "Upload a different file" %}</a>
     <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:people' slug=tournament.slug %}">Cancel</a>
+       href="{% url 'tournament:people' slug=tournament.slug %}">{% translate "Cancel" context "button" %}</a>
   </div>
 {% endblock %}

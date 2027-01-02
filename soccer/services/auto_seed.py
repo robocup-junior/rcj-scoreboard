@@ -9,12 +9,14 @@ from typing import NamedTuple
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.activity.audit import audit_context, created_changes, log_bulk
 from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage, StageEntry, Team
 from core.setup import wizard
-from soccer.fixtures.common import actor_context
+from soccer.fixtures.common import actor_context, no_config_message
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.models import (
@@ -51,8 +53,11 @@ class AutoSeedTieAtCut(AutoSeedError):
         self.cut_position = snapshot.cut_position
         names = ", ".join(t.name for t in tied_teams)
         super().__init__(
-            f"Tie at qualification cut ({self.cut_position}): {names}. "
-            f"Host must confirm before fixtures are seeded."
+            _(
+                "Tie at qualification cut (%(place)s): %(teams)s. "
+                "Host must confirm before fixtures are seeded."
+            )
+            % {"place": self.cut_position, "teams": names}
         )
 
 
@@ -289,25 +294,35 @@ class SelectionPlan:
     def note(self) -> str:
         places = self.capacity or len(self.suggested) + len(self.withdrawn_qualifiers)
         if self.withdrawn_qualifiers:
-            names = ", ".join(t.name for t in self.withdrawn_qualifiers)
-            k = len(self.withdrawn_qualifiers)
-            return (
-                f"{places} qualify, {k} withdrawn ({names}): pick a replacement or "
-                f"continue with {len(self.suggested)}."
-            )
+            return _(
+                "%(places)s qualify, %(withdrawn)s withdrawn (%(teams)s): pick a replacement or "
+                "continue with %(left)s."
+            ) % {
+                "places": places,
+                "withdrawn": len(self.withdrawn_qualifiers),
+                "teams": ", ".join(t.name for t in self.withdrawn_qualifiers),
+                "left": len(self.suggested),
+            }
         if self.capacity and len(self.suggested) < self.capacity:
-            return (
-                f"{self.source.name} has {len(self.suggested)} team"
-                f"{'s' if len(self.suggested) != 1 else ''} for {self.capacity} places: pick "
-                f"others or continue with {len(self.suggested)}."
+            text = ngettext(
+                "%(stage)s has %(count)s team for %(places)s places: pick others or continue "
+                "with %(count)s.",
+                "%(stage)s has %(count)s teams for %(places)s places: pick others or continue "
+                "with %(count)s.",
+                len(self.suggested),
             )
+            return text % {
+                "stage": self.source.name,
+                "count": len(self.suggested),
+                "places": self.capacity,
+            }
         return ""
 
     @property
     def no_group_note(self) -> str:
         if not self.no_group:
             return ""
-        return f"Not placed, no group: {', '.join(self.no_group)}."
+        return _("Not placed, no group: %(teams)s.") % {"teams": ", ".join(self.no_group)}
 
 
 def _withdrawn_ids(source: Stage) -> set[int]:
@@ -396,10 +411,14 @@ def _resolve_selection(target, source, rows, selected_team_ids):
     ids = list(dict.fromkeys(int(i) for i in selected_team_ids))
     teams = {t.pk: t for t in Team.objects.filter(pk__in=ids, league_id=target.league_id)}
     if missing := [i for i in ids if i not in teams]:
-        raise AutoSeedError(f"Team(s) {missing} are not in {target.league.abbrev}.")
+        raise AutoSeedError(
+            _("Team(s) %(teams)s are not in %(league)s.")
+            % {"teams": missing, "league": target.league.abbrev}
+        )
     if len(ids) < 2:
         raise AutoSeedError(
-            f"Pick at least 2 teams to advance into {target.name} ({len(ids)} ticked)."
+            _("Pick at least 2 teams to advance into %(stage)s (%(count)s ticked).")
+            % {"stage": target.name, "count": len(ids)}
         )
     config = target.soccer_config
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM:
@@ -407,8 +426,12 @@ def _resolve_selection(target, source, rows, selected_team_ids):
 
         if len(ids) > config.se_bracket_size:
             raise AutoSeedError(
-                f"{len(ids)} teams are ticked but the knockout takes {config.se_bracket_size}: "
-                f"untick {len(ids) - config.se_bracket_size}."
+                _("%(count)s teams are ticked but the knockout takes %(size)s: untick %(extra)s.")
+                % {
+                    "count": len(ids),
+                    "size": config.se_bracket_size,
+                    "extra": len(ids) - config.se_bracket_size,
+                }
             )
         if problem := team_count_problem(config.knockout_format, len(ids), config.se_bracket_size):
             raise AutoSeedError(problem)
@@ -510,8 +533,10 @@ def _seed_selection(
     # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
     if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
         raise AutoSeedError(
-            "standings.compute() returned rows out of rank order; auto-seed refuses "
-            "to seed a stage from an unordered standings list."
+            _(
+                "standings.compute() returned rows out of rank order; auto-seed refuses "
+                "to seed a stage from an unordered standings list."
+            )
         )
     resolved = _resolve_selection(target, source, rows, selected_team_ids)
     if keep_seed_order:
@@ -552,11 +577,15 @@ def source_played_matches(source):
 
 def no_results_message(source, target=None) -> str:
     """Host-facing sentence for a source nothing was played in."""
-    where = f"the {target.name} stage" if target is not None else "this stage"
-    return (
-        f"{source.name} has no results yet, so there is no ranking to advance from. "
-        f"Play it first, or add the teams to {where} by hand."
-    )
+    if target is None:
+        return _(
+            "%(source)s has no results yet, so there is no ranking to advance from. "
+            "Play it first, or add the teams to this stage by hand."
+        ) % {"source": source.name}
+    return _(
+        "%(source)s has no results yet, so there is no ranking to advance from. "
+        "Play it first, or add the teams to the %(target)s stage by hand."
+    ) % {"source": source.name, "target": target.name}
 
 
 def assert_source_has_results(source, target=None):
@@ -578,34 +607,44 @@ def _assert_source_settled(source):
     )
     if n_open:
         raise AutoSeedError(
-            f"Source stage {source.name!r} has {n_open} scheduled match(es); "
-            f"finish or cancel them before seeding."
+            _(
+                "Source stage %(stage)s has %(count)s scheduled match(es); "
+                "finish or cancel them before seeding."
+            )
+            % {"stage": repr(source.name), "count": n_open}
         )
 
 
 def _target_config(target):
     config = getattr(target, "soccer_config", None)
     if config is None:
-        raise AutoSeedError(f"Stage {target.name!r} has no SoccerStageConfig.")
+        raise AutoSeedError(no_config_message(target))
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        raise AutoSeedError(f"Stage {target.name!r} has no se_bracket_size configured.")
+        raise AutoSeedError(
+            _("Stage %(stage)s has no se_bracket_size configured.") % {"stage": repr(target.name)}
+        )
     if config.seed_source_stage_id is None:
         raise AutoSeedError(
-            f"Stage {target.name!r} has no seed_source_stage set; "
-            f"configure one before auto-seeding."
+            _("Stage %(stage)s has no seed_source_stage set; configure one before auto-seeding.")
+            % {"stage": repr(target.name)}
         )
     return config
 
 
 def _assert_source_invariants(target, source):
     if source.pk == target.pk:
-        raise AutoSeedError("seed_source_stage cannot be the stage itself.")
+        raise AutoSeedError(_("seed_source_stage cannot be the stage itself."))
     if source.league_id != target.league_id:
-        raise AutoSeedError("seed_source_stage must belong to the same league as the target stage.")
+        raise AutoSeedError(
+            _("seed_source_stage must belong to the same league as the target stage.")
+        )
     if source.order >= target.order:
         raise AutoSeedError(
-            f"seed_source_stage must come before the target stage "
-            f"(source order {source.order}, target order {target.order})."
+            _(
+                "seed_source_stage must come before the target stage "
+                "(source order %(source)s, target order %(target)s)."
+            )
+            % {"source": source.order, "target": target.order}
         )
 
 
@@ -615,7 +654,11 @@ def _assert_target_empty(target):
     n = sum(not is_planned_row(m) for m in Match.objects.filter(stage=target))
     if n:
         raise AutoSeedError(
-            f"Target stage {target.name!r} has {n} match row(s); reset fixtures before re-seeding."
+            _(
+                "Target stage %(stage)s has %(count)s match row(s); "
+                "reset fixtures before re-seeding."
+            )
+            % {"stage": repr(target.name), "count": n}
         )
     bad = set(
         target.entries.filter(
@@ -624,15 +667,21 @@ def _assert_target_empty(target):
     )
     if bad:
         raise AutoSeedError(
-            f"Target stage {target.name!r} has entries with pipeline "
-            f"status(es) [{', '.join(sorted(bad))}]; auto-seed refuses to replace them."
+            _(
+                "Target stage %(stage)s has entries with pipeline "
+                "status(es) [%(statuses)s]; auto-seed refuses to replace them."
+            )
+            % {"stage": repr(target.name), "statuses": ", ".join(sorted(bad))}
         )
     frozen = target.entries.filter(frozen_at__isnull=False).count()
     if frozen:
         raise AutoSeedError(
-            f"Target stage {target.name!r} has {frozen} frozen entry/entries; "
-            f"delete all matches of that stage before re-seeding so the audit trail is "
-            f"preserved."
+            _(
+                "Target stage %(stage)s has %(count)s frozen entry/entries; "
+                "delete all matches of that stage before re-seeding so the audit trail is "
+                "preserved."
+            )
+            % {"stage": repr(target.name), "count": frozen}
         )
 
 
@@ -653,8 +702,11 @@ def _replace_target_entries(target, top_rows):
     if offenders:
         names = ", ".join(t.name for t in offenders)
         raise AutoSeedError(
-            f"Refusing to seed: source contains team(s) from a different "
-            f"league than target ({names}). Inspect source StageEntry rows."
+            _(
+                "Refusing to seed: source contains team(s) from a different "
+                "league than target (%(teams)s). Inspect source StageEntry rows."
+            )
+            % {"teams": names}
         )
     from soccer.stages.series import snake_groups
 

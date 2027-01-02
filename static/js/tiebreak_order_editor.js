@@ -27,8 +27,8 @@
 
     var ui = document.createElement("div");
     ui.className = "tiebreak-js";
-    var availBox = box("Available criteria");
-    var chosenBox = box("Order used after points (first = most important)");
+    var availBox = box(gettext("Available criteria"));
+    var chosenBox = box(gettext("Order used after points (first = most important)"));
     // H-N16: "Order used after points" top left, "Available criteria" right and a little lower.
     availBox.wrap.className = "tiebreak-available";
     chosenBox.wrap.className = "tiebreak-chosen";
@@ -76,15 +76,16 @@
       span.className = "tiebreak-label";
       span.textContent = labels[key];
       li.appendChild(span);
+      function said(text) { return interpolate(text, { choice: labels[key] }, true); }
       if (isChosen) {
-        li.appendChild(button("↑", "Move " + labels[key] + " up", function () { move(key, -1); }));
-        li.appendChild(button("↓", "Move " + labels[key] + " down", function () { move(key, 1); }));
-        li.appendChild(button("×", "Remove " + labels[key], function () {
+        li.appendChild(button("↑", said(gettext("Move %(choice)s up")), function () { move(key, -1); }));
+        li.appendChild(button("↓", said(gettext("Move %(choice)s down")), function () { move(key, 1); }));
+        li.appendChild(button("×", said(gettext("Remove %(choice)s")), function () {
           chosen.splice(chosen.indexOf(key), 1);
           render();
         }));
       } else {
-        li.appendChild(button("+", "Add " + labels[key], function () { chosen.push(key); render(); }));
+        li.appendChild(button("+", said(gettext("Add %(choice)s")), function () { chosen.push(key); render(); }));
       }
       li.addEventListener("dragstart", function (e) {
         dragKey = key;
@@ -108,9 +109,9 @@
       chosenBox.list.textContent = "";
       var free = keys.filter(function (k) { return chosen.indexOf(k) < 0; });
       free.forEach(function (k) { availBox.list.appendChild(item(k, false)); });
-      if (!free.length) availBox.list.appendChild(empty("All criteria are in use."));
+      if (!free.length) availBox.list.appendChild(empty(gettext("All criteria are in use.")));
       chosen.forEach(function (k) { chosenBox.list.appendChild(item(k, true)); });
-      if (!chosen.length) chosenBox.list.appendChild(empty("Empty: points only."));
+      if (!chosen.length) chosenBox.list.appendChild(empty(gettext("Empty: points only.")));
       hidden.value = chosen.join(",");
     }
 

@@ -1,14 +1,17 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras form_extras tz role_marks %}
+{% load i18n nav_extras form_extras tz role_marks %}
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Referees</h2>
+<h2 class="h4 mb-3">{% translate "Referees" %}</h2>
 {% include "_hours_note.html" %}
 
 {% if may_edit_join_links %}
+  {% url 'tournament:join_links' slug=tournament.slug as join_links_url %}
   <p class="form-text">
+    {% blocktranslate trimmed %}
     Join links that add referees (and anyone else) are under
-    <a href="{% url 'tournament:join_links' slug=tournament.slug %}">People › Join links</a>.
+    <a href="{{ join_links_url }}">People › Join links</a>.
+    {% endblocktranslate %}
   </p>
 {% endif %}
 {% if "referees.manage" in caps %}
@@ -22,13 +25,13 @@
   <table class="table table-sm align-middle stack">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Active</th>
-        {% if "referees.manage" in caps %}<th scope="col">Experience</th>{% endif %}
-        {% if "referees.manage" in caps %}<th scope="col">Organization / region</th>{% endif %}
-        <th scope="col">Eligible leagues</th>
-        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Conflicts</th>{% endif %}
-        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        <th scope="col">{% translate "Name" %}</th>
+        <th scope="col">{% translate "Active" %}</th>
+        {% if "referees.manage" in caps %}<th scope="col">{% translate "Experience" %}</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col">{% translate "Organization / region" %}</th>{% endif %}
+        <th scope="col">{% translate "Eligible leagues" %}</th>
+        {% if "referees.manage" in caps %}<th scope="col" class="text-end">{% translate "Conflicts" %}</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col" class="text-end">{% translate "Actions" %}</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -37,18 +40,18 @@
           <td class="stack-title">
             {% if "referees.manage" in caps %}<a href="{% url_with_next 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#referee">{{ referee.person.full_name }}</a>{% else %}<a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk %}">{{ referee.person.full_name }}</a>{% endif %}{% role_mark referee %}
           </td>
-          <td data-label="Active">{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
-          {% if "referees.manage" in caps %}<td data-label="Experience">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
-          {% if "referees.manage" in caps %}<td data-label="Organization / region">{% for org in referee.organizations %}<div>{{ org }}</div>{% endfor %}{% if referee.regions %}<small class="text-muted">{{ referee.regions|region_names }}</small>{% endif %}{% if not referee.organizations and not referee.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
-          <td data-label="Eligible leagues">
-            {% for elig in referee.league_eligibilities.all %}<code{% if not elig.wants %} class="text-muted" title="can referee, does not especially want to"{% endif %}>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
+          <td data-label="{% translate "Active" %}">{% if referee.active %}<span class="pill ok">{% translate "Active" %}</span>{% else %}<span class="pill mute">{% translate "Inactive" %}</span>{% endif %}</td>
+          {% if "referees.manage" in caps %}<td data-label="{% translate "Experience" %}">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
+          {% if "referees.manage" in caps %}<td data-label="{% translate "Organization / region" %}">{% for org in referee.organizations %}<div>{{ org }}</div>{% endfor %}{% if referee.regions %}<small class="text-muted">{{ referee.regions|region_names }}</small>{% endif %}{% if not referee.organizations and not referee.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
+          <td data-label="{% translate "Eligible leagues" %}">
+            {% for elig in referee.league_eligibilities.all %}<code{% if not elig.wants %} class="text-muted" title="{% translate "can referee, does not especially want to" %}"{% endif %}>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>
-          {% if "referees.manage" in caps %}<td class="text-end" data-label="Conflicts">{% if referee.conflict_count %}<a href="{% url 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#conflicts">{{ referee.conflict_count }}</a>{% else %}<span class="text-muted">0</span>{% endif %}</td>{% endif %}
+          {% if "referees.manage" in caps %}<td class="text-end" data-label="{% translate "Conflicts" %}">{% if referee.conflict_count %}<a href="{% url 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#conflicts">{{ referee.conflict_count }}</a>{% else %}<span class="text-muted">0</span>{% endif %}</td>{% endif %}
           {% if "referees.manage" in caps %}
             <td class="text-end stack-actions" data-label="">
               <span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
-                   href="{% url_with_next 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#referee">Edit</a>
+                   href="{% url_with_next 'tournament:person_edit' slug=tournament.slug pk=referee.person_id %}#referee">{% translate "Edit" context "button" %}</a>
               </span>
             </td>
           {% endif %}
@@ -58,14 +61,16 @@
   </table>
   </div>
 {% elif chips %}
-  <p class="text-muted">No referees match these filters.</p>
+  <p class="text-muted">{% translate "No referees match these filters." %}</p>
 {% else %}
   <p class="text-muted">
-    No referees yet.
+    {% translate "No referees yet." %}
     {% if "referees.manage" in caps %}
+      {% blocktranslate trimmed %}
       Give a person the Referee role (People › add a person, or tick Referee on their row), import
       a CSV, or share a join link (People › Join links). Matches can be scheduled first and
       staffed later.
+      {% endblocktranslate %}
     {% endif %}
   </p>
 {% endif %}

@@ -6,6 +6,8 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Q
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext_lazy
 from django.views.generic import TemplateView
 
 from core.archive import lock_tournament
@@ -43,7 +45,7 @@ class _PickerRow:
     def note(self) -> str:
         """Why the box is locked, shown under it."""
         if self.league is not None and not self.entry.selectable:
-            return "Edit or delete this league in the list of leagues."
+            return _("Edit or delete this league in the list of leagues.")
         return self.blocked
 
     @property
@@ -60,6 +62,19 @@ class _PickerRow:
         return self.league.name if self.league else self.entry.name
 
 
+#: What makes a league "in use": (annotated count, its words).
+_USES = [
+    ("team_count", ngettext_lazy("%(count)s team", "%(count)s teams", "count")),
+    (
+        "entry_count",
+        ngettext_lazy("%(count)s team in a stage", "%(count)s teams in a stage", "count"),
+    ),
+    ("match_count", ngettext_lazy("%(count)s match", "%(count)s matches", "count")),
+    ("run_count", ngettext_lazy("%(count)s Rescue run", "%(count)s Rescue runs", "count")),
+    ("map_count", ngettext_lazy("%(count)s Rescue map", "%(count)s Rescue maps", "count")),
+]
+
+
 def _in_use(league) -> str:
     """Why unticking ``league`` must not delete it ("" when nothing hangs off it).
 
@@ -67,34 +82,33 @@ def _in_use(league) -> str:
     designed Rescue maps. Stages that were provisioned or planned but hold none of those
     do not, and go with the league.
     """
-    counts = [
-        (league.team_count, "team", "teams"),
-        (league.entry_count, "team in a stage", "teams in a stage"),
-        (league.match_count, "match", "matches"),
-        (league.run_count, "Rescue run", "Rescue runs"),
-        (league.map_count, "Rescue map", "Rescue maps"),
-    ]
-    parts = [f"{n} {one if n == 1 else many}" for n, one, many in counts if n]
-    return f"In use: {', '.join(parts)}." if parts else ""
+    parts = [words % {"count": n} for name, words in _USES if (n := getattr(league, name))]
+    return _("In use: %(what)s.") % {"what": ", ".join(parts)} if parts else ""
 
 
-#: What a wizard or hand-built league can carry besides data: (accessor, singular, plural).
+#: What a wizard or hand-built league can carry besides data: (accessor, its words).
 _SETUP_PARTS = [
-    ("stages", "stage", "stages"),
-    ("fields", "field", "fields"),
-    ("referee_eligibilities", "referee eligibility", "referee eligibilities"),
-    ("schedule_overrides", "schedule override", "schedule overrides"),
-    ("roles", "role", "roles"),
-    ("team_events", "calendar item", "calendar items"),
-    ("documents", "document", "documents"),
-    ("cabinet_files", "cabinet file", "cabinet files"),
+    ("stages", ngettext_lazy("%(count)s stage", "%(count)s stages", "count")),
+    ("fields", ngettext_lazy("%(count)s field", "%(count)s fields", "count")),
+    (
+        "referee_eligibilities",
+        ngettext_lazy("%(count)s referee eligibility", "%(count)s referee eligibilities", "count"),
+    ),
+    (
+        "schedule_overrides",
+        ngettext_lazy("%(count)s schedule override", "%(count)s schedule overrides", "count"),
+    ),
+    ("roles", ngettext_lazy("%(count)s role", "%(count)s roles", "count")),
+    ("team_events", ngettext_lazy("%(count)s calendar item", "%(count)s calendar items", "count")),
+    ("documents", ngettext_lazy("%(count)s document", "%(count)s documents", "count")),
+    ("cabinet_files", ngettext_lazy("%(count)s cabinet file", "%(count)s cabinet files", "count")),
 ]
 
 
 def _setup_summary(league) -> list[str]:
     """What unticking ``league`` would take with it besides data, e.g. ``["3 stages"]`` (V5-4)."""
     parts = []
-    for accessor, one, many in _SETUP_PARTS:
+    for accessor, words in _SETUP_PARTS:
         if accessor == "stages" and league.league_type == League.Type.RESCUE:
             continue  # the two stages every Rescue league is provisioned with
         related = getattr(league, accessor, None)
@@ -102,7 +116,7 @@ def _setup_summary(league) -> list[str]:
             continue
         n = related.count() if hasattr(related, "count") else 1
         if n:
-            parts.append(f"{n} {one if n == 1 else many}")
+            parts.append(words % {"count": n})
     return parts
 
 
@@ -185,7 +199,10 @@ def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League
         else:
             taken = by_abbrev.get(row.entry.abbrev) or by_name.get(row.entry.name.casefold())
             if taken is not None:
-                row.blocked = f"{taken.abbrev} ({taken.name}) already uses this name or abbrev."
+                row.blocked = _("%(code)s (%(name)s) already uses this name or abbrev.") % {
+                    "code": taken.abbrev,
+                    "name": taken.name,
+                }
         row.checked = row.league is not None
         if ticked is not None and not row.disabled:
             row.checked = row.entry.abbrev in ticked
@@ -233,7 +250,7 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
         preticked = self._template_ticks() if ticked is None else None
         rows, custom = _picker_rows(self.tournament, ticked if preticked is None else preticked)
         picker = CatalogLeaguePicker(
-            choices=[(row.entry.abbrev, row) for row in rows], label="Leagues"
+            choices=[(row.entry.abbrev, row) for row in rows], label=_("Leagues")
         )
         wizard_mode = wizard.on_step(self.request, self.tournament, "leagues")
         manage = not self.tournament.is_archived
@@ -270,7 +287,8 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
                 lock_tournament(self.tournament.pk)
                 rows = [row for row in _picker_rows(self.tournament)[0] if row.entry.selectable]
                 errors = [
-                    f"Can't add {row.entry.name}: {row.blocked}"
+                    _("Can't add %(name)s: %(reason)s")
+                    % {"name": row.entry.name, "reason": row.blocked}
                     for row in rows
                     if row.entry.abbrev in ticked and row.league is None and row.blocked
                 ]
@@ -283,7 +301,7 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
                         )
                         added = self._create_ticked(rows, ticked)
         except IntegrityError:
-            errors = ["Another change to these leagues just happened. Check them and try again."]
+            errors = [_("Another change to these leagues just happened. Check them and try again.")]
         if errors:
             return self.render_to_response(self.get_context_data(ticked=ticked, errors=errors))
         if confirm:
@@ -291,21 +309,27 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
                 self.get_context_data(ticked=ticked, removal_confirm=confirm)
             )
         changes = [
-            f"{verb} {', '.join(abbrevs)}."
-            for verb, abbrevs in (("Added", added), ("Removed", removed))
+            text % {"names": ", ".join(abbrevs)}
+            for text, abbrevs in (
+                (_("Added %(names)s."), added),
+                (_("Removed %(names)s."), removed),
+            )
             if abbrevs
         ]
         if changes:
             messages.success(request, " ".join(changes))
         warnings = [
-            f"Kept {', '.join(abbrevs)}: {reason} since the page loaded."
-            for abbrevs, reason in ((kept, "in use"), (unseen, "added"))
+            text % {"names": ", ".join(abbrevs)}
+            for text, abbrevs in (
+                (_("Kept %(names)s: in use since the page loaded."), kept),
+                (_("Kept %(names)s: added since the page loaded."), unseen),
+            )
             if abbrevs
         ]
         for warning in warnings:
             messages.warning(request, warning)
         if not changes and not warnings:
-            messages.info(request, "No changes to the leagues.")
+            messages.info(request, _("No changes to the leagues."))
         if wizard.on_step(request, self.tournament, "leagues"):
             # In the wizard, saving goes on: to the settings of the first ticked league.
             return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))

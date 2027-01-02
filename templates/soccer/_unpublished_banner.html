@@ -3,10 +3,15 @@
   stage, caps. The working values of these matches differ from what teams and the public see;
   nothing is notified until the changes are published from the publish table.
 {% endcomment %}
+{% load i18n %}
 {% if changes_count %}
 <div class="alert alert-warning d-flex flex-wrap gap-2 align-items-center" role="status" data-unpublished-changes>
-  <span><strong>{{ changes_count }} match{{ changes_count|pluralize:"es" }} {{ changes_count|pluralize:"has,have" }} changes not published.</strong>
-  Teams and the public still see the published times; nobody is notified until you publish.</span>
-  {% if "schedule.edit" in caps %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'soccer:stage_publish' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Review and publish</a>{% endif %}
+  <span><strong>{% blocktranslate trimmed count n=changes_count %}
+    {{ n }} match has changes not published.
+  {% plural %}
+    {{ n }} matches have changes not published.
+  {% endblocktranslate %}</strong>
+  {% translate "Teams and the public still see the published times; nobody is notified until you publish." %}</span>
+  {% if "schedule.edit" in caps %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'soccer:stage_publish' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Review and publish" %}</a>{% endif %}
 </div>
 {% endif %}

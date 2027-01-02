@@ -53,12 +53,12 @@ def share_links(request, tournament):
             **_share(
                 request,
                 reverse(name, kwargs={"slug": tournament.slug}),
-                f"QR code for {title.lower()}",
+                qr_title,
             ),
         }
-        for title, name in (
-            ("Public page", "tournament:dashboard"),
-            ("Venue screen", "tournament:venue_screen"),
+        for title, qr_title, name in (
+            (_("Public page"), _("QR code for the public page"), "tournament:dashboard"),
+            (_("Venue screen"), _("QR code for the venue screen"), "tournament:venue_screen"),
         )
     ]
 

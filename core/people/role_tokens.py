@@ -12,9 +12,11 @@ from dataclasses import dataclass
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef
+from django.utils.translation import gettext_lazy as _
 
 from core.models import League
 from core.people.models import Person, Role, RoleAssignment
+from core.people.names import shown_role, shown_role_label, shown_role_name
 from core.people.service import (
     assignable_roles,
     check_referee_role_free,
@@ -27,8 +29,8 @@ from core.people.service import (
 )
 from core.roles import ROLES, SPORTS_ORDERED
 
-GENERAL_GROUP_LABEL = "General Volunteers"
-DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
+GENERAL_GROUP_LABEL = _("General Volunteers")
+DEACTIVATED = _("%(email)s is deactivated, so they cannot be given staff roles.")
 
 
 # -- the roles a volunteer page offers ------------------------------------------------
@@ -83,7 +85,8 @@ def league_label(league) -> str:
 def role_names(tournament) -> dict[str, str]:
     """``{permission key: name}``: what each built-in role is called here, the stored name of the
     role carrying it (organizers may rename it on the Roles page), else its ``display_label``.
-    ``tournament`` may be its slug (the sidebar knows only that)."""
+    ``tournament`` may be its slug (the sidebar knows only that). The names as stored: a page
+    shows each through ``core.people.names.shown_role_name``."""
     where = (
         {"tournament__slug": tournament}
         if isinstance(tournament, str)
@@ -98,12 +101,19 @@ def role_names(tournament) -> dict[str, str]:
 
 def role_options(tournament) -> list[RoleOption]:
     """The built-in roles (by the name they have here), then the tournament's custom roles in
-    their order."""
-    names = role_names(tournament)
+    their order, named in the reader's language."""
+    names = {key: shown_role_name(name) for key, name in role_names(tournament).items()}
     return [
         *(RoleOption(key, names[key], names[key]) for key in ROLES),
         *(
-            RoleOption(str(r.pk), r.label, r.name, r.league, r.sport, referee=r.is_referee)
+            RoleOption(
+                str(r.pk),
+                shown_role_label(r, tournament),
+                shown_role(r, tournament),
+                r.league,
+                r.sport,
+                referee=r.is_referee,
+            )
             for r in tournament.roles.filter(permission="").select_related("league")
         ),
     ]
@@ -200,7 +210,7 @@ def _grant_staff(person, key: str, by) -> bool:
     if RoleAssignment.objects.filter(person=person, role=role).exists():
         return False
     if not user.is_active:
-        raise ValidationError(DEACTIVATED.format(email=user.email))
+        raise ValidationError(DEACTIVATED % {"email": user.email})
     return give_role(person, role, by=by)[1]
 
 
@@ -258,7 +268,7 @@ def assign_roles(person, tokens, *, by, shown=None, scope=None) -> list[str]:
     if changes:
         allowed = set(assignable_roles(by, tournament).values_list("pk", flat=True))
         if refused := [role for role in changes if role.pk not in allowed]:
-            raise ValidationError(refused_message(r.label for r in refused))
+            raise ValidationError(refused_message(shown_role_label(r, tournament) for r in refused))
     check_referee_role_free(person, drop_roles)
     for role in add_custom:
         give_role(person, role, by=by)

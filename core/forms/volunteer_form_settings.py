@@ -2,17 +2,19 @@
 open, which days and roles it offers, and what it asks."""
 
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.forms.join import wish_choices
 from core.models import Tournament
+from core.people.names import shown_role_label
 
 
 class _RoleTicks(forms.ModelMultipleChoiceField):
     widget = forms.CheckboxSelectMultiple
 
     def label_from_instance(self, role):
-        return role.label
+        return shown_role_label(role)
 
 
 class VolunteerFormSettingsForm(ModelForm):
@@ -25,10 +27,12 @@ class VolunteerFormSettingsForm(ModelForm):
     )
     offered_roles = _RoleTicks(
         queryset=None,
-        label="Roles volunteers can pick",
-        error_messages={"required": "Tick at least one role."},
-        help_text="A role without a tick stays in the tournament: you can still give it to "
-        "people, and someone who already wished for it keeps the wish.",
+        label=_("Roles volunteers can pick"),
+        error_messages={"required": _("Tick at least one role.")},
+        help_text=_(
+            "A role without a tick stays in the tournament: you can still give it to "
+            "people, and someone who already wished for it keeps the wish."
+        ),
     )
 
     class Meta:

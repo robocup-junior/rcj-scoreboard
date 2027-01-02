@@ -24,6 +24,9 @@ from __future__ import annotations
 import math
 import re
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
+
 SIZE_MM = 300
 LINE_KINDS = ("pen", "polyline", "line", "arc")
 KINDS = (*LINE_KINDS, "area")
@@ -53,19 +56,20 @@ class DrawingError(ValueError):
     """The drawing is not one this code can use; the message is a plain sentence."""
 
 
-def _number(value, what: str):
+def _number(value, message: str):
+    """``value`` rounded; ``message``: what to say of one that is no number (marked, translated here)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise DrawingError(f"{what} must be a number.")
+        raise DrawingError(_(message))
     rounded = round(float(value), 2)
     return int(rounded) if rounded.is_integer() else rounded
 
 
-def _point(raw, where: str) -> list:
+def _point(raw) -> list:
     if not isinstance(raw, (list, tuple)) or len(raw) != 2:
-        raise DrawingError(f"{where}: a point is a pair of numbers, x and y.")
-    x, y = (_number(v, f"{where}: a coordinate") for v in raw)
+        raise DrawingError(_("a point is a pair of numbers, x and y."))
+    x, y = (_number(v, gettext_noop("a coordinate must be a number.")) for v in raw)
     if not (0 <= x <= SIZE_MM and 0 <= y <= SIZE_MM):
-        raise DrawingError(f"{where}: a point lies outside the {SIZE_MM} mm tile.")
+        raise DrawingError(_("a point lies outside the %(size)s mm tile.") % {"size": SIZE_MM})
     return [x, y]
 
 
@@ -80,10 +84,10 @@ def _circle(a, b, c):
     return ux, uy, math.hypot(a[0] - ux, a[1] - uy)
 
 
-def _colour(raw, default: str, where: str) -> str:
+def _colour(raw, default: str) -> str:
     colour = default if raw is None else raw
     if not isinstance(colour, str) or not HEX_COLOUR.fullmatch(colour):
-        raise DrawingError(f"{where}: the colour must be a hex colour such as #d62828.")
+        raise DrawingError(_("the colour must be a hex colour such as #d62828."))
     return colour.lower()
 
 
@@ -98,65 +102,81 @@ def marker_corners(shape: dict) -> list[tuple[float, float]]:
     ]
 
 
-def _marker(raw, where: str) -> dict:
+def _marker(raw) -> dict:
     points = raw.get("points")
     if not isinstance(points, (list, tuple)) or len(points) != 1:
-        raise DrawingError(f"{where}: a marker has one point.")
-    angle = _number(raw.get("angle"), f"{where}: the angle")
+        raise DrawingError(_("a marker has one point."))
+    angle = _number(raw.get("angle"), gettext_noop("the angle must be a number."))
     if not 0 <= angle < 360:
-        raise DrawingError(f"{where}: the angle of a marker is from 0 up to 360 degrees.")
-    if _colour(raw.get("colour"), MARKER_GREEN, where) != MARKER_GREEN:
-        raise DrawingError(f"{where}: a marker is green.")
+        raise DrawingError(_("the angle of a marker is from 0 up to 360 degrees."))
+    if _colour(raw.get("colour"), MARKER_GREEN) != MARKER_GREEN:
+        raise DrawingError(_("a marker is green."))
     return {
         "kind": MARKER,
         "colour": MARKER_GREEN,
-        "points": [_point(points[0], where)],
+        "points": [_point(points[0])],
         "angle": angle,
     }
 
 
-def _shape(raw, n: int) -> dict:
-    where = f"Shape {n}"
-    if not isinstance(raw, dict):
-        raise DrawingError(f"{where} is not an object.")
+def _shape(raw: dict) -> dict:
+    """One shape; an error does not say which (:func:`canonical_shapes` does)."""
     kind = raw.get("kind")
     if kind == MARKER:
-        return _marker(raw, where)
+        return _marker(raw)
     if kind not in KINDS:
-        raise DrawingError(f"{where}: its kind must be pen, polyline, line, arc, area or marker.")
-    colour = _colour(raw.get("colour"), BLACK, where)
+        raise DrawingError(_("its kind must be pen, polyline, line, arc, area or marker."))
+    colour = _colour(raw.get("colour"), BLACK)
     low = 0 if kind == "area" else WIDTH_MM[0]
     width = _number(
         0 if raw.get("width") is None and kind == "area" else raw.get("width"),
-        f"{where}: the width",
+        gettext_noop("the width must be a number."),
     )
     if not low <= width <= WIDTH_MM[1]:
-        raise DrawingError(f"{where}: the width must be {low} to {WIDTH_MM[1]} mm.")
+        raise DrawingError(
+            _("the width must be %(low)s to %(high)s mm.") % {"low": low, "high": WIDTH_MM[1]}
+        )
     points = raw.get("points")
     if not isinstance(points, (list, tuple)) or len(points) > MAX_POINTS:
-        raise DrawingError(f"{where}: it needs a list of at most {MAX_POINTS} points.")
-    points = [_point(p, where) for p in points]
-    wanted = {"line": 2, "arc": 3}.get(kind)
-    if wanted and len(points) != wanted:
-        raise DrawingError(f"{where}: a {kind} has {wanted} points.")
-    if kind in ("polyline", "pen") and len(points) < 2:
-        raise DrawingError(f"{where}: a {kind} has at least 2 points.")
+        raise DrawingError(
+            _("it needs a list of at most %(limit)s points.") % {"limit": MAX_POINTS}
+        )
+    points = [_point(p) for p in points]
+    if kind == "line" and len(points) != 2:
+        raise DrawingError(_("a line has 2 points."))
+    if kind == "arc" and len(points) != 3:
+        raise DrawingError(_("a arc has 3 points."))
+    if kind == "polyline" and len(points) < 2:
+        raise DrawingError(_("a polyline has at least 2 points."))
+    if kind == "pen" and len(points) < 2:
+        raise DrawingError(_("a pen has at least 2 points."))
     if kind == "area" and len(points) < 3:
-        raise DrawingError(f"{where}: an area has at least 3 points.")
+        raise DrawingError(_("an area has at least 3 points."))
     if kind == "line" and points[0] == points[1]:
-        raise DrawingError(f"{where}: a line needs two different points.")
+        raise DrawingError(_("a line needs two different points."))
     if kind == "arc" and _circle(*points) is None:
-        raise DrawingError(f"{where}: an arc needs three points that are not in a straight line.")
+        raise DrawingError(_("an arc needs three points that are not in a straight line."))
     return {"kind": kind, "colour": colour, "width": width, "points": points}
 
 
 def canonical_shapes(data) -> list[dict]:
     """``data`` as a list of shapes with numbers rounded to 0.01 mm, or :class:`DrawingError`."""
     if not isinstance(data, (list, tuple)) or len(data) > MAX_SHAPES:
-        raise DrawingError(f"A design has a list of at most {MAX_SHAPES} shapes.")
-    out = [_shape(s, i) for i, s in enumerate(data, 1)]
+        raise DrawingError(
+            _("A design has a list of at most %(limit)s shapes.") % {"limit": MAX_SHAPES}
+        )
+    out = []
+    for i, raw in enumerate(data, 1):
+        if not isinstance(raw, dict):
+            raise DrawingError(_("Shape %(number)s is not an object.") % {"number": i})
+        try:
+            out.append(_shape(raw))
+        except DrawingError as error:
+            raise DrawingError(
+                _("Shape %(number)s: %(problem)s") % {"number": i, "problem": error}
+            ) from None
     if sum(s["kind"] == MARKER for s in out) > MAX_MARKERS:
-        raise DrawingError(f"A design has at most {MAX_MARKERS} markers.")
+        raise DrawingError(_("A design has at most %(limit)s markers.") % {"limit": MAX_MARKERS})
     return out
 
 

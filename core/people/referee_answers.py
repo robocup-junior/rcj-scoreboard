@@ -17,12 +17,14 @@ text for conflicts the list cannot name: teams not registered yet, clubs, family
 
 import copy
 
+from django.utils.translation import gettext as _
+
 from core.affiliation import regions_text
 from core.people.models import Person
 from core.roles import Cap, Sport
 
 #: The heading the free text gets in the person's host-only notes.
-NOTE_HEADING = "Conflicts of interest (application)"
+NOTE_HEADING = "Conflicts of interest (application)"  # not translated
 NOTE_MAX = 500
 
 
@@ -142,17 +144,17 @@ def describe(person, names=None) -> list[tuple[str, str]]:
     league_names, team_by_id = names or answer_names([person])
     teams = [team_by_id[pk] for pk in answers.get("conflict_teams") or [] if pk in team_by_id]
     rows = [
-        ("Organizations", "; ".join(answers.get("organizations") or [])),
-        ("Regions", regions_text(answers.get("regions"))),
+        (_("Organizations"), "; ".join(answers.get("organizations") or [])),
+        (_("Regions"), regions_text(answers.get("regions"))),
         (
-            "Can referee",
+            _("Can referee"),
             ", ".join(league_names[pk] for pk in can if pk in league_names and pk not in want),
         ),
-        ("Wants to referee", ", ".join(league_names[pk] for pk in want if pk in league_names)),
+        (_("Wants to referee"), ", ".join(league_names[pk] for pk in want if pk in league_names)),
         (
-            "Conflicts with teams",
+            _("Conflicts with teams"),
             ", ".join(f"{team.name} ({team.league.abbrev})" for team in teams),
         ),
-        ("Other conflicts", (answers.get("conflict_note") or "").strip()),
+        (_("Other conflicts"), (answers.get("conflict_note") or "").strip()),
     ]
     return [(label, text) for label, text in rows if text]

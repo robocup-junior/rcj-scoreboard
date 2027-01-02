@@ -1,44 +1,44 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui picklist_tags form_extras %}
+{% load i18n ui picklist_tags form_extras %}
 {# The Templates tab (interviews.editor_views.TemplatesView): a new template, this tournament's templates, and the site library to copy from. #}
-{% block page_title %}Templates · Interviews · {% endblock %}
-{% block tournament_heading %}Interviews{% endblock %}
+{% block page_title %}{% translate "Templates" %} · {% translate "Interviews" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Interviews" %}{% endblock %}
 
 {% block tournament_content %}
-{% page_tabs tabs label="Interviews" %}
+{% page_tabs tabs label=_("Interviews") %}
 {% if not tournament.is_archived %}
-{% card title="New template" %}
-<form method="post" action="{{ new_url }}" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
-  <div><label class="form-label" for="new-template-name">Name</label>
+{% card title=_("New template") %}
+<form method="post" action="{{ new_url }}" class="d-flex flex-wrap gap-2 align-items-end" aria-label="{% translate "New template" %}">{% csrf_token %}
+  <div><label class="form-label" for="new-template-name">{% translate "Name" %}</label>
     <input type="text" class="form-control" id="new-template-name" name="name" maxlength="120" required></div>
-  <div><div class="form-label">For</div>
-    {% with choices=new_for_choices|as_choices %}{% picklist "audience" choices selected=new_for|default:choices.0.0 single=True submit=False label="For" id="new-template-for" %}{% endwith %}</div>
-  <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
+  <div><div class="form-label">{% translate "For" %}</div>
+    {% with choices=new_for_choices|as_choices %}{% picklist "audience" choices selected=new_for|default:choices.0.0 single=True submit=False label=_("For") id="new-template-for" %}{% endwith %}</div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">{% translate "Create template" %}</button>
 </form>
 {% endcard %}
 {% endif %}
 
 {% include "_saved_filter_bar.html" with controls="interviews/_filter_controls.html" live=1 %}
 
-{% card title="This tournament's templates" count=rows|length flush=True %}
+{% card title=_("This tournament's templates") count=rows|length flush=True %}
   {% if rows %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Interview templates">
-      <thead><tr><th>Name</th><th>For</th><th>Rubric</th><th>Interviewers per team</th><th>Used by</th><th></th></tr></thead>
+    <table class="table table-sm table-borderless" aria-label="{% translate "Interview templates" %}">
+      <thead><tr><th>{% translate "Name" %}</th><th>{% translate "For" %}</th><th>{% translate "Rubric" %}</th><th>{% translate "Interviewers per team" %}</th><th>{% translate "Used by" %}</th><th></th></tr></thead>
       <tbody>
         {% for row in rows %}
         {% with t=row.template %}
         <tr>
-          <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
+          <td>{{ t.name }}{% if t.source_id %} <span class="muted">{% blocktranslate with name=t.source.name %}(copy of {{ name }}){% endblocktranslate %}</span>{% endif %}</td>
           <td>{{ t.get_audience_display }}</td>
-          <td>{% if t.rubric %}{{ row.points }}{% else %}<span class="muted">No rubric</span>{% endif %}</td>
+          <td>{% if t.rubric %}{{ row.points }}{% else %}<span class="muted">{% translate "No rubric" %}</span>{% endif %}</td>
           <td>{{ t.interviewers_per_team }}</td>
-          <td>{% if row.in_use %}{{ row.in_use }} interview{{ row.in_use|pluralize }}{% else %}<span class="muted">None</span>{% endif %}</td>
+          <td>{% if row.in_use %}{% blocktranslate count n=row.in_use %}{{ n }} interview{% plural %}{{ n }} interviews{% endblocktranslate %}{% else %}<span class="muted">{% translate "None" context "nothing picked in a list" %}</span>{% endif %}</td>
           <td class="d-flex flex-wrap gap-2 align-items-center">
-            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">{% translate "Edit" context "button" %}</a>
             {% if not tournament.is_archived %}
-            <form method="post" action="{% url 'interviews:template_delete' slug=tournament.slug pk=t.pk %}{{ sport_query }}" class="d-inline" data-confirm="Delete {{ t.name }}? Interviews made from it keep their own copy." data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            <form method="post" action="{% url 'interviews:template_delete' slug=tournament.slug pk=t.pk %}{{ sport_query }}" class="d-inline" data-confirm="{% blocktranslate with name=t.name %}Delete {{ name }}? Interviews made from it keep their own copy.{% endblocktranslate %}" data-confirm-label="{% translate "Delete the template" %}" data-confirm-danger>{% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button>
             </form>
             {% endif %}
           </td>
@@ -48,16 +48,16 @@
       </tbody>
     </table>
   </div>
-  {% else %}{% card_empty "No templates match." %}{% endif %}
+  {% else %}{% card_empty _("No templates match.") %}{% endif %}
 {% endcard %}
 
-{% card title="Library" count=library|length flush=True %}
-  {% if is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'interviews:library' %}">Open the site library</a>{% endcard_actions %}{% endif %}
-  <p class="card-intro">Templates are starting points. Copy a library template to this tournament, edit the copy, and add interviews from it. Editing a library template never changes a copy, and editing a copy never changes an interview. "Update from library" in a copy's editor pulls the new version in.</p>
+{% card title=_("Library") count=library|length flush=True %}
+  {% if is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'interviews:library' %}">{% translate "Open the site library" %}</a>{% endcard_actions %}{% endif %}
+  <p class="card-intro">{% blocktranslate %}Templates are starting points. Copy a library template to this tournament, edit the copy, and add interviews from it. Editing a library template never changes a copy, and editing a copy never changes an interview. "Update from library" in a copy's editor pulls the new version in.{% endblocktranslate %}</p>
   {% if library %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Interview template library">
-      <thead><tr><th>Name</th><th>For</th><th></th></tr></thead>
+    <table class="table table-sm table-borderless" aria-label="{% translate "Interview template library" %}">
+      <thead><tr><th>{% translate "Name" %}</th><th>{% translate "For" %}</th><th></th></tr></thead>
       <tbody>
         {% for row in library %}
         {% with t=row.template %}
@@ -73,6 +73,6 @@
       </tbody>
     </table>
   </div>
-  {% else %}{% card_empty "No library templates match." %}{% endif %}
+  {% else %}{% card_empty _("No library templates match.") %}{% endif %}
 {% endcard %}
 {% endblock %}

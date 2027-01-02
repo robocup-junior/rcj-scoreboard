@@ -267,6 +267,6 @@ def test_assignments_follow_the_interviewers_roles_and_the_archive_hides_the_for
     )
     assert "Add interview" not in pages and "New template" not in pages
     assert "Add by hand" not in pages
-    assert pages.count('method="post"') == pages.count(
-        'action="/accounts/logout/"'
-    )  # sign-out only
+    # Sign-out and the language menu only.
+    everywhere = pages.count('action="/accounts/logout/"') + pages.count("data-language-form")
+    assert pages.count('method="post"') == everywhere

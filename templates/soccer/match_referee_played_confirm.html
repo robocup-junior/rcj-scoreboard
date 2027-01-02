@@ -1,20 +1,21 @@
 {% extends "tournament/_base_confirm.html" %}
+{% load i18n %}
 {% comment %}
   Red step of a referee change on a played match (W-3, soccer.views.match_edit).
   Re-posts the same request with the red confirmation; the result is never touched.
 {% endcomment %}
 
-{% block title %}Change the Referees of {{ match.code }}? · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% blocktranslate trimmed with match=match.code %}Change the Referees of {{ match }}?{% endblocktranslate %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
-{% block confirm_heading %}This needs a stronger confirmation{% endblock %}
+{% block confirm_heading %}{% translate "This needs a stronger confirmation" %}{% endblock %}
 
 {% block confirm_lead %}
-  <p>{{ match.code }}: {{ match.home_label }} vs {{ match.away_label }}</p>
+  <p>{{ match.code }}: {{ match.home_label }} {% translate "vs" %} {{ match.away_label }}</p>
 {% endblock %}
 
 {% block confirm_warning %}
   <strong>{{ warning }}</strong>
-  You are about to {{ action_label }} {{ match.code }}. The confirmation is logged.
+  {{ action_text }} {% translate "The confirmation is logged." %}
 {% endblock %}
 
 {% block confirm_form_extra %}
@@ -23,7 +24,7 @@
 {% endblock %}
 
 {% block confirm_submit %}
-  <button type="submit" class="btn btn-danger" name="confirm_red" value="1" data-confirm-level="red">Change the referees: the match was already played</button>
+  <button type="submit" class="btn btn-danger" name="confirm_red" value="1" data-confirm-level="red">{% translate "Change the referees: the match was already played" %}</button>
 {% endblock %}
 
 {% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}{% endblock %}

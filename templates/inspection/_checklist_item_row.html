@@ -1,9 +1,10 @@
 {# One row of the checklist editor: form is an ItemForm (form.item is the saved item, None for a new row). Rows are edited in place; the script moves and removes them, nothing is posted until Save. #}
+{% load i18n %}
 <tr data-item-row{% if form.item and not form.item.active %} class="text-muted"{% endif %}>
   <td>
     {{ form.pk }}{{ form.position }}<span hidden>{{ form.DELETE }}</span>
     {{ form.label }}
-    {% if form.item.pending_review %}<span class="pill warn" data-pending-review title="A shipped default that has not been reviewed yet">Pending review</span>{% endif %}
+    {% if form.item.pending_review %}<span class="pill warn" data-pending-review title="{% translate "A shipped default that has not been reviewed yet" %}">{% translate "Pending review" %}</span>{% endif %}
     {% for error in form.label.errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
     {% for error in form.non_field_errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
   </td>
@@ -15,8 +16,8 @@
   </td>
   <td>{{ form.active }}</td>
   <td class="text-nowrap">
-    <button type="button" class="btn btn-outline-secondary btn-sm" data-move="-1" aria-label="Move up">↑</button>
-    <button type="button" class="btn btn-outline-secondary btn-sm" data-move="1" aria-label="Move down">↓</button>
-    <button type="button" class="btn btn-outline-danger btn-sm" data-remove aria-label="Remove item">Remove</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-move="-1" aria-label="{% translate "Move up" %}">↑</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-move="1" aria-label="{% translate "Move down" %}">↓</button>
+    <button type="button" class="btn btn-outline-danger btn-sm" data-remove aria-label="{% translate "Remove item" %}">{% translate "Remove" context "button" %}</button>
   </td>
 </tr>

@@ -9,6 +9,7 @@ from django.db import models
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
+from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
 from core.activity.audit import created_changes, log_bulk, not_yet_logged
@@ -37,23 +38,23 @@ class Referee(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
-        help_text=(
-            "0–5, decimals allowed; the tournament's experienced level (3.0 unless an organizer "  # noqa: RUF001
+        help_text=_(
+            "0\u20135, decimals allowed; the tournament's experienced level (3.0 unless an organizer "
             "changed it) or more counts as experienced"
         ),
     )
     past_events = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
-        verbose_name="Past tournaments refereed",
-        help_text="How many tournaments this person has refereed before. For information only.",
+        verbose_name=_("Past tournaments refereed"),
+        help_text=_("How many tournaments this person has refereed before. For information only."),
     )
     organizations = models.JSONField(
         default=list,
         blank=True,
         validators=[validate_organizations],
-        verbose_name="Organizations / schools",
-        help_text=(
+        verbose_name=_("Organizations / schools"),
+        help_text=_(
             "Schools or clubs this person belongs to (several allowed). Staff only, "
             "never shown publicly."
         ),
@@ -62,7 +63,7 @@ class Referee(models.Model):
         default=list,
         blank=True,
         validators=[validate_regions],
-        help_text=(
+        help_text=_(
             "This person's RCJ regions, home region first (several allowed). Staff only, "
             "never shown publicly."
         ),
@@ -95,7 +96,11 @@ class Referee(models.Model):
             and self.tournament_id is not None
             and self.person.tournament_id != self.tournament_id
         ):
-            raise ValidationError({"person": "Person must belong to the same tournament."})
+            raise ValidationError(
+                {
+                    "person": "Person must belong to the same tournament.",  # not translated
+                }
+            )
 
     @property
     def home_region(self) -> str:
@@ -124,7 +129,7 @@ class RefereeLeagueEligibility(models.Model):
     )
     wants = models.BooleanField(
         default=True,
-        help_text="They want to referee this league, not only can. The planner prefers these.",
+        help_text=_("They want to referee this league, not only can. The planner prefers these."),
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -146,7 +151,7 @@ class RefereeLeagueEligibility(models.Model):
         if self.league.tournament_id != self.referee.tournament_id:
             raise ValidationError(
                 {
-                    "league": "League must belong to the referee's tournament "
+                    "league": "League must belong to the referee's tournament "  # not translated
                     f"(referee tournament={self.referee.tournament_id}, "
                     f"league tournament={self.league.tournament_id})."
                 }
@@ -172,7 +177,7 @@ class RefereeTeamConflict(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.referee} cannot host {self.team}"
+        return f"{self.referee} cannot host {self.team}"  # not translated
 
     def clean(self):
         super().clean()
@@ -181,7 +186,8 @@ class RefereeTeamConflict(models.Model):
         if self.team.league.tournament_id != self.referee.tournament_id:
             raise ValidationError(
                 {
-                    "team": "Team must belong to a league in the referee's tournament "
+                    "team": "Team must belong to a league in the "  # not translated
+                    "referee's tournament "
                     f"(referee tournament={self.referee.tournament_id}, "
                     f"team tournament={self.team.league.tournament_id})."
                 }
@@ -205,7 +211,7 @@ class MatchReferee(models.Model):
     assigned_at = models.DateTimeField(auto_now_add=True)
     pinned = models.BooleanField(
         default=False,
-        help_text=(
+        help_text=_(
             "A pinned assignment is kept by the referee planner, even when it re-plans. "
             "Assignments made by hand are pinned."
         ),
@@ -229,7 +235,7 @@ class MatchReferee(models.Model):
 
     def save(self, *args, **kwargs):
         missing = {
-            f: "This field is required."
+            f: "This field is required."  # not translated
             for f in ("match", "referee")
             if getattr(self, f"{f}_id") is None
         }
@@ -245,22 +251,25 @@ class MatchReferee(models.Model):
             raise ValidationError({field: message})
 
     def _first_problem(self) -> tuple[str, str] | None:
+        """In English: no page shows these, they stop a wrong write in the code."""
         if self.match_id is None or self.referee_id is None:
             return None
         match, referee = self.match, self.referee
-        assign = "before a referee can be assigned."
+        assign = "before a referee can be assigned."  # not translated
         if match.scheduled_start is None:
-            return "match", f"Match must be scheduled (scheduled_start set) {assign}"
+            text = "Match must be scheduled (scheduled_start set)"  # not translated
+            return "match", f"{text} {assign}"
         if dj_timezone.is_naive(match.scheduled_start):
-            return "match", f"Match scheduled_start must be a timezone-aware datetime {assign}"
+            text = "Match scheduled_start must be a timezone-aware datetime"  # not translated
+            return "match", f"{text} {assign}"
         if match.is_bye:
-            return "match", "Cannot assign a referee to a bye match."
+            return "match", "Cannot assign a referee to a bye match."  # not translated
         if not referee.active:
-            return "referee", "Referee is not active and cannot be assigned."
+            return "referee", "Referee is not active and cannot be assigned."  # not translated
         match_tournament_id = match.stage.league.tournament_id
         if match_tournament_id != referee.tournament_id:
             return "referee", (
-                "Referee and match must belong to the same tournament "
+                "Referee and match must belong to the same tournament "  # not translated
                 f"(referee tournament={referee.tournament_id}, "
                 f"match tournament={match_tournament_id})."
             )
@@ -269,12 +278,15 @@ class MatchReferee(models.Model):
 
             end = match.scheduled_start + effective_match_duration(match)
             return "referee", (
-                "Referee has no availability window covering this match "
+                "Referee has no availability window covering this match "  # not translated
                 f"[{match.scheduled_start} .. {end}]."
             )
         if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
             league = match.stage.league
-            return "referee", f"Referee is not eligible to officiate this league ({league})."
+            return "referee", (
+                "Referee is not eligible to officiate "  # not translated
+                f"this league ({league})."
+            )
         if conflict := team_conflict_message(referee, match):
             return "referee", conflict
         return None
@@ -306,7 +318,7 @@ def team_conflict_message(referee, match) -> str | None:
         [referee.pk], team_ids, tournament_id=match.stage.league.tournament_id
     ).get(referee.pk, {})
     label = conflict_of_interest_label(match, found)
-    return f"Referee has a {label}." if label else None
+    return f"Referee has a {label}." if label else None  # not translated
 
 
 @receiver(m2m_changed, sender=MatchReferee)

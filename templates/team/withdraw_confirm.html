@@ -1,90 +1,105 @@
 {% extends "tournament/_base_confirm.html" %}
+{% load i18n %}
 {% comment %}
   Withdraw a team from the whole tournament (core.views.team.TeamWithdrawView, TM-030):
   what changes, what stays for the organizer to decide, then the typed team code.
 {% endcomment %}
 
-{% block confirm_heading %}Withdraw {{ team.name }} from {{ tournament.name }}?{% endblock %}
+{% block confirm_heading %}{% blocktranslate trimmed with team=team.name tournament=tournament.name %}Withdraw {{ team }} from {{ tournament }}?{% endblocktranslate %}{% endblock %}
 
 {% block confirm_lead %}
   {% if confirm_refused %}
-    <p id="withdraw-nothing">{{ team.name }} is not active in any stage, so there is nothing to withdraw.</p>
+    <p id="withdraw-nothing">{% blocktranslate trimmed with team=team.name %}{{ team }} is not active in any stage, so there is nothing to withdraw.{% endblocktranslate %}</p>
   {% endif %}
 {% endblock %}
 
 {% block confirm_warning %}
+  {% translate "D H:i T" context "date format" as when_format %}
   <p class="mb-2">
+    {% blocktranslate trimmed %}
     Withdrawing marks the team as withdrawn in every stage it is active in. <strong>Nothing else changes:</strong>
     no match is forfeited, moved or cancelled for you, and no calendar item is changed.
+    {% endblocktranslate %}
   </p>
 
-  <h3 class="h6 mt-3">Stages</h3>
+  <h3 class="h6 mt-3">{% translate "Stages" %}</h3>
   <ul class="mb-2" id="withdraw-stages">
     {% for entry in changes.entries %}
-      <li>{{ entry.stage.name }}: becomes withdrawn.</li>
+      <li>{% blocktranslate trimmed with stage=entry.stage.name %}{{ stage }}: becomes withdrawn.{% endblocktranslate %}</li>
     {% endfor %}
     {% for entry in changes.kept_entries %}
-      <li>{{ entry.stage.name }}: stays {{ entry.get_status_display|lower }}.</li>
+      <li>{% blocktranslate trimmed with stage=entry.stage.name status=entry.get_status_display|lower %}{{ stage }}: stays {{ status }}.{% endblocktranslate %}</li>
     {% endfor %}
   </ul>
 
-  <h3 class="h6 mt-3">Open matches</h3>
+  <h3 class="h6 mt-3">{% translate "Open matches" %}</h3>
   {% if matches or runs %}
-    <p class="mb-1">These stay scheduled:</p>
+    <p class="mb-1">{% translate "These stay scheduled:" %}</p>
     <ul class="mb-2" id="withdraw-matches">
       {% for row in matches %}
         <li>
           <a href="{{ row.url }}">#{{ row.match.number }}</a>
-          {% if row.when %}{{ row.when|date:"D H:i T" }}{% else %}not scheduled{% endif %}:
-          {{ row.match.home_label }} vs {{ row.match.away_label }} ({{ row.match.stage.name }})
+          {% if row.when %}{{ row.when|date:when_format }}{% else %}{% translate "not scheduled" %}{% endif %}:
+          {% blocktranslate trimmed with home=row.match.home_label away=row.match.away_label %}{{ home }} vs {{ away }}{% endblocktranslate %} ({{ row.match.stage.name }})
         </li>
       {% endfor %}
       {% for row in runs %}
         <li>
-          Run {% if row.when %}{{ row.when|date:"D H:i T" }}{% else %}not scheduled{% endif %}
-          on {{ row.run.field.name }} ({{ row.run.stage.name }}{% if row.run.round %}, {{ row.run.round.name }}{% endif %})
+          {% if row.when %}{% blocktranslate trimmed with when=row.when|date:when_format field=row.run.field.name %}
+          Run {{ when }} on {{ field }}
+          {% endblocktranslate %}{% else %}{% blocktranslate trimmed with field=row.run.field.name %}
+          Run not scheduled on {{ field }}
+          {% endblocktranslate %}{% endif %} ({{ row.run.stage.name }}{% if row.run.round %}, {{ row.run.round.name }}{% endif %})
         </li>
       {% endfor %}
     </ul>
     {% if matches %}
-      <p class="mb-1">What you can do about the matches, after withdrawing:</p>
+      <p class="mb-1">{% translate "What you can do about the matches, after withdrawing:" %}</p>
       <ul class="mb-2">
-        <li>Forfeit each match, if the team might come back.</li>
-        <li>Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).</li>
+        <li>{% translate "Forfeit each match, if the team might come back." %}</li>
+        <li>{% blocktranslate trimmed %}Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).{% endblocktranslate %}</li>
       </ul>
-      <p class="mb-2">A to-do stays on the dashboard until none of these matches is open.</p>
+      <p class="mb-2">{% translate "A to-do stays on the dashboard until none of these matches is open." %}</p>
     {% endif %}
   {% else %}
-    <p class="mb-2">{{ team.name }} has no open matches.</p>
+    <p class="mb-2">{% blocktranslate trimmed with team=team.name %}{{ team }} has no open matches.{% endblocktranslate %}</p>
   {% endif %}
 
-  <h3 class="h6 mt-3">Calendar items</h3>
+  <h3 class="h6 mt-3">{% translate "Calendar items" %}</h3>
   {% if events %}
-    <p class="mb-1">The team stays invited to these. Edit an item to take the team out of it, or cancel it:</p>
+    <p class="mb-1">{% translate "The team stays invited to these. Edit an item to take the team out of it, or cancel it:" %}</p>
     <ul class="mb-2" id="withdraw-events">
       {% for row in events %}
         <li>
           {% if "schedule.edit" in caps %}<a href="{{ row.url }}">{{ row.event.name }}</a>{% else %}{{ row.event.name }}{% endif %}
-          {{ row.when|date:"D H:i T" }}
+          {{ row.when|date:when_format }}
         </li>
       {% endfor %}
     </ul>
   {% else %}
-    <p class="mb-2">{{ team.name }} is invited to no upcoming calendar items.</p>
+    <p class="mb-2">{% blocktranslate trimmed with team=team.name %}{{ team }} is invited to no upcoming calendar items.{% endblocktranslate %}</p>
   {% endif %}
 
-  <h3 class="h6 mt-3">Reminders</h3>
+  <h3 class="h6 mt-3">{% translate "Reminders" %}</h3>
   <p class="mb-0" id="withdraw-reminders">
     {% if not changes.contact_count %}
-      {{ team.name }} has no contacts, so no reminders go out.
+      {% blocktranslate trimmed with team=team.name %}
+      {{ team }} has no contacts, so no reminders go out.
+      {% endblocktranslate %}
     {% elif not changes.reminders_on %}
-      Reminders are switched off for this tournament, so none go out.
+      {% translate "Reminders are switched off for this tournament, so none go out." %}
     {% elif changes.reminder_count %}
-      Reminders for {{ changes.reminder_count }} upcoming item{{ changes.reminder_count|pluralize }} still go out
+      {% blocktranslate trimmed count count=changes.reminder_count %}
+      Reminders for {{ count }} upcoming item still go out
       to the team's contacts. Reminders follow the published schedule, so a change that still waits
       for Publish does not stop them yet.
+      {% plural %}
+      Reminders for {{ count }} upcoming items still go out
+      to the team's contacts. Reminders follow the published schedule, so a change that still waits
+      for Publish does not stop them yet.
+      {% endblocktranslate %}
     {% else %}
-      No reminders are due: the team's contacts have no reminder left for an upcoming item.
+      {% translate "No reminders are due: the team's contacts have no reminder left for an upcoming item." %}
     {% endif %}
   </p>
 {% endblock %}
@@ -93,7 +108,9 @@
   {% if not confirm_refused %}
   {% include "_next_field.html" %}
   <label class="form-label" for="{{ form.team_code.id_for_label }}">
-    Type the team code <code>{{ team.name }}</code> to confirm:
+    {% blocktranslate trimmed with value=team.name %}
+    Type the team code <code>{{ value }}</code> to confirm:
+    {% endblocktranslate %}
   </label>
   <input type="text" id="{{ form.team_code.id_for_label }}" name="{{ form.team_code.html_name }}"
          class="form-control mb-3{% if form.team_code.errors %} is-invalid{% endif %}"
@@ -106,7 +123,7 @@
 {% endblock %}
 
 {% block confirm_submit %}
-  <button type="submit" class="btn btn-warning">Withdraw from tournament</button>
+  <button type="submit" class="btn btn-warning">{% translate "Withdraw from tournament" %}</button>
 {% endblock %}
 
 {% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

@@ -227,7 +227,8 @@
       bars.forEach(function (bar) {
         if (bar.querySelector("input[type=radio]:checked")) scored++;
       });
-      label.textContent = scored + " of " + bars.length + " scored";
+      label.textContent = interpolate(
+        gettext("%(scored)s of %(total)s scored"), { scored: scored, total: bars.length }, true);
     }
     ["change", "click"].forEach(function (type) {
       form.addEventListener(type, function () { setTimeout(refresh, 0); });

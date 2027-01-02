@@ -15,7 +15,6 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
-    add_staff,
     make_applicant,
     make_rescue_league,
 )
@@ -191,23 +190,13 @@ def test_an_accepted_volunteer_reads_the_public_pages_in_their_language(client, 
     assert _in_english(client, _pages_for(played)) == set()
 
 
-def test_pages_with_tools_for_organizers_stay_in_english_as_a_whole(client, played):
+def test_organizers_read_the_same_pages_with_their_tools_in_their_language(client, played):
     tournament, host = played.league.tournament, UserFactory()
     TournamentMembershipFactory(
         tournament=tournament, user=host, role=TournamentMembership.Role.HOST
     )
     client.force_login(host)
-    pages = _pages_for(played)
-    assert _in_english(client, pages) == set(pages)
-    # A committee has its tools on the pages of its own sport, the others it reads as a visitor.
-    client.force_login(add_staff(tournament, "rescue.committee"))
-    assert _in_english(client, pages) == {"dashboard", "teams"}
-
-
-def test_a_volunteer_who_may_give_roles_gets_only_the_dashboard_in_english(client, played):
-    """The dashboard shows them the panel "Approved volunteers", and its calendar follows it."""
-    client.force_login(add_staff(played.league.tournament, "rescue.reviewer"))
-    pages = _pages_for(played)
-    assert _in_english(client, pages) == {"dashboard"}
-    page = client.get(pages["dashboard"], **GERMAN_BROWSER)
-    assert page.context["public_calendar"]["data"]["urls"]["data"].endswith("?english=1")
+    assert _in_english(client, _pages_for(played)) == set()
+    settings_page = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    text = client.get(settings_page, **GERMAN_BROWSER).content.decode()
+    assert "Einstellungen" in text and "Speichern" in text

@@ -1,18 +1,19 @@
 {% extends "base.html" %}
-{% block title %}Preview CatiGoal Import · RCJ Scoreboard{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Preview CatiGoal Import" %} · RCJ Scoreboard{% endblock %}
 {% block content %}
 <div class="page">
-  <h1>Preview import — {{ tournament_name }}</h1>
+  <h1>{% blocktranslate trimmed with tournament=tournament_name %}Preview import — {{ tournament }}{% endblocktranslate %}</h1>
   <p class="text-muted">
-    Region {{ region.name }} · timezone {{ timezone }}{% if timezone_offset %} ({{ timezone_offset }}){% endif %} ·
-    {{ start_date }} – {{ end_date }} · tournament will be {{ tournament_action }}d
+    {% blocktranslate trimmed with region=region.name %}Region {{ region }}{% endblocktranslate %} · {% blocktranslate trimmed with zone=timezone %}timezone {{ zone }}{% endblocktranslate %}{% if timezone_offset %} ({{ timezone_offset }}){% endif %} ·
+    {{ start_date }} – {{ end_date }} · {% if tournament_action == "create" %}{% translate "tournament will be created" %}{% else %}{% translate "tournament will be updated" %}{% endif %}
   </p>
 
-  <h2 class="h5">What will be imported</h2>
+  <h2 class="h5">{% translate "What will be imported" %}</h2>
   <table class="table table-sm w-auto">
     <thead>
-      <tr><th>Type</th><th class="text-end">Create</th>
-          <th class="text-end">Update</th><th class="text-end">Skip (unchanged)</th></tr>
+      <tr><th>{% translate "Type" %}</th><th class="text-end">{% translate "Create" context "import" %}</th>
+          <th class="text-end">{% translate "Update" context "import" %}</th><th class="text-end">{% translate "Skip (unchanged)" %}</th></tr>
     </thead>
     <tbody>
       {% for label, counts in summary_rows %}
@@ -20,25 +21,39 @@
       {% endfor %}
     </tbody>
   </table>
-  <p>Stage entries to create: {{ summary.stage_entries }}</p>
+  <p>{% blocktranslate trimmed with n=summary.stage_entries %}Stage entries to create: {{ n }}{% endblocktranslate %}</p>
   {% if event_count %}
     <p>
-      <strong>{{ event_count }} non-match calendar item{{ event_count|pluralize }}</strong>
+      {% blocktranslate trimmed count n=event_count %}
+      <strong>{{ n }} non-match calendar item</strong>
       (interviews) will be created or updated as <em>internal draft</em> calendar items. Nobody is told
       until an organizer checks them, attaches the teams and publishes them. A calendar item you edited by
       hand is never overwritten by a refresh.
+      {% plural %}
+      <strong>{{ n }} non-match calendar items</strong>
+      (interviews) will be created or updated as <em>internal draft</em> calendar items. Nobody is told
+      until an organizer checks them, attaches the teams and publishes them. A calendar item you edited by
+      hand is never overwritten by a refresh.
+      {% endblocktranslate %}
     </p>
   {% endif %}
   {% if scored_count %}
     <p class="text-success">
-      Importing results: {{ scored_count }} match(es) will be marked completed
+      {% blocktranslate trimmed count n=scored_count %}
+      Importing results: {{ n }} match(es) will be marked completed
       with their CatiGoal scores (points recomputed from the scheme).
+      {% plural %}
+      Importing results: {{ n }} match(es) will be marked completed
+      with their CatiGoal scores (points recomputed from the scheme).
+      {% endblocktranslate %}
     </p>
   {% else %}
     <p class="text-muted">
+      {% blocktranslate trimmed %}
       Matches import as scheduled fixtures (no scores). Standings are computed
       here from results — tick “Import scores” on the form to bring CatiGoal’s
       results in, otherwise standings stay empty until you score matches here.
+      {% endblocktranslate %}
     </p>
   {% endif %}
 
@@ -58,8 +73,10 @@
 
   {% if has_non_catigoal %}
     <div class="alert alert-danger">
+      {% blocktranslate trimmed %}
       This tournament already has non-CatiGoal matches. Go back and enable the
       merge option to proceed.
+      {% endblocktranslate %}
     </div>
   {% endif %}
 
@@ -68,10 +85,10 @@
       <form method="post" action="{% url 'core:catigoal_import_confirm' %}">
         {% csrf_token %}
         <input type="hidden" name="preview_slug" value="{{ raw_slug }}">
-        {% include "_replace_confirm.html" with label="Confirm import" replaces=replace_confirm.replaces by=replace_confirm.by confirm="Yes, import" kind="primary" %}
+        {% include "_replace_confirm.html" with label=_("Confirm import") replaces=replace_confirm.replaces by=replace_confirm.by confirm=_("Yes, import") kind="primary" %}
       </form>
     {% endif %}
-    <a class="btn btn-outline-secondary" href="{% url 'core:catigoal_import' %}">Start over</a>
+    <a class="btn btn-outline-secondary" href="{% url 'core:catigoal_import' %}">{% translate "Start over" %}</a>
   </div>
 </div>
 {% endblock %}

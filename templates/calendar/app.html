@@ -1,8 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static clash_notices %}
+{% load i18n static clash_notices %}
 
-{% block title %}Calendar · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
-{% block tournament_heading %}Calendar{% endblock %}
+{% block title %}{% translate "Calendar" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block tournament_heading %}{% translate "Calendar" %}{% endblock %}
 
 {% block tournament_content %}
 {% clash_notices %}

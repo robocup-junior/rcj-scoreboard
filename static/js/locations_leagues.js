@@ -14,8 +14,11 @@
       const abbrev = /\(([^)]+)\)$/.exec(text);
       return abbrev ? abbrev[1] : text;
     });
-    summary.textContent = 'Leagues: ' + (!picked.length ? 'every ' + drop.dataset.sport + ' league'
-      : picked.length <= 3 ? picked.join(', ') : picked.length + ' picked');
+    const text = picked.length > 3 ? gettext('Leagues: %(n)s picked')
+      : picked.length ? gettext('Leagues: %(names)s')
+        : drop.dataset.sport === 'soccer' ? gettext('Leagues: every soccer league')
+          : gettext('Leagues: every rescue league');
+    summary.textContent = interpolate(text, { n: picked.length, names: picked.join(', ') }, true);
   }
   function wire(root) {
     const drops = [...root.querySelectorAll('[data-loc-leagues-drop]')];

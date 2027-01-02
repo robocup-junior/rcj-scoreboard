@@ -5,6 +5,8 @@ from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView
 
 from core.archive import TournamentArchived
@@ -20,7 +22,7 @@ PAGE = 200
 
 class QuestionListView(SiteAdminRequiredMixin, TemplateView):
     template_name = "enquiries/site_list.html"
-    denied_message = "Only site admins can read these questions."
+    denied_message = _("Only site admins can read these questions.")
 
     def get_context_data(self, **kwargs):
         rows = access.without_tournament().order_by("-awaits_staff", "-last_message_at", "-pk")
@@ -32,12 +34,12 @@ class QuestionListView(SiteAdminRequiredMixin, TemplateView):
 def _writer(message) -> str:
     """Who wrote ``message``, for a sentence about it."""
     author = message.author if message else None
-    return author.get_full_name() or author.email if author else "Another site admin"
+    return author.get_full_name() or author.email if author else gettext("Another site admin")
 
 
 class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
     template_name = "enquiries/site_detail.html"
-    denied_message = "Only site admins can read these questions."
+    denied_message = _("Only site admins can read these questions.")
 
     def _page(self, status=200, **forms):
         question = (
@@ -85,7 +87,9 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
         )
         if reply is None:
             return FORM_STALE
-        return f"{_writer(reply)} answered this question since you opened the page."
+        return gettext("%(who)s answered this question since you opened the page.") % {
+            "who": _writer(reply)
+        }
 
     def get(self, request, *args, **kwargs):
         return self._page()
@@ -118,9 +122,9 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
             form.add_error(None, self._stale_text())
             return self._page(status=409, stale=True, reply_form=form)
         except site.SEND_ERRORS:
-            form.add_error(None, "The e-mail could not be sent. Try again later.")
+            form.add_error(None, gettext("The e-mail could not be sent. Try again later."))
             return self._page(reply_form=form)
-        return self._back(done, "Sent the answer.")
+        return self._back(done, gettext("Sent the answer."))
 
     def _hand_over(self):
         form = HandOverForm(self.request.POST, prefix="hand")
@@ -141,11 +145,13 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
         except TournamentArchived as archived:
             form.add_error("tournament", str(archived))
             return self._page(status=423, hand_over_form=form)
-        return self._back(done, f"Handed to {tournament.name}.")
+        return self._back(
+            done, gettext("Handed to %(tournament)s.") % {"tournament": tournament.name}
+        )
 
     def _delete(self):
         try:
             done = site.delete(self.kwargs["pk"], self.request.POST)
         except Stale:
             return self._page(status=409, delete_error=self._stale_text())
-        return self._back(done, "Deleted the question.")
+        return self._back(done, gettext("Deleted the question."))

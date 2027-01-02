@@ -1,5 +1,7 @@
 """Names the Documents area shares: its saved-filter list keys and its tab bar."""
 
+from django.utils.translation import gettext_lazy as _
+
 # core.web.saved_filters list keys of the Documents tabs (one filter per sport each).
 STATUS_LIST = "documents_status"
 STATUS_REVIEWERS_LIST = "documents_status_reviewers"
@@ -13,10 +15,10 @@ SITE_TYPES_LIST = "documents_site_types"
 # The tab bar of the Documents area: (key, label, view name), in tab order. A tab is one view of
 # the Documents page, not a page below it, so the topbar trail ends at Documents on every one.
 DOCUMENTS_TABS = (
-    ("items", "Documents", "documents:hub"),
-    ("submissions", "Status", "documents:submissions"),
-    ("reviewers", "Reviewers", "documents:reviewers"),
-    ("answers", "Answers", "documents:answers"),
-    ("types", "Templates", "documents:tournament_types"),
+    ("items", _("Documents"), "documents:hub"),
+    ("submissions", _("Status"), "documents:submissions"),
+    ("reviewers", _("Reviewers"), "documents:reviewers"),
+    ("answers", _("Answers"), "documents:answers"),
+    ("types", _("Templates"), "documents:tournament_types"),
 )
-DOCUMENTS_TAB_VIEWS = frozenset(name for _, _, name in DOCUMENTS_TABS)
+DOCUMENTS_TAB_VIEWS = frozenset(name for _key, _label, name in DOCUMENTS_TABS)

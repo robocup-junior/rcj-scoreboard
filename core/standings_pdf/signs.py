@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from io import BytesIO
 
+from django.utils.translation import gettext as _
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.pdfgen.canvas import Canvas
@@ -13,10 +14,10 @@ from core.pdf_text import BOLD, REGULAR, draw, measure, wrap
 from .render import PageLayout
 
 SIGN_FONTS = {
-    "Source Sans Pro": (REGULAR, BOLD),
-    "Helvetica": ("Helvetica", "Helvetica-Bold"),
-    "Times": ("Times-Roman", "Times-Bold"),
-    "Courier": ("Courier", "Courier-Bold"),
+    "Source Sans Pro": (REGULAR, BOLD),  # not translated
+    "Helvetica": ("Helvetica", "Helvetica-Bold"),  # not translated
+    "Times": ("Times-Roman", "Times-Bold"),  # not translated
+    "Courier": ("Courier", "Courier-Bold"),  # not translated
 }
 
 
@@ -52,25 +53,25 @@ def render_signs(
     *,
     background=None,
     box=None,
-    font="Source Sans Pro",
+    font="Source Sans Pro",  # not translated
     name_color="#000000",
     accent_color="#333333",
 ) -> bytes:
     """The placement box uses the same top-left page fractions as the standings editor."""
     if not signs:
-        raise ValueError("Select at least one sign.")
+        raise ValueError(_("Select at least one sign."))
     if font not in SIGN_FONTS:
-        raise ValueError("Choose a font from the list.")
+        raise ValueError(_("Choose a font from the list."))
     regular, bold = SIGN_FONTS[font]
     if not all(re.fullmatch(r"#[0-9a-fA-F]{6}", color) for color in (name_color, accent_color)):
-        raise ValueError("Choose a name color and an accent color.")
+        raise ValueError(_("Choose a name color and an accent color."))
     ink, accent = HexColor(name_color), HexColor(accent_color)
     layout = PageLayout(background, box, plain_size=landscape(A4), margin=24)
     left, bottom, width, height = layout.box
 
     output = BytesIO()
     page = Canvas(output, pagesize=layout.size)
-    page.setTitle(f"{tournament} - Signs")
+    page.setTitle(f"{tournament} - Signs")  # not translated
     cx = left + width / 2
     for sign in signs:
         layout.draw_background(page)

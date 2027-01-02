@@ -14,10 +14,11 @@ from decimal import Decimal
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models.functions import Lower
+from django.utils.translation import gettext_lazy as _
 
 from core.artwork_files import badge_path
 
-COLOUR = RegexValidator(r"^#[0-9a-f]{6}$", "Use a color like #1f6fb2.")
+COLOUR = RegexValidator(r"^#[0-9a-f]{6}$", _("Use a color like #1f6fb2."))
 
 
 def _mm(default, low, high):
@@ -39,7 +40,7 @@ class BadgeKind(models.Model):
     key = models.SlugField(max_length=40)
     name = models.CharField(max_length=60)
     #: The band colour; blank prints the default band (``core.badges.pdf.DEFAULT_COLOUR``).
-    colour = models.CharField("color", max_length=7, blank=True, default="", validators=[COLOUR])
+    colour = models.CharField(_("color"), max_length=7, blank=True, default="", validators=[COLOUR])
     #: Artwork behind the whole badge, flattened to a PNG on upload; empty when none. Replacing
     #: it keeps the old file (``core.artwork_files``).
     artwork = models.FileField(upload_to=badge_path, max_length=255, blank=True, default="")
@@ -74,8 +75,8 @@ class CustomBadge(models.Model):
         "core.Tournament", on_delete=models.CASCADE, related_name="custom_badges"
     )
     name = models.CharField(max_length=120, blank=True, default="")
-    line1 = models.CharField("Line 1", max_length=120, blank=True, default="")
-    line2 = models.CharField("Line 2", max_length=120, blank=True, default="")
+    line1 = models.CharField(_("Line 1"), max_length=120, blank=True, default="")
+    line2 = models.CharField(_("Line 2"), max_length=120, blank=True, default="")
     #: A ``BadgeKind.key`` of the same tournament.
     kind = models.SlugField(max_length=40)
 
@@ -83,7 +84,7 @@ class CustomBadge(models.Model):
         ordering = ["name", "id"]
 
     def __str__(self):
-        return self.name or self.line1 or "Blank badge"
+        return self.name or self.line1 or "Blank badge"  # not translated
 
 
 class BadgeLayout(models.Model):

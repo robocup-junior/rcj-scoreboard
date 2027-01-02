@@ -21,8 +21,9 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import format_html
 from django.utils.http import urlencode
+from django.utils.translation import gettext, ngettext, pgettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView
 
 from core.calendar.busy import holds
@@ -60,7 +61,9 @@ from rescue.schedule_generator import generate_schedule
 from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
 
 PAGE_SIZE = 50
-TABS = (("generate", "Generate"), ("csv", "Import CSV"))
+#: The CSV columns that name a row of the stage.
+NAMED_COLUMNS = ("Round", "Team", "Map", "Field")  # not translated
+TABS = (("generate", pgettext_lazy("tab", "Generate")), ("csv", _("Import CSV")))
 
 
 #: The POST actions that work on the ticked runs.
@@ -151,7 +154,10 @@ class RescueRunsView(
             schedule_tabs=tab_list(tab, [(k, label, f"?tab={k}") for k, label in TABS]),
             map_names=list(stage.rescue_maps.values_list("name", flat=True)),
             # The "none" row first: the preview's per-run and the bulk Judge pick lists.
-            judges=[("", "Nobody yet"), *sorted(judges.items(), key=lambda j: j[1].casefold())],
+            judges=[
+                ("", gettext("Nobody yet")),
+                *sorted(judges.items(), key=lambda j: j[1].casefold()),
+            ],
         )
         if ctx["can_edit"]:
             for row in ctx["rounds"]:
@@ -192,7 +198,7 @@ class RescueRunsView(
             run.rescored = rescore.after_signing(run)
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (
-                None if clearance is None else ("blocked" if clearance.blocked else "not inspected")
+                None if clearance is None else ("blocked" if clearance.blocked else "uninspected")
             )
             run.judges = ", ".join(
                 person.name for role, person in seated.get(run.pk, []) if role == people.JUDGE
@@ -219,11 +225,11 @@ class RescueRunsView(
                 total=every.count(),
                 noun="run",
                 choices=(
-                    ("round", "Round", {str(k): v for k, v in rounds.items()}),
-                    ("field", "Field", {str(k): v for k, v in fields.items()}),
-                    ("team", "Teams", {str(k): v for k, v in teams.items()}),
-                    ("status", "Status", dict(RescueRun.Status.choices)),
-                    ("judge", "Judge", {"none": "nobody yet"}),
+                    ("round", gettext("Round"), {str(k): v for k, v in rounds.items()}),
+                    ("field", gettext("Field"), {str(k): v for k, v in fields.items()}),
+                    ("team", gettext("Teams"), {str(k): v for k, v in teams.items()}),
+                    ("status", gettext("Status"), dict(RescueRun.Status.choices)),
+                    ("judge", gettext("Judge"), {"none": gettext("nobody yet")}),
                 ),
             ),
             "filters": values,
@@ -282,7 +288,7 @@ class RescueRunsView(
         if handler is None:
             raise Http404
         if action in BULK_ACTIONS and not request.POST.getlist("run_id"):
-            messages.error(request, "Tick at least one run first.")
+            messages.error(request, gettext("Tick at least one run first."))
             return redirect(self.page_url())
         return handler(request, stage)
 
@@ -291,7 +297,9 @@ class RescueRunsView(
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(rounds_form=form), status=400)
         added = form.save(stage)
-        messages.success(request, f"Added {', '.join(r.name for r in added)}.")
+        messages.success(
+            request, gettext("Added %(names)s.") % {"names": ", ".join(r.name for r in added)}
+        )
         return redirect(self.page_url())
 
     def edit_round(self, request, stage):
@@ -299,7 +307,7 @@ class RescueRunsView(
         form = RescueRoundForm(request.POST, instance=round_)
         if form.is_valid():
             form.save()
-            messages.success(request, f"Saved {round_.name}.")
+            messages.success(request, gettext("Saved %(name)s.") % {"name": round_.name})
         elif form.stale:
             return render(request, "crud/conflict.html", {"form": form}, status=409)
         else:
@@ -311,9 +319,12 @@ class RescueRunsView(
         try:
             round_.delete()
         except ProtectedError:
-            messages.error(request, f"{round_.name} has runs, so it is not deleted.")
+            messages.error(
+                request,
+                gettext("%(name)s has runs, so it is not deleted.") % {"name": round_.name},
+            )
         else:
-            messages.success(request, f"Deleted {round_.name}.")
+            messages.success(request, gettext("Deleted %(name)s.") % {"name": round_.name})
         return redirect(self.page_url())
 
     def generate(self, request, stage):
@@ -370,23 +381,29 @@ class RescueRunsView(
         if isinstance(raw, ParsedImport):
             return refuse(" ".join(raw.file_errors))
         reader = csv.DictReader(io.StringIO(raw))
-        expected = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}
+        expected = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}  # not translated
         if _is_map_stage(stage):
-            expected.add("Map")
+            expected.add("Map")  # not translated
         if not expected.issubset(set(reader.fieldnames or [])):
-            return refuse("CSV must have columns: " + ", ".join(sorted(expected)))
+            return refuse(
+                gettext("CSV must have columns: %(columns)s")
+                % {"columns": ", ".join(sorted(expected))}
+            )
         tz = tournament_tz(self.tournament)
         rows, errors = [], []
         for number, row in enumerate(reader, start=2):
-            start_raw = (row.get("StartTime") or "").strip()
+            start_raw = (row.get("StartTime") or "").strip()  # not translated
             try:
                 start = datetime.fromisoformat(start_raw)
             except ValueError:
-                errors.append(f"Row {number}: invalid StartTime {start_raw!r} (use ISO 8601).")
+                errors.append(
+                    gettext("Row %(number)s: invalid StartTime %(value)s (use ISO 8601).")
+                    % {"number": number, "value": repr(start_raw)}
+                )
                 continue
             if timezone.is_naive(start):
                 start = timezone.make_aware(start, tz)
-            cell = {k: (row.get(k) or "").strip() for k in ("Round", "Team", "Map", "Field")}
+            cell = {k: (row.get(k) or "").strip() for k in NAMED_COLUMNS}
             rows.append(
                 (
                     number,
@@ -396,7 +413,7 @@ class RescueRunsView(
                         "map": cell["Map"],
                         "field": cell["Field"],
                         "start": start,
-                        "group": (row.get("NormalizationGroupId") or "").strip(),
+                        "group": (row.get("NormalizationGroupId") or "").strip(),  # not translated
                     },
                 )
             )
@@ -405,7 +422,7 @@ class RescueRunsView(
         if errors:
             return refuse(" ".join(errors[:5]))
         if not planned:
-            return refuse("The CSV has no runs.")
+            return refuse(gettext("The CSV has no runs."))
         plan.check(stage, planned)
         return self.render_to_response(
             self.get_context_data(planned=planned, source="csv", tab="csv")
@@ -431,8 +448,10 @@ class RescueRunsView(
         if request.POST.get("plan_state") != self.stage_state(stage):
             messages.error(
                 request,
-                "Nothing was saved: the runs of this stage changed after the preview was made "
-                "(or it was already saved). Preview again to see where things stand.",
+                gettext(
+                    "Nothing was saved: the runs of this stage changed after the preview was made "
+                    "(or it was already saved). Preview again to see where things stand."
+                ),
             )
             return redirect(self.page_url())
         try:
@@ -443,20 +462,17 @@ class RescueRunsView(
         try:
             runs = plan.save(stage, planned, actor=request.user, imported=source == "csv")
         except plan.PlanError as exc:
-            messages.error(request, f"Nothing was saved. {exc}")
+            messages.error(request, f"{gettext('Nothing was saved.')} {exc}")
             plan.check(stage, planned)
             ctx = self.get_context_data(planned=planned, source=source)
             return self.render_to_response(ctx, status=400)
         unjudged = sum(1 for p in planned if p.judge is None)
-        messages.success(
-            request,
-            format_html(
-                "Saved {} run{}.{}",
-                len(runs),
-                "" if len(runs) == 1 else "s",
-                f" {unjudged} without a judge yet." if unjudged else "",
-            ),
-        )
+        text = ngettext("Saved %(count)s run.", "Saved %(count)s runs.", len(runs)) % {
+            "count": len(runs)
+        }
+        if unjudged:
+            text += " " + gettext("%(count)s without a judge yet.") % {"count": unjudged}
+        messages.success(request, text)
         return redirect(self.page_url())
 
     def selected(self, request, stage):
@@ -472,7 +488,8 @@ class RescueRunsView(
         # refused rows in the draft, so a retry doesn't apply the whole batch twice.
         messages.error(
             request,
-            f"{len(stale)} run(s) changed after the list was shown and were left as they are.",
+            gettext("%(count)s run(s) changed after the list was shown and were left as they are.")
+            % {"count": len(stale)},
         )
         return render(
             request,
@@ -486,11 +503,11 @@ class RescueRunsView(
         busy then (another run, a match they referee, a calendar item seat). Not refused."""
         judges = plan.judges_of(self.tournament)
         if "judge" not in request.POST:
-            messages.error(request, "Pick a judge (or Nobody yet) to assign.")
+            messages.error(request, gettext("Pick a judge (or Nobody yet) to assign."))
             return redirect(self.page_url())
         raw = request.POST["judge"]
         if raw and (not raw.isdigit() or int(raw) not in judges):
-            messages.error(request, "Choose a person holding the Rescue judge role.")
+            messages.error(request, gettext("Choose a person holding the Rescue judge role."))
             return redirect(self.page_url())
         user = User.objects.get(pk=int(raw)) if raw else None
         runs = list(self.selected(request, stage).select_related("round", "map", "team", "field"))
@@ -523,14 +540,28 @@ class RescueRunsView(
             for line in judge_lines(events, {user.pk: user}, fresh.start_time, end, held):
                 clashes.append(f"{plan.label_of(run)}: {line}")
         done = len(runs) - len(stale) - len(invalid)
-        who = judges[user.pk] if user else "Nobody"
-        messages.success(request, f"{who} judges {done} run{'' if done == 1 else 's'} now.")
+        if user:
+            who = judges[user.pk]
+            text = ngettext(
+                "%(name)s judges %(count)s run now.", "%(name)s judges %(count)s runs now.", done
+            )
+        else:
+            who = pgettext("judge of a run", "Nobody")
+            text = ngettext(
+                "Nobody judges %(count)s run now.", "Nobody judges %(count)s runs now.", done
+            )
+        messages.success(request, text % {"name": who, "count": done})
         if invalid:
-            messages.error(request, "Not saved: " + " ".join(invalid))
+            messages.error(
+                request, gettext("Not saved: %(problems)s") % {"problems": " ".join(invalid)}
+            )
         if clashes:
-            messages.warning(request, "Judge busy: " + " ".join(dict.fromkeys(clashes)))
+            messages.warning(
+                request,
+                gettext("Judge busy: %(clashes)s") % {"clashes": " ".join(dict.fromkeys(clashes))},
+            )
         if stale:
-            return self._bulk_conflict(request, stale, f"Judge: {who}")
+            return self._bulk_conflict(request, stale, gettext("Judge: %(name)s") % {"name": who})
         return redirect(self.page_url())
 
     def set_status(self, request, stage):
@@ -542,7 +573,7 @@ class RescueRunsView(
             raise PermissionDenied
         target = request.POST.get("status", "")
         if target not in dict(BULK_STATUS_CHOICES):
-            messages.error(request, "Pick the status to set.")
+            messages.error(request, gettext("Pick the status to set."))
             return redirect(self.page_url())
         moved, left, stale = 0, [], []
         with transaction.atomic():
@@ -558,11 +589,21 @@ class RescueRunsView(
                 status_change(run, target)
                 moved += 1
         label = RescueRun.Status(target).label
-        messages.success(request, f"{moved} run{'' if moved == 1 else 's'} set to {label}.")
+        messages.success(
+            request,
+            ngettext("%(count)s run set to %(status)s.", "%(count)s runs set to %(status)s.", moved)
+            % {"count": moved, "status": label},
+        )
         if left:
-            messages.warning(request, f"Left {len(left)} run(s) as they are: " + "; ".join(left))
+            messages.warning(
+                request,
+                gettext("Left %(count)s run(s) as they are: %(runs)s")
+                % {"count": len(left), "runs": "; ".join(left)},
+            )
         if stale:
-            return self._bulk_conflict(request, stale, f"Status: {label}")
+            return self._bulk_conflict(
+                request, stale, gettext("Status: %(status)s") % {"status": label}
+            )
         return redirect(self.page_url())
 
     def rescore(self, request, stage):
@@ -583,11 +624,14 @@ class RescueRunsView(
         count = selected.count()
         _total, per_model = selected.exclude(status__in=RescueRun.PLAYED_STATUSES).delete()
         deleted = per_model.get(RescueRun._meta.label, 0)
-        messages.success(request, f"Deleted {deleted} run(s).")
+        messages.success(request, gettext("Deleted %(count)s run(s).") % {"count": deleted})
         if count - deleted:
             messages.warning(
                 request,
-                f"Skipped {count - deleted} played run(s) (running, scored, signed or no show); "
-                "played runs are not deleted.",
+                gettext(
+                    "Skipped %(count)s played run(s) (running, scored, signed or no show); "
+                    "played runs are not deleted."
+                )
+                % {"count": count - deleted},
             )
         return redirect(self.page_url())

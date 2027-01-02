@@ -1,12 +1,12 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras %}
+{% load i18n form_extras %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Scores</span>
+  <span class="cur">{% translate "Scores" context "technical challenge" %}</span>
 {% endblock %}
 
-{% block tournament_heading %}{{ stage.name }} &middot; Technical Challenge scores{% endblock %}
+{% block tournament_heading %}{{ stage.name }} &middot; {% translate "Technical Challenge scores" %}{% endblock %}
 
 {% block tournament_actions %}
   {% include "standings_pdf/_stage_link.html" %}
@@ -16,7 +16,7 @@
 {% include "_error_summary.html" %}
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Team scores</div>
+    <div class="panel-title">{% translate "Team scores" %}</div>
   </div>
   {% if rows %}
     <form method="post">
@@ -25,7 +25,7 @@
       <div class="table-wrap">
         <table class="table table-sm">
           <thead>
-            <tr><th>Team</th><th>Score</th></tr>
+            <tr><th>{% translate "Team" %}</th><th>{% translate "Score" %}</th></tr>
           </thead>
           <tbody>
             {% for team, field in rows %}
@@ -45,11 +45,11 @@
         </table>
       </div>
       <div class="panel-body">
-        <button type="submit" class="btn btn-primary">Save scores</button>
+        <button type="submit" class="btn btn-primary">{% translate "Save scores" %}</button>
       </div>
     </form>
   {% else %}
-    <div class="panel-empty">No teams in this league yet.</div>
+    <div class="panel-empty">{% translate "No teams in this league yet." %}</div>
   {% endif %}
 </div>
 {% endblock %}

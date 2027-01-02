@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 
+from django.utils.translation import gettext as _
+
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.schedule.occupancy import _span
@@ -177,13 +179,15 @@ def _unscheduled_source_matches(stage) -> list:
 
 
 def _waits_for(match, unscheduled, source_unscheduled) -> str | None:
-    """What the match must wait for because it has no time yet, or None (#385).
+    """What the match waits for because that has no time yet, in words, or None (#385).
 
     The floor only knows matches that already have a time; an earlier Swiss round, a feeder
     match or the seed stage that is still unscheduled would let this match be placed first.
     """
     if source_unscheduled:
-        return f"stage {source_unscheduled[0].stage.name!r}"
+        return _("waits for stage %(stage)s to be scheduled") % {
+            "stage": repr(source_unscheduled[0].stage.name)
+        }
     rounds = [
         other.stage_round.index
         for other in unscheduled
@@ -192,12 +196,12 @@ def _waits_for(match, unscheduled, source_unscheduled) -> str | None:
         and other.stage_round.index < match.stage_round.index
     ]
     if rounds:
-        return f"round {min(rounds)}"
+        return _("waits for round %(round)s to be scheduled") % {"round": min(rounds)}
     teams = {match.home_team_id, match.away_team_id} - {None}
     feeders = set(_feeder_codes(match))
     for other in unscheduled:
         if other.code in feeders or (
             other.sequence < match.sequence and teams & {other.home_team_id, other.away_team_id}
         ):
-            return f"match {other.code}"
+            return _("waits for match %(match)s to be scheduled") % {"match": other.code}
     return None

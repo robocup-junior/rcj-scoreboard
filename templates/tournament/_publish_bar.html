@@ -4,7 +4,8 @@
   schedule get it; it is gone when nothing is waiting. Both links open the calendar with the
   waiting items selected and the most urgent one in view.
 {% endcomment %}
+{% load i18n %}
 <div class="alert alert-warning d-flex flex-wrap gap-2 align-items-center py-2" role="status" data-publish-bar>
-  <span><strong>{{ bar.parts|join:" · " }}</strong>{% if bar.newest_text %} · <span data-publish-bar-newest>{{ bar.newest_text }}</span>{% endif %}{% if bar.urgent %} · <span{% if bar.urgent_minutes is not None %} class="text-danger"{% endif %} data-publish-bar-urgent>most urgent: <a href="{{ bar.review_url }}">{{ bar.urgent_text }}</a></span>{% endif %}</span>
-  <a class="btn btn-sm btn-outline-secondary" href="{{ bar.review_url }}">Review on the calendar</a>
+  <span><strong>{{ bar.parts|join:" · " }}</strong>{% if bar.newest_text %} · <span data-publish-bar-newest>{{ bar.newest_text }}</span>{% endif %}{% if bar.urgent %} · <span{% if bar.urgent_minutes is not None %} class="text-danger"{% endif %} data-publish-bar-urgent>{% blocktranslate trimmed with url=bar.review_url item=bar.urgent_text %}most urgent: <a href="{{ url }}">{{ item }}</a>{% endblocktranslate %}</span>{% endif %}</span>
+  <a class="btn btn-sm btn-outline-secondary" href="{{ bar.review_url }}">{% translate "Review on the calendar" %}</a>
 </div>

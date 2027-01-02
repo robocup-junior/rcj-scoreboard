@@ -46,9 +46,9 @@
     try {
       r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: JSON.stringify(payload) });
     } catch (e) {
-      return { status: 0, json: { error: 'The server could not be reached. Try again in a moment.' } };
+      return { status: 0, json: { error: gettext('The server could not be reached. Try again in a moment.') } };
     }
-    let j = {}; try { j = await r.json(); } catch (e) { j = { error: 'The server answered ' + r.status + '.' }; }
+    let j = {}; try { j = await r.json(); } catch (e) { j = { error: interpolate(gettext('The server answered %(status)s.'), { status: r.status }, true) }; }
     return { status: r.status, json: j };
   }
   const cal = () => window.RCJCalendar;
@@ -66,19 +66,19 @@
     ul.replaceChildren();
     for (const i of bad) for (const r of i.reasons) { const li = document.createElement('li'); li.textContent = i.name + ': ' + r; ul.append(li); }
     const n = bad.reduce((a, i) => a + i.reasons.length, 0);
-    w.hidden = !n; $('[data-proposed-count]', w).textContent = n + ' warning' + (n === 1 ? '' : 's') + ' ';
+    w.hidden = !n; $('[data-proposed-count]', w).textContent = interpolate(ngettext('%(count)s warning', '%(count)s warnings', n), { count: n }, true) + ' ';
     if (checksNone) checksNone.hidden = serverChecks || n > 0;
-    const placed = $('[data-place-status]'); if (placed) placed.textContent = items.length ? items.length + ' calendar item' + (items.length === 1 ? '' : 's') + ' scheduled' : '';
+    const placed = $('[data-place-status]'); if (placed) placed.textContent = items.length
+      ? interpolate(ngettext('%(count)s calendar item scheduled', '%(count)s calendar items scheduled', items.length), { count: items.length }, true) : '';
     const line = $('[data-edit-line]');
     if (line && items[0]) line.textContent = editLine(items[0]);
     if (items.length === 1) fillWhen(items[0]);
   }
-  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function editLine(i) { // i: a placed item (s, e) or a proposed one (start, end)
     const d = new Date(i.day + 'T12:00:00'), names = cal() ? cal().data().tables : [];
     const where = (i.tables || []).map((t) => (names.find((x) => x.id === +t) || {}).name).filter(Boolean);
-    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hh(i.s ?? i.start) + '–' + hh(i.e ?? i.end)
-      + ' · ' + (where.length ? where.join(', ') : 'no location') + ' · or drag or resize it in the small calendar';
+    const when = RCJLocalTime.stamp(d).replace(RCJLocalTime.clock(d), hh(i.s ?? i.start) + '–' + hh(i.e ?? i.end));
+    return when + ' · ' + (where.length ? where.join(', ') : gettext('no location')) + ' · ' + gettext('or drag or resize it in the small calendar');
   }
   function fromCalendar() { // the user dragged or resized something
     return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hh(p.start), end: p.day + 'T' + hh(p.end), tables: p.tables, team: p.team || null }));
@@ -90,25 +90,28 @@
     const my = ++seq, status = $('[data-place-status]');
     const payload = body();
     if (payload.teams && !payload.teams.length) { // no team picked: nothing to plan (no teams would mean every team)
-      failed(''); countSlots(); show([]); status.textContent = 'Pick the teams that each get a slot.'; return;
+      failed(''); countSlots(); show([]); status.textContent = gettext('Pick the teams that each get a slot.'); return;
     }
-    status.textContent = 'Placing…';
+    status.textContent = gettext('Placing…');
     const r = await post(form.dataset.planUrl, payload);
     if (my !== seq) return;
     if (r.status !== 200 || !Array.isArray(r.json.items)) {
-      const text = r.json.error || 'Could not schedule the calendar items.';
+      const text = r.json.error || gettext('Could not schedule the calendar items.');
       status.textContent = text; failed(text); return;
     }
     failed('');
     syncTeams(r.json.teams); show(r.json.items);
-    if (mode() === 'per_team' && !r.json.items.length) status.textContent = 'Pick the teams that each get a slot.';
+    if (mode() === 'per_team' && !r.json.items.length) status.textContent = gettext('Pick the teams that each get a slot.');
     if (mode() !== 'once') useDrag = false;
   }
   async function reprobe() {
     const items = fromCalendar(), my = ++seq;
     const r = await post(form.dataset.probeUrl, Object.assign(body(), { items }));
     if (my !== seq) return;
-    if (r.status !== 200 || !Array.isArray(r.json.items)) { failed('The warnings could not be checked: ' + (r.json.error || 'the server answered ' + r.status + '.') + ' Saving checks again.'); return; }
+    if (r.status !== 200 || !Array.isArray(r.json.items)) {
+      const reason = r.json.error || interpolate(gettext('the server answered %(status)s.'), { status: r.status }, true);
+      failed(interpolate(gettext('The warnings could not be checked: %(reason)s Saving checks again.'), { reason: reason }, true)); return;
+    }
     failed('');
     show(r.json.items);
   }
@@ -122,7 +125,7 @@
   function countSlots() {
     const count = $('[data-slot-count]'); if (!count) return;
     const n = checked('slot_teams').length;
-    count.textContent = n + ' team' + (n === 1 ? '' : 's') + ' → ' + n + ' slot' + (n === 1 ? '' : 's') + '.';
+    count.textContent = interpolate(ngettext('%(count)s team → %(count)s slot.', '%(count)s teams → %(count)s slots.', n), { count: n }, true);
   }
   if (slotPick) slotPick.addEventListener('picklist:change', () => { if (slotSync) return; slotTouched = true; countSlots(); schedule(); });
   const schedule = () => { clearTimeout(timer); timer = setTimeout(edit ? reprobe : place, 400); };
@@ -143,8 +146,8 @@
   }
   function typedWhen() {
     const d = dayIn.value, s = minutes(fromIn.value), e = minutes(toIn.value);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || s == null || e == null) { whenProblem('Give a day, a From and a To.'); return; }
-    if (e <= s) { whenProblem('From must be before To.'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || s == null || e == null) { whenProblem(gettext('Give a day, a From and a To.')); return; }
+    if (e <= s) { whenProblem(gettext('From must be before To.')); return; }
     whenProblem('');
     ++seq; // an answer still on its way is about the old time
     const p = cal().proposed()[0] || { id: -1, name: field('name').value, tables: checked('tables').map(Number), team: null };
@@ -206,7 +209,7 @@
   });
   form.addEventListener('submit', (e) => {
     if (whenBad) { e.preventDefault(); if (whenError) { whenError.scrollIntoView({ block: 'center' }); } (fromIn || dayIn).focus(); return; }
-    if (!out.value || out.value === '[]') { e.preventDefault(); const st = $('[data-place-status]'); if (st) st.textContent = 'Schedule the calendar items first.'; }
+    if (!out.value || out.value === '[]') { e.preventDefault(); const st = $('[data-place-status]'); if (st) st.textContent = gettext('Schedule the calendar items first.'); }
   });
   syncMode();
   // First paint: a server-side retry keeps its items, otherwise place from what the form says.
@@ -226,10 +229,11 @@
     return b;
   }
   const tick = (box, on) => { box.checked = on; box.dispatchEvent(new Event('change', { bubbles: true })); };
+  const removeLabel = (name) => interpolate(gettext('Remove %(name)s'), { name: name }, true);
   const labelOf = (box) => { const row = box.closest('[data-pl-row]'); const l = row && row.querySelector('label'); return l ? l.textContent.trim() : box.value; };
   // "+ more", "? pick": open the pick list below the chips (its search box first), or close it.
   function opener(details, text, cls) {
-    return chip(details.open ? 'Close the list' : text, { cls: 'add' + (cls ? ' ' + cls : ''), expanded: details.open, click: () => {
+    return chip(details.open ? gettext('Close the list') : text, { cls: 'add' + (cls ? ' ' + cls : ''), expanded: details.open, click: () => {
       details.open = !details.open;
       if (details.open) { const s = details.querySelector('.pl-search, input:not([type=hidden])'); if (s) s.focus(); }
     } });
@@ -246,9 +250,9 @@
     if (!catChips) return;
     const boxes = $$('input[name="categories"]', catPick), on = boxes.filter((b) => b.checked);
     catChips.replaceChildren(
-      ...on.map((b) => chip(labelOf(b) + ' ×', { cls: 'on', colour: catColour(b.value), label: 'Remove ' + labelOf(b), click: () => tick(b, false) })),
-      ...boxes.filter((b) => !b.checked).slice(0, 4).map((b) => chip(labelOf(b), { label: 'Add ' + labelOf(b), click: () => tick(b, true) })),
-      opener(catPick, '+ more'));
+      ...on.map((b) => chip(labelOf(b) + ' ×', { cls: 'on', colour: catColour(b.value), label: removeLabel(labelOf(b)), click: () => tick(b, false) })),
+      ...boxes.filter((b) => !b.checked).slice(0, 4).map((b) => chip(labelOf(b), { label: interpolate(gettext('Add %(name)s'), { name: labelOf(b) }, true), click: () => tick(b, true) })),
+      opener(catPick, gettext('+ more')));
   }
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') drawCategories(); });
   if (catPick) catPick.addEventListener('picklist:change', drawCategories);
@@ -260,9 +264,9 @@
   function drawLocations() {
     if (!locChips) return;
     const on = $$('input[name="tables"]', locPick).filter((b) => b.checked);
-    const chips = on.map((b) => { const name = labelOf(b); return chip(name + ' ×', { cls: 'on loc', label: 'Remove ' + name, click: () => tick(b, false) }); });
-    if (!chips.length) { const none = document.createElement('span'); none.className = 'item-none'; none.textContent = 'No location: the item sits in the Calendar items lane.'; chips.push(none); }
-    locChips.replaceChildren(...chips, opener(locPick, '+ add location'));
+    const chips = on.map((b) => { const name = labelOf(b); return chip(name + ' ×', { cls: 'on loc', label: removeLabel(name), click: () => tick(b, false) }); });
+    if (!chips.length) { const none = document.createElement('span'); none.className = 'item-none'; none.textContent = gettext('No location: the item sits in the Calendar items lane.'); chips.push(none); }
+    locChips.replaceChildren(...chips, opener(locPick, gettext('+ add location')));
   }
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') drawLocations(); });
   if (locPick) locPick.addEventListener('picklist:change', drawLocations);
@@ -295,10 +299,10 @@
     missing.hidden = !q || found;
     if (missing.hidden) return;
     const setup = $('[data-loc-setup]', missing);
-    $('[data-loc-missing-text]', missing).textContent = 'No location called “' + q + '”. ' + (setup
-      ? 'Check the spelling, or set it up as a new location.'
-      : 'Check the spelling, or ask a host to set it up on the Fields & rooms page.');
-    if (setup) setup.textContent = 'Set up “' + q + '”…';
+    $('[data-loc-missing-text]', missing).textContent = interpolate(setup
+      ? gettext('No location called “%(name)s”. Check the spelling, or set it up as a new location.')
+      : gettext('No location called “%(name)s”. Check the spelling, or ask a host to set it up on the Fields & rooms page.'), { name: q }, true);
+    if (setup) setup.textContent = interpolate(gettext('Set up “%(name)s”…'), { name: q }, true);
   }
   if (missing && locList) {
     locList.addEventListener('picklist:search', drawMissing);
@@ -320,7 +324,7 @@
       newLocations();
       const note = $('[data-loc-added]') || document.createElement('div');
       note.className = 'form-text'; note.setAttribute('data-loc-added', ''); note.setAttribute('role', 'status');
-      note.textContent = d.label + ' added and ticked.';
+      note.textContent = interpolate(gettext('%(name)s added and ticked.'), { name: d.label }, true);
       if (!note.parentNode) locChips.after(note);
     });
   }
@@ -346,10 +350,10 @@
       if (!b.checked || seen.has(b.value) || covered(b)) continue;
       seen.add(b.value);
       const head = b.closest('[data-pl-head]'), name = head ? head.querySelector('.pl-title').textContent.trim() : labelOf(b);
-      chips.push(chip(name + ' ×', { cls: 'on', label: 'Remove ' + name, click: () => { touched.audience = true; tick(b, false); drawAudience(); } }));
+      chips.push(chip(name + ' ×', { cls: 'on', label: removeLabel(name), click: () => { touched.audience = true; tick(b, false); drawAudience(); } }));
     }
-    if (!chips.length) { const none = document.createElement('span'); none.className = 'item-none'; none.textContent = 'Nobody yet.'; chips.push(none); }
-    audChips.replaceChildren(...chips, opener(audPick, '+ search or pick to add'));
+    if (!chips.length) { const none = document.createElement('span'); none.className = 'item-none'; none.textContent = gettext('Nobody yet.'); chips.push(none); }
+    audChips.replaceChildren(...chips, opener(audPick, gettext('+ search or pick to add')));
   }
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, drawAudience);
   redrawOn(audPick, drawAudience);
@@ -363,12 +367,12 @@
   roles.forEach((r, i) => { r.dataset.order = i; });
   function drawRole(role, need) {
     const box = $('[data-role-chips]', role), pick = $('[data-role-pick]', role);
-    $('[data-need-hint]', role).textContent = need ? 'needs ' + need : '';
+    $('[data-need-hint]', role).textContent = need ? interpolate(gettext('needs %(count)s'), { count: need }, true) : '';
     if (!box || !pick) return;
     const on = $$('input[name="person"]', pick).filter((b) => b.checked);
-    const chips = on.map((b) => chip(labelOf(b) + ' ×', { cls: 'on', label: 'Remove ' + labelOf(b), click: () => tick(b, false) }));
-    for (let i = on.length; i < need; i++) chips.push(opener(pick, '? pick', 'missing'));
-    if (on.length >= need) chips.push(opener(pick, '+ add'));
+    const chips = on.map((b) => chip(labelOf(b) + ' ×', { cls: 'on', label: removeLabel(labelOf(b)), click: () => tick(b, false) }));
+    for (let i = on.length; i < need; i++) chips.push(opener(pick, gettext('? pick'), 'missing'));
+    if (on.length >= need) chips.push(opener(pick, gettext('+ add')));
     box.replaceChildren(...chips);
   }
   function drawPeople() {
@@ -402,8 +406,10 @@
   function fromLines() {
     const c = CAT[kindValue()];
     if (!c) return;
-    const s = $('[data-from-scheduling]'); if (s) s.textContent = 'from ' + c.label + ' (category default: ' + c.schedulingLabel + ')';
-    const p = $('[data-from-public]'); if (p) p.textContent = 'from ' + c.label + ' (category default: ' + (c.public ? 'public' : 'not public') + ')';
+    const s = $('[data-from-scheduling]'); if (s) s.textContent = interpolate(gettext('from %(category)s (category default: %(value)s)'), { category: c.label, value: c.schedulingLabel }, true);
+    const p = $('[data-from-public]'); if (p) p.textContent = interpolate(c.public
+      ? gettext('from %(category)s (category default: public)')
+      : gettext('from %(category)s (category default: not public)'), { category: c.label }, true);
   }
   function presetFromCategory() {
     const c = CAT[kindValue()];

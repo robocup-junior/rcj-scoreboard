@@ -47,6 +47,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import cached_property
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 DEFAULT_CONTACTS = ("member", "mentor")
 SECTIONS = ("teams", "referees", "volunteers")
 PEOPLE = ("referees", "volunteers")
@@ -396,19 +399,32 @@ def resolve(
 def _contact_counts(names_of, counts: dict) -> str:
     """ "3 members, 2 mentors", then one more part for each other kind that reached someone."""
     members, mentors = counts["members"], counts["mentors"]
-    text = f"{members} member{'s' if members != 1 else ''}, {mentors} mentor{'s' if mentors != 1 else ''}"
+    parts = [
+        ngettext("%(count)s member", "%(count)s members", members) % {"count": members},
+        ngettext("%(count)s mentor", "%(count)s mentors", mentors) % {"count": mentors},
+    ]
     for key, number in counts["by_kind"].items():
         if key in ("member", "mentor") or not number:
             continue
         # The names are read only when another kind reached someone: no query otherwise.
-        text += f", {number} {names_of().get(key, key).lower()} contact{'s' if number != 1 else ''}"
-    return text
+        kind = names_of().get(key, key).lower()
+        parts.append(
+            ngettext("%(count)s %(kind)s contact", "%(count)s %(kind)s contacts", number)
+            % {"count": number, "kind": kind}
+        )
+    return ", ".join(parts)
 
 
 def describe(
-    tournament, recipients: Recipients, audience: dict | None = None, names_of=None
+    tournament,
+    recipients: Recipients,
+    audience: dict | None = None,
+    names_of=None,
+    *,
+    named: bool = True,
 ) -> list[str]:
-    """The live list: "This will notify: ..." as one line per kind of recipient."""
+    """The live list: "This will notify: ..." as one line per kind of recipient. ``named``: the
+    line counting the named people too."""
     from core.teams import contact_kinds
 
     names_of = names_of or (lambda: contact_kinds.name_map(tournament))
@@ -416,15 +432,27 @@ def describe(
     lines = []
     if c["teams"]:
         lines.append(
-            f"{c['teams']} team{'s' if c['teams'] != 1 else ''} ({_contact_counts(names_of, c)})"
+            ngettext("%(count)s team (%(contacts)s)", "%(count)s teams (%(contacts)s)", c["teams"])
+            % {"count": c["teams"], "contacts": _contact_counts(names_of, c)}
         )
     if c["referees"]:
-        lines.append(f"{c['referees']} referee{'s' if c['referees'] != 1 else ''}")
-    if c["volunteers"]:
-        lines.append(f"{c['volunteers']} volunteer{'s' if c['volunteers'] != 1 else ''}")
-    if c["people"]:
         lines.append(
-            f"{c['people']} named {'person' if c['people'] == 1 else 'people'} or role holder{'s' if c['people'] != 1 else ''}"
+            ngettext("%(count)s referee", "%(count)s referees", c["referees"])
+            % {"count": c["referees"]}
+        )
+    if c["volunteers"]:
+        lines.append(
+            ngettext("%(count)s volunteer", "%(count)s volunteers", c["volunteers"])
+            % {"count": c["volunteers"]}
+        )
+    if c["people"] and named:
+        lines.append(
+            ngettext(
+                "%(count)s named person or role holder",
+                "%(count)s named people or role holders",
+                c["people"],
+            )
+            % {"count": c["people"]}
         )
     return lines
 
@@ -452,7 +480,7 @@ def tree(tournament) -> list[dict]:
         role__tournament=tournament, person__status=Person.Status.APPROVED, role__permission=""
     ).values_list("role__league_id", "person_id"):
         vols.setdefault(league_id, set()).add(volunteer_id)
-    out = [{"id": "everyone", "label": "Everyone in the tournament", "children": []}]
+    out = [{"id": "everyone", "label": _("Everyone in the tournament"), "children": []}]
     for discipline, leagues in by_discipline.items():
         node = {
             "id": f"discipline:{discipline}",
@@ -462,7 +490,7 @@ def tree(tournament) -> list[dict]:
         node["children"].append(
             {
                 "id": f"teams:{discipline}",
-                "label": f"{discipline_name(discipline)} teams",
+                "label": _("%(sport)s teams") % {"sport": discipline_name(discipline)},
                 "contacts": list(DEFAULT_CONTACTS),
                 "children": [
                     {
@@ -478,7 +506,7 @@ def tree(tournament) -> list[dict]:
             node["children"].append(
                 {
                     "id": f"referees:{discipline}",
-                    "label": f"{discipline_name(discipline)} referees",
+                    "label": _("%(sport)s referees") % {"sport": discipline_name(discipline)},
                     "children": [
                         {
                             "id": f"referee-league:{lg.pk}",
@@ -492,7 +520,7 @@ def tree(tournament) -> list[dict]:
         node["children"].append(
             {
                 "id": f"volunteers:{discipline}",
-                "label": f"{discipline_name(discipline)} volunteers",
+                "label": _("%(sport)s volunteers") % {"sport": discipline_name(discipline)},
                 "children": [
                     {
                         "id": f"volunteer-league:{lg.pk}",
@@ -507,7 +535,7 @@ def tree(tournament) -> list[dict]:
     out.append(
         {
             "id": "volunteers:general",
-            "label": "General Volunteers",
+            "label": _("General Volunteers"),
             "count": len(vols.get(None, ())),
         }
     )

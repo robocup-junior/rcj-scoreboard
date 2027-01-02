@@ -1,18 +1,19 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}{% if short_link %}Edit{% else %}New{% endif %} Short Link · RCJ Scoreboard{% endblock %}
+{% block title %}{% if short_link %}{% translate "Edit Short Link" %}{% else %}{% translate "New Short Link" %}{% endif %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="{% url 'core:home' %}">Home</a>
+  <a href="{% url 'core:home' %}">{% translate "Home" %}</a>
   <span class="sep">/</span>
-  <a href="{% url 'core:shortlink_list' %}">Short links</a>
+  <a href="{% url 'core:shortlink_list' %}">{% translate "Short links" %}</a>
   <span class="sep">/</span>
-  <span class="cur">{% if short_link %}Edit{% else %}New{% endif %}</span>
+  <span class="cur">{% if short_link %}{% translate "Edit" %}{% else %}{% translate "New" %}{% endif %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="page">
-  <h1>{% if short_link %}Edit short link{% else %}New short link{% endif %}</h1>
+  <h1>{% if short_link %}{% translate "Edit short link" %}{% else %}{% translate "New short link" %}{% endif %}</h1>
   <div class="panel">
     <form method="post" class="panel-body" novalidate>
       {% csrf_token %}{{ form.token }}
@@ -21,8 +22,8 @@
         {% include "tournament/_form_field.html" with field=field %}
       {% endfor %}
       <div class="d-flex gap-2">
-        <button type="submit" class="btn btn-primary">Save</button>
-        <a class="btn btn-outline-secondary" href="{% url 'core:shortlink_list' %}">Cancel</a>
+        <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
+        <a class="btn btn-outline-secondary" href="{% url 'core:shortlink_list' %}">{% translate "Cancel" context "button" %}</a>
       </div>
     </form>
   </div>

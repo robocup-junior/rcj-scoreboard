@@ -13,6 +13,7 @@ from django.shortcuts import render
 from django.template.context_processors import csrf
 from django.template.loader import render_to_string
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views.generic import View
 
 from core.concurrency import Stale, token_for, token_matches
@@ -76,7 +77,7 @@ def annotate_entry_rows(tournament, rows, tz):
         m.result_rule = result_rule(m, cap)
         m.status_display = m.get_status_display()
         local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
-        m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
+        m.time_label = local.strftime("%H:%M") if local else _("Unscheduled")
     submittable = [m for m in rows if m.is_submittable]
     clearances = KIND.clearances(submittable, today=today)
     # The pre-kick-off gate, per robot: the marker links to the match page's panel.
@@ -260,10 +261,10 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         if match.status != Match.Status.SCHEDULED:
             return self._conflict(match, edit_url)
         if not (match.home_team_id and match.away_team_id):
-            return invalid_response({"__all__": ["match has unresolved placeholders"]})
+            return invalid_response({"__all__": [_("match has unresolved placeholders")]})
         body = parse_json_body(request)
         if body is None:
-            return invalid_response({"__all__": ["malformed body"]})
+            return invalid_response({"__all__": [_("malformed body")]})
         errors = {}
         home, away, version, comment = parse_score_fields(body, errors)
         home_points, away_points = parse_optional_points(body, errors)
@@ -366,7 +367,7 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
                 Match.objects.select_related(*self.match_select_related),
             )
             if match is None or match.number is None:
-                raise Http404("No such match.")
+                raise Http404("No such match.")  # not translated
             self._match_cache = match
         return self._match_cache
 
@@ -379,7 +380,7 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
         annotate_entry_rows(self.tournament, [match], tz)
         if self.tournament.is_archived and match.row_state == "enterable":
             match.row_state = "readonly"
-            match.status_display = "Archived \u00b7 read-only"
+            match.status_display = _("Archived · read-only")
         context = self.get_context_data(m=match, display_tz=tz, refapp_prefix="popup-refapp-")
         # Of the context processors the row needs only the CSRF token of its forms; the others
         # would load the whole page shell.

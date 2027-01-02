@@ -8,6 +8,7 @@ from django import forms
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.forms.utils import pretty_name
+from django.utils.translation import gettext_lazy as _
 
 from core.i18n import content
 from core.richtext import sanitize_host_html
@@ -15,7 +16,7 @@ from core.richtext import sanitize_host_html
 #: What a translation's box takes over from the box of the main text.
 _KEPT_ATTRS = {"rows", "data-rich-text"}
 
-LANGUAGE_DROPPED = (
+LANGUAGE_DROPPED = _(
     "The tournament no longer uses a language you translated into. Copy your translation from "
     "this page if you still need it, then reload."
 )
@@ -88,7 +89,7 @@ class TranslationsMixin:
         )
         self._add(f"tr_{language}_{text.slug}", field)
         if stored and not content.is_current(self._translated, language, text.field):
-            still_fits = forms.BooleanField(label="This translation still fits", required=False)
+            still_fits = forms.BooleanField(label=_("This translation still fits"), required=False)
             self._add(f"fits_{language}_{text.slug}", still_fits)
 
     def _add(self, name: str, field: forms.Field) -> None:

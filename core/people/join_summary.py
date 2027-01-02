@@ -3,67 +3,86 @@ box on People."""
 
 import hashlib
 
+from django.utils.translation import gettext, gettext_noop
+
 from core.people.applications import link_sports
 from core.people.default_roles import in_role_order
+from core.people.names import shown_role_label
 
-#: One sentence per rule and state. ``{link}`` and ``{roles}`` are filled per join link. The panel
-#: embeds this dict as JSON so ``static/js/join_panel.js`` says exactly the same words live.
+#: One sentence per rule and state, in English. ``{link}`` and ``{roles}`` are filled per join
+#: link. The panel embeds :func:`sentences` as JSON so ``static/js/join_panel.js`` says exactly the
+#: same words live.
 SENTENCES = {
-    "v2v_on": (
+    "v2v_on": gettext_noop(
         "Volunteers with an account can accept waiting people who apply for their own "
         "sport, into the roles of that sport they hold themselves (a referee: soccer). "
         "Organizers and committees always can."
     ),
-    "v2v_off": "Only organizers and committee members accept waiting people.",
-    "form_on": "Anyone can apply on the tournament page; they wait for a decision.",
-    "form_private": (
+    "v2v_off": gettext_noop("Only organizers and committee members accept waiting people."),
+    "form_on": gettext_noop("Anyone can apply on the tournament page; they wait for a decision."),
+    "form_private": gettext_noop(
         "The application form is hidden because the tournament is private: nobody can apply "
         "until it is made public."
     ),
-    "form_off": "The application form is off: nobody can apply on the tournament page.",
-    "link_at_once": (
+    "form_off": gettext_noop(
+        "The application form is off: nobody can apply on the tournament page."
+    ),
+    "link_at_once": gettext_noop(
         "Whoever opens {link} (link or QR code) is added at once as {roles}. Nobody approves."
     ),
-    "link_waits": "Whoever opens {link} waits for a decision, with {roles} pre-ticked.",
-    "link_waits_no_roles": (
+    "link_waits": gettext_noop(
+        "Whoever opens {link} waits for a decision, with {roles} pre-ticked."
+    ),
+    "link_waits_no_roles": gettext_noop(
         "Whoever opens {link} waits for a decision. It has no roles, so it never adds people "
         "at once and gives them nothing to do."
     ),
-    "links_none": "No join link is on.",
-    "shown_on": (
+    "links_none": gettext_noop("No join link is on."),
+    "shown_on": gettext_noop(
         "Organizers see these links as QR codes on the tournament page. Staff, referees and "
         "volunteers who may accept applications see only the links of their own sport (and links "
         "with no sport), so they can show them to someone who turns up."
     ),
-    "shown_on_staff": (
+    "shown_on_staff": gettext_noop(
         "Organizers see these links as QR codes on the tournament page. Staff and referees see "
         "only the links of their own sport (and links with no sport). Volunteers do not see "
         "any: they cannot accept applications here."
     ),
-    "shown_on_no_link": "Members would see the join links on the tournament page, but none is on.",
-    "shown_off": "Only organizers see the join links (under People).",
-    "warning": (
+    "shown_on_no_link": gettext_noop(
+        "Members would see the join links on the tournament page, but none is on."
+    ),
+    "shown_off": gettext_noop("Only organizers see the join links (under People)."),
+    "warning": gettext_noop(
         "Volunteer-to-volunteer approval is on, but there is nothing for volunteers to approve "
         "and nothing they can show: the application form is off (or the tournament is private) "
         "and no join link is shown to members. Switch on the application form, or switch on a "
         "join link and show it to members."
     ),
-    "warning_hidden_link": (
+    "warning_hidden_link": gettext_noop(
         "A link that adds people at once exists ({links}) but is not shown to members, so "
         "volunteers cannot pass it on; if you distribute it yourself, mark this as done."
     ),
-    "warning_limited_links": (
+    "warning_limited_links": gettext_noop(
         "Volunteer-to-volunteer approval is on, but nobody can apply. "
         "Volunteers can share these links ({links}) only if they belong to every sport "
         "listed on the link. Switch on the application form or show a join link with one "
         "sport or no sport. If you distribute the links yourself, mark this as done."
     ),
-    "note": "Nobody can apply or join by link right now; organizers add people by hand.",
+    "note": gettext_noop(
+        "Nobody can apply or join by link right now; organizers add people by hand."
+    ),
 }
 
 
+def sentences() -> dict[str, str]:
+    """:data:`SENTENCES` in the reader's language."""
+    return {key: gettext(text) for key, text in SENTENCES.items()}
+
+
 def role_names(link) -> str:
-    return ", ".join(role.label for role in in_role_order(link.roles.all()))
+    return ", ".join(
+        shown_role_label(role, link.tournament) for role in in_role_order(link.roles.all())
+    )
 
 
 def _role_fingerprint(link) -> tuple:
@@ -92,7 +111,7 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
     form_open = (
         state["accept_volunteer_requests"] and state["is_public"] and not state["is_archived"]
     )
-    S = SENTENCES
+    S = sentences()
     lines = [
         S["v2v_on"] if state["volunteers_may_decide_requests"] else S["v2v_off"],
     ]

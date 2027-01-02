@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext as _
 
 from core.models import Stage
 from soccer.models import (
@@ -76,13 +77,21 @@ def check_plan(specs) -> None:
                 ),
             }.get(getattr(spec, "knockout_format", KNOCKOUT_BRACKET), False)
             if not ok:
-                raise ValidationError(f"{spec.name}: {spec.se_bracket_size} is not a valid size.")
+                raise ValidationError(
+                    _("%(stage)s: %(size)s is not a valid size.")
+                    % {"stage": spec.name, "size": spec.se_bracket_size}
+                )
     for previous, nxt in pairwise(specs):
         feeds_knockout = nxt.stage_type == STAGE_TYPE_SINGLE_ELIM
         if feeds_knockout and previous.num_qualifiers not in (None, nxt.se_bracket_size):
             raise ValidationError(
-                f"{previous.name} sends {previous.num_qualifiers} to {nxt.name}, "
-                f"which takes {nxt.se_bracket_size}."
+                _("%(source)s sends %(count)s to %(target)s, which takes %(size)s.")
+                % {
+                    "source": previous.name,
+                    "count": previous.num_qualifiers,
+                    "target": nxt.name,
+                    "size": nxt.se_bracket_size,
+                }
             )
 
 

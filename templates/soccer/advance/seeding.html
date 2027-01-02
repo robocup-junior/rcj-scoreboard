@@ -1,14 +1,17 @@
 {% extends "soccer/advance/_base.html" %}
-{% block advance_crumb %}Advance · seeding{% endblock %}
+{% load i18n %}
+{% block advance_crumb %}{% translate "Advance · seeding" %}{% endblock %}
 
 {% block tournament_content %}
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Seeding · {{ stage.name }}</div></div>
+    <div class="panel-head"><div class="panel-title">{% translate "Seeding" %} · {{ stage.name }}</div></div>
     {% include "soccer/advance/_steps.html" %}
     <p class="form-actions-help" style="padding:10px 18px 0">
-      Step 2 of 5. Seed 1 is the top seed. The seeds follow the ranking in {{ state.source.name }}.
+      {% blocktranslate trimmed with stage=state.source.name %}
+      Step 2 of 5. Seed 1 is the top seed. The seeds follow the ranking in {{ stage }}.
       To change one, type a new number; the other teams move down to make room.
       Happy with it? Press <strong>Next</strong>.
+      {% endblocktranslate %}
     </p>
 
     <form id="seeding-form" method="post"
@@ -19,10 +22,10 @@
         <table class="table table-sm align-middle" id="advance-seeds">
           <thead>
             <tr>
-              <th scope="col">Seed</th>
-              <th scope="col">Team</th>
-              <th scope="col">Rank in {{ state.source.name }}</th>
-              <th scope="col">Note</th>
+              <th scope="col">{% translate "Seed" %}</th>
+              <th scope="col">{% translate "Team" %}</th>
+              <th scope="col">{% blocktranslate with stage=state.source.name %}Rank in {{ stage }}{% endblocktranslate %}</th>
+              <th scope="col">{% translate "Note" %}</th>
             </tr>
           </thead>
           <tbody>
@@ -31,13 +34,13 @@
                 <td>
                   <input type="number" min="1" name="seed-{{ row.entry.pk }}" value="{{ row.entry.seed }}"
                          id="seed-{{ row.entry.pk }}" style="width:5em"
-                         aria-label="Seed of {{ row.entry.team.name }}">
+                         aria-label="{% blocktranslate with team=row.entry.team.name %}Seed of {{ team }}{% endblocktranslate %}">
                 </td>
                 <td><label for="seed-{{ row.entry.pk }}">{{ row.entry.team.name }}</label></td>
                 <td>{{ row.rank|default:"–" }}</td>
                 <td class="muted">
-                  {% if row.rank is None %}not in {{ state.source.name }}
-                  {% elif row.differs %}not in ranking order{% endif %}
+                  {% if row.rank is None %}{% blocktranslate with stage=state.source.name %}not in {{ stage }}{% endblocktranslate %}
+                  {% elif row.differs %}{% translate "not in ranking order" %}{% endif %}
                 </td>
               </tr>
             {% endfor %}
@@ -49,12 +52,12 @@
       <form method="post" style="padding:0 18px 14px"
             action="{% url 'soccer:advance_seeding' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         {% csrf_token %}
-        {% include "_replace_confirm.html" with label="Use the ranking order again" replaces=reset_confirm.replaces by=reset_confirm.by confirm="Yes, use the ranking order" name="reset" value="1" id="seeding-reset" kind="secondary" %}
+        {% include "_replace_confirm.html" with label=_("Use the ranking order again") replaces=reset_confirm.replaces by=reset_confirm.by confirm=_("Yes, use the ranking order") name="reset" value="1" id="seeding-reset" kind="secondary" %}
       </form>
     {% endif %}
   </div>
 {% endblock %}
 
 {% block page_actions %}
-  {% include "_page_actions.html" with back_url=state_url back_label="Back: Teams" primary_label="Next: Pairings" form_id="seeding-form" %}
+  {% include "_page_actions.html" with back_url=state_url back_label=_("Back: Teams") primary_label=_("Next: Pairings") form_id="seeding-form" %}
 {% endblock %}

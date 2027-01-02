@@ -11,6 +11,7 @@ from django.template.loader import render_to_string
 from django.utils import translation
 from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.generic import TemplateView, View
 
@@ -133,7 +134,7 @@ class ApplicationFormSettingsView(_SettingsWrite, ApplicationFormView):
         form = VolunteerFormSettingsForm(request.POST, instance=tournament)
         if form.is_valid():
             form.save()
-            messages.success(request, "Saved the settings of the volunteer form.")
+            messages.success(request, _("Saved the settings of the volunteer form."))
         elif form.stale:
             return self._conflict(request, form)
         else:
@@ -170,7 +171,7 @@ class FormTextView(_SettingsWrite):
                 for row in card.rows:
                     if row.key == key:
                         return row.fixed()
-        raise Http404("The form has no such text.")
+        raise Http404("The form has no such text.")  # not translated
 
     def _form(self, tournament, data=None) -> FormTextForm:
         stored = tournament.form_texts.filter(key=self.row.key).first()
@@ -189,7 +190,7 @@ class FormTextView(_SettingsWrite):
             {
                 "tournament": self.tournament,
                 "form": form,
-                "heading": "Introduction above the form"
+                "heading": _("Introduction above the form")
                 if self.row.key == INTRODUCTION
                 else self.row.kind_label,
                 "introduction": self.row.key == INTRODUCTION,
@@ -211,9 +212,9 @@ class FormTextView(_SettingsWrite):
             stored.delete()
             messages.success(
                 request,
-                "The form shows the built-in text again."
+                _("The form shows the built-in text again.")
                 if self.row.built_in
-                else "Removed the introduction.",
+                else _("Removed the introduction."),
             )
         elif form.is_valid():
             own_text = not content.same_text(form.instance.text, self.row.built_in)
@@ -221,7 +222,7 @@ class FormTextView(_SettingsWrite):
                 stored.delete()
             else:
                 form.save()
-            messages.success(request, "Saved the text.")
+            messages.success(request, _("Saved the text."))
         else:
             return self._page(form, status=form.invalid_status)
         return redirect(self.url(self.done))

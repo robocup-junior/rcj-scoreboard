@@ -47,6 +47,8 @@ from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.html import escape
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, gettext_noop, ngettext
 from django.views.generic import View
 
 from core.enquiries.mailboxes import mailbox_of
@@ -57,6 +59,9 @@ from core.models import League, MailTemplate, OutboundEmail, Team
 from core.roles import Cap
 
 logger = logging.getLogger(__name__)
+
+#: The heading of the message templates no part of the app sends by itself.
+OTHER_TEMPLATES = gettext_lazy("Other message templates")
 
 # 1x1 transparent GIF — the standard minimal tracking-pixel byte literal
 # (GIF89a, global colour table, transparency extension). No file needed.
@@ -126,10 +131,10 @@ def send_outbound_email(
     there, so the outbox sends it with the same one).
     """
     kept = (outbound_email.payload or {}).get("headers") or {}
-    if outbound_email.kind == OutboundEmail.Kind.ENQUIRY and kept.get("Reply-To"):
+    if outbound_email.kind == OutboundEmail.Kind.ENQUIRY and kept.get("Reply-To"):  # not translated
         mailbox = mailbox_of(outbound_email.tournament)
         if mailbox is None or mailbox.address != kept["Reply-To"]:
-            outbound_email.reason = "The enquiry mailbox is no longer available."
+            outbound_email.reason = gettext_noop("The enquiry mailbox is no longer available.")
             outbound_email.status = OutboundEmail.Status.DROPPED
             with suppress(OutboundEmail.NotUpdated):  # archiving deleted it since the claim
                 outbound_email.save(update_fields=["reason", "status"])
@@ -250,10 +255,10 @@ def template_groups(tournament, *, purposes=None) -> list[dict]:
         saved = saved.filter(purpose__in=purposes)
     saved = sorted(saved, key=lambda t: order.get(t.purpose, len(order)))
     groups = [
-        {"key": "app", "label": "Message templates the app uses", "templates": saved},
+        {"key": "app", "label": _("Message templates the app uses"), "templates": saved},
         {
             "key": "other",
-            "label": "Other message templates",
+            "label": OTHER_TEMPLATES,
             "templates": [
                 *pool.filter(tournament=tournament, purpose="").select_related("created_by"),
                 *pool.filter(tournament__isnull=True),
@@ -265,23 +270,33 @@ def template_groups(tournament, *, purposes=None) -> list[dict]:
 
 def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
     if sent:
-        messages.success(request, f"Sent {sent} email(s).")
+        text = ngettext("Sent %(count)s email(s).", "Sent %(count)s email(s).", sent)
+        messages.success(request, text % {"count": sent})
     if errors:
-        messages.error(
-            request, f"{errors} email(s) failed to send — see the outgoing messages for details."
+        text = ngettext(
+            "%(count)s email(s) failed to send — see the outgoing messages for details.",
+            "%(count)s email(s) failed to send — see the outgoing messages for details.",
+            errors,
         )
+        messages.error(request, text % {"count": errors})
     if skipped:
-        messages.warning(
-            request, f"Skipped {skipped} team(s) with no matching contact email on file."
+        text = ngettext(
+            "Skipped %(count)s team(s) with no matching contact email on file.",
+            "Skipped %(count)s team(s) with no matching contact email on file.",
+            skipped,
         )
+        messages.warning(request, text % {"count": skipped})
     if unsent:
-        messages.error(
-            request,
-            f"Stopped after {settings.MAIL_BATCH_SECONDS} s: {unsent} recipient(s) were not emailed. "
+        text = ngettext(
+            "Stopped after %(seconds)s s: %(count)s recipient(s) were not emailed. "
             "Check the outgoing messages and send again to the remaining teams.",
+            "Stopped after %(seconds)s s: %(count)s recipient(s) were not emailed. "
+            "Check the outgoing messages and send again to the remaining teams.",
+            unsent,
         )
+        messages.error(request, text % {"seconds": settings.MAIL_BATCH_SECONDS, "count": unsent})
     if not (sent or errors or skipped or unsent):
-        messages.warning(request, "No recipients selected.")
+        messages.warning(request, _("No recipients selected."))
 
 
 class _MailScopeMixin(CapabilityRequiredMixin):

@@ -1,6 +1,7 @@
 """The texts of the volunteer form that organizers changed (glossary "Volunteer application")."""
 
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 FORM_TEXT_MAX = 4000
 
@@ -13,7 +14,7 @@ class FormText(models.Model):
         "core.Tournament", on_delete=models.CASCADE, related_name="form_texts"
     )
     key = models.CharField(max_length=60)
-    text = models.TextField("Text", max_length=FORM_TEXT_MAX)
+    text = models.TextField(_("Text"), max_length=FORM_TEXT_MAX)
     translations = models.JSONField(default=dict, blank=True, editable=False)
 
     class Meta:

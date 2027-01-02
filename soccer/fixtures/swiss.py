@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from core.models import StageEntry, StageRound
 from core.numbering import natural_name_key
@@ -63,9 +64,10 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
     _assert_previous_round_complete(stage, next_index)
     if len(roster) < 2:
         raise FixtureGenerationError(
-            f"Stage {stage.name!r}: Swiss needs at least 2 active teams, has {len(roster)}."
+            _("Stage %(stage)s: Swiss needs at least 2 active teams, has %(teams)s.")
+            % {"stage": repr(stage.name), "teams": len(roster)}
         )
-    where = f"Swiss round {next_index} for stage {stage.name!r}"
+    where = {"round": next_index, "stage": repr(stage.name)}
 
     ranked = _rank_roster(stage, roster, first_round=next_index == 1)
     bye_team = None
@@ -73,8 +75,12 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
         bye_team = select_bye(ranked, prior_bye_team_ids=prior_bye_team_ids(stage))
         if bye_team is None:
             raise FixtureGenerationError(
-                f"{where}: all remaining active teams have already received a bye; "
-                f"host must intervene (drop a team, or finish the Swiss stage early)."
+                _(
+                    "Swiss round %(round)s for stage %(stage)s: all remaining active teams have "
+                    "already received a bye; host must intervene (drop a team, or finish the "
+                    "Swiss stage early)."
+                )
+                % where
             )
 
     to_pair = [team for team in ranked if team is not bye_team]
@@ -90,13 +96,20 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
             len(played_pairs),
         )
         raise FixtureGenerationError(
-            f"{where}: pairing search exceeded its iteration budget (likely a corrupted "
-            f"played-pairs set). Contact an operator to inspect the stage's match rows."
+            _(
+                "Swiss round %(round)s for stage %(stage)s: pairing search exceeded its iteration "
+                "budget (likely a corrupted played-pairs set). Contact an operator to inspect the "
+                "stage's match rows."
+            )
+            % where
         ) from exc
     if pairing is None:
         raise FixtureGenerationError(
-            f"{where}: cannot be paired without rematches. Options: finish the "
-            f"stage early, add teams, or reduce swiss_rounds."
+            _(
+                "Swiss round %(round)s for stage %(stage)s: cannot be paired without rematches. "
+                "Options: finish the stage early, add teams, or reduce swiss_rounds."
+            )
+            % where
         )
 
     pairs = list(_home_away(pairing))
@@ -121,7 +134,7 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
     abbrev, order = stage.league.abbrev, stage.order
     tz = zoneinfo.ZoneInfo(stage.league.tournament.timezone)
     seats, matches, planned = [], [], {}
-    section = f"Round {next_index}"
+    section = _("Round %(number)s") % {"number": next_index}
 
     def add(home_team, away_team, is_bye, slot=None):
         nonlocal next_seq
@@ -228,7 +241,7 @@ def _plan_later_rounds(stage, config, per_round) -> None:
     next_seq = _next_sequence(stage)
     for index in range(2, rounds + 1):
         round_ = StageRound.objects.create(stage=stage, index=index, paired_at=None)
-        for _ in range(per_round):
+        for _row in range(per_round):
             Match.objects.create(
                 stage=stage,
                 stage_round=round_,
@@ -240,7 +253,7 @@ def _plan_later_rounds(stage, config, per_round) -> None:
 
 
 def planned_label(index) -> str:
-    return f"Round {index} pairing"
+    return f"Round {index} pairing"  # not translated: stored
 
 
 def _slot_order(match):
@@ -304,15 +317,21 @@ def _rank_roster(stage, roster, *, first_round):
     ranked_ids = {team.pk for team in ranked}
     if len(ranked_ids) != len(ranked):
         raise FixtureGenerationError(
-            f"Stage {stage.name!r}: standings returned duplicate team ids "
-            f"for active teams ({[team.pk for team in ranked]}); aborting round generation."
+            _(
+                "Stage %(stage)s: standings returned duplicate team ids "
+                "for active teams (%(teams)s); aborting round generation."
+            )
+            % {"stage": repr(stage.name), "teams": [team.pk for team in ranked]}
         )
     unranked = [row for row in roster if row.team.pk not in ranked_ids]
     if any(row.entry_id is not None for row in unranked):
         missing = sorted(row.team.pk for row in unranked if row.entry_id is not None)
         raise FixtureGenerationError(
-            f"Stage {stage.name!r}: active-entry set disagrees with "
-            f"standings (missing={missing}, extra=[]); aborting round generation."
+            _(
+                "Stage %(stage)s: active-entry set disagrees with "
+                "standings (missing=%(missing)s, extra=[]); aborting round generation."
+            )
+            % {"stage": repr(stage.name), "missing": missing}
         )
     # A team brought in has no standings row yet: it starts at the bottom, with 0 points.
     ranked += [row.team for row in unranked]
@@ -377,6 +396,12 @@ def _played_pairs(stage):
     return {frozenset(pair) for pair in qs.values_list("home_team_id", "away_team_id")}
 
 
+def _rounds_done_message(stage, config) -> str:
+    return _(
+        "Stage %(stage)s already has %(rounds)s round(s) generated (the configured maximum)."
+    ) % {"stage": repr(stage.name), "rounds": config.swiss_rounds}
+
+
 def _next_round_index(stage, config):
     """The first round not paired yet (a planned one, or the one after the last)."""
     unpaired = (
@@ -385,34 +410,39 @@ def _next_round_index(stage, config):
     if unpaired is not None:
         if unpaired.index > config.swiss_rounds:
             # Planned before ``swiss_rounds`` was lowered; the cap wins.
-            raise FixtureGenerationError(
-                f"Stage {stage.name!r} already has {config.swiss_rounds} "
-                f"round(s) generated (the configured maximum)."
-            )
+            raise FixtureGenerationError(_rounds_done_message(stage, config))
         return unpaired.index
     last = StageRound.objects.filter(stage=stage).order_by("-index").first()
     next_index = (last.index if last else 0) + 1
     if next_index > config.swiss_rounds:
-        raise FixtureGenerationError(
-            f"Stage {stage.name!r} already has {config.swiss_rounds} "
-            f"round(s) generated (the configured maximum)."
-        )
+        raise FixtureGenerationError(_rounds_done_message(stage, config))
     return next_index
 
 
 def _assert_previous_round_complete(stage, next_index):
     status = previous_round_status(stage, next_index)
-    blocked = f"Stage {stage.name!r}: cannot generate Swiss round {next_index}; "
+    values = {
+        "stage": repr(stage.name),
+        "round": next_index,
+        "previous": status.previous_index,
+        "open": status.outstanding,
+    }
     if status.state == "empty":
         raise FixtureGenerationError(
-            f"{blocked}round {status.previous_index} has no matches. The round row "
-            f"appears to be hand-created or migration-corrupted; an "
-            f"operator should inspect or delete it before continuing."
+            _(
+                "Stage %(stage)s: cannot generate Swiss round %(round)s; round %(previous)s has no "
+                "matches. The round row appears to be hand-created or migration-corrupted; an "
+                "operator should inspect or delete it before continuing."
+            )
+            % values
         )
     if status.state == "incomplete":
         raise FixtureGenerationError(
-            f"{blocked}round {status.previous_index} has {status.outstanding} unplayed "
-            f"match(es). Finish (or cancel) them first."
+            _(
+                "Stage %(stage)s: cannot generate Swiss round %(round)s; round %(previous)s has "
+                "%(open)s unplayed match(es). Finish (or cancel) them first."
+            )
+            % values
         )
 
 

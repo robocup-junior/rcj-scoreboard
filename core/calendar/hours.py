@@ -63,9 +63,23 @@ def availability_days(tournament) -> list[datetime.date]:
 def move_text(old: datetime.datetime, new: datetime.datetime) -> str:
     """A move on the clock of the datetimes' zone: "Sat 09:00 → 09:30 CET", with the new
     weekday when the day changes and both zones when the move crosses a summer-time change."""
-    before = "%a %H:%M" if old.tzname() == new.tzname() else "%a %H:%M %Z"
-    after = "%H:%M %Z" if old.date() == new.date() else "%a %H:%M %Z"
-    return f"{old:{before}} → {new:{after}}"
+    before = (
+        date_format(old, pgettext("date format", "D H:i"))
+        if old.tzname() == new.tzname()
+        else day_time(old)
+    )
+    after = f"{new:%H:%M %Z}" if old.date() == new.date() else day_time(new)
+    return f"{before} → {after}"
+
+
+def day_time(moment: datetime.datetime) -> str:
+    """``Sat 09:30 CET``, on the clock of the datetime's zone."""
+    return date_format(moment, pgettext("date format", "D H:i T"))
+
+
+def date_time(moment: datetime.datetime) -> str:
+    """``Sat 14 Mar 09:30 CET``, on the clock of the datetime's zone."""
+    return date_format(moment, pgettext("date format", "D j M H:i T"))
 
 
 def day_label(day: datetime.date) -> str:

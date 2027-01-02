@@ -6,7 +6,8 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models.functions import Upper
-from django.utils.translation import gettext_noop
+from django.utils.translation import gettext, gettext_noop
+from django.utils.translation import gettext_lazy as _
 
 from core.models.hours import (
     TimeWindow,
@@ -55,15 +56,15 @@ def default_tiebreak_order():
 def validate_tiebreak_order(value):
     """A list of distinct ``TIEBREAK_CRITERIA`` keys (empty is allowed: points only)."""
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise ValidationError("The tiebreak order must be a list of criteria.")
+        raise ValidationError(gettext("The tiebreak order must be a list of criteria."))
     unknown = [v for v in value if v not in TIEBREAK_CRITERIA]
     if unknown:
         raise ValidationError(
-            f"Unknown tiebreak criteria: {', '.join(unknown)}. "
-            f"Choose from: {', '.join(TIEBREAK_CRITERIA)}."
+            gettext("Unknown tiebreak criteria: %(unknown)s. Choose from: %(known)s.")
+            % {"unknown": ", ".join(unknown), "known": ", ".join(TIEBREAK_CRITERIA)}
         )
     if len(set(value)) != len(value):
-        raise ValidationError("Each tiebreak criterion can be listed only once.")
+        raise ValidationError(gettext("Each tiebreak criterion can be listed only once."))
 
 
 class League(models.Model):
@@ -71,15 +72,15 @@ class League(models.Model):
     name = models.CharField(max_length=100)
     abbrev = models.CharField(
         max_length=10,
-        validators=[RegexValidator(r"^[A-Z0-9]+$", "Use uppercase letters and digits only.")],
-        help_text="Short code used in URLs and match codes, e.g. IR, VIS, E1SK.",
+        validators=[RegexValidator(r"^[A-Z0-9]+$", _("Use uppercase letters and digits only."))],
+        help_text=_("Short code used in URLs and match codes, e.g. IR, VIS, E1SK."),
     )
     order = models.PositiveIntegerField()
 
     class Type(models.TextChoices):
-        SOCCER = "soccer", "Soccer"
-        RESCUE = "rescue", "Rescue"
-        ONSTAGE = "onstage", "OnStage"
+        SOCCER = "soccer", "Soccer"  # not translated
+        RESCUE = "rescue", "Rescue"  # not translated
+        ONSTAGE = "onstage", "OnStage"  # not translated
 
         @classmethod
         def ordered_choices(cls):
@@ -93,8 +94,8 @@ class League(models.Model):
         max_length=16,
         choices=Type.choices,
         default=Type.SOCCER,
-        verbose_name="what the league plays",
-        help_text="Competition family this league belongs to.",
+        verbose_name=_("what the league plays"),
+        help_text=_("Competition family this league belongs to."),
     )
 
     # The Documents bar can prefill new documents. Each document keeps its own deadline.
@@ -106,24 +107,24 @@ class League(models.Model):
     points_draw = models.PositiveSmallIntegerField(null=True, blank=True)
     points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
     bye_home_goals = models.PositiveSmallIntegerField(
-        default=10, help_text="Goals credited to the present team in a bye win (away gets 0)."
+        default=10, help_text=_("Goals credited to the present team in a bye win (away gets 0).")
     )
     # NULL day bounds inherit the tournament's daily window; it is both or neither.
     day_starts_at = models.TimeField(
         null=True,
         blank=True,
-        help_text=(
+        help_text=_(
             "When play starts each day. Set both times to give this league its own hours, "
             "or leave both blank to use the tournament's."
         ),
     )
-    day_ends_at = models.TimeField(null=True, blank=True, help_text="When play ends each day.")
+    day_ends_at = models.TimeField(null=True, blank=True, help_text=_("When play ends each day."))
     goal_diff_cap = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
         default=SOCCER_GOAL_DIFF_CAP_DEFAULT,
         validators=[MinValueValidator(1)],
-        help_text=(
+        help_text=_(
             "Most goals of difference one match counts for in the standings (15:3 counts as "
             "13:3 with 10). Results keep the actual score. Empty = no cap."
         ),
@@ -131,7 +132,7 @@ class League(models.Model):
     tiebreak_order = models.JSONField(
         default=default_tiebreak_order,
         validators=[validate_tiebreak_order],
-        help_text=(
+        help_text=_(
             "How the standings separate teams level on points, in order: goal_difference, "
             "goals_scored, head_to_head. Teams still level share the place."
         ),
@@ -139,8 +140,8 @@ class League(models.Model):
     table_type = models.CharField(
         max_length=20,
         blank=True,
-        verbose_name="field type",
-        help_text=(
+        verbose_name=_("field type"),
+        help_text=_(
             "The kind of field this league plays on. New fields of that type start with this "
             "league ticked."
         ),
@@ -149,7 +150,7 @@ class League(models.Model):
         max_length=40,
         blank=True,
         default="",
-        help_text="Which standard league of the catalog this is (core.league_catalog).",
+        help_text="Which standard league of the catalog this is (core.league_catalog).",  # not translated
     )
     final_ranking_published_at = models.DateTimeField(
         null=True,
@@ -157,7 +158,7 @@ class League(models.Model):
         editable=False,
         help_text=(
             "When an organizer published the league's final ranking (D-V4-14); empty means internal: "
-            "the public sees live standings only."
+            "the public sees live standings only."  # not translated: on no page
         ),
     )
     final_ranking_published_places = models.JSONField(
@@ -167,7 +168,7 @@ class League(models.Model):
         help_text=(
             "The place overrides of the last stage as they were when the final ranking was "
             'published, {"stage": stage id, "places": {team id: place}}. The public sees '
-            "these; a later change is an unpublished change."
+            "these; a later change is an unpublished change."  # not translated: on no page
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -218,7 +219,7 @@ class League(models.Model):
         """Soccer scoring; the defaults only cover direct-ORM rows that bypassed the forms."""
         if self.league_type != self.Type.SOCCER:
             raise ValueError(
-                f"League {self.pk} is {self.league_type!r}; soccer scoring is unavailable."
+                f"League {self.pk} is {self.league_type!r}; soccer scoring is unavailable."  # not translated
             )
         return LeagueScoring(
             points_win=(

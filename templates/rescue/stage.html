@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 
 {% block tournament_heading %}
   {{ stage.name }}
@@ -8,28 +9,28 @@
 {% block tournament_content %}
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">{{ stage_type_label }} stage</div>
+    <div class="panel-title">{% blocktranslate with type=stage_type_label %}{{ type }} stage{% endblocktranslate %}</div>
   </div>
   <div class="meta-row">
-    <span class="pill mute">app {{ stage.league_app }}</span>
-    <span class="pill mute">type {{ stage.stage_type }}</span>
-    <span class="pill mute">status {{ stage.get_status_display }}</span>
+    <span class="pill mute">{% blocktranslate with app=stage.league_app %}app {{ app }}{% endblocktranslate %}</span>
+    <span class="pill mute">{% blocktranslate with type=stage.stage_type %}type {{ type }}{% endblocktranslate %}</span>
+    <span class="pill mute">{% blocktranslate with status=stage.get_status_display %}status {{ status }}{% endblocktranslate %}</span>
   </div>
   {% if "league.configure" in caps %}
-    <form method="post" action="{% url 'rescue:stage_status' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="panel-body" aria-label="Status of {{ stage.name }}">
+    <form method="post" action="{% url 'rescue:stage_status' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="panel-body" aria-label="{% blocktranslate with stage=stage.name %}Status of {{ stage }}{% endblocktranslate %}">
       {% csrf_token %}{{ status_form.token }}
       <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
         <div class="d-flex flex-wrap gap-2 align-items-end">
-          <div><span class="form-label d-block">Status</span>{{ status_form.status }}</div>
-          {% if not tournament.is_archived %}<button type="submit" class="btn btn-outline-secondary">Save</button>{% endif %}
+          <div><span class="form-label d-block">{% translate "Status" %}</span>{{ status_form.status }}</div>
+          {% if not tournament.is_archived %}<button type="submit" class="btn btn-outline-secondary">{% translate "Save" context "button" %}</button>{% endif %}
         </div>
-        <div class="form-text">While the stage is Draft, teams and the public do not see its runs.</div>
+        <div class="form-text">{% translate "While the stage is Draft, teams and the public do not see its runs." %}</div>
       </fieldset>
     </form>
   {% endif %}
   {% if not is_run_stage and not is_technical_challenge_stage %}
     <p class="muted mt-3" style="padding: 0 16px 16px;">
-      This Rescue stage type does not have maps, fields, or runs in the scoreboard-native workflow yet.
+      {% translate "This Rescue stage type does not have maps, fields, or runs in the scoreboard-native workflow yet." %}
     </p>
   {% endif %}
 </div>
@@ -39,35 +40,35 @@
     {% if has_maps and "league.configure" in caps %}
       <a class="card-link" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="card-link-icon">&#128506;</div>
-        <div class="card-link-title">Maps <span class="muted">&middot; {{ map_count }}</span></div>
-        <div class="card-link-desc">Create and edit maps in the map editor.</div>
+        <div class="card-link-title">{% translate "Maps" %} <span class="muted">&middot; {{ map_count }}</span></div>
+        <div class="card-link-desc">{% translate "Create and edit maps in the map editor." %}</div>
       </a>
     {% endif %}
     {% if "schedule.view" in caps %}
       <a class="card-link" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="card-link-icon">&#127937;</div>
-        <div class="card-link-title">Runs <span class="muted">&middot; {{ run_count }}</span></div>
-        <div class="card-link-desc">Rounds, schedule and runs: generate, preview on the calendar, assign judges.</div>
+        <div class="card-link-title">{% translate "Runs" %} <span class="muted">&middot; {{ run_count }}</span></div>
+        <div class="card-link-desc">{% translate "Rounds, schedule and runs: generate, preview on the calendar, assign judges." %}</div>
       </a>
     {% endif %}
     {% if "ranking.view" in caps %}
       <a class="card-link" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="card-link-icon">&#127942;</div>
-        <div class="card-link-title">Ranking</div>
-        <div class="card-link-desc">Team standings: best-N and normalized ranking modes.</div>
+        <div class="card-link-title">{% translate "Ranking" context "page title" %}</div>
+        <div class="card-link-desc">{% translate "Team standings: best-N and normalized ranking modes." %}</div>
       </a>
     {% endif %}
     {% if rules and rules.can_configure %}
       <a class="card-link" href="{% url 'rescue:stage_rules' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="card-link-icon">&#9878;</div>
-        <div class="card-link-title">Rules &middot; {% if rules.rule_set %}{{ rules.rule_set.name }}{% else %}none yet{% endif %}{% if rules.stale_runs %} <span class="pill warn">{{ rules.stale_runs }} run{{ rules.stale_runs|pluralize }} to re-score</span>{% endif %}</div>
-        <div class="card-link-desc">Choose and edit the scoring rules.</div>
+        <div class="card-link-title">{% if rules.rule_set %}{% translate "Rules" %} &middot; {{ rules.rule_set.name }}{% else %}{% translate "Rules &middot; none yet" %}{% endif %}{% if rules.stale_runs %} <span class="pill warn">{% blocktranslate count n=rules.stale_runs %}{{ n }} run to re-score{% plural %}{{ n }} runs to re-score{% endblocktranslate %}</span>{% endif %}</div>
+        <div class="card-link-desc">{% translate "Choose and edit the scoring rules." %}</div>
       </a>
     {% endif %}
   </div>
   <div class="meta-row">
-    <span class="pill mute">{{ field_count }} tournament field(s)</span>
-    <span class="pill mute">{{ round_count }} round(s)</span>
+    <span class="pill mute">{% blocktranslate %}{{ field_count }} tournament field(s){% endblocktranslate %}</span>
+    <span class="pill mute">{% blocktranslate %}{{ round_count }} round(s){% endblocktranslate %}</span>
   </div>
 {% endif %}
 
@@ -75,8 +76,8 @@
   <div class="card-link-grid">
     <a class="card-link" href="{% url 'rescue:stage_technical_challenge' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       <div class="card-link-icon">&#127942;</div>
-      <div class="card-link-title">Scores <span class="muted">&middot; {{ technical_challenge_team_count }} team(s)</span></div>
-      <div class="card-link-desc">Enter each team's Technical Challenge score.</div>
+      <div class="card-link-title">{% translate "Scores" context "technical challenge" %} <span class="muted">&middot; {% blocktranslate with n=technical_challenge_team_count %}{{ n }} team(s){% endblocktranslate %}</span></div>
+      <div class="card-link-desc">{% translate "Enter each team's Technical Challenge score." %}</div>
     </a>
   </div>
 {% endif %}

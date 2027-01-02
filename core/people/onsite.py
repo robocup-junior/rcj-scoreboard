@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.calendar.hours import day_label, tournament_days
 from core.models.hours import tournament_tz
@@ -33,12 +35,13 @@ from core.people.models import Person
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue
 from core.people.retract import ONSITE_WORK, deletable_application_ids, helped
 
-#: The site's default points while its list is empty: (name, checked in each day).
-BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))
+#: The site's default points while its list is empty: (name, checked in each day). Stored names.
+BUNDLED = (("Arrival", False), ("Each day", True), ("Referee training", False))  # not translated
 
-#: Why a check-in is outside the volunteer's stated times (:func:`outside_stated`).
-DAY_NOT_STATED = "is not one of their stated days"
-HOURS_OUTSIDE = "is outside the hours they stated"
+#: Why a check-in is outside the volunteer's stated times (:func:`outside_stated`): keys, which
+#: :func:`check_in` says in the reader's language.
+DAY_NOT_STATED = "is not one of their stated days"  # not translated
+HOURS_OUTSIDE = "is outside the hours they stated"  # not translated
 
 
 class OnsiteRefused(Exception):
@@ -130,7 +133,7 @@ def outside_stated(person, day, now=None) -> str:
     hours they stated: :data:`DAY_NOT_STATED` or :data:`HOURS_OUTSIDE`; ``""`` when it does not.
     Someone who stated no days is never outside."""
     picks = day_picks(person)
-    expected, _ = stated_hours(picks, day)
+    expected, _hours = stated_hours(picks, day)
     if expected is None:
         return ""
     if not expected:
@@ -233,7 +236,7 @@ def desk_rows(tournament, points, day, *, desk) -> list[DeskRow]:
 def _usable(point) -> None:
     """A point of the tournament while check-in is on; else there is none to pick."""
     if point is None or not point.tournament.checkin_enabled:
-        raise OnsiteRefused("Pick a check-in point first.")
+        raise OnsiteRefused(_("Pick a check-in point first."))
 
 
 def check_in(point, person, day, by) -> str:
@@ -243,12 +246,16 @@ def check_in(point, person, day, by) -> str:
     day = point.day or day
     if found := _checkins_at(point, person, day).first():
         raise OnsiteRefused(
-            f"{person.full_name} was checked in at {point.name} on {day_label(found.day)} already."
+            _("%(name)s was checked in at %(point)s on %(day)s already.")
+            % {"name": person.full_name, "point": point.name, "day": day_label(found.day)}
         )
     Checkin.objects.create(point=point, person=person, day=day, by=by)
     if reason := outside_stated(person, day):
-        when = "now" if reason == HOURS_OUTSIDE else day_label(day)
-        return f"{person.full_name} is checked in, but {when} {reason}."
+        if reason == HOURS_OUTSIDE:
+            text = _("%(name)s is checked in, but now is outside the hours they stated.")
+        else:
+            text = _("%(name)s is checked in, but %(day)s is not one of their stated days.")
+        return text % {"name": person.full_name, "day": day_label(day)}
     return ""
 
 
@@ -259,22 +266,26 @@ def undo_check_in(point, person, day) -> bool:
 
 def _vouchers_on(person) -> None:
     if not person.tournament.vouchers_enabled:
-        raise OnsiteRefused("Food vouchers are off for this tournament.")
+        raise OnsiteRefused(_("Food vouchers are off for this tournament."))
 
 
 def give_voucher(person, day, by) -> None:
     """Give ``person`` the voucher of ``day``, after registration if check-in is enabled."""
     _vouchers_on(person)
     if VoucherIssue.objects.filter(person=person, day=day).exists():
-        raise OnsiteRefused(f"{person.full_name} has the voucher of {day_label(day)} already.")
+        raise OnsiteRefused(
+            _("%(name)s has the voucher of %(day)s already.")
+            % {"name": person.full_name, "day": day_label(day)}
+        )
     desk = registration_desk(person.tournament)
     if person.tournament.checkin_enabled and desk is None:
         raise OnsiteRefused(
-            "Add a check-in point and check the volunteer in before giving a voucher."
+            _("Add a check-in point and check the volunteer in before giving a voucher.")
         )
     if desk is not None and not _checkins_at(desk, person, day).exists():
         raise OnsiteRefused(
-            f"{person.full_name} is not checked in at {desk.name} yet: the voucher comes after."
+            _("%(name)s is not checked in at %(point)s yet: the voucher comes after.")
+            % {"name": person.full_name, "point": desk.name}
         )
     VoucherIssue.objects.create(person=person, day=day, by=by)
 
@@ -288,7 +299,12 @@ def delete_point(point) -> None:
     """Delete ``point``, unless volunteers were checked in at it: those records stay."""
     if used := point.checkins.count():
         raise OnsiteRefused(
-            f"{point.name} has {used} check-in{'s' if used != 1 else ''}, so it stays."
+            ngettext(
+                "%(point)s has %(count)s check-in, so it stays.",
+                "%(point)s has %(count)s check-ins, so it stays.",
+                used,
+            )
+            % {"point": point.name, "count": used}
         )
     point.delete()
 
@@ -299,10 +315,22 @@ def onsite_delete_refusal(person) -> str | None:
     work = [what for what in helped(person) if what in ONSITE_WORK]
     if not work:
         return None
-    return (
-        f"{person.full_name} {' and '.join(work)}, so they cannot be deleted. Take those back "
-        "on the On site desk first."
-    )
+    if len(work) > 1:
+        text = _(
+            "%(name)s was checked in on site and collected a food voucher, so they cannot be "
+            "deleted. Take those back on the On site desk first."
+        )
+    elif work == [ONSITE_WORK[0]]:
+        text = _(
+            "%(name)s was checked in on site, so they cannot be deleted. Take those back on the "
+            "On site desk first."
+        )
+    else:
+        text = _(
+            "%(name)s collected a food voucher, so they cannot be deleted. Take those back on "
+            "the On site desk first."
+        )
+    return text % {"name": person.full_name}
 
 
 def dietary_entries(text) -> list[str]:

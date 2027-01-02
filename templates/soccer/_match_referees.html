@@ -1,17 +1,17 @@
-{% load picklist_tags role_marks %}
+{% load i18n picklist_tags role_marks %}
 <section class="card mb-3">
-  <div class="card-header">Referees</div>
+  <div class="card-header">{% translate "Referees" context "table column" %}</div>
   <div class="card-body">
     {% if match.is_played %}
       <p class="alert alert-danger py-2 mb-3" data-played-note>
-        <strong>Match already played.</strong>
-        Its result stays; only the record of who officiated changes. Changing referees here asks for a stronger confirmation.
+        <strong>{% translate "Match already played." %}</strong>
+        {% translate "Its result stays; only the record of who officiated changes. Changing referees here asks for a stronger confirmation." %}
       </p>
     {% endif %}
     {% if referee_section.needs_referee %}
       <p class="alert alert-warning py-2 mb-3" data-needs-referee>
-        <strong>Needs a referee.</strong>
-        {{ referee_section.assignees|length }} of {{ referee_section.required }} assigned.
+        <strong>{% translate "Needs a referee." %}</strong>
+        {% blocktranslate trimmed with n=referee_section.assignees|length total=referee_section.required %}{{ n }} of {{ total }} assigned.{% endblocktranslate %}
       </p>
     {% endif %}
     {% if referee_section.assignees %}
@@ -25,40 +25,40 @@
             <form method="post" class="d-inline" action="{% url 'soccer:match_referee_pin' slug=tournament.slug number=match.number mr_pk=item.mr.pk %}">
               {% csrf_token %}
               {% if item.mr.pinned %}
-                <span class="badge text-bg-secondary" title="The referee planner keeps this assignment, even when it re-plans.">Pinned</span>
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Unpin</button>
+                <span class="badge text-bg-secondary" title="{% translate "The referee planner keeps this assignment, even when it re-plans." %}">{% translate "Pinned" context "referee assignment" %}</span>
+                <button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Unpin" context "referee assignment" %}</button>
               {% else %}
                 <input type="hidden" name="pinned" value="on">
-                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Keep this assignment when the referee planner re-plans.">Pin</button>
+                <button type="submit" class="btn btn-sm btn-outline-secondary" title="{% translate "Keep this assignment when the referee planner re-plans." %}">{% translate "Pin" context "referee assignment" %}</button>
               {% endif %}
             </form>
             <form method="post" class="d-inline" action="{% url 'soccer:match_referee_remove' slug=tournament.slug number=match.number mr_pk=item.mr.pk %}">
               {% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+              <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Remove" context "button" %}</button>
             </form>
           </li>
         {% endfor %}
       </ul>
     {% else %}
-      <p class="text-muted mb-3">No referees assigned yet.</p>
+      <p class="text-muted mb-3">{% translate "No referees assigned yet." %}</p>
     {% endif %}
 
     <form method="post" class="d-flex flex-wrap gap-2 align-items-end" action="{% url 'soccer:match_referee_assign' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
       <div>
-        <span class="form-label small mb-0" aria-hidden="true">Referee</span>
-        {% picklist "referee" referee_section.referee_options single=True label="Referee" id="assign-referee" %}
+        <span class="form-label small mb-0" aria-hidden="true">{% translate "Referee" %}</span>
+        {% picklist "referee" referee_section.referee_options single=True label=_("Referee") id="assign-referee" %}
       </div>
       <div>
-        <span class="form-label small mb-0" aria-hidden="true">Role</span>
-        {% picklist "role" referee_section.roles selected=referee_section.roles.0.0 single=True label="Role" id="assign-role" %}
+        <span class="form-label small mb-0" aria-hidden="true">{% translate "Role" %}</span>
+        {% picklist "role" referee_section.roles selected=referee_section.roles.0.0 single=True label=_("Role") id="assign-role" %}
       </div>
-      <button type="submit" class="btn btn-sm btn-primary">Assign</button>
+      <button type="submit" class="btn btn-sm btn-primary">{% translate "Assign" context "button" %}</button>
     </form>
     {% if referee_section.conflicted %}
-      <ul class="list-unstyled small text-muted mt-2 mb-0" aria-label="Referees with a conflict of interest">
+      <ul class="list-unstyled small text-muted mt-2 mb-0" aria-label="{% translate "Referees with a conflict of interest" %}">
         {% for choice in referee_section.conflicted %}
-          <li>{{ choice.referee }}{% role_mark choice.referee %}: {{ choice.conflict }}. Assigning them asks you to confirm.</li>
+          <li>{{ choice.referee }}{% role_mark choice.referee %}: {{ choice.conflict }}. {% translate "Assigning them asks you to confirm." %}</li>
         {% endfor %}
       </ul>
     {% endif %}

@@ -1,38 +1,38 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 {# What the caterer needs (core.views.onsite.OnsiteCateringView): counts of the accepted volunteers, never their names. Needs tabs, and counts, own, stated and total while the tournament asks for dietary requirements. #}
 
 {% block tournament_content %}
-<h2 class="h4 mb-3">On site</h2>
-{% page_tabs tabs label="On site" %}
+<h2 class="h4 mb-3">{% translate "On site" %}</h2>
+{% page_tabs tabs label=_("On site") %}
 {% if not tournament.asks_dietary %}
-<p class="small">This tournament does not ask for dietary requirements.</p>
+<p class="small">{% translate "This tournament does not ask for dietary requirements." %}</p>
 {% else %}
-<p class="small mb-2">{{ stated }} of {{ total }} accepted volunteers stated dietary requirements. For the caterer: no names.</p>
-{% card title="Dietary requirements" %}
+<p class="small mb-2">{% blocktranslate trimmed %}{{ stated }} of {{ total }} accepted volunteers stated dietary requirements. For the caterer: no names.{% endblocktranslate %}</p>
+{% card title=_("Dietary requirements") %}
   {% if counts %}
   <div class="table-wrap">
     <table class="table table-sm align-middle stack mb-0">
-      <thead><tr><th scope="col">Requirement</th><th scope="col" class="text-end">People</th></tr></thead>
+      <thead><tr><th scope="col">{% translate "Requirement" %}</th><th scope="col" class="text-end">{% translate "People" %}</th></tr></thead>
       <tbody>
         {% for label, count in counts %}
-        <tr><td class="stack-title">{{ label }}</td><td class="text-end" data-label="People">{{ count }}</td></tr>
+        <tr><td class="stack-title">{{ label }}</td><td class="text-end" data-label="{% translate "People" %}">{{ count }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}
-  <p class="small text-muted mb-0">Nobody picked one.</p>
+  <p class="small text-muted mb-0">{% translate "Nobody picked one." %}</p>
   {% endif %}
 {% endcard %}
 {% if own %}
-{% card title="Own entries" subtitle="Typed by volunteers. The same words count together, in any case." %}
+{% card title=_("Own entries") subtitle=_("Typed by volunteers. The same words count together, in any case.") %}
   <div class="table-wrap">
     <table class="table table-sm align-middle stack mb-0">
-      <thead><tr><th scope="col">Entry</th><th scope="col" class="text-end">People</th></tr></thead>
+      <thead><tr><th scope="col">{% translate "Entry" %}</th><th scope="col" class="text-end">{% translate "People" %}</th></tr></thead>
       <tbody>
         {% for entry, count in own %}
-        <tr><td class="stack-title">{{ entry }}</td><td class="text-end" data-label="People">{{ count }}</td></tr>
+        <tr><td class="stack-title">{{ entry }}</td><td class="text-end" data-label="{% translate "People" %}">{{ count }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

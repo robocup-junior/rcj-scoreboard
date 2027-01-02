@@ -18,6 +18,8 @@ import zoneinfo
 from dataclasses import dataclass, field
 
 from django.core import signing
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.calendar.busy import holding_matches
 from soccer.models import Match
@@ -45,8 +47,8 @@ from soccer.schedule.timing import effective_match_duration, rest_gap
 TOKEN_SALT = "soccer.ripple"
 #: "Apply anyway" applies the held plan only while it is this fresh (SSC-071).
 TOKEN_MAX_AGE = 10 * 60
-EXPIRED_NOTE = "The plan you confirmed is more than 10 minutes old. Check it again."
-CHANGED_NOTE = "The shift changed since you confirmed it. Check it again."
+EXPIRED_NOTE = gettext_lazy("The plan you confirmed is more than 10 minutes old. Check it again.")
+CHANGED_NOTE = gettext_lazy("The shift changed since you confirmed it. Check it again.")
 MAX_ROUNDS = 100
 OFF_GRID = registry.OFF_GRID
 
@@ -148,7 +150,7 @@ def _colliders(placement, others):
     end = start + effective_match_duration(match)
     gap = rest_gap(match.stage.league)
     teams = {match.home_team_id, match.away_team_id} - {None}
-    refs = {ref.pk for ref, _ in placement.assignments}
+    refs = {ref.pk for ref, _role in placement.assignments}
     found = []
     for other in others:
         o_start = other.scheduled_start
@@ -200,11 +202,14 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
     for pk, version in selection.items():
         match = rows.get(pk)
         if match is None:
-            ripple.errors.append("All matches must belong to this tournament.")
+            ripple.errors.append(_("All matches must belong to this tournament."))
         elif not shiftable(match):
             ripple.errors.append(
-                f"{match.code}: only scheduled or played matches with a kickoff and field can "
-                "be shifted."
+                _(
+                    "%(match)s: only scheduled or played matches with a kickoff and field can "
+                    "be shifted."
+                )
+                % {"match": match.code}
             )
         else:
             changes.append(
@@ -229,7 +234,7 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         by_kind = {}
         for kind, other in _colliders(placement, others):
             by_kind.setdefault(kind, []).append(other)
-        problems = {kind for kind, _ in found if kind}
+        problems = {kind for kind, _message in found if kind}
         if rest_shortfalls(placement, state):
             problems.add(kinds.TEAM_REST)
         if blocked_overlaps(placement, state):
@@ -270,8 +275,7 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
 
 
 def _label(kind, other) -> str:
-    text = registry.collision(kind)
-    return f"{text} {other.code}" if other is not None else text
+    return registry.collision(kind, other.code if other is not None else "")
 
 
 def expand(stage, selection: dict[int, int], minutes: int, *, allowed=lambda match: True):
@@ -280,7 +284,7 @@ def expand(stage, selection: dict[int, int], minutes: int, *, allowed=lambda mat
     Returns ``(selection, ripple)``. ``allowed`` keeps matches the host may not edit out.
     """
     selection = dict(selection)
-    for _ in range(MAX_ROUNDS):
+    for _round in range(MAX_ROUNDS):
         ripple = preview(stage, selection, minutes)
         new = [m for m in ripple.pullable if m.pk not in selection and allowed(m)]
         if not new:
@@ -293,9 +297,11 @@ def load_token(token: str) -> dict:
     try:
         return signing.loads(token, salt=TOKEN_SALT, max_age=TOKEN_MAX_AGE)
     except signing.SignatureExpired as exc:
-        raise PreviewExpired(["This preview has expired. Preview the shift again."]) from exc
+        raise PreviewExpired([_("This preview has expired. Preview the shift again.")]) from exc
     except signing.BadSignature as exc:
-        raise ScheduleChangeError(["This preview has expired. Preview the shift again."]) from exc
+        raise ScheduleChangeError(
+            [_("This preview has expired. Preview the shift again.")]
+        ) from exc
 
 
 def apply_moves(
@@ -314,10 +320,11 @@ def apply_moves(
     for pk, version, start, field_pk in data["moves"]:
         match = matches_by_pk.get(pk)
         if match is None or not allowed(match):
-            raise ScheduleChangeError(["You may not change one of these matches."])
+            raise ScheduleChangeError([_("You may not change one of these matches.")])
         if check_field and match.field_id != field_pk:
             raise ScheduleChangeError(
-                [f"{match.code} changed. Preview the shift again."], stale=True
+                [_("%(match)s changed. Preview the shift again.") % {"match": match.code}],
+                stale=True,
             )
         use_version = version_for(match) if version_for is not None else version
         changes.append(

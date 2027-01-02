@@ -1,27 +1,27 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui picklist_tags %}
+{% load i18n ui picklist_tags %}
 {# Volunteer applications, Settings tab (organizers): the rules, who may approve, and the draft reminder. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Volunteer applications</h2>
-{% page_tabs tabs label="Volunteer applications" %}
-{% if is_organizer %}<p class="small">What the form asks and offers, its texts and the privacy notice are under <a href="{% url 'tournament:applications_form' slug=tournament.slug %}">Form</a>.</p>{% endif %}
+<h2 class="h4 mb-3">{% translate "Volunteer applications" %}</h2>
+{% page_tabs tabs label=_("Volunteer applications") %}
+{% if is_organizer %}<p class="small">{% url 'tournament:applications_form' slug=tournament.slug as form_url %}{% blocktranslate trimmed %}What the form asks and offers, its texts and the privacy notice are under <a href="{{ form_url }}">Form</a>.{% endblocktranslate %}</p>{% endif %}
 
-{% card title="Peer approval" id="applications-deciders" %}
+{% card title=_("Peer approval") id="applications-deciders" %}
   <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
     {% csrf_token %}
     {{ decision_switch.token }}
     <input type="hidden" name="fields" value="volunteers_may_decide_requests">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <p class="form-text mt-0">Organizers and the committees of the wished leagues' sports always may.</p>
-    <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests" aria-describedby="decide-peers-help"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">Other volunteers may accept or decline volunteer requests</label></div>
-    <p class="form-text mt-0 ms-4 mb-2" id="decide-peers-help">Only for applications of their own sport: a volunteer holding a role of a sport (a referee: soccer) decides the applications for that sport and gives only roles of it they hold themselves.</p>
-    <button class="btn btn-sm" type="submit">Save</button>
+    <p class="form-text mt-0">{% translate "Organizers and the committees of the wished leagues' sports always may." %}</p>
+    <div class="form-check"><input class="form-check-input" type="checkbox" id="decide-peers" name="volunteers_may_decide_requests" aria-describedby="decide-peers-help"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="decide-peers">{% translate "Other volunteers may accept or decline volunteer requests" %}</label></div>
+    <p class="form-text mt-0 ms-4 mb-2" id="decide-peers-help">{% translate "Only for applications of their own sport: a volunteer holding a role of a sport (a referee: soccer) decides the applications for that sport and gives only roles of it they hold themselves." %}</p>
+    <button class="btn btn-sm" type="submit">{% translate "Save" context "button" %}</button>
   </form>
 {% endcard %}
 {% if is_organizer %}
-{% card title="Applications and who decides" id="applications-rules" %}
+{% card title=_("Applications and who decides") id="applications-rules" %}
   <form method="post" action="{% url 'tournament:applications_rules' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -34,30 +34,30 @@
         {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
     {% endfor %}
-    <button class="btn btn-sm btn-primary" type="submit">Save</button>
+    <button class="btn btn-sm btn-primary" type="submit">{% translate "Save" context "button" %}</button>
   </form>
 {% endcard %}
 
-{% card title="Response times for volunteer to-dos" id="applications-response-times" %}
-  <p class="card-intro">How soon each volunteer to-do on the dashboard is due: a number of days after what started it, a date, or both (the sooner one counts). Leave both empty and that to-do has no due date. A date means the start of that day. Something that starts on a day of the tournament is due at once. A held application is due when its hold ends.</p>
+{% card title=_("Response times for volunteer to-dos") id="applications-response-times" %}
+  <p class="card-intro">{% translate "How soon each volunteer to-do on the dashboard is due: a number of days after what started it, a date, or both (the sooner one counts). Leave both empty and that to-do has no due date. A date means the start of that day. Something that starts on a day of the tournament is due at once. A held application is due when its hold ends." %}</p>
   <form method="post" action="{% url 'tournament:applications_response_times' slug=tournament.slug %}">
     {% csrf_token %}{{ times_form.token }}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <div class="table-wrap">
       <table class="table table-sm align-middle stack">
         <thead>
-          <tr><th scope="col">To-do</th><th scope="col">Days after</th><th scope="col">Due by</th></tr>
+          <tr><th scope="col">{% translate "To-do" %}</th><th scope="col">{% translate "Days after" %}</th><th scope="col">{% translate "Due by" %}</th></tr>
         </thead>
         <tbody>
           {% for kind, days, by in times_form.rows %}
             <tr data-response-time="{{ kind.key }}">
               <td class="stack-title">{{ kind.label }}</td>
-              <td data-label="Days after">
+              <td data-label="{% translate "Days after" %}">
                 <label class="visually-hidden" for="{{ days.id_for_label }}">{{ days.label }}</label>
-                <div class="input-group input-group-sm">{{ days }}<span class="input-group-text">days after {{ kind.after }}</span></div>
+                <div class="input-group input-group-sm">{{ days }}<span class="input-group-text">{{ kind.days_after }}</span></div>
                 {% for error in days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
               </td>
-              <td data-label="Due by">
+              <td data-label="{% translate "Due by" %}">
                 <label class="visually-hidden" for="{{ by.id_for_label }}">{{ by.label }}</label>{{ by }}
                 {% for error in by.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
               </td>
@@ -66,22 +66,22 @@
         </tbody>
       </table>
     </div>
-    <button class="btn btn-sm btn-primary" type="submit">Save</button>
+    <button class="btn btn-sm btn-primary" type="submit">{% translate "Save" context "button" %}</button>
   </form>
 {% endcard %}
 
-{% card title="Approvers and junior execs" id="applications-groups" %}
-  <p class="card-intro">Approver groups: people who approve applications for one side. Junior execs: people who approve applications for the international side and edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group.</p>
+{% card title=_("Approvers and junior execs") id="applications-groups" %}
+  <p class="card-intro">{% translate "Approver groups: people who approve applications for one side. Junior execs: people who approve applications for the international side and edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group." %}</p>
   {% for group in approval_groups %}
     <div class="mb-3" data-approval-group>
       <div class="d-flex justify-content-between align-items-center mb-1">
-        <strong>{{ group.name }} <span class="text-muted small fw-normal">· {% if group.kind == "junior_execs" %}Junior execs{% if tournament.approval_mode != "international" %}, no effect in Regular mode{% endif %}{% else %}{{ group.get_side_display }}{% endif %}</span></strong>
+        <strong>{{ group.name }} <span class="text-muted small fw-normal">· {% if group.kind == "junior_execs" %}{% if tournament.approval_mode != "international" %}{% translate "Junior execs, no effect in Regular mode" %}{% else %}{% translate "Junior execs" %}{% endif %}{% else %}{{ group.get_side_display }}{% endif %}</span></strong>
         <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
           {% csrf_token %}
           <input type="hidden" name="action" value="delete">
           <input type="hidden" name="group" value="{{ group.pk }}">
           <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button class="btn btn-sm btn-outline-danger" type="submit">Delete group</button>
+          <button class="btn btn-sm btn-outline-danger" type="submit">{% translate "Delete group" %}</button>
         </form>
       </div>
       <ul class="list-unstyled small mb-2">
@@ -93,11 +93,11 @@
               <input type="hidden" name="action" value="remove">
               <input type="hidden" name="member" value="{{ member.pk }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <button class="btn btn-sm btn-link text-danger p-0" type="submit">Remove</button>
+              <button class="btn btn-sm btn-link text-danger p-0" type="submit">{% translate "Remove" context "button" %}</button>
             </form>
           </li>
         {% empty %}
-          <li class="text-muted">No members yet.</li>
+          <li class="text-muted">{% translate "No members yet." %}</li>
         {% endfor %}
       </ul>
       <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex gap-2">
@@ -105,32 +105,32 @@
         <input type="hidden" name="action" value="add">
         <input type="hidden" name="group" value="{{ group.pk }}">
         <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <input class="form-control form-control-sm" type="email" name="email" placeholder="Member's e-mail" aria-label="Member's e-mail" required>
-        <button class="btn btn-sm btn-outline-secondary" type="submit">Add member</button>
+        <input class="form-control form-control-sm" type="email" name="email" placeholder="{% translate "Member's e-mail" %}" aria-label="{% translate "Member's e-mail" %}" required>
+        <button class="btn btn-sm btn-outline-secondary" type="submit">{% translate "Add member" %}</button>
       </form>
     </div>
   {% empty %}
-    {% card_empty "No groups yet." %}
+    {% card_empty _("No groups yet.") %}
   {% endfor %}
   <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}" class="d-flex flex-wrap gap-2 align-items-end border-top pt-3">
     {% csrf_token %}
     <input type="hidden" name="action" value="create">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     <div>
-      <label class="form-label small mb-1" for="new-group-name">Group name</label>
+      <label class="form-label small mb-1" for="new-group-name">{% translate "Group name" %}</label>
       <input class="form-control form-control-sm" id="new-group-name" name="name" maxlength="60" required>
     </div>
     <div>
-      <div class="form-label small mb-1">For</div>
-      {% picklist "purpose" group_purposes selected=group_purposes.0.0 single=True label="What the group is for" id="new-group-purpose" %}
+      <div class="form-label small mb-1">{% translate "For" %}</div>
+      {% picklist "purpose" group_purposes selected=group_purposes.0.0 single=True label=_("What the group is for") id="new-group-purpose" %}
     </div>
-    <button class="btn btn-sm btn-primary" type="submit">Create group</button>
+    <button class="btn btn-sm btn-primary" type="submit">{% translate "Create group" %}</button>
   </form>
 {% endcard %}
 {% endif %}
 
-{% card title="Draft reminders" id="applications-drafts" %}
-  <p class="card-intro">Volunteers who saved a draft of their application and have not sent it get the text Draft reminder. Edit it under Messages, Templates. The days until the reminder are in the rules above.</p>
-  <p class="mb-0">{{ draft_count }} draft{{ draft_count|pluralize }} saved. <a href="{% url 'tournament:applications_drafts' slug=tournament.slug %}">Open Drafts</a> to see who was reminded, or to remind them now.</p>
+{% card title=_("Draft reminders") id="applications-drafts" %}
+  <p class="card-intro">{% translate "Volunteers who saved a draft of their application and have not sent it get the text Draft reminder. Edit it under Messages, Templates. The days until the reminder are in the rules above." %}</p>
+  <p class="mb-0">{% url 'tournament:applications_drafts' slug=tournament.slug as drafts_url %}{% blocktranslate trimmed count n=draft_count %}{{ n }} draft saved.{% plural %}{{ n }} drafts saved.{% endblocktranslate %} {% blocktranslate trimmed %}<a href="{{ drafts_url }}">Open Drafts</a> to see who was reminded, or to remind them now.{% endblocktranslate %}</p>
 {% endcard %}
 {% endblock %}

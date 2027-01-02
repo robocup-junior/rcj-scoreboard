@@ -11,8 +11,11 @@ from copy import deepcopy
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, ngettext_lazy
 from django.views import View
 
+from core.i18n.sentences import joined
 from core.ids import parse_pk
 from core.mixins import SiteAdminRequiredMixin
 from core.web.saved_filters import (
@@ -103,28 +106,43 @@ class TemplateLibrary:
         copy.save()
 
 
+#: The words of ``update_plan_text`` by its noun: the new rows, and when nothing differs.
+_PLAN_WORDS = {
+    "tile": (
+        ngettext_lazy("%(count)s new tile", "%(count)s new tiles", "count"),
+        gettext_lazy("The tiles here match the site library for %(filter)s."),
+    ),
+    "type": (
+        ngettext_lazy("%(count)s new type", "%(count)s new types", "count"),
+        gettext_lazy("The types here match the site library for %(filter)s."),
+    ),
+}
+
+
 def update_plan_text(add, refresh, kept, noun: str, filter_text: str) -> str:
     """What "Update from the site library" will do, said before it does it: ``add`` library rows the
     stage lacks, ``refresh`` copies that take a newer version, ``kept`` copies changed here that
     keep their edits (each a list; ``kept`` of rows with a ``name``); ``noun`` is "tile" or "type"."""
-
-    def count(items, what):
-        return f"{len(items)} {what}{'s' if len(items) != 1 else ''}"
-
+    new, same = _PLAN_WORDS[noun]
     parts = []
     if add:
-        parts.append(count(add, f"new {noun}"))
+        parts.append(new % {"count": len(add)})
     if refresh:
-        parts.append(count(refresh, "newer version"))
-    text = f"The site library has {' and '.join(parts)} for {filter_text}." if parts else ""
+        newer = ngettext("%(count)s newer version", "%(count)s newer versions", len(refresh))
+        parts.append(newer % {"count": len(refresh)})
+    parts = [joined(parts)] if parts else []
+    texts = [
+        _("The site library has %(what)s for %(filter)s.") % {"what": what, "filter": filter_text}
+        for what in parts
+    ]
     if kept:
-        many = len(kept) != 1
-        names = ", ".join(r.name for r in kept)
-        text += (" " if text else "") + (
-            f"{names} {'were' if many else 'was'} changed here and keep{'' if many else 's'} "
-            "the edits."
+        edited = ngettext(
+            "%(names)s was changed here and keeps the edits.",
+            "%(names)s were changed here and keep the edits.",
+            len(kept),
         )
-    return text or f"The {noun}s here match the site library for {filter_text}."
+        texts.append(edited % {"names": ", ".join(r.name for r in kept)})
+    return " ".join(texts) or same % {"filter": filter_text}
 
 
 def library_copy_name(taken, name: str, max_length: int) -> str:
@@ -134,7 +152,8 @@ def library_copy_name(taken, name: str, max_length: int) -> str:
     n = 1
     while True:
         suffix = "" if n == 1 else f" ({n})"
-        candidate = f"Copy of {name}"[: max_length - len(suffix)].rstrip() + suffix
+        copy = f"Copy of {name}"  # not translated: a stored name
+        candidate = copy[: max_length - len(suffix)].rstrip() + suffix
         if candidate.lower() not in taken:
             return candidate
         n += 1
@@ -159,7 +178,8 @@ class LibraryCopyView(SiteAdminRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         row = get_object_or_404(self.rows(), pk=kwargs["pk"])
         copy = self.copy(row)
-        messages.success(request, f"Copied {row.name} as {copy.name}.")
+        copied = _("Copied %(name)s as %(copy)s.") % {"name": row.name, "copy": copy.name}
+        messages.success(request, copied)
         return redirect(self.edit_route, pk=copy.pk)
 
 
@@ -176,7 +196,7 @@ class LibraryDeleteView(SiteAdminRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         row = get_object_or_404(self.rows(), pk=kwargs["pk"])
         row.delete()
-        messages.success(request, f"Deleted {row.name}.")
+        messages.success(request, _("Deleted %(name)s.") % {"name": row.name})
         return redirect(self.list_route)
 
 
@@ -257,6 +277,13 @@ def library_entries(
     return out
 
 
+#: What ``copy_library_item`` says of a row that is gone, by its noun.
+_NOT_IN_LIBRARY = {
+    "checklist": gettext_lazy("That checklist is not in the library."),
+    "template": gettext_lazy("That template is not in the library."),
+}
+
+
 def copy_library_item(
     request, *, library_qs, pk_param: str, noun: str, copy_fn, already_copied=None
 ) -> None:
@@ -268,19 +295,20 @@ def copy_library_item(
     pk = parse_pk(request.POST.get(pk_param))
     row = library_qs.filter(pk=pk).first() if pk is not None else None
     if row is None:
-        messages.error(request, f"That {noun} is not in the library.")
+        messages.error(request, _NOT_IN_LIBRARY[noun])
         return
+    name = {"name": row.name}
     if already_copied is not None and already_copied(row):
-        messages.info(request, f"{row.name} is already copied to this tournament.")
+        messages.info(request, _("%(name)s is already copied to this tournament.") % name)
         return
     copied = copy_fn(row)
     if already_copied is None and copied is not None and not copied:
-        messages.info(request, f"{row.name} is already copied to this tournament.")
+        messages.info(request, _("%(name)s is already copied to this tournament.") % name)
         return
-    messages.success(request, f"Copied {row.name} to this tournament.")
+    messages.success(request, _("Copied %(name)s to this tournament.") % name)
 
 
 def choose_audience(posted: str, offered: list[tuple[str, str]]) -> str:
     """Pick a valid audience from ``offered`` choices, defaulting to the first choice."""
-    valid = {value for value, _ in offered}
+    valid = {value for value, _label in offered}
     return posted if posted in valid else (offered[0][0] if offered else "")

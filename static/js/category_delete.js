@@ -11,22 +11,26 @@
     var count = parseInt(link.dataset.count || "0", 10) || 0;
     var others = [];
     try { others = JSON.parse(link.dataset.others || "[]"); } catch (e) { others = []; }
-    var items = count + " calendar item" + (count === 1 ? "" : "s");
     var body = count
-      ? [items + (count === 1 ? " is" : " are") + " in this category. Move " + (count === 1 ? "it" : "them") + " to another category."]
-      : ["No calendar item is in this category."];
-    var warning = "The category goes for good. Reminder rules set for it go with it" +
-      (count ? "; the moved calendar items follow the rules of the category they move to" : "") + ".";
+      ? [interpolate(ngettext(
+          "%(n)s calendar item is in this category. Move it to another category.",
+          "%(n)s calendar items are in this category. Move them to another category.",
+          count
+        ), { n: count }, true)]
+      : [gettext("No calendar item is in this category.")];
+    var warning = count
+      ? gettext("The category goes for good. Reminder rules set for it go with it; the moved calendar items follow the rules of the category they move to.")
+      : gettext("The category goes for good. Reminder rules set for it go with it.");
     window.rcj.dialog
       .ask({
-        title: "Delete the category " + link.dataset.label,
+        title: interpolate(gettext("Delete the category %(name)s"), { name: link.dataset.label }, true),
         body: body,
         lines: [warning],
         tone: "red",
         danger: true,
-        action: count ? "Move and delete" : "Delete",
+        action: count ? gettext("Move and delete") : gettext("Delete"),
         anchor: link,
-        select: count ? { label: "Move them to", options: others.map(function (o) { return [String(o[0]), o[1]]; }) } : null,
+        select: count ? { label: gettext("Move them to"), options: others.map(function (o) { return [String(o[0]), o[1]]; }) } : null,
       })
       .then(function (answer) {
         if (!answer.ok) return;

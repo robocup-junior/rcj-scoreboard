@@ -4,6 +4,9 @@ themselves live in the site library (``inspection/library/rcj-templates.json``).
 from dataclasses import dataclass
 from decimal import Decimal
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
+
 NUMBER = "number"
 BOOL = "bool"
 # One of a few named answers (``Criterion.choices``); some of them pass (``Criterion.passing``).
@@ -101,10 +104,10 @@ class Criterion:
 # voltage of the largest pack whose nominal voltage is within the limit.
 # Full charge: LiPo/Li-ion 4.2 V, LiFePO4 3.65 V, NiMH/NiCd about 1.45 V, alkaline 1.6 V.
 CELL_TYPES = {
-    "lipo": ("LiPo / Li-ion (3.7 V per cell)", Decimal("3.7"), Decimal("4.2")),
-    "lifepo4": ("LiFePO4 (3.2 V per cell)", Decimal("3.2"), Decimal("3.65")),
-    "nimh": ("NiMH / NiCd (1.2 V per cell)", Decimal("1.2"), Decimal("1.45")),
-    "alkaline": ("Alkaline (1.5 V per cell)", Decimal("1.5"), Decimal("1.6")),
+    "lipo": (gettext_lazy("LiPo / Li-ion (3.7 V per cell)"), Decimal("3.7"), Decimal("4.2")),
+    "lifepo4": (gettext_lazy("LiFePO4 (3.2 V per cell)"), Decimal("3.2"), Decimal("3.65")),
+    "nimh": (gettext_lazy("NiMH / NiCd (1.2 V per cell)"), Decimal("1.2"), Decimal("1.45")),
+    "alkaline": (gettext_lazy("Alkaline (1.5 V per cell)"), Decimal("1.5"), Decimal("1.6")),
 }
 MAX_BATTERY_CELLS = 12
 
@@ -145,15 +148,15 @@ def resolve_battery(
     by_nominal = nominal is not None
     by_measured = measured is not None
     if by_cells + by_nominal + by_measured > 1:
-        raise ValueError("Enter the battery one way only: cells, nominal voltage or measured.")
+        raise ValueError(_("Enter the battery one way only: cells, nominal voltage or measured."))
     if by_cells:
         if not cell_type or tolerance_pct is not None:
-            raise ValueError("Give the cell type with the number of cells.")
+            raise ValueError(_("Give the cell type with the number of cells."))
         volts = CELL_TYPES[cell_type][1] * int(cells)
         return volts, None, None, {"mode": "cells", "cell_type": cell_type, "cells": int(cells)}
     if by_nominal:
         if cell_type or tolerance_pct is not None:
-            raise ValueError("A nominal voltage needs no cell type or tolerance.")
+            raise ValueError(_("A nominal voltage needs no cell type or tolerance."))
         return nominal, None, None, {"mode": "nominal"}
     if by_measured:
         inputs = {"mode": "measured"}
@@ -161,13 +164,15 @@ def resolve_battery(
             inputs["tolerance_pct"] = str(tolerance_pct)
             return measured, tolerance_pct, None, inputs
         if measured_allowance == "percent" or limit is None:
-            raise ValueError("Give the tolerance of the measurement.")
+            raise ValueError(_("Give the tolerance of the measurement."))
         if not cell_type:
-            raise ValueError("Give the cell type (to know the full-charge voltage) or a tolerance.")
+            raise ValueError(
+                _("Give the cell type (to know the full-charge voltage) or a tolerance.")
+            )
         inputs["cell_type"] = cell_type
         return measured, None, full_charge_limit(limit, cell_type), inputs
     if cell_type or tolerance_pct is not None:
-        raise ValueError("Give a number of cells or a measured voltage with the cell type.")
+        raise ValueError(_("Give a number of cells or a measured voltage with the cell type."))
     return None, None, None, {}
 
 
@@ -178,10 +183,20 @@ def describe_battery(inputs, volts):
         return ""
     if mode == "cells":
         name = CELL_TYPES.get(inputs.get("cell_type"), (inputs.get("cell_type"),))[0]
-        return f"{inputs.get('cells')} x {name} = {volts} V nominal"
+        return _("%(cells)s x %(cell_type)s = %(volts)s V nominal") % {
+            "cells": inputs.get("cells"),
+            "cell_type": name,
+            "volts": volts,
+        }
     if mode == "measured":
         if "tolerance_pct" in inputs:
-            return f"{volts} V measured, tolerance {inputs['tolerance_pct']}%"
+            return _("%(volts)s V measured, tolerance %(tolerance)s") % {
+                "volts": volts,
+                "tolerance": f"{inputs['tolerance_pct']}%",
+            }
         name = CELL_TYPES.get(inputs.get("cell_type"), (inputs.get("cell_type"),))[0]
-        return f"{volts} V measured, up to full charge of {name}"
-    return f"{volts} V nominal"
+        return _("%(volts)s V measured, up to full charge of %(cell_type)s") % {
+            "volts": volts,
+            "cell_type": name,
+        }
+    return _("%(volts)s V nominal") % {"volts": volts}

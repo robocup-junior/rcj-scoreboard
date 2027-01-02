@@ -6,6 +6,7 @@ import datetime
 from django import forms
 from django.forms import BaseModelFormSet, modelformset_factory
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.concurrency import ModelForm, posted_token_matches, snapshot_token
 from core.forms.translations import TranslationsMixin
@@ -19,6 +20,7 @@ from core.people.accommodation import (
     night_label,
     nights_with,
 )
+from core.people.names import shown_role_label
 from core.web.widgets import PickList
 
 
@@ -44,7 +46,7 @@ class NightBedsMixin:
     def add_night_beds(self, tournament, saved: dict, usual) -> None:
         self.nights = nights_with(tournament, saved)
         self.fields["nights_differ"] = forms.BooleanField(
-            required=False, label="Nights differ", initial=bool(saved)
+            required=False, label=_("Nights differ"), initial=bool(saved)
         )
         # The renderer sets the class (core.web.forms_rendering); the CSS finds the box by this.
         self.fields["nights_differ"].widget.attrs["data-nights-differ"] = True
@@ -55,7 +57,7 @@ class NightBedsMixin:
             field.widget.attrs.update(
                 {
                     "placeholder": "" if usual is None else usual,
-                    "aria-label": f"Beds {night.label}",
+                    "aria-label": _("Beds %(night)s") % {"night": night.label},
                     "data-night": night.key,
                 }
             )
@@ -112,18 +114,25 @@ class BlockForm(TranslationsMixin, NightBedsMixin, ModelForm):
     roles = forms.ModelMultipleChoiceField(
         queryset=Role.objects.none(),
         required=False,
-        label="Roles that use it",
-        widget=PickList(popover="Roles", empty="none", noun="roles selected", submit=False),
+        label=_("Roles that use it"),
+        widget=PickList(
+            popover=_("Roles"),
+            empty=pgettext_lazy("roles of a bed block", "none"),
+            noun=pgettext_lazy("after a number", "roles selected"),
+            submit=False,
+        ),
     )
 
     class Meta:
         model = AccommodationBlock
         fields = ("name", "beds", "parent", "is_default")
-        widgets = {"parent": PickList(single=True, label="Inside", empty="Top level")}
+        labels = {"name": _("Name")}
+        widgets = {"parent": PickList(single=True, label=_("Inside"), empty=_("Top level"))}
 
     def __init__(self, *args, tournament, roles, blocks, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["roles"].queryset = roles
+        self.fields["roles"].label_from_instance = lambda role: shown_role_label(role, tournament)
         if self.instance.pk:
             self.initial["roles"] = [
                 pk
@@ -131,17 +140,17 @@ class BlockForm(TranslationsMixin, NightBedsMixin, ModelForm):
                 if block_id == self.instance.pk
             ]
         parent = self.fields["parent"]
-        parent.label = "Inside"
+        parent.label = _("Inside")
         parent.queryset = blocks.exclude(pk=self.instance.pk) if self.instance.pk else blocks
-        parent.empty_label = "Top level"
+        parent.empty_label = _("Top level")
         self.fields["name"].widget.attrs.update(
-            {"class": "form-control form-control-sm", "placeholder": "New block"}
+            {"class": "form-control form-control-sm", "placeholder": _("New block")}
         )
         self.fields["beds"].widget.attrs.update(
             {"class": "form-control form-control-sm", "style": "max-width: 6rem"}
         )
         self.fields["is_default"].widget.attrs.update(
-            {"class": "form-check-input", "aria-label": "Default"}
+            {"class": "form-check-input", "aria-label": _("Default")}
         )
         self.add_night_beds(tournament, self.instance.night_beds, self.instance.beds)
         if self.instance.pk:  # a new block is translated once it has its name
@@ -191,12 +200,16 @@ class BaseBlockFormSet(BaseModelFormSet):
         for form in kept:
             name = form.cleaned_data.get("name", "")
             if name.casefold() in names:
-                form.add_error("name", f"There is already a block named {name}.")
+                form.add_error(
+                    "name", _("There is already a block named %(name)s.") % {"name": name}
+                )
             names.add(name.casefold())
             for role in form.cleaned_data.get("roles", ()):
                 if role.pk in picked:
                     form.add_error(
-                        "roles", f"{role.label} is in the block {picked[role.pk]} already."
+                        "roles",
+                        _("%(role)s is in the block %(block)s already.")
+                        % {"role": shown_role_label(role), "block": picked[role.pk]},
                     )
                 picked[role.pk] = name
         self._clean_tree(kept)
@@ -204,7 +217,7 @@ class BaseBlockFormSet(BaseModelFormSet):
         if len(kept) == 1 and not defaults:
             kept[0].instance.is_default = True
         elif kept and len(defaults) != 1:
-            raise forms.ValidationError("Tick Default on exactly one block.")
+            raise forms.ValidationError(_("Tick Default on exactly one block."))
 
     def _clean_tree(self, kept):
         by_pk = {form.instance.pk: form for form in kept if form.instance.pk}
@@ -221,11 +234,13 @@ class BaseBlockFormSet(BaseModelFormSet):
             parent = data.get("parent")
             if parent is None:
                 if data.get("beds") is None:
-                    form.add_error("beds", "A top-level block needs its beds.")
+                    form.add_error("beds", _("A top-level block needs its beds."))
                 continue
             if parent.pk in deleted:
                 form.add_error(
-                    "parent", f"{parent.name} is deleted: delete this block too, or move it out."
+                    "parent",
+                    _("%(block)s is deleted: delete this block too, or move it out.")
+                    % {"block": parent.name},
                 )
                 continue
             seen, pk = {form.instance.pk}, parent.pk
@@ -233,7 +248,7 @@ class BaseBlockFormSet(BaseModelFormSet):
                 seen.add(pk)
                 pk = parent_of(pk)
             if pk is not None and pk in seen:
-                form.add_error("parent", "A block cannot be inside itself.")
+                form.add_error("parent", _("A block cannot be inside itself."))
                 continue
             # The nearest block around it with beds of its own caps it, night by night. A night
             # is checked only where a number of its own makes it differ from the usual check.
@@ -251,11 +266,19 @@ class BaseBlockFormSet(BaseModelFormSet):
                     continue
                 if cap is not None and beds is not None and beds > cap.beds_on(key):
                     own = key is not None and key in form.night_beds()
+                    text = (
+                        _("At most %(beds)s: the beds of %(block)s.")
+                        if key is None
+                        else _("At most %(beds)s on %(night)s: the beds of %(block)s.")
+                    )
                     form.add_error(
                         f"night_{key}" if own else "beds",
-                        f"At most {cap.beds_on(key)}"
-                        f"{'' if key is None else f' on {night_label(key)}'}"
-                        f": the beds of {cap.cleaned_data['name']}.",
+                        text
+                        % {
+                            "beds": cap.beds_on(key),
+                            "night": "" if key is None else night_label(key),
+                            "block": cap.cleaned_data["name"],
+                        },
                     )
 
     def save_blocks(self, tournament) -> None:
@@ -512,29 +535,29 @@ class ConfirmForm(forms.Form):
     APPROVE, CHANGE, REWORK = "approve", "change", "rework"
 
     decision = forms.ChoiceField(
-        label="Decision",
+        label=_("Decision"),
         choices=[
-            (APPROVE, "Approve: confirm the current nights and block"),
-            (CHANGE, "Approve with changes: edit the nights or the block, then confirm"),
-            (REWORK, "Rework: send the request back to the volunteer with a note"),
+            (APPROVE, _("Approve: confirm the current nights and block")),
+            (CHANGE, _("Approve with changes: edit the nights or the block, then confirm")),
+            (REWORK, _("Rework: send the request back to the volunteer with a note")),
         ],
         initial=APPROVE,
         widget=forms.RadioSelect(attrs={"class": "form-check-input"}),
     )
     nights = forms.MultipleChoiceField(
         required=False,
-        label="Nights",
+        label=_("Nights"),
         widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
     )
     block = forms.ChoiceField(
         required=False,
-        label="Block",
-        widget=PickList(single=True, label="Block"),
+        label=_("Block"),
+        widget=PickList(single=True, label=_("Block")),
     )
     note = forms.CharField(
         required=False,
         max_length=1000,
-        label="Note to the volunteer (optional)",
+        label=_("Note to the volunteer (optional)"),
         widget=forms.Textarea(attrs={"rows": 2, "class": "form-control"}),
     )
     #: The beds over the LOC said yes to (``core.people.accommodation.NeedsConfirm``).
@@ -550,9 +573,9 @@ class ConfirmForm(forms.Form):
         data = super().clean()
         decision = data.get("decision")
         if decision == self.CHANGE and not data.get("nights"):
-            self.add_error("nights", "Tick at least one night.")
+            self.add_error("nights", _("Tick at least one night."))
         if decision == self.REWORK and not data.get("note"):
-            self.add_error("note", "Tell the volunteer what to change.")
+            self.add_error("note", _("Tell the volunteer what to change."))
         return data
 
     @property

@@ -7,6 +7,7 @@ opt-in) and the person gets the one welcome mail with the unsubscribe link.
 
 from django.contrib import messages
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
@@ -39,7 +40,10 @@ class TeamEventPeopleView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
             user, key = row["user"], row["user"].pk
             wants = request.POST.get(f"notify_{key}") == "on"
             if wants and not row["on"] and request.POST.get(f"consent_{key}") != "on":
-                errors.append(f"{user.email}: tick that they agreed before switching it on.")
+                errors.append(
+                    _("%(email)s: tick that they agreed before switching it on.")
+                    % {"email": user.email}
+                )
                 continue
             if wants != row["on"]:
                 optin.apply_host_choice(
@@ -47,10 +51,11 @@ class TeamEventPeopleView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
                     user.email,
                     notify=wants,
                     recorded_by=request.user,
-                    note="Agreed to receive schedule emails (ticked on the people running calendar items page)",
+                    note="Agreed to receive schedule emails "  # not translated
+                    "(ticked on the people running calendar items page)",
                 )
                 done += 1
         if errors:
             return self.render_to_response(self.get_context_data(errors=errors), status=400)
-        messages.success(request, f"Saved ({done} changed).")
+        messages.success(request, _("Saved (%(count)s changed).") % {"count": done})
         return redirect(self.url("tournament:team_event_people"))

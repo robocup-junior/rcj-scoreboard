@@ -14,15 +14,16 @@ Lives beside ``core.models`` (which imports it, so Django registers the model un
 
 from django.conf import settings
 from django.db import models
+from django.utils.translation import override, pgettext_lazy
 
 
 class RegistrationCase(models.Model):
     """One volunteer's Cvent registration: requested, sent in a file, registered."""
 
     class State(models.TextChoices):
-        REQUESTED = "requested", "Requested"
-        SENT = "sent", "Sent"
-        REGISTERED = "registered", "Registered"
+        REQUESTED = "requested", pgettext_lazy("Cvent registration", "Requested")
+        SENT = "sent", pgettext_lazy("Cvent registration", "Sent")
+        REGISTERED = "registered", pgettext_lazy("Cvent registration", "Registered")
 
     person = models.OneToOneField(
         "core.Person", on_delete=models.CASCADE, related_name="registration"
@@ -34,7 +35,8 @@ class RegistrationCase(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        help_text="Who added the volunteer without them asking; empty when they asked.",
+        help_text="Who added the volunteer without them asking; "  # not translated
+        "empty when they asked.",
     )
     sent_at = models.DateTimeField(null=True, blank=True)
     sent_by = models.ForeignKey(
@@ -52,4 +54,5 @@ class RegistrationCase(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:
-        return f"{self.person}: Cvent registration {self.get_state_display().lower()}"
+        with override("en"):  # the activity log stores it
+            return f"{self.person}: Cvent registration {self.get_state_display().lower()}"  # not translated

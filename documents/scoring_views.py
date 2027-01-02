@@ -10,6 +10,8 @@ from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.archive import locks_tournament
 from core.concurrency import FORM_STALE, field_tokens, token_matches
@@ -51,7 +53,7 @@ def save_review_item(review, rows, allowed_block_ids, kind, key, value) -> None:
             None,
         )
         if question is None:
-            raise ReviewRejected("This is not a question you review.")
+            raise ReviewRejected(_("This is not a question you review."))
         if value is None or (isinstance(value, str) and not value.strip()):
             review.scores.pop(str(question.id), None)
             return
@@ -59,27 +61,32 @@ def save_review_item(review, rows, allowed_block_ids, kind, key, value) -> None:
             isinstance(value, int)
             or (isinstance(value, str) and value.strip().isdecimal() and len(value.strip()) < 10)
         ):
-            raise ReviewRejected("Score must be a whole number.")
+            raise ReviewRejected(_("Score must be a whole number."))
         points = int(value)
         allowed = allowed_scores(question)
         if points not in allowed:
-            raise ReviewRejected(f"Score must be between {allowed[0]} and {allowed[-1]}.")
+            raise ReviewRejected(
+                _("Score must be between %(least)s and %(most)s.")
+                % {"least": allowed[0], "most": allowed[-1]}
+            )
         review.scores[str(question.id)] = points
     elif kind == "comment":
         if key != "overall" and not (str(key).isdecimal() and int(key) in allowed_block_ids):
-            raise ReviewRejected("This is not a section you review.")
+            raise ReviewRejected(_("This is not a section you review."))
         if value is None:
             value = ""
         if not isinstance(value, str):
-            raise ReviewRejected("A comment is text.")
+            raise ReviewRejected(_("A comment is text."))
         if len(value) > COMMENT_MAX_LENGTH:
-            raise ReviewRejected(f"A comment can be at most {COMMENT_MAX_LENGTH} characters.")
+            raise ReviewRejected(
+                _("A comment can be at most %(limit)s characters.") % {"limit": COMMENT_MAX_LENGTH}
+            )
         if value.strip():
             review.comments[str(key)] = value
         else:
             review.comments.pop(str(key), None)
     else:
-        raise ReviewRejected("Unknown kind of change.")
+        raise ReviewRejected(_("Unknown kind of change."))
 
 
 def save_draft_item(request, body, review, rows, allowed_block_ids):
@@ -173,22 +180,35 @@ class DeclareConflictMixin:
         team, record_loader = self.check_conflict_target(request)
         reason = request.POST.get("reason", "").strip()
         if not reason or len(reason) > self.REASON_MAX_LENGTH:
-            messages.error(request, f"Say why in at most {self.REASON_MAX_LENGTH} characters.")
+            messages.error(
+                request,
+                _("Say why in at most %(limit)s characters.") % {"limit": self.REASON_MAX_LENGTH},
+            )
             return redirect(self.form_url(team))
         record, _created = record_loader()
         if not record.conflict_declared_at:
             record.conflict_declared_at = timezone.now()
             record.conflict_reason = reason
             record.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
-        messages.success(request, f"Conflict declared. {team.name} is off your list.")
+        messages.success(
+            request,
+            _("Conflict declared. %(team)s is off your list.") % {"team": team.name},
+        )
         return redirect(self.todo_list_url())
+
+
+#: What a reviewer reads who asks to reopen something not submitted, by ``record_noun``.
+_NOT_SUBMITTED = {
+    "review": gettext_lazy("Only a submitted review can be reopened."),
+    "score": gettext_lazy("Only a submitted score can be reopened."),
+}
 
 
 class AskReopenMixin:
     """Shared POST flow for asking organizers to reopen a submitted review or interview score."""
 
     http_method_names = ["post"]
-    record_noun = "review"
+    record_noun = "review"  # a key of _NOT_SUBMITTED
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -196,18 +216,19 @@ class AskReopenMixin:
         back = redirect(self.form_url(team))
         record = record_loader()
         if record is None or not record.submitted_at:
-            messages.info(request, f"Only a submitted {self.record_noun} can be reopened.")
+            messages.info(request, _NOT_SUBMITTED[self.record_noun])
             return back
         if record.reopen_requested_at is None:
             record.reopen_requested_at = timezone.now()
             record.save(update_fields=["reopen_requested_at", "updated_at"])
             self.notify_reopen_request(record, team)
-        messages.success(request, "Organizers were told.")
+        messages.success(request, _("Organizers were told."))
         return back
 
 
 def send_reopened(request, review, team, config, review_url) -> bool:
-    """Tell the reviewer their review of ``team`` was reopened (returns whether mail went out)."""
+    """Tell the reviewer their review of ``team`` was reopened (returns whether mail went out).
+    The mail is in English: the organizer who reopens it is not the one who reads it."""
     import logging
     import smtplib
 
@@ -216,15 +237,15 @@ def send_reopened(request, review, team, config, review_url) -> bool:
 
     log = logging.getLogger(__name__)
     if settings.MAIL_TEST_MODE:
-        log.info("Test mode: no reopen mail to %s", review.reviewer.email)
+        log.info("Test mode: no reopen mail to %s", review.reviewer.email)  # not translated
         return False
     link = request.build_absolute_uri(review_url)
     try:
         send_mail(
-            subject=f"Your review of {team.name} was reopened",
+            subject=f"Your review of {team.name} was reopened",  # not translated
             message=(
                 f"Your review of {team.name} ({config.name}) was reopened. "
-                f"You can change it and submit again.\n\n{link}\n"
+                f"You can change it and submit again.\n\n{link}\n"  # not translated
             ),
             from_email=None,
             recipient_list=[review.reviewer.email],
@@ -256,7 +277,8 @@ def docs_managers(league, cap=None):
 
 
 def notify_reopen_request(review, team, config) -> None:
-    """Toast every organizer of the league's documents that the reviewer asks to reopen."""
+    """Toast every organizer of the league's documents that the reviewer asks to reopen. The text
+    is stored, and compared with the ones still waiting, so it stays English."""
     from core.models import PendingToast
 
     text = f"{review.reviewer.email} asks to reopen their review of {team.name} ({config.name})."

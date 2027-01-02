@@ -1,5 +1,5 @@
-{# The beds on each night of a form with "Nights differ" (core.forms.accommodation.NightBedsMixin), shown while it is ticked. Needs form and name (whose beds they are). #}
+{% load i18n %}{# The beds on each night of a form with "Nights differ" (core.forms.accommodation.NightBedsMixin), shown while it is ticked. Needs form and name (whose beds they are). #}
 <div class="night-beds">
-  <p class="small mb-1">{{ name }}, beds on each night. An empty night has the number above.</p>
+  <p class="small mb-1">{% blocktranslate trimmed %}{{ name }}, beds on each night. An empty night has the number above.{% endblocktranslate %}</p>
   <div class="night-beds-boxes">{% for field in form.night_fields %}<div class="night-beds-box"><label class="small" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% include "people/_field_errors.html" %}</div>{% endfor %}</div>
 </div>

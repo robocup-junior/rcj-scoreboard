@@ -25,6 +25,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import m2m_changed, post_delete, pre_delete
 from django.dispatch import receiver
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import gettext_noop
 
 from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.audience_readers import effective as audience_effective
@@ -50,12 +52,18 @@ SCHEDULING_VALUES = ("info", "", "try", "avoid")
 #: publish state or published view is read (``TeamEvent.seat_keys``).
 SEAT_ROWS = ("teameventuser_set", "teameventreferee_set")
 SCHEDULING_CHOICES = [
-    ("info", "Info only"),
-    ("", "Normal"),
-    ("try", "Try to avoid"),
-    ("avoid", "Avoid"),
+    ("info", _("Info only")),
+    ("", _("Normal")),
+    ("try", _("Try to avoid")),
+    ("avoid", _("Avoid")),
 ]
-WHO_VALUES = ("teams", "mentors", "referees", "volunteers")
+#: Stored keys, which the category page also shows as words.
+WHO_VALUES = (
+    gettext_noop("teams"),
+    gettext_noop("mentors"),
+    gettext_noop("referees"),
+    gettext_noop("volunteers"),
+)
 
 
 class EventCategory(models.Model):
@@ -78,7 +86,8 @@ class EventCategory(models.Model):
         default=dict,
         blank=True,
         help_text="Who an item of this category is for by default, in the audience shape "
-        "without ids (core.audience): sections that cover everyone of a kind, and the contacts.",
+        "without ids (core.audience): sections that cover everyone of a kind, and "
+        "the contacts.",  # not translated
     )
     default_scheduling = models.CharField(max_length=5, blank=True, default="")
     default_public = models.BooleanField(default=False)
@@ -86,12 +95,12 @@ class EventCategory(models.Model):
         default=list,
         blank=True,
         help_text='Who an item of this category needs, as [{"role", "label", "count"}] '
-        "(core.people.service): the role key, how it is shown, and how many.",
+        "(core.people.service): the role key, how it is shown, and how many.",  # not translated
     )
 
     class Meta:
-        verbose_name = "calendar item category"
-        verbose_name_plural = "calendar item categories"
+        verbose_name = "calendar item category"  # not translated
+        verbose_name_plural = "calendar item categories"  # not translated
         ordering = ["order", "id"]
         constraints = [
             models.UniqueConstraint(
@@ -107,6 +116,13 @@ class EventCategory(models.Model):
         return self.label
 
     @property
+    def shown(self) -> str:
+        """The label for the reader: in their language while it is still the app's own."""
+        from core.team_events.categories import shown_name
+
+        return str(shown_name(self.key, self.label))
+
+    @property
     def who(self) -> list[str]:
         """``default_who`` as the category page's ticks (``WHO_VALUES``)."""
         from core.audience import to_who
@@ -116,34 +132,35 @@ class EventCategory(models.Model):
 
 class TeamEvent(models.Model):
     class Kind(models.TextChoices):
-        INTERVIEW = "interview", "Interview"
-        TECHNICAL_CHALLENGE = "technical_challenge", "Technical challenge"
-        PRESENTATION = "presentation", "Presentation"
-        RECAP = "recap", "Recap"
-        AWARD = "award", "Award ceremony"
-        CEREMONY = "ceremony", "Ceremony"
-        BRIEFING = "briefing", "Briefing"
-        OTHER = "other", "Other"
+        # The labels are never shown: a page shows the tournament's category (EventCategory).
+        INTERVIEW = "interview", "Interview"  # not translated
+        TECHNICAL_CHALLENGE = "technical_challenge", "Technical challenge"  # not translated
+        PRESENTATION = "presentation", "Presentation"  # not translated
+        RECAP = "recap", "Recap"  # not translated
+        AWARD = "award", "Award ceremony"  # not translated
+        CEREMONY = "ceremony", "Ceremony"  # not translated
+        BRIEFING = "briefing", "Briefing"  # not translated
+        OTHER = "other", "Other"  # not translated
         # The venue-level kinds (the old event blocks).
-        BLOCKED = "blocked", "Avoid"
-        LUNCH = "lunch", "Lunch (soft window)"
-        SOFT = "soft", "Try to avoid"
-        INFO = "info", "Note (no effect)"
+        BLOCKED = "blocked", "Avoid"  # not translated
+        LUNCH = "lunch", "Lunch (soft window)"  # not translated
+        SOFT = "soft", "Try to avoid"  # not translated
+        INFO = "info", "Note (no effect)"  # not translated
 
     class GridAfter(models.TextChoices):
-        RESTART = "restart", "Restart the grid at the end of the Avoid calendar item"
-        KEEP = "keep", "Keep the day's rhythm"
-        CUSTOM = "custom", "Restart the grid at a time I choose"
+        RESTART = "restart", _("Restart the grid at the end of the Avoid calendar item")
+        KEEP = "keep", _("Keep the day's rhythm")
+        CUSTOM = "custom", _("Restart the grid at a time I choose")
 
     class Discipline(models.TextChoices):
         # Listed in this order everywhere (forms, filters, the scope picker).
-        RESCUE = "rescue", "Rescue"
-        ONSTAGE = "onstage", "OnStage"
-        SOCCER = "soccer", "Soccer"
+        RESCUE = "rescue", "Rescue"  # not translated
+        ONSTAGE = "onstage", "OnStage"  # not translated
+        SOCCER = "soccer", "Soccer"  # not translated
 
     class Status(models.TextChoices):
-        SCHEDULED = "scheduled", "Scheduled"
-        CANCELLED = "cancelled", "Cancelled"
+        SCHEDULED = "scheduled", "Scheduled"  # not translated
+        CANCELLED = "cancelled", "Cancelled"  # not translated
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="team_events")
     name = models.CharField(max_length=120)
@@ -152,7 +169,8 @@ class TeamEvent(models.Model):
     categories = models.JSONField(
         default=list,
         blank=True,
-        help_text="Calendar item category keys, the first decides color and defaults.",
+        help_text="Calendar item category keys, the first decides color and "
+        "defaults.",  # not translated
     )
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
@@ -161,7 +179,7 @@ class TeamEvent(models.Model):
         blank=True,
         related_name="team_events",
         help_text="Locations the calendar item holds (fields or rooms): each is busy for the "
-        "calendar item's time.",
+        "calendar item's time.",  # not translated
     )
     # The scope. Any combination; all three empty means the whole competition.
     disciplines = models.CharField(
@@ -169,19 +187,20 @@ class TeamEvent(models.Model):
         blank=True,
         default="",
         help_text="Comma-separated Discipline values: every team of the leagues of these "
-        "disciplines.",
+        "disciplines.",  # not translated
     )
     leagues = models.ManyToManyField(
         League,
         blank=True,
         related_name="team_events",
-        help_text="Every team of these leagues is invited, including teams added later.",
+        help_text="Every team of these leagues is invited, including teams "
+        "added later.",  # not translated
     )
     teams = models.ManyToManyField(
         Team,
         blank=True,
         related_name="team_events",
-        help_text="One team, or a group of teams, besides the scope above.",
+        help_text="One team, or a group of teams, besides the scope above.",  # not translated
     )
     #: Who it is for in the one audience shape (``core.audience``): the source. The scope fields
     #: below are written from it on save and stay as the record of who it named.
@@ -192,41 +211,45 @@ class TeamEvent(models.Model):
         blank=True,
         default="",
         help_text="Normal, Try to avoid (scheduled over only with a warning), Avoid (nothing is "
-        "scheduled here) or Info only (never warns). The category gives the default.",
+        "scheduled here) or Info only (never warns). The category gives the default.",  # not translated
     )
     grid_after = models.CharField(
         max_length=10,
         choices=GridAfter.choices,
         blank=True,
         default="",
-        help_text="Items set to Avoid only: where the slot grid continues once the block ends.",
+        help_text="Items set to Avoid only: where the slot grid continues once the "
+        "block ends.",  # not translated
     )
     custom_start = models.DateTimeField(
         null=True,
         blank=True,
-        help_text="Where the grid restarts. Only with a custom restart.",
+        help_text="Where the grid restarts. Only with a custom restart.",  # not translated
     )
     # The people running the event are linked records, so it shows on their own schedule. Each
     # link carries the person's role on the item (core.people.seats); "" is a named person without a
     # seat (shown as Staff).
     staff_referees = models.ManyToManyField(
         "soccer.Referee",
-        through="TeamEventReferee",
+        through="TeamEventReferee",  # not translated
         blank=True,
         related_name="team_events",
-        help_text="Referees running this calendar item. It appears on their schedule.",
+        help_text="Referees running this calendar item. It appears on "
+        "their schedule.",  # not translated
     )
     staff_users = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
-        through="TeamEventUser",
+        through="TeamEventUser",  # not translated
         blank=True,
         related_name="team_events",
-        help_text="Other people with an account who run this calendar item. It appears on their schedule.",
+        help_text="Other people with an account who run this calendar item. It appears on "
+        "their schedule.",  # not translated
     )
     staff = models.CharField(
         max_length=200,
         blank=True,
-        help_text="An extra label for staff only, e.g. 'Jury 2'. Never shown to teams or the public.",
+        help_text="An extra label for staff only, e.g. 'Jury 2'. Never shown to teams or "
+        "the public.",  # not translated
     )
     #: Publish state (core.publish.state): draft while ``published_at`` is empty.
     published_at = models.DateTimeField(null=True, blank=True)
@@ -235,7 +258,7 @@ class TeamEvent(models.Model):
     public = models.BooleanField(
         default=False,
         help_text="Also shown on the public calendar and the tournament page. The first "
-        "category gives the default.",
+        "category gives the default.",  # not translated
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SCHEDULED)
     series = models.CharField(max_length=36, blank=True, db_index=True)
@@ -250,17 +273,17 @@ class TeamEvent(models.Model):
 
     #: Snapshot key -> words, for the "changed since" text.
     SNAPSHOT_LABELS = {
-        "name": "name",
-        "kind": "category",
-        "categories": "category",
-        "start": "start",
-        "end": "end",
-        "tables": "location",
-        "status": "status",
-        "scope": "who it is for",
-        "people": "who it is for",
-        "audience": "who it is for",
-        "public": "public",
+        "name": _("name"),
+        "kind": _("category"),
+        "categories": _("category"),
+        "start": _("start"),
+        "end": _("end"),
+        "tables": _("location"),
+        "status": _("status"),
+        "scope": _("who it is for"),
+        "people": _("who it is for"),
+        "audience": _("who it is for"),
+        "public": _("public"),
     }
 
     class Meta:
@@ -511,21 +534,21 @@ class TeamEvent(models.Model):
         errors = {}
         known = {d.value for d in self.Discipline}
         if any(d not in known for d in self.discipline_list):
-            errors["disciplines"] = "Unknown choice of Soccer, Rescue or OnStage."
+            errors["disciplines"] = _("Unknown choice of Soccer, Rescue or OnStage.")
         if self.scheduling not in SCHEDULING_VALUES:
-            errors["scheduling"] = "Unknown scheduling."
+            errors["scheduling"] = _("Unknown scheduling.")
         if self.is_avoid:
             if not self.grid_after:
-                errors["grid_after"] = "Choose where the grid continues after this block."
+                errors["grid_after"] = _("Choose where the grid continues after this block.")
         elif self.grid_after:
-            errors["grid_after"] = "Only items set to Avoid have a grid restart."
+            errors["grid_after"] = _("Only items set to Avoid have a grid restart.")
         if self.grid_after == self.GridAfter.CUSTOM:
             if self.custom_start is None:
-                errors["custom_start"] = "Enter the time the grid restarts."
+                errors["custom_start"] = _("Enter the time the grid restarts.")
             elif self.ends_at and self.custom_start < self.ends_at:
-                errors["custom_start"] = "The grid cannot restart before the block ends."
+                errors["custom_start"] = _("The grid cannot restart before the block ends.")
         elif self.custom_start is not None:
-            errors["custom_start"] = "Only a custom restart has a start time."
+            errors["custom_start"] = _("Only a custom restart has a start time.")
         if errors:
             raise ValidationError(errors)
 
@@ -540,7 +563,7 @@ class TeamEventReferee(models.Model):
 
     class Meta:
         db_table = "core_teamevent_staff_referees"
-        verbose_name = "referee on a calendar item"
+        verbose_name = "referee on a calendar item"  # not translated
         unique_together = [("teamevent", "referee")]
 
     def __str__(self):
@@ -557,7 +580,7 @@ class TeamEventUser(models.Model):
 
     class Meta:
         db_table = "core_teamevent_staff_users"
-        verbose_name = "person on a calendar item"
+        verbose_name = "person on a calendar item"  # not translated
         unique_together = [("teamevent", "user")]
 
     def __str__(self):
@@ -585,7 +608,9 @@ def _validate_event_leagues(sender, instance, action, pk_set, reverse, **kwargs)
     outside = League.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
     if outside.exists():
         names = ", ".join(sorted(lg.name for lg in outside))
-        raise ValueError(f"Cannot scope a calendar item to leagues of another tournament: {names}")
+        raise ValueError(
+            f"Cannot scope a calendar item to leagues of another tournament: {names}"  # not translated
+        )
 
 
 _pending = threading.local()

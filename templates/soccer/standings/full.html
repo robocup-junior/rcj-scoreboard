@@ -11,7 +11,7 @@
 
 {% block tournament_actions %}
   {% if "tournament.settings" in nav_caps and league.league_type != "onstage" %}
-    <a class="btn btn-outline-secondary" translate="no" href="{% url 'tournament:league_standings_pdf' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:league_standings_pdf' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">{% translate "Export PDF" context "button" %}</a>
   {% endif %}
 {% endblock %}
 

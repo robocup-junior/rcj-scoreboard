@@ -8,12 +8,13 @@ turns into a ``Setting`` and a ``Shape`` first. ``Setting.query`` is the inverse
 
 from dataclasses import dataclass, field, replace
 
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from core.i18n.choice import supported
 
 ROTATE, COMBINED = "rotate", "combined"
-MODES = ((ROTATE, "Rotate, one league per page"), (COMBINED, "One combined list"))
+MODES = ((ROTATE, _("Rotate, one league per page")), (COMBINED, _("One combined list")))
 
 NEXT, INTERVIEWS, RESULTS, STANDINGS = "next", "interviews", "results", "standings"
 PANELS = (
@@ -32,7 +33,7 @@ STANDINGS_TOP = (3, 5, 8, 12, 20)
 SIZE_15, SIZE_27, SIZE_42 = "15", "27", "42"
 SIZES = ((SIZE_15, '15"'), (SIZE_27, '27"'), (SIZE_42, '42-60"'))
 LANDSCAPE, PORTRAIT = "landscape", "portrait"
-ORIENTATIONS = ((LANDSCAPE, "Widescreen"), (PORTRAIT, "Portrait"))
+ORIENTATIONS = ((LANDSCAPE, _("Widescreen")), (PORTRAIT, _("Portrait")))
 
 # Rows per column and columns per page, per size and orientation. Sized for FHD and up: the
 # stylesheet sets text in viewport units, so a 4K screen shows the same page, larger.
@@ -82,7 +83,10 @@ class Shape:
 
     @property
     def label(self) -> str:
-        return f"{dict(SIZES)[self.size]} {dict(ORIENTATIONS)[self.orientation].lower()}"
+        size = {"size": dict(SIZES)[self.size]}
+        if self.orientation == PORTRAIT:
+            return gettext("%(size)s portrait") % size
+        return gettext("%(size)s widescreen") % size
 
     def query(self) -> dict:
         return {"size": self.size, "orient": self.orientation}

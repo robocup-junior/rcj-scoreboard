@@ -24,7 +24,10 @@ from django.db.models import prefetch_related_objects
 from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
+from core.calendar.hours import day_time
 from core.publish import state as publish_state
 
 DEFAULT_SHORT_NOTICE_MINUTES = 60
@@ -70,10 +73,17 @@ class PublishBar:
         out = []
         if self.total_changes:
             n = self.total_changes
-            out.append(f"{n} change{'s' if n != 1 else ''} not published")
+            out.append(
+                ngettext("%(n)s change not published", "%(n)s changes not published", n) % {"n": n}
+            )
         if self.draft_events:
             n = self.draft_events
-            out.append(f"{n} calendar item{'s' if n != 1 else ''} not published")
+            out.append(
+                ngettext(
+                    "%(n)s calendar item not published", "%(n)s calendar items not published", n
+                )
+                % {"n": n}
+            )
         return out
 
     @property
@@ -83,7 +93,10 @@ class PublishBar:
             return ""
         text = self.urgent.label + (f", {self.urgent_when}" if self.urgent_when else "")
         if self.urgent_minutes is not None:
-            text += f" (starts in {self.urgent_minutes} min)"
+            text = _("%(item)s (starts in %(minutes)s min)") % {
+                "item": text,
+                "minutes": self.urgent_minutes,
+            }
         return text
 
 
@@ -177,13 +190,13 @@ def most_urgent(waiting, now) -> Waiting | None:
 def ago(delta: dt.timedelta) -> str:
     minutes = int(delta.total_seconds() // 60)
     if minutes < 1:
-        return "just now"
+        return _("just now")
     if minutes < 60:
-        return f"{minutes} min ago"
+        return _("%(minutes)s min ago") % {"minutes": minutes}
     hours = minutes // 60
     if hours < 48:
-        return f"{hours} h ago"
-    return f"{hours // 24} days ago"
+        return _("%(hours)s h ago") % {"hours": hours}
+    return _("%(days)s days ago") % {"days": hours // 24}
 
 
 def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=None) -> PublishBar:
@@ -237,14 +250,17 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
     if stamps:
         bar.newest = max(stamps)
         local = bar.newest.astimezone(tz)
-        bar.newest_text = f"newest came in {ago(now - bar.newest)} ({local:%a %H:%M %Z})"
+        bar.newest_text = _("newest came in %(ago)s (%(when)s)") % {
+            "ago": ago(now - bar.newest),
+            "when": day_time(local),
+        }
     bar.urgent = most_urgent([w for w in waiting if w.on_calendar], now)
     query = {"review": 1}
     if bar.urgent is not None:
         query["focus"] = bar.urgent.key
         start = bar.urgent.start
         if start is not None:
-            bar.urgent_when = f"{start.astimezone(tz):%a %H:%M %Z}"
+            bar.urgent_when = day_time(start.astimezone(tz))
             if now <= start <= now + dt.timedelta(minutes=short_notice_minutes(tournament)):
                 bar.urgent_minutes = int((start - now).total_seconds() // 60)
     calendar = reverse("tournament:calendar", kwargs={"slug": tournament.slug})

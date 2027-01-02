@@ -30,8 +30,10 @@ from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.utils.translation import gettext_noop
 
 from core.activity.audit import log_change, updated_changes
+from core.mail import reasons
 from core.mail.group_message import GroupMessage
 from core.mail.models import TEST_MODE_REASON, Mailing
 from core.mail.views import send_outbound_email
@@ -64,6 +66,11 @@ MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
 
 Status = OutboundEmail.Status
 Kind = OutboundEmail.Kind
+
+# A row keeps its reason in English; the pages translate it (``core.mail.reasons``).
+START_CHANGED = gettext_noop("The reminder's start time has changed.")
+ITEM_GONE = gettext_noop("The reminder's item is no longer on the schedule.")
+NO_BASE_URL = gettext_noop("PUBLIC_BASE_URL is not set.")
 
 
 @dataclass
@@ -105,10 +112,12 @@ def _requeue_stale(now) -> int:
 
     # A row that keeps killing the process must end too, like any other failing row.
     OutboundEmail.objects.filter(pk__in=stale().filter(attempts__gte=MAX_ATTEMPTS)).update(
-        status=Status.ERROR, reason=f"Did not finish {MAX_ATTEMPTS} times; giving up."
+        status=Status.ERROR,
+        reason=reasons.NOT_FINISHED % {"count": MAX_ATTEMPTS},
     )
     return OutboundEmail.objects.filter(pk__in=stale()).update(
-        status=Status.QUEUED, reason="Earlier attempt did not finish; trying again."
+        status=Status.QUEUED,
+        reason=gettext_noop("Earlier attempt did not finish; trying again."),
     )
 
 
@@ -198,17 +207,17 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
         conf.tournament if conf is not None else Tournament.objects.get(pk=delivery.tournament_id)
     )
     if tournament.is_archived:
-        return "Tournament archived."
+        return gettext_noop("Tournament archived.")
     if delivery.kind == Kind.ARCHIVE_PROMPT:
         if not tournament.memberships.filter(
             user__is_active=True, user__email__iexact=delivery.to_email, role="host"
         ).exists():
-            return "The recipient no longer hosts this tournament."
+            return gettext_noop("The recipient no longer hosts this tournament.")
         # A queued prompt still fits if the next pass lands on the revised day 30.
         if tournament.end_date.isoformat() != delivery.payload["end_date"] and not prompt_due(
             tournament, now
         ):
-            return "The tournament end date changed."
+            return gettext_noop("The tournament end date changed.")
         return ""
     if not _is_notification(delivery) or delivery.kind == Kind.REVIEW_DIGEST:
         # Composed mail follows the host's send, the review digest the reviewer's role: neither
@@ -217,23 +226,23 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
     if conf is None:
         conf = NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None or not conf.enabled:
-        return "Notifications are switched off for this tournament."
+        return gettext_noop("Notifications are switched off for this tournament.")
     if delivery.kind == Kind.FOLLOW_CONFIRM and not conf.public_follow_enabled:
-        return "Following teams is switched off for this tournament."
+        return gettext_noop("Following teams is switched off for this tournament.")
     expires = (delivery.payload or {}).get("expires_at")
     if expires and (when := parse_datetime(expires)) and when <= now:
-        return "Too late: the item has already started."
+        return gettext_noop("Too late: the item has already started.")
     if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE):
         if recipients is None:
             recipients = audience(tournament, conf=conf)
         recipient = recipients.get((delivery.to_email or "").strip().lower())
         if recipient is None:
-            return "The recipient has opted out or no longer has a notification role."
+            return gettext_noop("The recipient has opted out or no longer has a notification role.")
         if delivery.kind == Kind.WELCOME:
             if not isinstance(recipient.optin, NotificationOptIn) or not (
                 recipient.team_ids or recipient.referee_ids or recipient.extra_scopes
             ):
-                return "The recipient no longer has a personal notification role."
+                return gettext_noop("The recipient no longer has a personal notification role.")
         else:
             item = None
             if delivery.item_key and (
@@ -247,17 +256,17 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
                     )
                 )
                 if item is None or item.cancelled or item.finished:
-                    return "The reminder's item is no longer on the schedule."
+                    return ITEM_GONE
                 expiry = parse_datetime((delivery.payload or {}).get("expires_at", ""))
                 if item.start is None or (expiry is not None and item.start != expiry):
-                    return "The reminder's start time has changed."
+                    return START_CHANGED
                 if "item_fp" in delivery.payload and delivery.payload["item_fp"] != item.fp:
                     with wording.speaking(delivery.payload):
                         _refresh_waiting_reminder(delivery, item, tournament)
             with wording.speaking(delivery.payload):
                 kept = _keep_current_content(delivery, conf, recipient, item)
             if not kept:
-                return (
+                return gettext_noop(
                     "The message types are switched off or their notification roles were removed."
                 )
     return ""
@@ -426,11 +435,7 @@ def _send_one(
                 mail.kind == Kind.REMINDER
                 and mail.sent_at is None
                 and mail.payload.get("expires_at")
-                and reason
-                in (
-                    "The reminder's start time has changed.",
-                    "The reminder's item is no longer on the schedule.",
-                )
+                and reason in (START_CHANGED, ITEM_GONE)
             ):
                 # Queuing consumes reminder points. A discarded, unsent item or start
                 # must be eligible if restored, without resetting a newer start's points.
@@ -460,7 +465,7 @@ def _send_one(
         try:
             rendered = render_delivery(mail, tracking_token=mail.tracking_token)
         except BaseUrlMissing:
-            _finish(mail, status=Status.QUEUED, reason="PUBLIC_BASE_URL is not set.")
+            _finish(mail, status=Status.QUEUED, reason=NO_BASE_URL)
             result.blocked = "no PUBLIC_BASE_URL"
             return
         apply_rendered(mail, rendered)
@@ -490,14 +495,14 @@ def _send_one(
             only=settled,
             status=Status.QUEUED,
             send_after=now + wait,
-            reason=f"Sending failed (attempt {mail.attempts}); trying again at {(now + wait):%H:%M} UTC.",
+            reason=reasons.TRYING_AGAIN % {"attempt": mail.attempts, "time": f"{now + wait:%H:%M}"},
         )
         result.retried += 1
     else:
         _finish(
             mail,
             only=settled,
-            reason=f"Sending failed {mail.attempts} times; giving up.",
+            reason=reasons.FAILED % {"count": mail.attempts},
         )
         result.failed += 1
 
@@ -590,8 +595,8 @@ def expand_due_mailings(now=None, *, failed: list[int] | None = None) -> int:
 
 
 #: ``DrainResult.blocked`` while a site admin has not switched sending on (``core.sending_switch``).
-SENDING_OFF = "sending is switched off"
-SENDING_OFF_REASON = "Sending is switched off in Site settings."
+SENDING_OFF = "sending is switched off"  # not translated: core.notifications.models.STOPS
+SENDING_OFF_REASON = gettext_noop("Sending is switched off in Site settings.")
 
 
 def _hold(result: DrainResult, now, blocked: str, reason: str, *, dry_run: bool) -> DrainResult:
@@ -619,9 +624,7 @@ def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = No
         _outbox().filter(status=Status.QUEUED, reason=SENDING_OFF_REASON).update(reason="")
         expand_due_mailings(now, failed=result.unexpanded)
     if base_url_missing_in_production():
-        return _hold(
-            result, now, "no PUBLIC_BASE_URL", "PUBLIC_BASE_URL is not set.", dry_run=dry_run
-        )
+        return _hold(result, now, "no PUBLIC_BASE_URL", NO_BASE_URL, dry_run=dry_run)
     if not dry_run:
         result.requeued_stale = _requeue_stale(now)
     claimed, blocked = _claim(now, dry_run=dry_run, planned=planned, limit=limit)
@@ -647,7 +650,7 @@ def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = No
                     delivery,
                     status=Status.QUEUED if will_retry else Status.ERROR,
                     send_after=now + _retry_delay(delivery.attempts),
-                    reason="Unexpected error while sending; see the server log.",
+                    reason=gettext_noop("Unexpected error while sending; see the server log."),
                 )
                 if will_retry:
                     result.retried += 1

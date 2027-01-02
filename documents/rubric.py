@@ -5,6 +5,7 @@ import json
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from core.richtext import sanitize_host_html
 from documents.blocks import builder_can_load
@@ -15,7 +16,7 @@ from documents.scoring import level_ranges
 
 def points_line(maximum) -> str:
     """The rubric tab's read-only line."""
-    return f"Max {Decimal(str(maximum)).normalize():f} points"
+    return _("Max %(points)s points") % {"points": f"{Decimal(str(maximum)).normalize():f}"}
 
 
 def _is_whole_number(value) -> bool:
@@ -32,6 +33,26 @@ QUESTION_TITLE_MAX_LENGTH = 300
 BLOCK_WEIGHT_LIMIT = 10**4
 
 
+def _invalid(where, key) -> str:
+    return _("%(where)s: missing or invalid '%(key)s'.") % {"where": where, "key": key}
+
+
+def _too_long(where, key, limit) -> str:
+    return _("%(where)s: '%(key)s' must be at most %(limit)s characters.") % {
+        "where": where,
+        "key": key,
+        "limit": limit,
+    }
+
+
+def _duplicate_key(where, value) -> str:
+    return _("%(where)s: duplicate %(key)s '%(value)s'.") % {
+        "where": where,
+        "key": "client_key",
+        "value": value,
+    }
+
+
 def validate_review_blocks_payload(blocks):
     """Validate the shape of a posted review-block JSON tree (the
     ``review_builder.js`` POST contract) before
@@ -39,31 +60,29 @@ def validate_review_blocks_payload(blocks):
     human-readable error strings (empty = valid)."""
     errors = []
     if not isinstance(blocks, list):
-        return ["blocks must be a JSON array."]
+        return [_("blocks must be a JSON array.")]
 
     seen_block_keys = set()
     for i, block in enumerate(blocks):
-        prefix = f"Block {i + 1}"
+        prefix = _("Block %(block)s") % {"block": i + 1}
         if not isinstance(block, dict):
-            errors.append(f"{prefix}: must be a JSON object.")
+            errors.append(_("%(where)s: must be a JSON object.") % {"where": prefix})
             continue
 
         client_key = block.get("client_key")
         if not client_key or not isinstance(client_key, str):
-            errors.append(f"{prefix}: missing or invalid 'client_key'.")
+            errors.append(_invalid(prefix, "client_key"))
         elif len(client_key) > CLIENT_KEY_MAX_LENGTH:
-            errors.append(
-                f"{prefix}: 'client_key' must be at most {CLIENT_KEY_MAX_LENGTH} characters."
-            )
+            errors.append(_too_long(prefix, "client_key", CLIENT_KEY_MAX_LENGTH))
         elif client_key in seen_block_keys:
-            errors.append(f"{prefix}: duplicate client_key '{client_key}'.")
+            errors.append(_duplicate_key(prefix, client_key))
         else:
             seen_block_keys.add(client_key)
 
         if not block.get("title") or not isinstance(block.get("title"), str):
-            errors.append(f"{prefix}: missing or invalid 'title'.")
+            errors.append(_invalid(prefix, "title"))
         elif len(block["title"]) > BLOCK_TITLE_MAX_LENGTH:
-            errors.append(f"{prefix}: 'title' must be at most {BLOCK_TITLE_MAX_LENGTH} characters.")
+            errors.append(_too_long(prefix, "title", BLOCK_TITLE_MAX_LENGTH))
 
         weight = block.get("weight")
         if weight is not None and (
@@ -72,40 +91,37 @@ def validate_review_blocks_payload(blocks):
             or not 0 <= weight < BLOCK_WEIGHT_LIMIT  # also rejects NaN
         ):
             errors.append(
-                f"{prefix}: 'weight' must be a non-negative number below {BLOCK_WEIGHT_LIMIT} "
-                "if set."
+                _("%(where)s: 'weight' must be a non-negative number below %(limit)s if set.")
+                % {"where": prefix, "limit": BLOCK_WEIGHT_LIMIT}
             )
 
         questions = block.get("questions")
         if not isinstance(questions, list):
-            errors.append(f"{prefix}: 'questions' must be a JSON array.")
+            errors.append(_("%(where)s: 'questions' must be a JSON array.") % {"where": prefix})
             questions = []
 
         seen_question_keys = set()
         for j, question in enumerate(questions):
-            qprefix = f"{prefix}, question {j + 1}"
+            qprefix = _("%(block)s, question %(question)s") % {"block": prefix, "question": j + 1}
+            where = {"where": qprefix}
             if not isinstance(question, dict):
-                errors.append(f"{qprefix}: must be a JSON object.")
+                errors.append(_("%(where)s: must be a JSON object.") % where)
                 continue
 
             qkey = question.get("client_key")
             if not qkey or not isinstance(qkey, str):
-                errors.append(f"{qprefix}: missing or invalid 'client_key'.")
+                errors.append(_invalid(qprefix, "client_key"))
             elif len(qkey) > CLIENT_KEY_MAX_LENGTH:
-                errors.append(
-                    f"{qprefix}: 'client_key' must be at most {CLIENT_KEY_MAX_LENGTH} characters."
-                )
+                errors.append(_too_long(qprefix, "client_key", CLIENT_KEY_MAX_LENGTH))
             elif qkey in seen_question_keys:
-                errors.append(f"{qprefix}: duplicate client_key '{qkey}'.")
+                errors.append(_duplicate_key(qprefix, qkey))
             else:
                 seen_question_keys.add(qkey)
 
             if not question.get("title") or not isinstance(question.get("title"), str):
-                errors.append(f"{qprefix}: missing or invalid 'title'.")
+                errors.append(_invalid(qprefix, "title"))
             elif len(question["title"]) > QUESTION_TITLE_MAX_LENGTH:
-                errors.append(
-                    f"{qprefix}: 'title' must be at most {QUESTION_TITLE_MAX_LENGTH} characters."
-                )
+                errors.append(_too_long(qprefix, "title", QUESTION_TITLE_MAX_LENGTH))
 
             least, most = question.get("scale_least"), question.get("scale_most")
             if (
@@ -116,7 +132,8 @@ def validate_review_blocks_payload(blocks):
                 or least >= most
             ):
                 errors.append(
-                    f"{qprefix}: 'scale_least'/'scale_most' must be integers with least < most."
+                    _("%(where)s: 'scale_least'/'scale_most' must be integers with least < most.")
+                    % where
                 )
 
             levels = question.get("levels")
@@ -130,14 +147,17 @@ def validate_review_blocks_payload(blocks):
                     for level in levels
                 ):
                     errors.append(
-                        f"{qprefix}: 'levels' must be a list of {{points, to, description}} objects."
+                        _("%(where)s: 'levels' must be a list of %(shape)s objects.")
+                        % {**where, "shape": "{points, to, description}"}
                     )
                 elif not all(_is_whole_number(level["points"]) for level in levels):
                     # A reviewer's score is a whole number, so a level worth 0.5 could never
                     # be picked.
-                    errors.append(f"{qprefix}: the points of a level must be whole numbers.")
+                    errors.append(
+                        _("%(where)s: the points of a level must be whole numbers.") % where
+                    )
                 elif len({level["points"] for level in levels}) != len(levels):
-                    errors.append(f"{qprefix}: two levels give the same points.")
+                    errors.append(_("%(where)s: two levels give the same points.") % where)
                 elif any(
                     level.get("to") is not None
                     and (
@@ -149,8 +169,11 @@ def validate_review_blocks_payload(blocks):
                     for level in levels
                 ):
                     errors.append(
-                        f"{qprefix}: a level's range must end on a whole number at or above "
-                        "its start."
+                        _(
+                            "%(where)s: a level's range must end on a whole number at or above "
+                            "its start."
+                        )
+                        % where
                     )
                 elif any(
                     last >= following[0]
@@ -158,7 +181,7 @@ def validate_review_blocks_payload(blocks):
                         level_ranges(levels), level_ranges(levels)[1:], strict=False
                     )
                 ):
-                    errors.append(f"{qprefix}: two level ranges overlap.")
+                    errors.append(_("%(where)s: two level ranges overlap.") % where)
 
     return errors
 
@@ -254,7 +277,7 @@ class PostedRubric:
                 self.payload = json.loads(self.raw)
                 self.errors = validate_review_blocks_payload(self.payload)
             except json.JSONDecodeError as exc:
-                self.errors = [f"Invalid JSON: {exc}"]
+                self.errors = [_("Invalid JSON: %(error)s") % {"error": exc}]
 
     def context(self, saved, points):
         """What the builder panel needs. Re-render what the host submitted, not the saved rows:
@@ -270,7 +293,7 @@ class PostedRubric:
         return {
             "seed": seed,
             "raw_rubric_json": raw,
-            "rubric_errors": [f"Rubric: {e}" for e in self.errors],
+            "rubric_errors": [_("Rubric: %(error)s") % {"error": e} for e in self.errors],
             "points": points,
         }
 

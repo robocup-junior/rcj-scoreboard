@@ -12,6 +12,8 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
@@ -145,7 +147,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                     for f in todo.findings(league, needs[league.pk], self.tournament.slug)
                 ]
             else:
-                prompts = ["No documents yet"]
+                prompts = [_("No documents yet")]
             rows.append(
                 {
                     "league": league,
@@ -154,9 +156,9 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                         league.document_deadline, league.document_deadline_zone, self.tournament
                     ),
                     "type_choices": [
-                        ("", "An empty document"),
+                        ("", _("An empty document")),
                         *(
-                            (t.pk, f"From template: {t.name}")
+                            (t.pk, _("From template: %(name)s") % {"name": t.name})
                             for t in all_types
                             if t.audience in ("", league.league_type)
                         ),
@@ -210,7 +212,10 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             for league in self.leagues():
                 if str(league.pk) == request.POST.get("league"):
                     _save_default(league, None, "")
-                    messages.success(request, f"Cleared the default for {league.abbrev}.")
+                    messages.success(
+                        request,
+                        _("Cleared the default for %(league)s.") % {"league": league.abbrev},
+                    )
                     return self._back()
             raise Http404
         if action == "bulk_deadline":
@@ -257,7 +262,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             deadline = local_deadline(date_text, time_text, zone, self.tournament)
             if deadline is None:
                 messages.error(
-                    request, "That date could not be read; the deadline was not changed."
+                    request, _("That date could not be read; the deadline was not changed.")
                 )
                 return back
             config.default_deadline = deadline
@@ -277,19 +282,23 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         defaults = [league for league in self.leagues() if str(league.pk) in selected]
         zone = post.get("zone") or AOE_VALUE
         if not is_zone(zone):
-            messages.error(request, "Pick a time zone from the list.")
+            messages.error(request, _("Pick a time zone from the list."))
             return back
         deadline = local_deadline(post.get("date", ""), post.get("time", ""), zone, self.tournament)
         if deadline is None:
-            messages.error(request, "Pick a date for the deadline first.")
+            messages.error(request, _("Pick a date for the deadline first."))
             return back
         if not configs and not defaults:
-            messages.error(request, "Tick a document or a league default first.")
+            messages.error(request, _("Tick a document or a league default first."))
             return back
         targets = [
             (f"{c.name} ({c.league.abbrev})", c.default_deadline, c.deadline_zone) for c in configs
         ] + [
-            (f"New documents ({lg.abbrev})", lg.document_deadline, lg.document_deadline_zone)
+            (
+                _("New documents (%(league)s)") % {"league": lg.abbrev},
+                lg.document_deadline,
+                lg.document_deadline_zone,
+            )
             for lg in defaults
         ]
         saved_zone = stored_zone(zone, self.tournament)
@@ -336,7 +345,13 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             changed += 1
         if configs:
             messages.success(
-                request, f"Set the deadline on {changed} document{'s' if changed != 1 else ''}."
+                request,
+                ngettext(
+                    "Set the deadline on %(count)s document.",
+                    "Set the deadline on %(count)s documents.",
+                    changed,
+                )
+                % {"count": changed},
             )
         updated = []
         for league in defaults:
@@ -345,5 +360,9 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             _save_default(league, deadline, zone)
             updated.append(league.abbrev)
         if updated:
-            messages.success(request, f"Set the default for new documents in {', '.join(updated)}.")
+            messages.success(
+                request,
+                _("Set the default for new documents in %(leagues)s.")
+                % {"leagues": ", ".join(updated)},
+            )
         return self._back()

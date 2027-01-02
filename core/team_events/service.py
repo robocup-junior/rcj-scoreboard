@@ -59,6 +59,9 @@ class EventWarning:
     kind: str
     text: str
 
+    def __post_init__(self):
+        object.__setattr__(self, "text", str(self.text))  # callers may pass a lazy text
+
 
 class TeamEventNeedsConfirmation(Exception):
     def __init__(self, warnings: list[EventWarning]):

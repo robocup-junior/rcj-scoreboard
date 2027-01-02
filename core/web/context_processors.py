@@ -13,6 +13,8 @@ from django.contrib.messages import constants as message_constants
 from django.db.models import Count, Exists, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 
 from core.enquiries.access import site_waiting_count, waiting_count
 from core.models import (
@@ -45,7 +47,7 @@ from core.scopes import (
 )
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 from core.web import crumbs
-from core.web.nav import jump_target
+from core.web.nav import JUMP_WORDS, jump_target
 from core.web.nav_sections import SHARED_NAMESPACES, SHARED_VIEWS, resolve_section
 from core.web.saved_filters import PINS, preferences
 from inspection.nav import sports_holding
@@ -141,7 +143,9 @@ def scoped_slug(request):
 
 
 def _account_context(user, is_region_admin, request):
-    role_label = "site admin" if user.is_superuser else "region admin" if is_region_admin else None
+    role_label = (
+        _("site admin") if user.is_superuser else _("region admin") if is_region_admin else None
+    )
     return {
         "nav_tournaments": list(
             tournaments_visible_to(user, request).order_by("-start_date", "name", "id")[:10]
@@ -237,30 +241,30 @@ def people_links(
     # (label, url name, other pages of the tournament namespace it is active on, query)
     items = []
     if Cap.VOLUNTEERS_MANAGE in caps:
-        items.append(("Everyone", "people", ("person_", "people_import"), ""))
+        items.append((_("Everyone"), "people", ("person_", "people_import"), ""))
     applications = ("application",)
     if Cap.STAFF_GRANT in caps and (not slot_manager or applications_open):
-        items.append(("Volunteer applications", "applications", applications, ""))
+        items.append((_("Volunteer applications"), "applications", applications, ""))
     elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
-        items.append(("Volunteer applications", "applications_settings", applications, ""))
+        items.append((_("Volunteer applications"), "applications_settings", applications, ""))
     if Cap.TOURNAMENT_SETTINGS in caps and not slot_manager:
-        items.append(("Join links", "join_links", ("join_link_", "join_warning_done"), ""))
+        items.append((_("Join links"), "join_links", ("join_link_", "join_warning_done"), ""))
     if opens_roles_page(snapshot) or junior_exec:
-        items.append(("Roles", "roles", ("role", "qualification"), ""))
+        items.append((_("Roles"), "roles", ("role", "qualification"), ""))
     if accommodation or Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
-        items.append(("Accommodation", "accommodation", ("accommodation_",), ""))
+        items.append((_("Accommodation"), "accommodation", ("accommodation_",), ""))
     on_site_item = on_site and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps
     if on_site_item:
-        items.append(("On site", "people", ("onsite",), "?view=onsite"))
+        items.append((_("On site"), "people", ("onsite",), "?view=onsite"))
     if registration:
-        items.append(("Cvent registration", "registration", ("registration_",), ""))
+        items.append((_("Cvent registration"), "registration", ("registration_",), ""))
     if visa_letters is not None:
-        items.append(("Visa letters", "visa_letters", ("visa_letters_",), ""))
+        items.append((_("Visa letters"), "visa_letters", ("visa_letters_",), ""))
     badges = {
-        "applications": (application_count, "Waiting for approval"),
-        "visa_letters": (visa_letters, "Visa letters to send"),
+        "applications": (application_count, _("Waiting for approval")),
+        "visa_letters": (visa_letters, _("Visa letters to send")),
     }
-    namespace, _, page = (view_name or "").rpartition(":")
+    namespace, _sep, page = (view_name or "").rpartition(":")
     in_on_site = on_site_item and on_site_view
     return [
         {
@@ -475,17 +479,18 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:
-        ctx["role_label"] = membership_role  # tournament role outranks site/region labels
+        # The tournament role (there is one: host) outranks the site and region labels.
+        ctx["role_label"] = pgettext("role", "host")
     elif labels := snapshot.role_labels(
         # Each role by the name it has here (organizers may rename the built-in ones).
         role_names(slug) if snapshot.grants or snapshot.reviewed_sports else None
     ):
         # A referee who also holds a staff role is named as a referee too (W-25): the banner
         # says "referee", so the account chip must not say only the staff role.
-        labels = ["Referee", *labels] if is_referee else labels
+        labels = ["Referee", *labels] if is_referee else labels  # not translated: a stored name
         ctx["role_label"] = ", ".join(shown_role_name(label) for label in labels)
     elif is_referee and not ctx.get("role_label"):
-        ctx["role_label"] = shown_role_name("Referee")
+        ctx["role_label"] = shown_role_name("Referee")  # not translated: a stored name
     return ctx, current_league, section
 
 
@@ -527,6 +532,7 @@ def nav(request):
         ctx["nav_jump_target"] = jump_target(
             matches=Cap.RESULTS_ENTER in ctx["nav_soccer_caps"], runs=ctx["nav_jump_runs"]
         )
+        ctx["nav_jump_words"] = JUMP_WORDS[ctx["nav_jump_target"]]
     return ctx
 
 

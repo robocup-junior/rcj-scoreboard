@@ -5,6 +5,8 @@ from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
@@ -20,12 +22,14 @@ class PastTournamentForm(ModelForm):
         model = PastTournament
         fields = ["name", "year"]
         help_texts = {
-            "name": "As volunteers should read it, for example “RoboCup 2023 - Bordeaux, France”."
+            "name": _(
+                "As volunteers should read it, for example “RoboCup 2023 - Bordeaux, France”."
+            )
         }
 
 
 class PastTournamentAdminMixin(SiteAdminRequiredMixin):
-    denied_message = "Only site admins can change the list of past tournaments."
+    denied_message = _("Only site admins can change the list of past tournaments.")
 
 
 class PastTournamentListView(PastTournamentAdminMixin, ListView):
@@ -44,11 +48,11 @@ class _FormMixin(PastTournamentAdminMixin, FailedSaveStatusMixin, SuccessMessage
 
 
 class PastTournamentCreateView(_FormMixin, CreateView):
-    success_message = "Past tournament added."
+    success_message = _("Past tournament added.")
 
 
 class PastTournamentEditView(_FormMixin, UpdateView):
-    success_message = "Past tournament saved."
+    success_message = _("Past tournament saved.")
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -60,5 +64,5 @@ class PastTournamentDeleteView(PastTournamentAdminMixin, View):
 
     def post(self, request, pk):
         get_object_or_404(PastTournament, pk=pk).delete()
-        messages.success(request, "Past tournament deleted. Answers that name it stay.")
+        messages.success(request, gettext("Past tournament deleted. Answers that name it stay."))
         return redirect("core:past_tournament_list")

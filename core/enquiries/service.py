@@ -26,7 +26,7 @@ from core.people.models import Person
 
 #: The longest message kept, in characters. A longer one is cut, and says so.
 MAX_BODY = 20_000
-CUT_NOTE = "\n\n[The message was longer. The rest was not kept.]"
+CUT_NOTE = "\n\n[The message was longer. The rest was not kept.]"  # not translated: stored
 
 
 def contact_url(slug: str = "", step: str = "") -> str:
@@ -68,7 +68,7 @@ def person_with_address(tournaments, email: str) -> Person | None:
 
 def subject_about(about: str) -> str:
     """The subject of a question about a checklist step; empty takes the message's start."""
-    return f"Question about: {about}" if about else ""
+    return f"Question about: {about}" if about else ""  # not translated: stored
 
 
 def league_of(person: Person | None, category: str) -> dict:
@@ -232,7 +232,7 @@ def queue_reply(enquiry, author, body: str, *, resolve: bool = False) -> Enquiry
     reply_to = mailbox.address if mailbox else ""
     message_id = new_message_id(enquiry, reply_to)
     footer = _footer(enquiry, reply_to, named=named)
-    headers = {"Message-ID": message_id}
+    headers = {"Message-ID": message_id}  # not translated
     if reply_to:
         headers["Reply-To"] = reply_to
     if answered := _answered_message_id(enquiry):
@@ -244,7 +244,7 @@ def queue_reply(enquiry, author, body: str, *, resolve: bool = False) -> Enquiry
         types=[OutboundEmail.Kind.ENQUIRY],
         sport=enquiry.sport,
         send_after=timezone.now(),
-        subject=f"Re: {enquiry.subject}"[:255],
+        subject=f"Re: {enquiry.subject}"[:255],  # not translated
         html_body=f"{linebreaks(escape(body))}<p>{escape(footer)}</p>",
         plain_body=f"{body}\n\n{footer}\n",
         status=OutboundEmail.Status.SENDING,

@@ -22,7 +22,10 @@ from soccer.fixtures import resolve_downstream_placeholders
 from soccer.models import Match
 
 logger = logging.getLogger(__name__)
-MATCH_WRITES = Counter("rcj_match_writes_total", "Committed soccer result writes and reopens.")
+MATCH_WRITES = Counter(
+    "rcj_match_writes_total",
+    "Committed soccer result writes and reopens.",  # not translated
+)
 
 # Snapshotted around every CAS write: ``update()`` skips the auditlog signal.
 MATCH_RESULT_AUDIT_FIELDS = (
@@ -321,10 +324,10 @@ def parse_score_fields(body, errors):
     if comment is None:
         comment = ""
     elif not isinstance(comment, str):
-        errors["comment"] = ["must be a string"]
+        errors["comment"] = ["must be a string"]  # not translated: also the referee app's API
         comment = ""
     elif "\x00" in comment:
-        errors["comment"] = ["must not contain NUL bytes"]
+        errors["comment"] = ["must not contain NUL bytes"]  # not translated
     return home, away, version, comment.strip()[:2000]
 
 

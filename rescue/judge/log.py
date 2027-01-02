@@ -13,7 +13,15 @@ from __future__ import annotations
 from core.rule_graph.units import whole
 from rescue.run_writes import InvalidJudgeLog
 
-__all__ = ["VERSION", "InvalidJudgeLog", "bounds", "clean", "field_bounds", "is_v2", "number"]
+__all__ = [
+    "VERSION",
+    "InvalidJudgeLog",  # not translated
+    "bounds",
+    "clean",
+    "field_bounds",
+    "is_v2",
+    "number",
+]
 
 VERSION = 2
 SECTIONS = {

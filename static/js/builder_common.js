@@ -66,12 +66,12 @@
       blocksListEl.style.display = "none";
       addBlockBtn.style.display = "none";
       jsonFallbackEl.style.display = "";
-      toggleBtn.textContent = "Edit visually";
+      toggleBtn.textContent = gettext("Edit visually");
       jsonModeActive = true;
     }
 
     function refuse(body) {
-      rcj.dialog.info({ title: "Cannot switch to the visual editor", body: body });
+      rcj.dialog.info({ title: gettext("Cannot switch to the visual editor"), body: body });
     }
 
     toggleBtn.addEventListener("click", () => {
@@ -84,11 +84,13 @@
       try {
         parsed = JSON.parse(jsonTextarea.value || "[]");
       } catch (e) {
-        refuse("That JSON doesn't parse (" + e.message + "). Fix it or it will be declined on save.");
+        refuse(interpolate(
+          gettext("That JSON doesn't parse (%(error)s). Fix it or it will be declined on save."),
+          { error: e.message }, true));
         return;
       }
       if (!Array.isArray(parsed)) {
-        refuse("Top level must be a JSON array of blocks.");
+        refuse(gettext("Top level must be a JSON array of blocks."));
         return;
       }
       // The visual editor would crash on a null block or question and drop a missing or
@@ -99,14 +101,14 @@
         (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
       );
       if (!loadable) {
-        refuse("Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor.");
+        refuse(gettext("Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor."));
         return;
       }
       o.setBlocks(parsed);
       blocksListEl.style.display = "";
       addBlockBtn.style.display = "";
       jsonFallbackEl.style.display = "none";
-      toggleBtn.textContent = "Edit as JSON";
+      toggleBtn.textContent = gettext("Edit as JSON");
       jsonModeActive = false;
       o.render();
     });
@@ -135,7 +137,7 @@
     node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(o.blocks, bi, 1, o.render));
     node.querySelector("[data-remove-block]").addEventListener("click", () => {
       rcj.dialog
-        .confirm({ title: "Remove this block?", body: o.removeBody, action: "Remove", danger: true })
+        .confirm({ title: gettext("Remove this block?"), body: o.removeBody, action: pgettext("button", "Remove"), danger: true })
         .then((ok) => {
           if (!ok) return;
           o.blocks.splice(bi, 1);

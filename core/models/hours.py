@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils.translation import gettext as _
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +16,9 @@ def validate_timezone(value):
     try:
         ZoneInfo(value)
     except ZoneInfoNotFoundError, KeyError, ValueError:
-        raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
+        raise ValidationError(
+            _("'%(zone)s' is not a valid IANA timezone.") % {"zone": value}
+        ) from None
 
 
 @dataclass(frozen=True)
@@ -49,11 +52,11 @@ def _day_window_errors(starts_at, ends_at) -> dict[str, str]:
     if starts_at is None and ends_at is None:
         return {}
     if starts_at is None:
-        return {"day_starts_at": "Set when the day starts too, or clear both."}
+        return {"day_starts_at": _("Set when the day starts too, or clear both.")}
     if ends_at is None:
-        return {"day_ends_at": "Set when the day ends too, or clear both."}
+        return {"day_ends_at": _("Set when the day ends too, or clear both.")}
     if ends_at <= starts_at:
-        return {"day_ends_at": "The day must end after it starts."}
+        return {"day_ends_at": _("The day must end after it starts.")}
     return {}
 
 

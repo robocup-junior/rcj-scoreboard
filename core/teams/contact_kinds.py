@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Count
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.utils.translation import gettext as _
 
 from core.models import ContactKind, TeamContact, Tournament
 from core.seeded_vocab import attach_map, clean_vocab_name, ensure_seeded, unique_slug
@@ -19,8 +20,8 @@ class Seed:
     name: str
 
 
-#: In display order. Both are built in.
-SEED = (Seed("member", "Member"), Seed("mentor", "Mentor"))
+#: In display order. Both are built in; the names are stored.
+SEED = (Seed("member", "Member"), Seed("mentor", "Mentor"))  # not translated
 
 
 class KindError(Exception):
@@ -78,8 +79,8 @@ def _clean_name(name, tournament, exclude_pk=None) -> str:
         name,
         ContactKind.objects.filter(tournament=tournament),
         error_cls=KindError,
-        blank_msg="Give the kind a name.",
-        dup_msg="There is already a contact kind called {name}.",
+        blank_msg=_("Give the kind a name."),
+        dup_msg=_("There is already a contact kind called {name}."),
         exclude_pk=exclude_pk,
     )
 
@@ -108,16 +109,16 @@ def rename_kind(kind: ContactKind, name) -> ContactKind:
 def delete_kind(kind: ContactKind, *, move_to: ContactKind | None = None) -> int:
     """Delete a kind. Contacts of it move to ``move_to`` (each saved on its own for audit)."""
     if kind.built_in:
-        raise KindError("Member and Mentor are built in and cannot be deleted.")
+        raise KindError(_("Member and Mentor are built in and cannot be deleted."))
     contacts = list(
         TeamContact.objects.filter(team__league__tournament_id=kind.tournament_id, kind=kind.key)
     )
     if contacts and move_to is None:
-        raise KindError("Choose which kind the contacts move to first.")
+        raise KindError(_("Choose which kind the contacts move to first."))
     if move_to is not None and (
         move_to.tournament_id != kind.tournament_id or move_to.pk == kind.pk
     ):
-        raise KindError("Choose another kind of this tournament.")
+        raise KindError(_("Choose another kind of this tournament."))
     for contact in contacts:
         contact.kind = move_to.key
         contact.save(update_fields=["kind"])

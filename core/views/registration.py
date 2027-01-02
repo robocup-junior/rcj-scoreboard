@@ -7,6 +7,8 @@ from uuid import uuid4
 
 from django.contrib import messages
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, override
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -50,7 +52,7 @@ class CventCasesGate(RoleRequiredMixin):
     """The international side of an international tournament: the junior execs and the
     international approvers (``core.people.registration.works_cases``). The LOC does not."""
 
-    required_role = "the junior execs and the international approvers"
+    required_role = "the junior execs and the international approvers"  # not translated: a key
 
     @cached_property
     def _works_cases(self) -> bool:
@@ -131,52 +133,63 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
             files = request.session.get(self.file_key, {})
             download_id = post.get("download_id")
             if not files.get(download_id):
-                messages.error(request, "Download the Cvent file first.")
+                messages.error(request, _("Download the Cvent file first."))
                 return back
             downloaded = files.pop(download_id)
             request.session[self.file_key] = files
             # A download from before the letters column has no "letters".
             letters = downloaded.get("letters")
             changed = confirm_sent(tournament, downloaded["ids"], letters, request.user)
-            noun = "volunteer" if changed == 1 else "volunteers"
-            messages.success(request, f"Recorded {changed} {noun} as sent to the slot manager.")
+            recorded = ngettext(
+                "Recorded %(count)s volunteer as sent to the slot manager.",
+                "Recorded %(count)s volunteers as sent to the slot manager.",
+                changed,
+            )
+            messages.success(request, recorded % {"count": changed})
             return back
         person = Person.objects.filter(
             tournament=tournament, status=Person.Status.APPROVED, pk=_int(post.get("person"))
         ).first()
         if person is None:
-            messages.error(request, "Pick an accepted volunteer.")
+            messages.error(request, _("Pick an accepted volunteer."))
             return back
-        name = person.full_name
+        name = {"name": person.full_name}
         if action == "add":
             if add(person, request.user):
-                messages.success(request, f"Added {name} to the registrations.")
+                messages.success(request, _("Added %(name)s to the registrations.") % name)
             else:
-                messages.info(request, f"{name} is on the list already.")
+                messages.info(request, _("%(name)s is on the list already.") % name)
         elif action == "remove":
             if remove(person):
-                messages.success(request, f"Took {name} off the registrations.")
+                messages.success(request, _("Took %(name)s off the registrations.") % name)
             else:
-                messages.error(request, f"{name} asked for it, or the case moved on already.")
+                messages.error(
+                    request, _("%(name)s asked for it, or the case moved on already.") % name
+                )
         elif action == "registered":
             if not asked_or_added(person):
-                messages.error(request, f"{name} is not on the list.")
+                messages.error(request, _("%(name)s is not on the list.") % name)
                 return back
             report = _report(
                 request,
-                f"{name} is registered and got the e-mail.",
-                f"{name} is registered, but the e-mail could not be sent. Use Send again.",
+                _("%(name)s is registered and got the e-mail.") % name,
+                _("%(name)s is registered, but the e-mail could not be sent. Use Send again.")
+                % name,
             )
             if not mark_registered(person, request.user, report):
-                messages.info(request, f"{name} is registered already.")
+                messages.info(request, _("%(name)s is registered already.") % name)
         elif action == "resend":
             report = _report(
-                request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."
+                request,
+                _("%(name)s got the e-mail.") % name,
+                _("The e-mail to %(name)s could not be sent.") % name,
             )
             if not resend_registered(person, report):
-                messages.info(request, f"{name} is not registered, or the e-mail went out.")
+                messages.info(
+                    request, _("%(name)s is not registered, or the e-mail went out.") % name
+                )
         else:
-            messages.error(request, "Nothing to record.")
+            messages.error(request, _("Nothing to record."))
         return back
 
 
@@ -188,9 +201,10 @@ class RegistrationExportView(CventCasesGate, View):
         download_id = request.GET.get("download_id") or self.reserve_download()
         files = request.session.get(self.file_key, {})
         if download_id not in files or files[download_id] is not None:
-            messages.error(request, "This download link has expired. Use the new link below.")
+            messages.error(request, _("This download link has expired. Use the new link below."))
             return redirect(self.url("tournament:registration"))
-        name, content, ids, letters = cvent_file(self.tournament)
+        with override("en"):  # the file is the same for everyone
+            name, content, ids, letters = cvent_file(self.tournament)
         files[download_id] = {"ids": ids, "letters": letters, "name": name}
         request.session[self.file_key] = files
         from core.csv_io import csv_response

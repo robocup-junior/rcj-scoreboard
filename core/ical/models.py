@@ -25,10 +25,10 @@ class CalendarExportLink(models.Model):
     """
 
     class Scope(models.TextChoices):
-        EVENT = "event", "Whole tournament (staff)"
-        LEAGUE = "league", "League"
-        TEAM = "team", "Team"
-        REFEREE = "referee", "Referee"
+        EVENT = "event", "Whole tournament (staff)"  # not translated
+        LEAGUE = "league", "League"  # not translated
+        TEAM = "team", "Team"  # not translated
+        REFEREE = "referee", "Referee"  # not translated
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="calendar_export_links"

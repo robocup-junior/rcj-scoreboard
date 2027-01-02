@@ -1,13 +1,13 @@
 {% extends "stage/action_confirm.html" %}
-{% load picklist_tags %}
+{% load i18n picklist_tags %}
 
 {% block above_summary %}
   {% if autoplace_confirm %}
-    {% include "soccer/_warning_confirm.html" with part="banner" errors=autoplace_confirm.lines needs_confirm=True level=autoplace_confirm.level verb_phrase="schedule" change_phrase="Change the schedule settings" %}
+    {% include "soccer/_warning_confirm.html" with part="banner" errors=autoplace_confirm.lines needs_confirm=True level=autoplace_confirm.level advice=_("Change the schedule settings, or schedule anyway (the confirmation is logged).") %}
     <form method="post" action="{{ post_url }}" class="inline-actions" style="margin:0 0 14px">
       {% csrf_token %}
       <input type="hidden" name="action" value="{{ autoplace_confirm.action }}">
-      {% include "soccer/_warning_confirm.html" with part="buttons" kinds=autoplace_confirm.kinds level=autoplace_confirm.level verb="Schedule" primary=True %}
+      {% include "soccer/_warning_confirm.html" with part="buttons" kinds=autoplace_confirm.kinds level=autoplace_confirm.level label=_("Schedule anyway") primary=True %}
     </form>
   {% endif %}
 {% endblock %}
@@ -15,48 +15,51 @@
 {% block before_preconditions %}
   {% if plan.rounds %}
     <div class="panel" id="autoplace-rounds">
-      <div class="panel-head"><div class="panel-title">What to schedule</div></div>
+      <div class="panel-head"><div class="panel-title">{% translate "What to schedule" %}</div></div>
       <form method="get" action="{{ page_url }}" style="padding:12px 18px">
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-        <div class="form-label">Schedule</div>
-        {% picklist "round" plan.round_choices selected=plan.selected_round single=True label="Schedule" id="autoplace-round" %}
-        <button type="submit" class="btn btn-sm">Show</button>
+        {% translate "Schedule" context "button" as schedule_word %}
+        <div class="form-label">{{ schedule_word }}</div>
+        {% picklist "round" plan.round_choices selected=plan.selected_round single=True label=schedule_word id="autoplace-round" %}
+        <button type="submit" class="btn btn-sm">{% translate "Show" context "button" %}</button>
         <div class="muted" style="margin-top:6px">
+          {% blocktranslate trimmed %}
           A Swiss stage has every round planned ahead. Schedule one round now and the others stay
           unscheduled until you schedule automatically again.
+          {% endblocktranslate %}
         </div>
       </form>
     </div>
   {% endif %}
   {# Today's rule is one number; #382 turns it into a minimum with more referees on higher-ranked matches. #}
   <div class="panel" id="referee-staffing">
-    <div class="panel-head"><div class="panel-title">Referees</div></div>
+    <div class="panel-head"><div class="panel-title">{% translate "Referees" context "table column" %}</div></div>
     <div style="padding:12px 18px">
       <div>
-        Referees per match: <strong>{{ plan.required_referee_count }}</strong>
+        {% blocktranslate with n=plan.required_referee_count %}Referees per match: <strong>{{ n }}</strong>{% endblocktranslate %}
         <span class="muted">
           {% if plan.referee_count_source == "stage" %}
-            · set for this stage only (the tournament default is {{ plan.tournament_referee_count }})
+            · {% blocktranslate with n=plan.tournament_referee_count %}set for this stage only (the tournament default is {{ n }}){% endblocktranslate %}
           {% else %}
-            · the tournament default
+            · {% translate "the tournament default" %}
           {% endif %}
         </span>
       </div>
       <div class="muted">
-        {% if plan.required_referee_count %}Automatic scheduling gives every match this many referees.{% else %}Matches are scheduled without referees; assign them later on the stage schedule.{% endif %}
+        {% if plan.required_referee_count %}{% translate "Automatic scheduling gives every match this many referees." %}{% else %}{% translate "Matches are scheduled without referees; assign them later on the stage schedule." %}{% endif %}
       </div>
       {% if plan.understaffed_warning %}
         <div class="alert alert-warning" role="status" style="margin:10px 0 0">
           {{ plan.understaffed_warning }}
-          <a href="{{ plan.referee_list_url }}">Add referees</a>
+          <a href="{{ plan.referee_list_url }}">{% translate "Add referees" %}</a>
           {% if can_change_settings %}
-            or
+            {% translate "or" %}
             <form method="post" action="{{ post_url }}" class="precondition-alt" style="display:inline">
               {% csrf_token %}
-              <button type="submit" name="action" value="without_referees" class="btn btn-sm btn-outline-secondary">Schedule this stage without referees</button>
+              <button type="submit" name="action" value="without_referees" class="btn btn-sm btn-outline-secondary">{% translate "Schedule this stage without referees" %}</button>
             </form>
           {% else %}
-            or ask an organizer to schedule this stage without referees.
+            {% translate "or ask an organizer to schedule this stage without referees." %}
           {% endif %}
         </div>
       {% endif %}
@@ -65,12 +68,12 @@
           {% if plan.referee_count_source == "stage" %}
             <form method="post" action="{{ post_url }}" style="display:inline">
               {% csrf_token %}
-              <button type="submit" name="action" value="default_referees" class="btn btn-sm">Use the tournament default</button>
+              <button type="submit" name="action" value="default_referees" class="btn btn-sm">{% translate "Use the tournament default" %}</button>
             </form>
           {% endif %}
-          <a class="btn btn-sm" href="{{ plan.referee_settings_url }}">Change the tournament default</a>
+          <a class="btn btn-sm" href="{{ plan.referee_settings_url }}">{% translate "Change the tournament default" %}</a>
         {% else %}
-          <span class="muted">Ask an organizer to change it.</span>
+          <span class="muted">{% translate "Ask an organizer to change it." %}</span>
         {% endif %}
       </div>
     </div>
@@ -81,11 +84,11 @@
   {% if plan.proposed_placed %}
     <div class="panel">
       <div class="panel-head">
-        <div class="panel-title">Will schedule — {{ plan.proposed_placed|length }} match{{ plan.proposed_placed|length|pluralize:"es" }}</div>
+        <div class="panel-title">{% blocktranslate count n=plan.proposed_placed|length %}Will schedule — {{ n }} match{% plural %}Will schedule — {{ n }} matches{% endblocktranslate %}</div>
       </div>
       <div class="table-wrap">
         <table class="table table-sm">
-          <thead><tr><th>Match</th><th>Time</th><th>Field</th><th>Referees</th><th>Importance</th></tr></thead>
+          <thead><tr><th>{% translate "Match" %}</th><th>{% translate "Time" %}</th><th>{% translate "Field" %}</th><th>{% translate "Referees" context "table column" %}</th><th>{% translate "Importance" %}</th></tr></thead>
           <tbody>
             {% for row in plan.proposed_placed %}
               <tr>
@@ -104,7 +107,7 @@
 
   {% if plan.understaffed_rows %}
     <div class="alert alert-warning" role="status">
-      {{ plan.understaffed_rows|length }} match{{ plan.understaffed_rows|length|pluralize:"es" }} will be understaffed
+      {% blocktranslate count n=plan.understaffed_rows|length %}{{ n }} match will be understaffed{% plural %}{{ n }} matches will be understaffed{% endblocktranslate %}
       ({% for row in plan.understaffed_rows %}{{ row.match_code }}: {{ row.staffing_label }}{% if not forloop.last %}; {% endif %}{% endfor %}).
     </div>
   {% endif %}
@@ -112,7 +115,7 @@
   {% if plan.proposed_unplaced %}
     <div class="panel">
       <div class="panel-head">
-        <div class="panel-title">Won't schedule — {{ plan.proposed_unplaced|length }} match{{ plan.proposed_unplaced|length|pluralize:"es" }}</div>
+        <div class="panel-title">{% blocktranslate count n=plan.proposed_unplaced|length %}Won't schedule — {{ n }} match{% plural %}Won't schedule — {{ n }} matches{% endblocktranslate %}</div>
       </div>
       {% include "stage/_unplaced_table.html" with rows=plan.proposed_unplaced only %}
     </div>
@@ -122,14 +125,16 @@
 {% block after_actions %}
   {% if plan.can_reset %}
     <div class="panel" id="clear-and-rerun">
-      <div class="panel-head"><div class="panel-title">Start over</div></div>
+      <div class="panel-head"><div class="panel-title">{% translate "Start over" %}</div></div>
       <form method="post" action="{{ post_url }}" style="padding:12px 18px">
         {% csrf_token %}
         <p style="margin:0 0 10px">
+          {% blocktranslate trimmed %}
           Matches with a result keep theirs. Everything else in this stage is cleared
           and scheduled again.
+          {% endblocktranslate %}
         </p>
-        {% include "_replace_confirm.html" with label="Clear the schedule and re-run" replaces=plan.reset_replaces by="a new schedule: the matches are scheduled again by the same automatic scheduling rules, with referees assigned again" confirm="Yes, clear and re-run" name="action" value="reset" %}
+        {% include "_replace_confirm.html" with label=_("Clear the schedule and re-run") replaces=plan.reset_replaces by=_("a new schedule: the matches are scheduled again by the same automatic scheduling rules, with referees assigned again") confirm=_("Yes, clear and re-run") name="action" value="reset" %}
       </form>
     </div>
   {% endif %}

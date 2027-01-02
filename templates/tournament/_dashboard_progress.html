@@ -1,4 +1,4 @@
-{% load document_tags ui %}{% comment %}
+{% load document_tags i18n ui %}{% comment %}
   The progress rings (core.dashboard.progress). Counts are as of the page load.
 {% endcomment %}
 <div class="dash-progress">
@@ -7,14 +7,14 @@
       {% for ring in rings %}
         <li>
           <a class="dash-ring" href="{{ ring.url }}">
-            <svg viewBox="0 0 36 36" role="img" aria-label="{{ ring.done }}{% if ring.total is not None %} of {{ ring.total }}{% endif %}">
+            <svg viewBox="0 0 36 36" role="img" aria-label="{% if ring.total is None %}{{ ring.done }}{% else %}{% blocktranslate trimmed with done=ring.done total=ring.total %}{{ done }} of {{ total }}{% endblocktranslate %}{% endif %}">
               <circle class="dash-ring-track" cx="18" cy="18" r="15.9155"/>
               {% if ring.total %}<circle class="dash-ring-arc{% if ring.complete %} is-complete{% endif %}" cx="18" cy="18" r="15.9155" stroke-dasharray="{{ ring.percent }} 100" transform="rotate(-90 18 18)"/>{% endif %}
               {% if ring.total is None %}
                 <text class="dash-ring-done" x="18" y="20.5">{{ ring.done }}</text>
               {% else %}
                 <text class="dash-ring-done" x="18" y="18.5">{{ ring.done }}</text>
-                <text class="dash-ring-total" x="18" y="25">of {{ ring.total }}</text>
+                <text class="dash-ring-total" x="18" y="25">{% blocktranslate trimmed with total=ring.total %}of {{ total }}{% endblocktranslate %}</text>
               {% endif %}
             </svg>
             <span class="dash-ring-label">{{ ring.label }}</span>

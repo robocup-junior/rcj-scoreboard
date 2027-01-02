@@ -6,21 +6,21 @@
   {% if row.override_reason %}<span class="muted small" data-override-reason>· {{ row.override_reason }}</span>{% endif %}
 {% endif %}
 {% if can_override and override_url %}
-  <details class="d-inline-block place-override" translate="no">
-    <summary class="small">{% if row.overridden %}Change place{% else %}Override place{% endif %}</summary>
+  <details class="d-inline-block place-override">
+    <summary class="small">{% if row.overridden %}{% translate "Change place" %}{% else %}{% translate "Override place" %}{% endif %}</summary>
     <form method="post" action="{{ override_url }}" class="d-flex flex-wrap gap-1 align-items-center">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <input type="hidden" name="team" value="{{ row.team.pk }}">
-      <label class="small">Place <input type="number" name="place" min="1" required class="form-control form-control-sm" style="width:5rem" value="{{ row.place|default:'' }}"></label>
-      <label class="small">Why <input type="text" name="reason" maxlength="200" required class="form-control form-control-sm" placeholder="Short reason"></label>
-      <button type="submit" name="action" value="set" class="btn btn-sm btn-primary">Set place</button>
+      <label class="small">{% translate "Place" %} <input type="number" name="place" min="1" required class="form-control form-control-sm" style="width:5rem" value="{{ row.place|default:'' }}"></label>
+      <label class="small">{% translate "Why" %} <input type="text" name="reason" maxlength="200" required class="form-control form-control-sm" placeholder="{% translate "Short reason" %}"></label>
+      <button type="submit" name="action" value="set" class="btn btn-sm btn-primary">{% translate "Set place" %}</button>
     </form>
     {% if row.overridden %}
       <form method="post" action="{{ override_url }}"
-            data-confirm-label="Reset to the computed place" data-confirm="Reset {{ row.team.name }} to the computed place{% if row.computed_place %} ({{ row.computed_place }}){% endif %}? The place you set ({{ row.place }}) and its reason are removed.">
+            data-confirm-label="{% translate "Reset to the computed place" %}" data-confirm="{% if row.computed_place %}{% blocktranslate trimmed with team=row.team.name computed=row.computed_place place=row.place %}Reset {{ team }} to the computed place ({{ computed }})? The place you set ({{ place }}) and its reason are removed.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with team=row.team.name place=row.place %}Reset {{ team }} to the computed place? The place you set ({{ place }}) and its reason are removed.{% endblocktranslate %}{% endif %}">
         <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
         <input type="hidden" name="team" value="{{ row.team.pk }}">
-        <button type="submit" name="action" value="reset" class="btn btn-sm">Reset to computed</button>
+        <button type="submit" name="action" value="reset" class="btn btn-sm">{% translate "Reset to computed" %}</button>
       </form>
     {% endif %}
   </details>

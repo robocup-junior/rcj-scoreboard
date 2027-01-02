@@ -15,7 +15,7 @@ from django.core.files.storage import default_storage
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Exists, OuterRef, Q
 from django.template.loader import render_to_string
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from core.activity.audit import scoped_models
 from core.activity.page import tournament_entries
@@ -470,7 +470,8 @@ def _interview_results(tournament, evaluations):
     for interview in interviews.order_by("league__order", "league", "pk"):
         league = interview.league
         if league.pk not in evaluations:
-            evaluations[league.pk] = overall.evaluate(league)
+            with translation.override("en"):  # the archive reads the same for everybody
+                evaluations[league.pk] = overall.evaluate(league)
         for row in InterviewsTabMixin.card(league, interview, evaluations[league.pk])["rows"]:
             value = row["value"]
             yield (

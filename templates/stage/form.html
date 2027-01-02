@@ -1,5 +1,5 @@
 {% extends "crud/form.html" %}
-{% load static %}
+{% load i18n static %}
 
 {% block form_fields %}
   {% include "tournament/_form_field.html" with field=form.name %}
@@ -9,9 +9,9 @@
   {% endif %}
   {% if feeds %}
     <p class="text-muted mb-3" data-stage-cut-readonly>
-      Feeds
-      {% for feed in feeds %}<a href="{{ feed.url }}">{{ feed.name }}</a> (takes {{ feed.places }}){% if not forloop.last %}, {% endif %}{% endfor %}.
-      Read-only here: each stage that receives the teams sets which places it takes.
+      {% translate "Feeds" context "stage" %}
+      {% for feed in feeds %}<a href="{{ feed.url }}">{{ feed.name }}</a> {% blocktranslate with places=feed.places %}(takes {{ places }}){% endblocktranslate %}{% if not forloop.last %}, {% endif %}{% endfor %}.
+      {% translate "Read-only here: each stage that receives the teams sets which places it takes." %}
     </p>
   {% endif %}
   {% include "tournament/_form_field.html" with field=form.stage_type %}
@@ -26,7 +26,7 @@
   <div data-stage-config-for="single_elim">
     {% include "tournament/_form_field.html" with field=form.se_bracket_size %}
     {# Hidden (not disabled) for a lone final, so the stored choice survives a size change. #}
-    <div data-third-place-row data-page-playoff-help="The play-off loser plays the 4th-placed team for 3rd (takes 4 teams); without it the stage takes 3 teams and has no third-place match.">
+    <div data-third-place-row data-page-playoff-help="{% translate "The play-off loser plays the 4th-placed team for 3rd (takes 4 teams); without it the stage takes 3 teams and has no third-place match." %}">
       {% include "tournament/_form_field.html" with field=form.third_place_match %}
     </div>
   </div>

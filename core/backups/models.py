@@ -4,21 +4,23 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 
 class BackupRun(models.Model):
     """One run of ``backup_nightly``: scheduled by cron, or started on the backup page."""
 
     class Kind(models.TextChoices):
-        DAILY = "daily", "Daily"
-        HOURLY = "hourly", "Hourly"
-        LIVE = "live", "Every five minutes"
-        MANUAL = "manual", "Manual"
+        DAILY = "daily", _("Daily")
+        HOURLY = "hourly", _("Hourly")
+        LIVE = "live", _("Every five minutes")
+        MANUAL = "manual", _("Manual")
 
     class Status(models.TextChoices):
-        RUNNING = "running", "Running"
-        OK = "ok", "Saved"
-        FAILED = "failed", "Failed"
+        RUNNING = "running", pgettext_lazy("backup", "Running")
+        OK = "ok", pgettext_lazy("backup", "Saved")
+        FAILED = "failed", pgettext_lazy("backup", "Failed")
 
     kind = models.CharField(max_length=8, choices=Kind.choices)
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.RUNNING)

@@ -41,8 +41,8 @@ SUBLEAGUE_STAGE_TYPES = {
 }
 
 #: Same canonical name on the manual-creation and CMS-import paths.
-MAIN_STAGE_NAME = "Main competition"
-TECHNICAL_CHALLENGE_STAGE_NAME = "Technical Challenge"
+MAIN_STAGE_NAME = "Main competition"  # not translated
+TECHNICAL_CHALLENGE_STAGE_NAME = "Technical Challenge"  # not translated
 #: The stages the league page's add-stage menu creates in one click: (stage type, base name).
 #: A league may have several of each; ``free_stage_name`` numbers the next one.
 #: shortcut: no SuperTeam Challenge stage type exists yet; add it here once it does.
@@ -69,14 +69,16 @@ def provision_rescue_league(league, subleague):
     league's own creation.
     """
     if league.league_type != League.Type.RESCUE:
-        raise ValueError(f"League {league.pk} is {league.league_type!r}, not rescue.")
+        raise ValueError(  # not translated
+            f"League {league.pk} is {league.league_type!r}, not rescue."  # not translated
+        )
     stage_type = SUBLEAGUE_STAGE_TYPES[subleague]
     config, _ = RescueLeagueConfig.objects.get_or_create(
         league=league, defaults={"subleague": subleague}
     )
     if config.subleague != subleague:
         raise ValueError(
-            f"League {league.pk} is already {config.subleague!r}; the subleague cannot change."
+            f"League {league.pk} is already {config.subleague!r}; the subleague cannot change."  # not translated
         )
     Stage.objects.get_or_create(
         league=league,

@@ -10,6 +10,8 @@ staff role into an assignment of the role carrying that permission.
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import ngettext, pgettext_lazy
 
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
 from core.forms.dietary import (
@@ -67,24 +69,27 @@ class VolunteerForm(
 ):
     disciplines = forms.MultipleChoiceField(
         required=False,
-        label="Which of Soccer, Rescue and OnStage do they help with?",
+        label=_("Which of Soccer, Rescue and OnStage do they help with?"),
         widget=PickList(rows=4),
-        help_text=(
+        help_text=_(
             "Soccer, Rescue and OnStage: the volunteer list sorts and filters by them. Most "
             "volunteers help with one."
         ),
     )
     past_tournaments = PastTournamentsField(
-        label="RoboCup tournaments they have been to",
-        help_text="Volunteer and Organizer / committee count as experience.",
+        label=_("RoboCup tournaments they have been to"),
+        help_text=_("Volunteer and Organizer / committee count as experience."),
     )
     languages = SpokenLanguagesField(
-        required=False, widget=PickList(noun="languages selected", rows=8)
+        required=False,
+        label=_("Languages"),
+        widget=PickList(noun=pgettext_lazy("after a number", "languages selected"), rows=8),
     )
     assigned_roles = forms.MultipleChoiceField(
-        widget=PickList(noun="roles selected"),
+        widget=PickList(noun=pgettext_lazy("after a number", "roles selected")),
         required=False,
-        help_text=(
+        label=_("Assigned roles"),
+        help_text=_(
             "The roles this volunteer actually got, regardless of what they asked for. "
             "Built-in roles take effect: a staff role gives their sign-in account its permissions."
         ),
@@ -92,8 +97,8 @@ class VolunteerForm(
     link_account = forms.BooleanField(
         required=False,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
-        label="Give this person a sign-in account",
-        help_text=(
+        label=_("Give this person a sign-in account"),
+        help_text=_(
             "Links (or creates) the account for the email above, so they can sign in "
             "to this tournament. Once linked, the account stays with this person even "
             "if the email is edited. Leave off to keep them unlinked."
@@ -102,21 +107,21 @@ class VolunteerForm(
     confirm_reviews = forms.BooleanField(
         required=False,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
-        label="Save anyway: they lose their document review assignments",
+        label=_("Save anyway: they lose their document review assignments"),
     )
     confirm_referee = forms.BooleanField(
         required=False,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
-        label="Save anyway: their referee record is deleted",
+        label=_("Save anyway: their referee record is deleted"),
     )
     confirm_availability = forms.ChoiceField(
         required=False,
         choices=[
-            ("unassign", "Save and unassign them from these matches"),
-            ("keep", "Save anyway: their assigned matches stay, outside these hours"),
+            ("unassign", _("Save and unassign them from these matches")),
+            ("keep", _("Save anyway: their assigned matches stay, outside these hours")),
         ],
         widget=forms.RadioSelect,
-        label="Their assigned matches outside these hours",
+        label=_("Their assigned matches outside these hours"),
     )
 
     # Said after saving: what the newly given roles ask for that the person lacks, and a
@@ -144,14 +149,27 @@ class VolunteerForm(
             "notes",
             "preferences",
         ]
+        labels = {
+            "external_id": _("External id"),
+            "first_name": _("First name"),
+            "last_name": _("Last name"),
+            "email": _("Email"),
+            "gender": _("Gender"),
+            "age": pgettext_lazy("a person's age", "Age"),
+            "country": _("Country"),
+            "english_proficiency": _("English proficiency"),
+            "tshirt_size": _("Tshirt size"),
+            "notes": _("Notes"),
+            "preferences": _("Preferences"),
+        }
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 3}),
             "preferences": forms.Textarea(attrs={"rows": 3}),
-            "gender": PickList(single=True, label="Gender"),
-            "region": PickList(single=True, rows=8, label="Region"),
-            "country": PickList(single=True, rows=8, label="Country"),
-            "english_proficiency": PickList(single=True, label="English proficiency"),
-            "tshirt_size": PickList(single=True, label="T-shirt size"),
+            "gender": PickList(single=True, label=_("Gender")),
+            "region": PickList(single=True, rows=8, label=_("Region")),
+            "country": PickList(single=True, rows=8, label=_("Country")),
+            "english_proficiency": PickList(single=True, label=_("English proficiency")),
+            "tshirt_size": PickList(single=True, label=_("T-shirt size")),
         }
 
     def __init__(
@@ -204,7 +222,7 @@ class VolunteerForm(
             # An empty single pick names its none row, never Django's "---------".
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
-                self.fields[name].choices = [("", "Not given"), *choices[1:]]
+                self.fields[name].choices = [("", _("Not given")), *choices[1:]]
         # Dietary requirements: asked by the tournament, and seen only by those who manage the
         # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
         if tournament.asks_dietary and dietary and dietary_section_present(self):
@@ -216,8 +234,8 @@ class VolunteerForm(
         self.fields["languages"].offer_stored(self.instance.languages)
         self.add_availability_fields(tournament, self.instance)
         self.add_qualification_fields(tournament, self.instance)
-        self.fields[DAYS_FIELD].label = "Days they can help"
-        self.fields[DAYS_FIELD].help_text = (
+        self.fields[DAYS_FIELD].label = _("Days they can help")
+        self.fields[DAYS_FIELD].help_text = _(
             "Tick the days they can help. Referee planning and the referee calendar read these. "
             "A day without times is the whole day; days with several windows stay as they are "
             "until you change them."
@@ -270,13 +288,12 @@ class VolunteerForm(
             if defaults:
                 self.fields["assigned_roles"].initial = defaults
                 self.fields["link_account"].initial = True
-                self.fields[
-                    "assigned_roles"
-                ].help_text += " Pre-ticked: this tournament's default roles (tournament settings)."
+                preticked = _("Pre-ticked: this tournament's default roles (tournament settings).")
+                self.fields["assigned_roles"].help_text += f" {preticked}"
             # A suggestion, not a reservation: the host may overwrite or clear it, and the
             # unique constraint still has the last word if two hosts add at once.
             self.fields["external_id"].initial = next_external_id(tournament)
-            self.fields["external_id"].help_text = (
+            self.fields["external_id"].help_text = _(
                 "Suggested: the next free number. Overwrite it with the id from the "
                 "system this person came from, or clear it."
             )
@@ -284,7 +301,7 @@ class VolunteerForm(
     def discipline_warning(self) -> str:
         """Said after saving when more than one discipline is ticked (it still saves)."""
         if len(self.cleaned_data.get("disciplines") or []) > 1:
-            return (
+            return _(
                 "Saved with more than one of Soccer, Rescue and OnStage. A volunteer rarely helps with more than "
                 "one: check that this is right."
             )
@@ -301,8 +318,10 @@ class VolunteerForm(
             and not may_move_account(self.actor, self.instance)
         ):
             raise forms.ValidationError(
-                "This person holds roles you cannot give, so only an organizer can change "
-                "their sign-in email."
+                _(
+                    "This person holds roles you cannot give, so only an organizer can change "
+                    "their sign-in email."
+                )
             )
         return email
 
@@ -323,12 +342,12 @@ class VolunteerForm(
         email = (cleaned.get("email") or "").strip().lower()
         if email and self._taken(email__iexact=email):
             self.add_error(
-                "email", "Another volunteer in this tournament already uses that email address."
+                "email", _("Another volunteer in this tournament already uses that email address.")
             )
         external_id = (cleaned.get("external_id") or "").strip()
         if external_id and self._taken(external_id__iexact=external_id):
             self.add_error(
-                "external_id", "Another volunteer in this tournament already has that id."
+                "external_id", _("Another volunteer in this tournament already has that id.")
             )
         if not self.account_locked:
             self._clean_link_account(cleaned, email)
@@ -347,7 +366,8 @@ class VolunteerForm(
         tokens = cleaned.get("assigned_roles") or ()
         if loss := referee_loss_to_confirm(person, tokens, shown=self._shown, scope=self._scope):
             self.add_error(
-                "confirm_referee", f"{loss} Tick the box to save anyway, or keep the role."
+                "confirm_referee",
+                f"{loss} {_('Tick the box to save anyway, or keep the role.')}",
             )
 
     def token_values(self, obj):
@@ -409,8 +429,11 @@ class VolunteerForm(
         if problems and not self.referee_hours:
             self.add_error(
                 DAYS_FIELD,
-                f"{'; '.join(problems[:3])}. Only the organizers and the Soccer committee take "
-                "hours from under an assigned match: keep those hours.",
+                _(
+                    "%(problems)s. Only the organizers and the Soccer committee take hours from "
+                    "under an assigned match: keep those hours."
+                )
+                % {"problems": "; ".join(problems[:3])},
             )
             return
         if not problems:
@@ -427,15 +450,21 @@ class VolunteerForm(
             self.unassign_shown = ",".join(map(str, current))
             self.add_error(
                 "confirm_availability",
-                f"{'; '.join(problems)}. Choose whether to unassign them from these matches "
-                "or keep them assigned, or keep those hours.",
+                _(
+                    "%(problems)s. Choose whether to unassign them from these matches or keep "
+                    "them assigned, or keep those hours."
+                )
+                % {"problems": "; ".join(problems)},
             )
         elif choice == "unassign" and not set(current) <= shown:
             self.unassign_shown = ",".join(map(str, current))
             self.add_error(
                 "confirm_availability",
-                f"{'; '.join(problems)}. The list changed since you chose: choose again whether "
-                "to unassign them from these matches or keep them assigned, or keep those hours.",
+                _(
+                    "%(problems)s. The list changed since you chose: choose again whether to "
+                    "unassign them from these matches or keep them assigned, or keep those hours."
+                )
+                % {"problems": "; ".join(problems)},
             )
         elif choice == "unassign":
             self.unassign_match_ids = current
@@ -452,7 +481,7 @@ class VolunteerForm(
         if warning and not cleaned.get("confirm_reviews"):
             self.add_error(
                 "confirm_reviews",
-                f"{warning} Tick the box to save anyway, or keep the account linked.",
+                f"{warning} {_('Tick the box to save anyway, or keep the account linked.')}",
             )
 
     def _clean_link_account(self, cleaned, email: str) -> None:
@@ -468,15 +497,20 @@ class VolunteerForm(
         if staff and not cleaned.get("link_account"):
             self.add_error(
                 "link_account",
-                f"{', '.join(staff)} "
-                f"{'is a staff role' if len(staff) == 1 else 'are staff roles'}, given to a "
-                "sign-in account: keep this ticked, or untick the staff roles.",
+                ngettext(
+                    "%(roles)s is a staff role, given to a sign-in account: keep this ticked, or "
+                    "untick the staff roles.",
+                    "%(roles)s are staff roles, given to a sign-in account: keep this ticked, or "
+                    "untick the staff roles.",
+                    len(staff),
+                )
+                % {"roles": ", ".join(staff)},
             )
         if not cleaned.get("link_account"):
             return
         if not email:
             self.add_error(
-                "link_account", "Add an email address first: the account is keyed on it."
+                "link_account", _("Add an email address first: the account is keyed on it.")
             )
         elif self.instance.user_id is None:
             # Only a first link looks the account up by email; a linked volunteer keeps theirs.
@@ -484,7 +518,7 @@ class VolunteerForm(
             if account is not None and self._taken(user=account):
                 self.add_error(
                     "link_account",
-                    "That account is already linked to another volunteer in this tournament.",
+                    _("That account is already linked to another volunteer in this tournament."),
                 )
 
     def save(self, commit=True):

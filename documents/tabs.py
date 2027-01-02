@@ -2,6 +2,7 @@
 
 from django.db import transaction
 from django.urls import reverse
+from django.utils.translation import gettext as _
 
 from core.web.nav import safe_next_url
 from core.web.ui import tab_list
@@ -38,9 +39,9 @@ def editor_tabs(url, active):
     return tab_list(
         active,
         [
-            ("general", "General", url),
-            ("blocks", "Blocks", f"{url}{sep}tab=blocks"),
-            ("rubric", "Rubric", f"{url}{sep}tab=rubric"),
+            ("general", _("General"), url),
+            ("blocks", _("Blocks"), f"{url}{sep}tab=blocks"),
+            ("rubric", _("Rubric"), f"{url}{sep}tab=rubric"),
         ],
     )
 

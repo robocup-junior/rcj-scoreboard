@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.translation import gettext, gettext_lazy, pgettext_lazy
 from django.views.generic import TemplateView
 from django.views.generic.edit import DeleteView
 
@@ -28,7 +29,7 @@ class FormPageMixin(FailedSaveStatusMixin):
     """
 
     template_name = "crud/form.html"
-    submit_label = "Save"
+    submit_label = pgettext_lazy("button", "Save")
 
     def get_form_title(self) -> str:
         raise NotImplementedError
@@ -53,7 +54,7 @@ class UniqueRaceMixin:
     """
 
     integrity_error_field: str | None = None
-    integrity_error_message = "This value is already taken. Try a different one."
+    integrity_error_message = gettext_lazy("This value is already taken. Try a different one.")
 
     def form_valid(self, form):
         try:
@@ -86,8 +87,8 @@ class ConfirmDeleteView(DeleteView):
     http_method_names = ["get", "post", "head", "options"]
     template_name = "crud/confirm_delete.html"
     confirm_field: str | None = None
-    submit_label = "Delete"
-    protected_message = (
+    submit_label = pgettext_lazy("button", "Delete")
+    protected_message = gettext_lazy(
         "This item cannot be deleted because other records still reference it. "
         "Remove those first and try again."
     )
@@ -108,7 +109,7 @@ class ConfirmDeleteView(DeleteView):
         return self.get_success_url()
 
     def get_confirm_heading(self) -> str:
-        return f"Delete {self.object}?"
+        return gettext("Delete %(name)s?") % {"name": self.object}
 
     def get_confirm_warning(self) -> str:
         return ""
@@ -139,7 +140,10 @@ class ConfirmDeleteView(DeleteView):
         if self.confirm_field:
             typed = self.normalize_confirm(request.POST.get(self.confirm_field, ""))
             if typed != self.get_confirm_value():
-                return self.refuse(f"Type '{self.get_confirm_value()}' exactly to confirm.")
+                return self.refuse(
+                    gettext("Type '%(value)s' exactly to confirm.")
+                    % {"value": self.get_confirm_value()}
+                )
         try:
             with transaction.atomic():
                 if (tournament := getattr(self, "tournament", None)) is not None:
@@ -156,11 +160,26 @@ class ConfirmDeleteView(DeleteView):
         return self.refuse(blocked)
 
 
+#: The form page's title for a new object and for an edited one, by ``TournamentObjectMixin.noun``.
+_FORM_TITLES = {
+    "badge kind": (gettext_lazy("New badge kind"), gettext_lazy("Edit badge kind: %(name)s")),
+    "other badge": (gettext_lazy("New other badge"), gettext_lazy("Edit other badge: %(name)s")),
+    "past tournament": (
+        gettext_lazy("New past tournament"),
+        gettext_lazy("Edit past tournament: %(name)s"),
+    ),
+    "qualification": (
+        gettext_lazy("New qualification"),
+        gettext_lazy("Edit qualification: %(name)s"),
+    ),
+}
+
+
 class TournamentObjectMixin:
     """Tournament-scoped lookup and list return URL for simple CRUD views."""
 
     model = None
-    noun = ""
+    noun = ""  # a key of ``_FORM_TITLES``
     lookup: dict = {}
     list_url_name: str = ""
 
@@ -180,7 +199,8 @@ class TournamentFormViewMixin(TournamentLockedPostMixin, FormPageMixin, Tourname
         return {**super().get_form_kwargs(), "tournament": self.tournament}
 
     def get_form_title(self):
-        return f"Edit {self.noun}: {self.object}" if self.object else f"New {self.noun}"
+        new, edit = _FORM_TITLES[self.noun]
+        return edit % {"name": self.object} if self.object else new
 
 
 class ReassignDeleteView(TournamentLockedPostMixin, TemplateView):

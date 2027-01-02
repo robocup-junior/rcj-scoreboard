@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import cached_property
 
+from django.utils.translation import gettext as _
+
 from core.mixins import CapabilityRequiredMixin
 from core.models import League
 from core.roles import Cap
@@ -38,7 +40,7 @@ def audience_choices(sports=None, *, allowed=None) -> list[tuple[str, str]]:
     )
     return [
         (value, label)
-        for value, label in [("", "Everyone"), *entries]
+        for value, label in [("", _("Everyone")), *entries]
         if sports is None or value in sports
     ]
 

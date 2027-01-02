@@ -18,9 +18,9 @@
 
 - Dates and times must follow docs/DESIGN.md § Writing style: month names, the tournament's zone, and the zone named with every time.
 
-## Texts on translated pages
+## Texts on pages
 
-- A new or changed text on a page listed in `core/i18n/pages.py` is marked for translation (docs/TRANSLATING.md). `core/tests/test_translations.py` fails until it is.
+- A new or changed text on a page is marked for translation (docs/TRANSLATING.md, which also says what stays in English). `core/tests/test_translations.py` fails until it is.
 
 ## Forms and pages that save
 

@@ -154,7 +154,7 @@
     })
       .then(function (response) {
         var type = response.headers.get("Content-Type") || "";
-        if (!response.ok || type.indexOf("text/html") !== 0) throw new Error("not a page");
+        if (!response.ok || type.indexOf("text/html") !== 0) throw new Error("not a page"); // not translated
         return response.text().then(function (text) { return { url: response.url, text: text }; });
       })
       .then(function (page) {
@@ -167,7 +167,7 @@
         var now = region(document, options.part);
         var next = region(doc, options.part);
         if (!next || !now || next.hasAttribute("data-swap-root") !== now.hasAttribute("data-swap-root")) {
-          throw new Error("no swap region");
+          throw new Error("no swap region"); // not translated
         }
         // The URL changes first: scripts that run on the swap (content:swapped) read it.
         if (options.push) history.pushState({ tabSwap: true }, "", page.url);
@@ -180,7 +180,7 @@
         if (ticket !== latest) return;
         if (options.canReplace) {
           current.removeAttribute("aria-busy");
-          window.rcj.toast("Saved, but the page could not refresh.", { level: "warning" });
+          window.rcj.toast(gettext("Saved, but the page could not refresh."), { level: "warning" });
         } else {
           location.assign(href);
         }

@@ -54,7 +54,8 @@ BOXES_HELP = pgettext_lazy(
 )
 #: The longest notice text.
 NOTICE_MAX = 10000
-NOTICE_TOO_LONG = f"The notice can have {NOTICE_MAX} characters at most."
+#: What the Django admin says of a longer one.
+NOTICE_TOO_LONG = f"The notice can have {NOTICE_MAX} characters at most."  # not translated
 #: The site's notice until a site admin saves one in the Django admin.
 BUILT_IN_NOTICE = pgettext_noop(
     "consent",
@@ -112,18 +113,20 @@ class PrivacyNotice(models.Model):
         null=True,
         blank=True,
         related_name="privacy_notices",
-        help_text="Empty: the site's notice, shown by every tournament without its own text.",
+        help_text="Empty: the site's notice, "  # not translated
+        "shown by every tournament without its own text.",
     )
     body = models.TextField(
         blank=True,
         max_length=NOTICE_MAX,
-        help_text="Plain text. A tournament's blank text means it shows the site's notice.",
+        help_text="Plain text. A tournament's blank text "  # not translated
+        "means it shows the site's notice.",
     )
     built_in = models.BooleanField(
         default=False,
         editable=False,
-        help_text="The built-in text, kept when a volunteer confirmed it; any text an admin saved "
-        "is the site's notice before it.",
+        help_text="The built-in text, kept when a volunteer confirmed it; "  # not translated
+        "any text an admin saved is the site's notice before it.",
     )
     #: The texts in the tournament's other languages (core.i18n.content).
     translations = models.JSONField(default=dict, db_default={}, blank=True)
@@ -140,7 +143,7 @@ class PrivacyNotice(models.Model):
         ordering = ["id"]
 
     def __str__(self) -> str:
-        whose = self.tournament.name if self.tournament_id else "Site"
+        whose = self.tournament.name if self.tournament_id else "Site"  # not translated
         kind = "built-in privacy notice" if self.built_in else "privacy notice"
         if not self.created_at:
             return f"{whose}: {kind}"

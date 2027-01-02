@@ -44,18 +44,13 @@ def dietary_fields(*, own: bool) -> dict:
                     "names.",
                 )
                 if own
-                else "Only the organizers and those who manage "  # not translated
-                "the volunteers see these."
+                else _("Only the organizers and those who manage the volunteers see these.")
             ),
         ),
         "dietary_note": forms.CharField(
             required=False,
             max_length=TEXT_MAX,
-            label=(
-                _("Your dietary requirements")
-                if own
-                else "Dietary requirements as text"  # not translated
-            ),
+            label=(_("Your dietary requirements") if own else _("Dietary requirements as text")),
             widget=forms.Textarea(attrs={"rows": 2, "data-dietary-text": ""}),
             help_text=(
                 _(
@@ -64,7 +59,7 @@ def dietary_fields(*, own: bool) -> dict:
                     "dietary restriction can be met."
                 )
                 if own
-                else "The picks, then their own entries, separated by commas."  # not translated
+                else _("The picks, then their own entries, separated by commas.")
             ),
         ),
         "other_limitations": Person._meta.get_field("other_limitations").formfield(
@@ -77,7 +72,7 @@ def dietary_fields(*, own: bool) -> dict:
                     "who manage the volunteers see it."
                 )
                 if own
-                else "Never shown to the caterer."  # not translated
+                else _("Never shown to the caterer.")
             ),
         ),
     }

@@ -17,7 +17,8 @@ from core.scopes import is_linked_referee
 
 
 def discipline_label(league_type: str) -> str:
-    return f"{League.Type(league_type).label} volunteers"
+    # Stored as the link's label and compared with it: the same in every language.
+    return f"{League.Type(league_type).label} volunteers"  # not translated
 
 
 def discipline_roles(tournament, league_type: str) -> list[Role]:

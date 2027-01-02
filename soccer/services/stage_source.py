@@ -7,6 +7,9 @@ or the previous stage when no source was linked). Read-only: nothing here writes
 
 from dataclasses import dataclass
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 from core.models import League, Stage, StageEntry, StageRound
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.auto_seed import (
@@ -39,15 +42,30 @@ def reset_label(
     An empty stage adds its teams; a filled one replaces them with the top ``count``. The
     league source never replaces: it only adds the league teams that are missing.
     """
+    values = {"source": source_name, "count": count}
     if league_source and filled:
-        return f"Add missing teams from {source_name}…"
+        return _("Add missing teams from %(source)s…") % values
     if filled and not league_source:
         if count:
-            return f"Replace teams with the top {count} from {source_name}…"
-        return f"Replace teams from {source_name}…"
+            return _("Replace teams with the top %(count)s from %(source)s…") % values
+        return _("Replace teams from %(source)s…") % values
     if count:
-        return f"Add all {count} teams from {source_name}"
-    return f"Add teams from {source_name}"
+        text = ngettext(
+            "Add all %(count)s team from %(source)s",
+            "Add all %(count)s teams from %(source)s",
+            count,
+        )
+        return text % values
+    return _("Add teams from %(source)s") % values
+
+
+def _entered_notice(entered: int, total: int, source_name: str) -> str:
+    text = ngettext(
+        "%(entered)s of %(total)s team from %(source)s are entered.",
+        "%(entered)s of %(total)s teams from %(source)s are entered.",
+        total,
+    )
+    return text % {"entered": entered, "total": total, "source": source_name}
 
 
 def previous_stage(stage: Stage) -> Stage | None:
@@ -113,34 +131,42 @@ def source_status(stage: Stage) -> SourceStatus | None:
         missing = league_ids - set(entered)
         notice = None
         if missing:
-            notice = f"{len(league_ids) - len(missing)} of {len(league_ids)} teams from "
-            notice += f"{stage.league.abbrev} are entered."
+            notice = _entered_notice(
+                len(league_ids) - len(missing), len(league_ids), stage.league.abbrev
+            )
         label = reset_label(stage.league.abbrev, len(league_ids), filled=filled, league_source=True)
         return SourceStatus(stage.league.abbrev, notice, True, True, label)
 
     can_reset = source_has_results(source)
     if not source_is_complete(source):
-        notice = f"Teams come from {source.name} once it's complete (Advance fills this list)."
+        notice = _("Teams come from %(source)s once it's complete (Advance fills this list).") % {
+            "source": source.name
+        }
         label = reset_label(source.name, None, filled=filled)
         return SourceStatus(source.name, notice, can_reset, False, label)
 
     expected_rows, capacity = _expected_qualifiers(stage, source)
     label = reset_label(source.name, _planned_count(stage, source), filled=filled)
     if len(expected_rows) < capacity:
-        notice = (
-            f"Fewer qualify than planned: {source.name} has {len(expected_rows)} team"
-            f"{'s' if len(expected_rows) != 1 else ''} for the {capacity} places this stage "
-            "takes. Review them before you continue."
-        )
+        notice = ngettext(
+            "Fewer qualify than planned: %(source)s has %(count)s team for the %(places)s places "
+            "this stage takes. Review them before you continue.",
+            "Fewer qualify than planned: %(source)s has %(count)s teams for the %(places)s places "
+            "this stage takes. Review them before you continue.",
+            len(expected_rows),
+        ) % {"source": source.name, "count": len(expected_rows), "places": capacity}
         return SourceStatus(source.name, notice, can_reset, False, label)
     expected = {row.team.pk for row in expected_rows}
     present = set(entered)
     notice = None
     if present != expected:
         if present < expected:
-            notice = f"{len(present)} of {capacity} teams from {source.name} are entered."
+            notice = _entered_notice(len(present), capacity, source.name)
         else:
-            notice = f"Teams differ from the {capacity} that qualified from {source.name}."
+            notice = _("Teams differ from the %(count)s that qualified from %(source)s.") % {
+                "count": capacity,
+                "source": source.name,
+            }
     return SourceStatus(source.name, notice, can_reset, False, label)
 
 

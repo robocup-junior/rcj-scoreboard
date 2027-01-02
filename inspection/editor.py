@@ -10,6 +10,8 @@ already recorded keep the version they were made against.
 from django import forms
 from django.db import transaction
 from django.forms import formset_factory
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext_lazy
 
 from core.concurrency import posted_token_matches, snapshot_token
 from core.ids import parse_pk
@@ -29,30 +31,36 @@ class ItemForm(forms.Form):
     label = forms.CharField(
         max_length=200,
         required=False,
-        widget=forms.TextInput(attrs={**CONTROL, "aria-label": "Item text"}),
+        widget=forms.TextInput(attrs={**CONTROL, "aria-label": gettext_lazy("Item text")}),
     )
     kind = forms.ChoiceField(
         choices=ADDABLE_KINDS,
         initial=ChecklistItem.Kind.BOOL,
         required=False,
-        widget=PickList(single=True, label="Kind", submit=False),
+        widget=PickList(single=True, label=gettext_lazy("Kind"), submit=False),
     )
     rule = forms.CharField(
         max_length=200,
         required=False,
-        widget=forms.TextInput(attrs={**CONTROL, "aria-label": "Rule"}),
+        widget=forms.TextInput(attrs={**CONTROL, "aria-label": gettext_lazy("Rule")}),
     )
     limit = forms.CharField(
         required=False,
-        widget=forms.TextInput(attrs={**CONTROL, "style": "width:5rem", "aria-label": "Limit"}),
+        widget=forms.TextInput(
+            attrs={**CONTROL, "style": "width:5rem", "aria-label": gettext_lazy("Limit")}
+        ),
     )
     unit = forms.CharField(
         max_length=16,
         required=False,
-        widget=forms.TextInput(attrs={**CONTROL, "style": "width:3.5rem", "aria-label": "Unit"}),
+        widget=forms.TextInput(
+            attrs={**CONTROL, "style": "width:3.5rem", "aria-label": gettext_lazy("Unit")}
+        ),
     )
     active = forms.BooleanField(
-        required=False, initial=True, widget=forms.CheckboxInput(attrs={"aria-label": "On"})
+        required=False,
+        initial=True,
+        widget=forms.CheckboxInput(attrs={"aria-label": pgettext_lazy("checklist", "On")}),
     )
 
     def has_changed(self):
@@ -68,7 +76,7 @@ class ItemForm(forms.Form):
     def clean_label(self):
         label = " ".join((self.cleaned_data.get("label") or "").split())
         if not label:
-            raise forms.ValidationError("Enter the text of the item.")
+            raise forms.ValidationError(_("Enter the text of the item."))
         return label
 
     def clean_limit(self):
@@ -90,10 +98,10 @@ class SlotForm(forms.Form):
     label = forms.CharField(
         max_length=slots_lib.LABEL_MAX,
         required=False,
-        widget=forms.TextInput(attrs={**CONTROL, "aria-label": "Photo name"}),
+        widget=forms.TextInput(attrs={**CONTROL, "aria-label": gettext_lazy("Photo name")}),
     )
     required = forms.BooleanField(
-        required=False, widget=forms.CheckboxInput(attrs={"aria-label": "Required"})
+        required=False, widget=forms.CheckboxInput(attrs={"aria-label": gettext_lazy("Required")})
     )
 
     def has_changed(self):
@@ -105,9 +113,9 @@ class SlotForm(forms.Form):
     def clean_label(self):
         label = slots_lib.clean_label(self.cleaned_data.get("label"))
         if not label:
-            raise forms.ValidationError("Enter the name of the photo.")
+            raise forms.ValidationError(_("Enter the name of the photo."))
         if slots_lib.label_key(label) == slots_lib.OTHER:
-            raise forms.ValidationError("Other photos is always there; choose another name.")
+            raise forms.ValidationError(_("Other photos is always there; choose another name."))
         return label
 
 
@@ -175,7 +183,7 @@ class ChecklistEditor:
     def is_valid(self) -> bool:
         valid = self.formset.is_valid()
         if not self.name:
-            self.name_error = "Give the checklist a name."
+            self.name_error = _("Give the checklist a name.")
         elif self.name.lower() != self.checklist.name.lower():
             try:
                 self.name = _free_name(self.checklist.tournament, self.name, self.checklist.sport)
@@ -212,7 +220,7 @@ class ChecklistEditor:
             enumerate(self.formset.forms),
             key=lambda pair: (self._position(pair[1]), pair[0]),
         )
-        for _, form in forms:
+        for _index, form in forms:
             pk = self._pk(form)
             deleted = self.formset.can_delete and self.formset._should_delete_form(form)
             if deleted:
@@ -267,7 +275,7 @@ class ChecklistEditor:
             key=lambda pair: (self._position(pair[1]), pair[0]),
         )
         rows, used = [], set()
-        for _, form in forms:
+        for _index, form in forms:
             data = getattr(form, "cleaned_data", None)
             if not data or "label" not in data or self._removed(form):
                 continue
@@ -287,7 +295,7 @@ class ChecklistEditor:
                 continue
             name = data["label"].lower()
             if name in seen:
-                form.add_error("label", "Another photo has this name.")
+                form.add_error("label", _("Another photo has this name."))
                 valid = False
             seen.add(name)
         return valid

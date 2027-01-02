@@ -51,11 +51,12 @@
     var remaining = Math.max(0, Number(counter.dataset.remaining) + delta);
     counter.dataset.remaining = String(remaining);
     if (remaining > 0) {
-      counter.textContent = remaining + " of " + total + " left to score";
+      counter.textContent = interpolate(
+        gettext("%(remaining)s of %(total)s left to score"), { remaining: remaining, total: total }, true);
       counter.classList.remove("ok");
       counter.classList.add("warn");
     } else {
-      counter.textContent = "All scored";
+      counter.textContent = pgettext("match", "All scored");
       counter.classList.remove("warn");
       counter.classList.add("ok");
     }
@@ -129,17 +130,17 @@
       if (input && typeof payload[name] === "number") input.value = String(payload[name]);
     });
     var save = row.querySelector(".mre-save");
-    if (save) save.textContent = "✓ Saved";
+    if (save) save.textContent = gettext("✓ Saved");
     var todo = row.querySelector(".mre-todo");
-    if (todo) todo.textContent = "Scored";
+    if (todo) todo.textContent = gettext("Scored");
     // The row's role="status" cell carries the warning so screen readers
     // announce it; the meta strip below is not a live region.
     setStatus(row, payload.propagation_failed
-      ? [el("div", "mre-warn", "⚠ downstream propagation failed")]
+      ? [el("div", "mre-warn", "⚠ " + gettext("downstream propagation failed"))]
       : []);
 
     var note = el("span", "mre-saved-note");
-    var edit = el("a", "", "Edit");
+    var edit = el("a", "", pgettext("button", "Edit"));
     edit.href = safeUrl(row.dataset.editUrl, "#");
     note.appendChild(edit);
     var refapp = row.querySelector(".mre-refapp-link");
@@ -191,7 +192,7 @@
 
   function handleResponse(row, status, body) {
     if (!isObject(body)) {
-      setStatusError(row, "Unexpected response from server.");
+      setStatusError(row, gettext("Unexpected response from server."));
     } else if (status === 200 && body.ok === true) {
       markScored(row, body);
       markPageRowBehindPopup(row, body);
@@ -200,7 +201,7 @@
       focusNextRow(row);
     } else if (status === 409 && body.reason === "stale" && typeof body.message === "string") {
       // The shared sentence: who changed the match and when, and that nothing was saved.
-      lockRow(row, body.message, body.edit_url, "Open latest version in a new tab");
+      lockRow(row, body.message, body.edit_url, gettext("Open latest version in a new tab"));
     } else if (status === 409 && body.reason === "confirm" && Array.isArray(body.warnings)) {
       // Soft checks (#433): points that do not fit the score, a score already cut to the cap.
       // Shown in the row itself, never as a browser popup (W-21): the host sees which row
@@ -208,10 +209,10 @@
       var codes = body.warnings.map(function (w) { return w.code; });
       var box = el("div", "mre-warn");
       body.warnings.forEach(function (w) { box.appendChild(el("div", "", w.message)); });
-      var keep = el("button", "btn btn-sm btn-primary me-2", "Save as entered");
+      var keep = el("button", "btn btn-sm btn-primary me-2", gettext("Save as entered"));
       keep.type = "button";
       keep.addEventListener("click", function () { submitRow(row, codes); });
-      var change = el("button", "btn btn-sm btn-link", "Change the score");
+      var change = el("button", "btn btn-sm btn-link", gettext("Change the score"));
       change.type = "button";
       change.addEventListener("click", function () {
         setStatus(row, []);
@@ -224,11 +225,11 @@
       setStatus(row, [box, actions]);
       keep.focus();
     } else if (status === 423 && body.reason === "archived") {
-      setStatusError(row, "Tournament is archived; results are locked.");
+      setStatusError(row, gettext("Tournament is archived; results are locked."));
     } else if (status === 422 && isObject(body.errors)) {
       renderFieldErrors(row, body.errors);
     } else {
-      setStatusError(row, "Unexpected response (" + status + ").");
+      setStatusError(row, interpolate(gettext("Unexpected response (%(status)s)."), { status: status }, true));
     }
   }
 
@@ -272,7 +273,7 @@
           .catch(function () { return null; })
           .then(function (json) { handleResponse(row, res.status, json); });
       })
-      .catch(function () { setStatusError(row, "Network error — try again."); })
+      .catch(function () { setStatusError(row, gettext("Network error — try again.")); })
       .finally(function () {
         release();
         if (row.resubmitConfirmed) {

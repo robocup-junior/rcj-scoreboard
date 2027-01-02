@@ -24,6 +24,8 @@ import zoneinfo
 
 from django.db import transaction
 from django.http import Http404
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views import View
 
 from core.archive import lock_tournament
@@ -59,11 +61,21 @@ from core.team_events.writes import event_can_publish, publish_events
 
 MAX_SHIFT_MINUTES = 14 * 1440  # a shift beyond two weeks is a typo, not a schedule change
 
-#: The publish verbs (the match mover's ``publish``), each with its toast word.
-PUBLISH_LABELS = {
-    "publish": "Published",
-    "unpublish": "Unpublished",
-    "republish": "Republished",
+#: The publish verbs (the match mover's ``publish``), each with its toast for matches alone and
+#: for matches and calendar items.
+PUBLISH_TOASTS = {
+    "publish": (
+        gettext_lazy("Published %(matches)s match(es)."),
+        gettext_lazy("Published %(matches)s match(es) and %(items)s calendar item(s)."),
+    ),
+    "unpublish": (
+        gettext_lazy("Unpublished %(matches)s match(es)."),
+        gettext_lazy("Unpublished %(matches)s match(es) and %(items)s calendar item(s)."),
+    ),
+    "republish": (
+        gettext_lazy("Republished %(matches)s match(es)."),
+        gettext_lazy("Republished %(matches)s match(es) and %(items)s calendar item(s)."),
+    ),
 }
 PUBLISH, REPUBLISH = "publish", "republish"
 
@@ -77,14 +89,16 @@ class _Api(CapabilityRequiredMixin, View):
         except ValueError:
             data = None
         if not isinstance(data, dict):
-            raise BadRequest("Send a JSON object.")
+            raise BadRequest(_("Send a JSON object."))
         return data
 
     def local_time(self, raw) -> datetime.datetime:
         try:
             moment = datetime.datetime.fromisoformat(str(raw))
         except ValueError as exc:
-            raise BadRequest("Send the time as a local ISO time, e.g. 2027-04-09T09:00.") from exc
+            raise BadRequest(
+                _("Send the time as a local ISO time, e.g. 2027-04-09T09:00.")
+            ) from exc
         return moment.replace(tzinfo=zoneinfo.ZoneInfo(self.tournament.timezone))
 
     def mover(self, body, hook="move") -> calendar_feed.Mover:
@@ -92,7 +106,7 @@ class _Api(CapabilityRequiredMixin, View):
         must offer ``hook``."""
         found = calendar_feed.mover(body.get("kind", "match"))
         if found is None or (hook is not None and getattr(found, hook) is None):
-            raise BadRequest("Name a kind of item that can be moved.")
+            raise BadRequest(_("Name a kind of item that can be moved."))
         return found
 
     def check_items(self, body, matches=(), events=(), **kinds):
@@ -100,7 +114,7 @@ class _Api(CapabilityRequiredMixin, View):
         rows of other kinds, e.g. ``run=[...]``."""
         tokens = body.get("tokens") or {}
         if not isinstance(tokens, dict):
-            raise BadRequest("Send each selected item's token.")
+            raise BadRequest(_("Send each selected item's token."))
         check_tokens(
             (row, tokens.get(f"{kind}:{row.pk}"))
             for kind, rows in (("match", matches), ("event", events), *kinds.items())
@@ -210,7 +224,7 @@ class CalendarMarksView(_Api):
         if kind == "event":
             event = self._event(request.GET.get("id", ""))
             if not can_edit_event(self.staff, event):
-                return json_reply({"error": "You may not change this calendar item."}, 403)
+                return json_reply({"error": _("You may not change this calendar item.")}, 403)
             return json_reply(
                 event_marks(event, self.days(), minutes_from=minutes_from, minutes_to=minutes_to)
             )
@@ -219,7 +233,7 @@ class CalendarMarksView(_Api):
 
     def _event(self, raw):
         if not str(raw).isdigit():
-            raise BadRequest("Name a calendar item.")
+            raise BadRequest(_("Name a calendar item."))
         event = (
             self.tournament.team_events.filter(pk=int(raw))
             .prefetch_related(
@@ -275,7 +289,7 @@ class CalendarPublishView(_Api):
     (queued once, whatever mix is published)."""
 
     required_caps = Cap.SCHEDULE_EDIT
-    verbs = (*PUBLISH_LABELS, "hide_placeholders", "show_placeholders")
+    verbs = (*PUBLISH_TOASTS, "hide_placeholders", "show_placeholders")
 
     def items(self, body) -> tuple[list[int], list[int]]:
         raw = body.get("matches")
@@ -294,7 +308,7 @@ class CalendarPublishView(_Api):
         body = self.body()
         verb = body.get("verb")
         if verb not in self.verbs:
-            raise BadRequest("Choose Publish, Unpublish or a placeholder setting.")
+            raise BadRequest(_("Choose Publish, Unpublish or a placeholder setting."))
         ids, event_ids = self.items(body)
         matches = self.mover({"kind": "match"}, "publish")
         mine = matches.publish_rows(self, ids) if ids else []
@@ -312,21 +326,20 @@ class CalendarPublishView(_Api):
         if verb in ("hide_placeholders", "show_placeholders"):
             events = []
         if not mine and not events:
-            raise BadRequest("Select at least one item you may publish.")
+            raise BadRequest(_("Select at least one item you may publish."))
         notice = body.get("notice", publish_notice.BATCH)
         if notice not in publish_notice.NOTICES:
-            raise BadRequest("Choose Send now, Wait for batching or Don't notify.")
+            raise BadRequest(_("Choose Send now, Wait for batching or Don't notify."))
         self.check_items(body, mine, events)
         if verb in (PUBLISH, REPUBLISH) and any(not event_can_publish(event) for event in events):
-            raise BadRequest("A cancelled draft cannot be published. Nothing was published.")
+            raise BadRequest(_("A cancelled draft cannot be published. Nothing was published."))
         changed = 0
         skipped = []
         done_events = []
         if verb in ("hide_placeholders", "show_placeholders"):
             changed = matches.placeholders(self, mine, verb == "hide_placeholders", request.user)
-            return json_reply(
-                {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
-            )
+            text = _("Placeholder settings saved (%(n)s changed).") % {"n": changed}
+            return json_reply({"ok": True, "message": text})
         with transaction.atomic():
             changed_ids = []
             if mine:
@@ -340,11 +353,13 @@ class CalendarPublishView(_Api):
             publish_notice.apply(
                 self.tournament, notice, changed_ids, event_pks=[e.pk for e in done_events]
             )
-        text = f"{PUBLISH_LABELS[verb]} {changed} match(es)."
-        if events:
-            text = f"{PUBLISH_LABELS[verb]} {changed} match(es) and {len(done_events)} calendar item(s)."
+        matches_only, with_items = PUBLISH_TOASTS[verb]
+        text = (with_items if events else matches_only) % {
+            "matches": changed,
+            "items": len(done_events),
+        }
         if skipped:
-            text += " Skipped: " + "; ".join(skipped[:6]) + "."
+            text += " " + _("Skipped: %(items)s.") % {"items": "; ".join(skipped[:6])}
         return json_reply({"ok": True, "message": text})
 
 
@@ -369,7 +384,7 @@ class CalendarEventMoveView(_Api):
             raise Http404
         mine = editable_leagues(self.staff, self.tournament)
         if not can_edit_event(self.staff, event, editable=mine):
-            return json_reply({"error": "You may not change this calendar item."}, 403)
+            return json_reply({"error": _("You may not change this calendar item.")}, 403)
         check_token(event, body.get("token"))
         starts_at = self.local_time(body.get("start"))
         # ``from``/``table``: dropped from one of its locations onto another (any group).
@@ -381,11 +396,12 @@ class CalendarEventMoveView(_Api):
             target = self.tournament.fields.filter(pk=parse_pk(body.get("table"))).first()
             if source is None or target is None:
                 raise BadRequest(
-                    "Choose one of the item's locations and the location to move it to."
+                    _("Choose one of the item's locations and the location to move it to.")
                 )
             if target.pk != source.pk:
                 if any(f.pk == target.pk for f in event.fields.all()):
-                    raise BadRequest(f"{event.name} already holds {target.name}.")
+                    text = _("%(item)s already holds %(location)s.")
+                    raise BadRequest(text % {"item": event.name, "location": target.name})
                 swap_field = (source, target)
         confirm = read_confirm(body)
         foreign = unschedulable_leagues(
@@ -399,8 +415,11 @@ class CalendarEventMoveView(_Api):
                     "strong": False,
                     "leagues": True,
                     "warnings": [
-                        f"This calendar item touches {names}, whose schedule you may not edit. "
-                        "Change it anyway?"
+                        _(
+                            "This calendar item touches %(leagues)s, whose schedule you may not "
+                            "edit. Change it anyway?"
+                        )
+                        % {"leagues": names}
                     ],
                 },
                 409,
@@ -428,7 +447,7 @@ class CalendarEventMoveView(_Api):
             return refuse(exc.errors)
         except TeamEvent.DoesNotExist:
             raise Http404 from None
-        return json_reply({"ok": True, "message": f"Moved {event.name}."})
+        return json_reply({"ok": True, "message": _("Moved %(item)s.") % {"item": event.name}})
 
 
 class CalendarShiftView(_Api):
@@ -443,9 +462,9 @@ class CalendarShiftView(_Api):
         body = self.body()
         minutes = body.get("minutes")
         if type(minutes) is not int or not minutes or minutes % 5:
-            raise BadRequest("Shift by a number of minutes in steps of 5.")
+            raise BadRequest(_("Shift by a number of minutes in steps of 5."))
         if abs(minutes) > MAX_SHIFT_MINUTES:
-            raise BadRequest("Shift by at most 14 days at once.")
+            raise BadRequest(_("Shift by at most 14 days at once."))
         return self.mover(body).shift(self, request, body, minutes)
 
 
@@ -455,7 +474,7 @@ class _RemindersWriteApi(_Api):
     def parse_reminder_write(self, body: dict, *, require_valid_verb: bool = True):
         verb = body.get("verb", "replace")
         if require_valid_verb and verb not in reminders_describe.VERBS:
-            raise BadRequest("Choose Replace, Add or Remove.")
+            raise BadRequest(_("Choose Replace, Add or Remove."))
         try:
             minutes = reminders_describe.parse_minutes(body.get("rows"))
             at = reminders_describe.parse_at(
@@ -510,20 +529,20 @@ class CalendarRemindersView(_RemindersWriteApi):
                 league__tournament=self.tournament,
             ).first()
             if team is None:
-                raise BadRequest("Choose a team of this tournament.")
+                raise BadRequest(_("Choose a team of this tournament."))
             return {"type": "team", "team": team.pk}
         if kind == "league":
             league = self.tournament.leagues.filter(pk=parse_pk(raw.get("league")) or 0).first()
             if league is None:
-                raise BadRequest("Choose a league of this tournament.")
+                raise BadRequest(_("Choose a league of this tournament."))
             return {"type": "league", "league": league.pk}
         if kind == "discipline":
             if raw.get("discipline") not in TeamEvent.Discipline.values:
-                raise BadRequest("Choose Soccer, Rescue or OnStage.")
+                raise BadRequest(_("Choose Soccer, Rescue or OnStage."))
             return {"type": "discipline", "discipline": raw["discipline"]}
         if kind in ("items", "tournament"):
             return {"type": kind}
-        raise BadRequest("Choose which level to change.")
+        raise BadRequest(_("Choose which level to change."))
 
     def allowed(self, level, sel) -> str:
         """An empty string, or why the caller may not write there."""
@@ -531,7 +550,10 @@ class CalendarRemindersView(_RemindersWriteApi):
         if host:
             return ""
         if level["type"] in ("discipline", "tournament"):
-            return "Only organizers can set reminders for Soccer, Rescue or OnStage or the whole tournament."
+            return _(
+                "Only organizers can set reminders for Soccer, Rescue or OnStage or the whole "
+                "tournament."
+            )
         if level["type"] == "team":
             leagues = {Team.objects.get(pk=level["team"]).league_id}
         elif level["type"] == "items":
@@ -541,7 +563,7 @@ class CalendarRemindersView(_RemindersWriteApi):
         by_id = {lg.pk: lg for lg in self.tournament.leagues.all()}
         for league_id in leagues:
             if league_id is None or Cap.SCHEDULE_EDIT not in self.staff.caps(by_id[league_id]):
-                return "You may not set reminders for items outside the leagues you schedule."
+                return _("You may not set reminders for items outside the leagues you schedule.")
         return ""
 
     def post(self, request, *args, **kwargs):
@@ -553,7 +575,7 @@ class CalendarRemindersView(_RemindersWriteApi):
             return json_reply({"error": why, "errors": [why]}, 403)
         if body.get("preview"):
             if verb not in reminders_describe.VERBS:
-                raise BadRequest("Choose Replace, Add or Remove.")
+                raise BadRequest(_("Choose Replace, Add or Remove."))
             return json_reply(
                 {
                     "bullets": reminders_describe.describe_change(

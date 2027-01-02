@@ -13,8 +13,9 @@
     primary_start_disabled      true to render the submit button disabled (a script enables it)
     primary_disabled            true to show it disabled (the status says why)
 {% endcomment %}
-<div class="page-actions" role="group" aria-label="Page actions">
-  {% if back_url %}<a class="btn btn-outline-secondary page-actions-back" href="{{ back_url }}">{{ back_label|default:"Cancel" }}</a>{% endif %}
+{% load i18n %}
+<div class="page-actions" role="group" aria-label="{% translate "Page actions" %}">
+  {% if back_url %}<a class="btn btn-outline-secondary page-actions-back" href="{{ back_url }}">{% if back_label %}{{ back_label }}{% else %}{% translate "Cancel" context "button" %}{% endif %}</a>{% endif %}
   {% if status %}<span{% if status_id %} id="{{ status_id }}"{% endif %} class="page-actions-status">{{ status }}</span>{% endif %}
   {% if primary_label %}
     {% if primary_url and not primary_disabled %}

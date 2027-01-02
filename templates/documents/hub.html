@@ -1,26 +1,26 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz document_tags ui picklist_tags %}
+{% load i18n static tz document_tags ui picklist_tags %}
 
-{% block page_title %}Documents · {% endblock %}
-{% block tournament_heading %}Documents{% endblock %}
+{% block page_title %}{% translate "Documents" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Documents" %}{% endblock %}
 
 {% block tournament_content %}
-{% page_tabs tabs label="Documents" %}
+{% page_tabs tabs label=_("Documents") %}
 {% if league_groups %}
   {% include "_saved_filter_bar.html" with controls="documents/_hub_controls.html" live=1 %}
 {% endif %}
 {% if rows and not tournament.is_archived %}
-<form method="post" id="deadline-bar" class="panel doc-bar p-3 mb-3" aria-label="Set document deadlines and league defaults">{% csrf_token %}
+<form method="post" id="deadline-bar" class="panel doc-bar p-3 mb-3" aria-label="{% translate "Set document deadlines and league defaults" %}">{% csrf_token %}
   <input type="hidden" name="action" value="bulk_deadline">
-  <div><label class="form-label" for="bar-date">Deadline</label>
+  <div><label class="form-label" for="bar-date">{% translate "Deadline" %}</label>
     <input class="form-control" type="date" id="bar-date" name="date"></div>
-  <div><label class="form-label" for="bar-time">Time</label>
+  <div><label class="form-label" for="bar-time">{% translate "Time" %}</label>
     <input class="form-control" type="time" id="bar-time" name="time" value="23:59"></div>
-  <div><div class="form-label">Zone</div>
-    {% picklist "zone" zone_choices selected=zone_default single=True submit=False label="Zone" id="bar-zone" %}</div>
+  <div><div class="form-label">{% translate "Zone" context "time zone" %}</div>
+    {% translate "Zone" context "time zone" as pick_zone %}{% picklist "zone" zone_choices selected=zone_default single=True submit=False label=pick_zone id="bar-zone" %}</div>
   {% include "documents/_deadline_buttons.html" with date_id="bar-date" time_id="bar-time" zone_id="bar-zone" %}
-  <button type="submit" class="btn btn-primary btn-field" data-apply disabled>Set deadline (0)</button>
-  <p class="muted w-100 mb-0">Tick documents below or set a default for new documents in a league. You can review any deadlines this would replace before saving.</p>
+  <button type="submit" class="btn btn-primary btn-field" data-apply disabled>{% blocktranslate with count=0 %}Set deadline ({{ count }}){% endblocktranslate %}</button>
+  <p class="muted w-100 mb-0">{% translate "Tick documents below or set a default for new documents in a league. You can review any deadlines this would replace before saving." %}</p>
 </form>
 {% endif %}
 
@@ -30,27 +30,27 @@
   {% card title=row.league.abbrev subtitle=row.league.name id="league-"|add:pk collapsible=True collapsed=row.done remember=True %}
     {% card_pills %}
       {% if row.done %}
-        <span class="pill ok">Set up</span>
-        <span class="muted">{{ row.item_count }} document{{ row.item_count|pluralize }} &middot; deadlines set &middot; {{ row.reviewer_count }} reviewer{{ row.reviewer_count|pluralize }}</span>
+        <span class="pill ok">{% translate "Set up" context "state" %}</span>
+        <span class="muted">{% blocktranslate count count=row.item_count %}{{ count }} document{% plural %}{{ count }} documents{% endblocktranslate %} &middot; {% translate "deadlines set" %} &middot; {% blocktranslate count count=row.reviewer_count %}{{ count }} reviewer{% plural %}{{ count }} reviewers{% endblocktranslate %}</span>
       {% else %}
         {% for prompt in row.prompts %}<span class="pill warn">{{ prompt }}</span> {% endfor %}
       {% endif %}
-      {% if row.default_label %}<span class="pill accent d-inline-block">Default for new documents · {{ row.default_label }}</span>{% endif %}
+      {% if row.default_label %}<span class="pill accent d-inline-block">{% translate "Default for new documents" %} · {{ row.default_label }}</span>{% endif %}
     {% endcard_pills %}
     <div>
       <div class="doc-stats">
-        <div class="doc-stat"><div class="doc-stat-value">{{ row.team_count }}</div><div class="doc-stat-label">Teams</div></div>
-        <div class="doc-stat"><div class="doc-stat-value">{{ row.handed_in }}</div><div class="doc-stat-label">Handed in</div></div>
-        <div class="doc-stat"><div class="doc-stat-value">{{ row.reviewer_count }}</div><div class="doc-stat-label">Reviewers</div></div>
+        <div class="doc-stat"><div class="doc-stat-value">{{ row.team_count }}</div><div class="doc-stat-label">{% translate "Teams" %}</div></div>
+        <div class="doc-stat"><div class="doc-stat-value">{{ row.handed_in }}</div><div class="doc-stat-label">{% translate "Handed in" %}</div></div>
+        <div class="doc-stat"><div class="doc-stat-value">{{ row.reviewer_count }}</div><div class="doc-stat-label">{% translate "Reviewers" %}</div></div>
       </div>
       {% if not tournament.is_archived %}
       <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
-        <label><input type="checkbox" name="defaults" value="{{ row.league.pk }}" form="deadline-bar"> Use the deadline above for new documents in {{ row.league.abbrev }}</label>
+        <label><input type="checkbox" name="defaults" value="{{ row.league.pk }}" form="deadline-bar"> {% blocktranslate with league=row.league.abbrev %}Use the deadline above for new documents in {{ league }}{% endblocktranslate %}</label>
         {% if row.default_label %}
         <form method="post">{% csrf_token %}
           <input type="hidden" name="action" value="clear_default">
           <input type="hidden" name="league" value="{{ row.league.pk }}">
-          <button type="submit" class="btn btn-sm btn-outline-secondary">Clear default</button>
+          <button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Clear default" %}</button>
         </form>
         {% endif %}
       </div>
@@ -59,52 +59,53 @@
       <div class="table-responsive">
         <table class="table">
           <thead><tr>
-            <th scope="col">{% if not tournament.is_archived %}<input type="checkbox" data-select-rows="items" aria-label="Tick every document of {{ row.league.abbrev }}">{% endif %}</th>
-            <th scope="col">Document</th><th scope="col">Requirement</th><th scope="col">Deadline</th><th scope="col">Points</th><th scope="col">Template</th><th scope="col">Handed in</th><th scope="col"></th></tr></thead>
+            <th scope="col">{% if not tournament.is_archived %}<input type="checkbox" data-select-rows="items" aria-label="{% blocktranslate with league=row.league.abbrev %}Tick every document of {{ league }}{% endblocktranslate %}">{% endif %}</th>
+            <th scope="col">{% translate "Document" %}</th><th scope="col">{% translate "Requirement" %}</th><th scope="col">{% translate "Deadline" %}</th><th scope="col">{% translate "Points" %}</th><th scope="col">{% translate "Template" %}</th><th scope="col">{% translate "Handed in" %}</th><th scope="col"></th></tr></thead>
           <tbody>
           {% for cell in row.cells %}
             <tr>
-              <td data-label="Tick">{% if not tournament.is_archived %}<input type="checkbox" name="items" value="{{ cell.config.pk }}" form="deadline-bar" aria-label="Tick {{ cell.config.name }}">{% endif %}</td>
-              <th scope="row" data-label="Document">{{ cell.config.name }}</th>
-              <td data-label="Requirement">
+              <td data-label="{% translate "Tick" context "checkbox" %}">{% if not tournament.is_archived %}<input type="checkbox" name="items" value="{{ cell.config.pk }}" form="deadline-bar" aria-label="{% blocktranslate with name=cell.config.name %}Tick {{ name }}{% endblocktranslate %}">{% endif %}</td>
+              <th scope="row" data-label="{% translate "Document" %}">{{ cell.config.name }}</th>
+              <td data-label="{% translate "Requirement" %}">
                 {% if tournament.is_archived %}<span class="pill {% if cell.config.requirement == 'required' %}accent{% elif cell.config.requirement == 'optional' %}ok{% else %}mute{% endif %}">{{ cell.config.get_requirement_display }}</span>
                 {% else %}
                 <form method="post" class="doc-inline" data-doc-inline>{% csrf_token %}
                   <input type="hidden" name="action" value="set_requirement">
                   <input type="hidden" name="item" value="{{ cell.config.pk }}">
-                  {% with pk=cell.config.pk|stringformat:"s" %}{% picklist "requirement" requirements selected=cell.config.requirement single=True submit=False label="Requirement of "|add:cell.config.name id="req-"|add:pk %}{% endwith %}
-                  <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>Save</button>
+                  {% blocktranslate with name=cell.config.name asvar requirement_label %}Requirement of {{ name }}{% endblocktranslate %}
+                  {% with pk=cell.config.pk|stringformat:"s" %}{% picklist "requirement" requirements selected=cell.config.requirement single=True submit=False label=requirement_label id="req-"|add:pk %}{% endwith %}
+                  <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>{% translate "Save" context "button" %}</button>
                 </form>
                 {% endif %}
               </td>
-              <td data-label="Deadline">
+              <td data-label="{% translate "Deadline" %}">
                 {% if tournament.is_archived %}
-                  {% if cell.config.default_deadline %}{% deadline_label cell.config.default_deadline cell.config tournament %}{% else %}No deadline{% endif %}
+                  {% if cell.config.default_deadline %}{% deadline_label cell.config.default_deadline cell.config tournament %}{% else %}{% translate "No deadline" %}{% endif %}
                 {% else %}
                 <form method="post" class="doc-inline" data-doc-inline>{% csrf_token %}
                   <input type="hidden" name="action" value="set_deadline">
                   <input type="hidden" name="item" value="{{ cell.config.pk }}">
-                  <input class="form-control form-control-sm" type="date" name="date" value="{{ cell.deadline_date }}" aria-label="Deadline of {{ cell.config.name }}">
-                  <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>Save</button>
+                  <input class="form-control form-control-sm" type="date" name="date" value="{{ cell.deadline_date }}" aria-label="{% blocktranslate with name=cell.config.name %}Deadline of {{ name }}{% endblocktranslate %}">
+                  <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>{% translate "Save" context "button" %}</button>
                 </form>
                 {% if cell.config.default_deadline %}<div class="muted">{% deadline_label cell.config.default_deadline cell.config tournament %}</div>{% endif %}
                 {% endif %}
-                {% if cell.no_deadline %}<div class="doc-hint">No deadline &middot; tick the row and use the bar above</div>
-                {% elif cell.config.requirement == 'off' %}<div class="muted">Off: no deadline needed</div>{% endif %}
+                {% if cell.no_deadline %}<div class="doc-hint">{% translate "No deadline &middot; tick the row and use the bar above" %}</div>
+                {% elif cell.config.requirement == 'off' %}<div class="muted">{% translate "Off: no deadline needed" %}</div>{% endif %}
               </td>
-              <td data-label="Points" class="muted">{% if cell.config.requirement == 'off' %}&mdash;{% elif cell.config.is_unscored %}Unscored (reviewed only){% elif cell.config.counts_toward_ranking %}{% if cell.max_points is not None %}{{ cell.max_points|floatformat:"-2" }} pts{% else %}Counts{% endif %}{% else %}Review only{% endif %}</td>
-              <td data-label="Template">
-                {% if cell.custom %}<span class="muted">custom</span>
-                {% elif cell.changed %}<span class="pill warn">Custom (from {{ cell.config.type.name }})</span>{% if not tournament.is_archived %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Update from template</a>{% endif %}
-                {% else %}<span class="pill mute">From {{ cell.config.type.name }}</span>{% endif %}
+              <td data-label="{% translate "Points" %}" class="muted">{% if cell.config.requirement == 'off' %}&mdash;{% elif cell.config.is_unscored %}{% translate "Unscored (reviewed only)" %}{% elif cell.config.counts_toward_ranking %}{% if cell.max_points is not None %}{{ cell.max_points|floatformat:"-2" }} {% translate "pts" context "after a number" %}{% else %}{% translate "Counts" context "toward the ranking" %}{% endif %}{% else %}{% translate "Review only" %}{% endif %}</td>
+              <td data-label="{% translate "Template" %}">
+                {% if cell.custom %}<span class="muted">{% translate "custom" context "document" %}</span>
+                {% elif cell.changed %}<span class="pill warn">{% blocktranslate with name=cell.config.type.name %}Custom (from {{ name }}){% endblocktranslate %}</span>{% if not tournament.is_archived %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">{% translate "Update from template" %}</a>{% endif %}
+                {% else %}<span class="pill mute">{% blocktranslate with name=cell.config.type.name %}From {{ name }}{% endblocktranslate %}</span>{% endif %}
               </td>
-              <td data-label="Handed in" class="muted">{{ cell.handed_in }}{% if cell.late %} &middot; {{ cell.late }} late{% if cell.on_time_kept %} &middot; {{ cell.on_time_kept }} with an on-time version (as of the deadline) kept{% endif %}{% endif %}</td>
+              <td data-label="{% translate "Handed in" %}" class="muted">{{ cell.handed_in }}{% if cell.late %} &middot; {% blocktranslate with count=cell.late %}{{ count }} late{% endblocktranslate %}{% if cell.on_time_kept %} &middot; {% blocktranslate with count=cell.on_time_kept %}{{ count }} with an on-time version (as of the deadline) kept{% endblocktranslate %}{% endif %}{% endif %}</td>
               <td>
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:settings' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:teams' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Teams</a>
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:submissions' slug=tournament.slug %}?league={{ row.league.pk }}&amp;item={{ cell.config.name|urlencode }}">Review</a>
-                <form method="post" action="{% url 'documents:delete' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}" class="d-inline" data-confirm="Delete {{ cell.config.name }} from {{ row.league.abbrev }}? {% if cell.handed_in %}{{ cell.handed_in }} hand-in{{ cell.handed_in|pluralize }} with all {{ cell.handed_in|pluralize:'its,their' }} versions, {% endif %}the rubric and its reviews are deleted too. To only hide it from teams, set its requirement to Off instead." data-confirm-label="Delete the document" data-confirm-danger>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" class="btn btn-sm btn-outline-danger">Delete</button></form>
-                {% if cell.rubric_missing %}<div class="doc-hint">Not configured yet: rubric missing</div>{% endif %}
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:settings' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}?next={{ request.get_full_path|urlencode }}">{% translate "Edit" context "button" %}</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:teams' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">{% translate "Teams" %}</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:submissions' slug=tournament.slug %}?league={{ row.league.pk }}&amp;item={{ cell.config.name|urlencode }}">{% translate "Review" context "button" %}</a>
+                <form method="post" action="{% url 'documents:delete' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}" class="d-inline" data-confirm="{% if cell.handed_in %}{% blocktranslate count count=cell.handed_in with name=cell.config.name league=row.league.abbrev %}Delete {{ name }} from {{ league }}? {{ count }} hand-in with all its versions, the rubric and its reviews are deleted too. To only hide it from teams, set its requirement to Off instead.{% plural %}Delete {{ name }} from {{ league }}? {{ count }} hand-ins with all their versions, the rubric and its reviews are deleted too. To only hide it from teams, set its requirement to Off instead.{% endblocktranslate %}{% else %}{% blocktranslate with name=cell.config.name league=row.league.abbrev %}Delete {{ name }} from {{ league }}? the rubric and its reviews are deleted too. To only hide it from teams, set its requirement to Off instead.{% endblocktranslate %}{% endif %}" data-confirm-label="{% translate "Delete the document" %}" data-confirm-danger>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button></form>
+                {% if cell.rubric_missing %}<div class="doc-hint">{% translate "Not configured yet: rubric missing" %}</div>{% endif %}
               </td>
             </tr>
           {% endfor %}
@@ -114,17 +115,17 @@
       {% endif %}
       {% if row.mail and can_mail and not tournament.is_archived %}
       <p class="mb-2">
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_reminder&amp;league={{ row.league.pk }}">Send a reminder</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_reminder&amp;league={{ row.league.pk }}">{% translate "Send a reminder" %}</a>
       </p>
       {% endif %}
       {% if not tournament.is_archived %}
-      <form method="get" action="{% url 'documents:add' slug=tournament.slug abbrev=row.league.abbrev %}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add a document to {{ row.league.abbrev }}">
+      <form method="get" action="{% url 'documents:add' slug=tournament.slug abbrev=row.league.abbrev %}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="{% blocktranslate with league=row.league.abbrev %}Add a document to {{ league }}{% endblocktranslate %}">
         <input type="hidden" name="next" value="{{ request.get_full_path }}#league-{{ row.league.pk }}">
-        <div><div class="form-label">Add document</div>
-          {% with pk=row.league.pk|stringformat:"s" %}{% picklist "type" row.type_choices selected=row.type_choices.0.0 single=True submit=False label="Add document" id="add-type-"|add:pk %}{% endwith %}</div>
-        <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
-          <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty document"></div>
-        <button type="submit" class="btn btn-outline-secondary btn-field">Add document</button>
+        <div><div class="form-label">{% translate "Add document" %}</div>
+          {% with pk=row.league.pk|stringformat:"s" %}{% picklist "type" row.type_choices selected=row.type_choices.0.0 single=True submit=False label=_("Add document") id="add-type-"|add:pk %}{% endwith %}</div>
+        <div><label class="form-label" for="add-name-{{ row.league.pk }}">{% translate "Name" %}</label>
+          <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="{% translate "Required for an empty document" %}"></div>
+        <button type="submit" class="btn btn-outline-secondary btn-field">{% translate "Add document" %}</button>
       </form>
       {% endif %}
     </div>
@@ -133,7 +134,7 @@
   {% endfor %}
 {% endif %}
 {% if not has_leagues %}
-  {% card title="Leagues" flush=True %}{% card_empty "There are no leagues here yet." %}{% endcard %}
+  {% card title=_("Leagues") flush=True %}{% card_empty _("There are no leagues here yet.") %}{% endcard %}
 {% endif %}
 
 {% endblock %}

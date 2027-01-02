@@ -12,11 +12,15 @@ Standings and results are never gated by this: they are public (live updates com
 """
 
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 
 class Visibility(models.TextChoices):
-    INTERNAL = "internal", "Internal (staff only)"
-    PUBLISHED = "published", "Published (teams, notifications, calendars, public schedule)"
+    INTERNAL = "internal", _("Internal (staff only)")
+    PUBLISHED = (
+        "published",
+        _("Published (teams, notifications, calendars, public schedule)"),
+    )
 
 
 INTERNAL = Visibility.INTERNAL

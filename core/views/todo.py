@@ -6,6 +6,7 @@ from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.translation import gettext as _
 from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
@@ -37,20 +38,21 @@ class TodoDismissView(_TodoWriteView):
         key = request.POST.get("key", "")
         item = self.current_items().get(key)
         if item is None:
-            return HttpResponseBadRequest("Unknown to-do item.")
+            return HttpResponseBadRequest(_("Unknown to-do item."))
         if not can_dismiss(self.staff, item):
-            raise PermissionDenied("Only organizers can dismiss this item.")
+            raise PermissionDenied(_("Only organizers can dismiss this item."))
         if item.state == State.DONE:
-            messages.info(request, f"“{item.title}” is already done.")
+            messages.info(request, _("“%(title)s” is already done.") % {"title": item.title})
         else:
             with transaction.atomic():
-                for dismissed in item.covers or (key,):
+                for covered in item.covers or (key,):
                     TodoDismissal.objects.get_or_create(
                         tournament=self.tournament,
-                        key=dismissed,
+                        key=covered,
                         defaults={"dismissed_by": request.user},
                     )
-            messages.success(request, f"Dismissed “{item.title}”. You can undo it from the list.")
+            dismissed = _("Dismissed “%(title)s”. You can undo it from the list.")
+            messages.success(request, dismissed % {"title": item.title})
         return redirect(self.done_url())
 
 
@@ -64,12 +66,12 @@ class TodoRestoreView(_TodoWriteView):
             and TodoDismissal.objects.filter(tournament=self.tournament, key=key).exists()
         )
         if stale and Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
-            raise PermissionDenied("Only organizers can restore this item.")
+            raise PermissionDenied(_("Only organizers can restore this item."))
         if item is not None and not can_dismiss(self.staff, item):
-            raise PermissionDenied("Only organizers can restore this item.")
+            raise PermissionDenied(_("Only organizers can restore this item."))
         with transaction.atomic():
             keys = (item.covers or (key,)) if item is not None else (key,)
             for row in TodoDismissal.objects.filter(tournament=self.tournament, key__in=keys):
                 row.delete()  # one by one, so each removal reaches the audit trail
-        messages.success(request, "Put back on the list.")
+        messages.success(request, _("Put back on the list."))
         return redirect(self.done_url())

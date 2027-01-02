@@ -14,6 +14,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db.models import Prefetch, Q
 from django.utils.encoding import smart_str
+from django.utils.translation import gettext
 
 from core.activity.audit import (
     LINKS_EXACT,
@@ -104,7 +105,7 @@ def _link_names(model) -> list[str]:
 
 
 def _members(names: Iterable[str]) -> str:
-    return ", ".join(sorted(names)) or "None"
+    return ", ".join(sorted(names)) or "None"  # not translated: a stored value
 
 
 def _link_deltas(entry: LogEntry, model) -> dict[str, tuple[bool, frozenset[str], bool]]:
@@ -177,7 +178,7 @@ class _Sides:
         names = _names(self.model)
         links = _link_names(self.model)
         pairs = {
-            name: [before.get(name) or "None", after.get(name) or "None"]
+            name: [side.get(name) or "None" for side in (before, after)]  # not translated
             for name in names
             if name in before or name in after
         }
@@ -245,7 +246,7 @@ def _read_recorded(entry: LogEntry, model) -> tuple[dict | None, dict | None, se
             if name in changes:
                 values[name] = changes[name][index]
             elif model._meta.get_field(name).null:
-                values[name] = "None"
+                values[name] = "None"  # not translated: a stored value
         if index:
             # A new row has no members yet (a form adds them after the save, as link entries).
             values.update({name: frozenset() for name in links})
@@ -272,7 +273,7 @@ def _bounded(value: str) -> str | None:
 
 def _canonical(model, name, value: str) -> str:
     """A datetime as auditlog writes it (naive UTC), whoever wrote the entry."""
-    if model._meta.get_field(name).get_internal_type() != "DateTimeField":
+    if model._meta.get_field(name).get_internal_type() != "DateTimeField":  # not translated
         return value
     try:
         moment = datetime.datetime.fromisoformat(value)
@@ -397,7 +398,8 @@ def _prefetch_fk_names(sides: Iterable[_Sides], fk_names: dict) -> None:
             for name, value in values.items():
                 field = relations.get(name)
                 key = (field.related_model, value) if field is not None else None
-                if key is not None and value != "None" and key not in fk_names:
+                stored = value != "None"  # not translated: a stored value
+                if key is not None and stored and key not in fk_names:
                     wanted[field.related_model].add(value)
     for related, values in wanted.items():
         pks = {}
@@ -419,7 +421,10 @@ def _prefetch_fk_names(sides: Iterable[_Sides], fk_names: dict) -> None:
         for value, pk in pks.items():
             obj = found.get(pk)
             fk_names[(related, value)] = (
-                smart_str(obj) if obj is not None else f"Deleted '{related.__name__}' ({value})"
+                smart_str(obj)
+                if obj is not None
+                else gettext("Deleted '%(kind)s' (%(id)s)")
+                % {"kind": related.__name__, "id": value}
             )
 
 

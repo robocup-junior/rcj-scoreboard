@@ -9,6 +9,8 @@ from django.contrib import messages
 from django.db.models import Count
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import TemplateView, View
 
 from core.calendar.hours import day_label, tournament_days
@@ -50,16 +52,16 @@ ONSITE_LIST = "onsite"
 
 #: The On site layout's "Show" filter: ``{key: (label, whether a row is shown)}``.
 SHOW = {
-    "all": ("Everyone", lambda row: True),
-    "expected": ("Said they help that day", lambda row: row.expected),
-    "not_arrived": ("Not arrived", lambda row: not row.arrived),
-    "arrived": ("Arrived", lambda row: row.arrived),
-    "no_voucher": ("No voucher of the day", lambda row: row.voucher is None),
+    "all": (gettext_lazy("Everyone"), lambda row: True),
+    "expected": (gettext_lazy("Said they help that day"), lambda row: row.expected),
+    "not_arrived": (gettext_lazy("Not arrived"), lambda row: not row.arrived),
+    "arrived": (gettext_lazy("Arrived"), lambda row: row.arrived),
+    "no_voucher": (gettext_lazy("No voucher of the day"), lambda row: row.voucher is None),
 }
 
 
 def _errors(form) -> str:
-    return " ".join(error for errors in form.errors.values() for error in errors)
+    return " ".join(str(error) for errors in form.errors.values() for error in errors)
 
 
 def onsite_url(slug: str) -> str:
@@ -109,7 +111,7 @@ def onsite_context(view) -> dict:
         and (not picked or row.person.pk in picked)
         and (in_league is None or row.person.pk in in_league)
     ]
-    show_texts = {key: label for key, (label, _) in SHOW.items()}
+    show_texts = {key: label for key, (label, _shows) in SHOW.items()}
     leagues = tournament.leagues.order_by("order", "abbrev")
     bar = filter_bar_context(
         spec,
@@ -117,7 +119,7 @@ def onsite_context(view) -> dict:
         shown=len(shown),
         total=len(rows),
         noun="volunteer",
-        choices=(("person", "Volunteer", names), ("show", "Show", show_texts)),
+        choices=(("person", _("Volunteer"), names), ("show", _("Show"), show_texts)),
     )
     state.carry.pop("day", None)  # the form's Day pick list sends it; no hidden copy
     return {
@@ -176,11 +178,11 @@ class _OnsiteMixin(CapabilityRequiredMixin):
 
     def onsite_tabs(self, active):
         tournament = self.tournament
-        spec = [("desk", "Desk", onsite_url(tournament.slug))]
+        spec = [("desk", _("Desk"), onsite_url(tournament.slug))]
         if tournament.checkin_enabled:
-            spec.append(("points", "Check-in points", self.url("tournament:onsite_points")))
+            spec.append(("points", _("Check-in points"), self.url("tournament:onsite_points")))
         if tournament.asks_dietary:
-            spec.append(("catering", "Catering", self.url("tournament:onsite_catering")))
+            spec.append(("catering", _("Catering"), self.url("tournament:onsite_catering")))
         return tab_list(active, spec)
 
 
@@ -204,7 +206,7 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
         day = pick_day(tournament, post.get("day"))
         back = redirect(safe_next_url(request) or onsite_url(tournament.slug))
         if person is None:
-            messages.error(request, "That volunteer is not on the list.")
+            messages.error(request, _("That volunteer is not on the list."))
             return back
         name = person.full_name
         try:
@@ -213,18 +215,32 @@ class OnsiteDeskView(TournamentLockedPostMixin, _OnsiteMixin, View):
                 if warning:
                     messages.warning(request, warning)
                 else:
-                    messages.success(request, f"Checked {name} in at {point.name}.")
+                    messages.success(
+                        request,
+                        _("Checked %(name)s in at %(point)s.")
+                        % {"name": name, "point": point.name},
+                    )
             elif action == "undo_checkin":
                 if undo_check_in(point, person, day):
-                    messages.success(request, f"Took back the check-in of {name} at {point.name}.")
+                    messages.success(
+                        request,
+                        _("Took back the check-in of %(name)s at %(point)s.")
+                        % {"name": name, "point": point.name},
+                    )
             elif action == "voucher":
                 give_voucher(person, day, request.user)
-                messages.success(request, f"{name} got the voucher of {day_label(day)}.")
+                messages.success(
+                    request,
+                    _("%(name)s got the voucher of %(day)s.")
+                    % {"name": name, "day": day_label(day)},
+                )
             elif action == "undo_voucher":
                 if take_voucher_back(person, day):
-                    messages.success(request, f"Took back the voucher of {name}.")
+                    messages.success(
+                        request, _("Took back the voucher of %(name)s.") % {"name": name}
+                    )
             else:
-                messages.error(request, "Nothing to record.")
+                messages.error(request, _("Nothing to record."))
         except OnsiteRefused as exc:
             messages.error(request, str(exc))
         return back
@@ -260,26 +276,31 @@ class _PointsEditor:
             except OnsiteRefused as exc:
                 messages.error(request, str(exc))
             else:
-                messages.success(request, f"Deleted the point {point.name}.")
+                messages.success(request, _("Deleted the point %(name)s.") % {"name": point.name})
         elif action == "add":
             blank = CheckinPoint(tournament=self.points_tournament, position=next_position(points))
             form = CheckinPointForm(request.POST, instance=blank, prefix="new", **options)
-            self._save(request, form, "Added")
+            self._save(request, form, _("Added the point %(name)s."))
         elif action == "save" and point is not None:
             form = CheckinPointForm(request.POST, instance=point, prefix=f"p{point.pk}", **options)
-            self._save(request, form, "Saved")
+            self._save(request, form, _("Saved the point %(name)s."))
         elif action == "load" and self.points_tournament is None:
             added = load_bundled()
-            messages.success(request, f"Added {added} default point{'s' if added != 1 else ''}.")
+            messages.success(
+                request,
+                ngettext("Added %(count)s default point.", "Added %(count)s default points.", added)
+                % {"count": added},
+            )
         else:
-            messages.error(request, "Nothing to change.")
+            messages.error(request, _("Nothing to change."))
         return redirect(request.path)
 
     @staticmethod
-    def _save(request, form, verb):
+    def _save(request, form, done):
+        """``done``: what is said once it is saved, with ``%(name)s``."""
         if form.is_valid():
             point = form.save()
-            messages.success(request, f"{verb} the point {point.name}.")
+            messages.success(request, done % {"name": point.name})
         else:
             messages.error(request, _errors(form))
 

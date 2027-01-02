@@ -81,7 +81,7 @@ global.fetch = async (url, opts = {}) => {
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 function load(name) { vm.runInThisContext(fs.readFileSync(path.join(process.cwd(), 'static/js', name), 'utf8')); }
 (async () => {
-  load('reminder_step.js'); await flush();
+  load('i18n.js'); load('reminder_step.js'); await flush();
   if (cfg.level) { tree.emit('change', {target: box}); await flush(); }
   load('wizard.js');
   if (cfg.formDirty) form.fields = cfg.confirmation ? [...form.fields, ['enabled', 'on']] : [['name', 'After']];

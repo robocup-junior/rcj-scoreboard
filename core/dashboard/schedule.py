@@ -5,6 +5,10 @@ and only what the public schedule shows (``core.calendar.public.public_items``).
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
+
 from core.calendar.page import event_days, hhmm, list_days
 from core.calendar.public import public_items
 from core.models import TeamEvent, tournament_tz
@@ -13,11 +17,22 @@ from core.team_events.display import public_events
 from documents.models import Document
 
 INTERVIEWS, ITEMS = "interview", "items"
-NOUNS = {
-    "match": ("match", "matches"),
-    "run": ("run", "runs"),
-    "interview": ("interview", "interviews"),
-}
+KINDS = ("match", "run", "interview")
+
+
+def _counted(kind: str, count: int) -> str:
+    """``3 matches``, in the reader's language."""
+    if kind == "match":
+        text = ngettext("%(count)s match", "%(count)s matches", count)
+    elif kind == "run":
+        text = ngettext("%(count)s run", "%(count)s runs", count)
+    else:
+        text = ngettext("%(count)s interview", "%(count)s interviews", count)
+    return text % {"count": count}
+
+
+def _short_date(day) -> str:
+    return date_format(day, pgettext("date format", "D j M"))
 
 
 def _public_days(tournament):
@@ -44,7 +59,7 @@ def _grouped(items) -> list:
                 "time": first["time"],
                 "last": last["time"] if last["time"] != first["time"] else "",
                 "league": first["league"],
-                "title": f"{len(rows)} {first['noun'][1]}",
+                "title": _counted(first["kind"], len(rows)),
                 "state": first["state"],
             }
         )
@@ -81,7 +96,7 @@ def day_view(tournament, *, requested: str, now) -> dict:
             "state": "",
             # What it is grouped by; None: a calendar item, always listed by itself.
             "group": column if column == INTERVIEWS else source.get("groupKey"),
-            "noun": NOUNS.get(source["kind"]),
+            "kind": source["kind"],
         }
         hour = row["start"] // 60
         if day < today or (now_min is not None and row["end"] <= now_min):
@@ -93,9 +108,9 @@ def day_view(tournament, *, requested: str, now) -> dict:
         started = now_min is not None and row["start"] <= now_min
         cells[hour, started].append((column, item))
 
-    present = {column for found in cells.values() for column, _ in found}
+    present = {column for found in cells.values() for column, _item in found}
     columns = [(sport.value, sport.label) for sport in SPORTS_ORDERED]
-    columns += [(INTERVIEWS, "Interviews"), (ITEMS, "Calendar items")]
+    columns += [(INTERVIEWS, _("Interviews")), (ITEMS, _("Calendar items"))]
     columns = [(key, label) for key, label in columns if key in present]
 
     def cell_row(found):
@@ -106,7 +121,7 @@ def day_view(tournament, *, requested: str, now) -> dict:
 
     past, bands = [], []
     if cells:
-        hours = {hour for hour, _ in cells}
+        hours = {hour for hour, _started in cells}
         hours = set(range(min(hours), max(hours) + 1))
         current = None if now_min is None else now_min // 60
         if current is not None:
@@ -131,9 +146,12 @@ def day_view(tournament, *, requested: str, now) -> dict:
         "days": [{"date": d, "selected": d == day, "today": d == today} for d in days],
         "day": day,
         "zone": shown["day"]["zone"],
-        "columns": [label for _, label in columns],
+        "columns": [label for _key, label in columns],
         "past": past,
-        "past_hours": f"{past[0]['hour']} to {hhmm(local.hour * 60)}" if past else "",
+        "past_hours": _("%(start)s to %(end)s")
+        % {"start": past[0]["hour"], "end": hhmm(local.hour * 60)}
+        if past
+        else "",
         "bands": bands,
     }
 
@@ -169,8 +187,11 @@ def weeks_view(tournament, *, staff, leagues, todos, now) -> dict:
         key = document.name, document.default_deadline, document.deadline_zone
         documents[key].append((document.league.abbrev, document))
     for (name, deadline, _zone), found in documents.items():
-        codes = ", ".join(code for code, _ in found)
-        entry = {"text": f"{name} deadline ({codes})", "deadline": found[0][1]}
+        codes = ", ".join(code for code, _document in found)
+        entry = {
+            "text": _("%(name)s deadline (%(leagues)s)") % {"name": name, "leagues": codes},
+            "deadline": found[0][1],
+        }
         add(deadline.astimezone(tz).date(), deadline, entry, over=deadline < now)
 
     due = defaultdict(list)  # (date, overdue) -> open to-dos
@@ -182,8 +203,11 @@ def weeks_view(tournament, *, staff, leagues, todos, now) -> dict:
         first = found[0]
         many = len(found) > 1
         entry = {
-            "text": f"{len(found)} to-dos due" if many else first.title,
-            "when": "Overdue" if overdue else f"{day:%a} {day.day} {day:%b}",
+            "text": ngettext("%(count)s to-do due", "%(count)s to-dos due", len(found))
+            % {"count": len(found)}
+            if many
+            else first.title,
+            "when": _("Overdue") if overdue else _short_date(day),
             "url": "#todo-dashboard" if many else first.url if first.actionable_by(staff) else None,
         }
         add(day, datetime.combine(day, time.min, tzinfo=tz), entry)
@@ -192,17 +216,20 @@ def weeks_view(tournament, *, staff, leagues, todos, now) -> dict:
         starts = event.starts_at.astimezone(tz)
         if starts.date() >= tournament.start_date:
             continue
-        entry = {"text": event.name, "when": f"{starts:%a} {starts.day} {starts:%b %H:%M %Z}"}
+        when = date_format(starts, pgettext("date format", "D j M H:i T"))
+        entry = {"text": event.name, "when": when}
         add(starts.date(), starts, entry, over=event.ends_at <= now)
 
     start, end = tournament.start_date, tournament.end_date
-    runs_to = f", runs to {end:%a} {end.day} {end:%b}" if end != start else ""
+    text = _("Tournament starts")
+    if end != start:
+        text = _("Tournament starts, runs to %(day)s") % {"day": _short_date(end)}
     add(
         start,
         datetime.combine(start, time.min, tzinfo=tz),
         {
-            "text": f"Tournament starts{runs_to}",
-            "when": f"{start:%a} {start.day} {start:%b}",
+            "text": text,
+            "when": _short_date(start),
             "start": True,
         },
     )
@@ -210,7 +237,7 @@ def weeks_view(tournament, *, staff, leagues, todos, now) -> dict:
     rows = []
     monday = _monday(today)
     while monday <= _monday(start):
-        entries = [entry for _, entry in sorted(weeks[monday], key=lambda pair: pair[0])]
+        entries = [entry for _sort, entry in sorted(weeks[monday], key=lambda pair: pair[0])]
         # This week keeps a row of its own.
         if not entries and rows and not (rows[-1]["entries"] or rows[-1]["current"]):
             rows[-1]["last"] = monday
@@ -226,7 +253,7 @@ def weeks_view(tournament, *, staff, leagues, todos, now) -> dict:
         monday += timedelta(weeks=1)
     return {
         "weeks": rows,
-        "past": [entry for _, entry in sorted(past, key=lambda pair: pair[0])],
+        "past": [entry for _sort, entry in sorted(past, key=lambda pair: pair[0])],
         "zone": tournament.timezone,
     }
 
@@ -245,10 +272,6 @@ def digest(tournament) -> dict:
                 counts["interview"] += 1
             else:
                 items.append({"time": hhmm(row["start"]), "name": row["title"]})
-        lines = [
-            f"{counts[kind]} {one if counts[kind] == 1 else many}"
-            for kind, (one, many) in NOUNS.items()
-            if counts[kind]
-        ]
+        lines = [_counted(kind, counts[kind]) for kind in KINDS if counts[kind]]
         days.append({"date": day, "zone": shown["day"]["zone"], "items": items, "counts": lines})
     return {"days": days, "zone": data["tz"]}

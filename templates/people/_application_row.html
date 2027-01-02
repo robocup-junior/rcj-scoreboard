@@ -1,25 +1,26 @@
 {# One application on Volunteer applications. Needs tab, tournament and person (core.people.applications.decidable_applications: updated, awaits_decision, step, role_picks, role_warnings, role_idp, cannot_hold; the view adds change_line, ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown; core.views.application_panels.mark_rows adds comment_list, comment_choices, rejection_notice, can_approve, can_veto, can_lift, hold). The steps are people/_approval_actions.html. An accepted person has no button here: their updates are settled on their page, behind the name. #}
-{% load tz %}
+{% load i18n tz %}
+{% translate "j M" context "date format" as day_format %}{% translate "j M Y" context "date format" as date_format %}{% translate "j M, H:i T" context "date format" as when_format %}
 <tr id="person-{{ person.pk }}">
   <td class="stack-title">
     {% include "people/_person_link.html" %}
     {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
-    {% if person.region %}<div><small class="text-muted">Region: {{ person.get_region_display }}</small></div>{% endif %}
-    {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
-    {% if person.applied_late %}<div data-late><span class="pill mute">late</span> <small class="text-muted">Sent {{ person.applied_at|date:"j M" }}.{% if tournament.volunteer_applications_close_on %} Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M" }}.{% endif %}</small></div>{% endif %}
-    {% if person.application_changed_at %}<div data-changed><small class="text-muted">Changed on {% timezone tournament.timezone %}{{ person.application_changed_at|date:"j M, H:i T" }}{% endtimezone %}{% if person.change_line %}: {{ person.change_line }}{% endif %}</small></div>{% endif %}
-    {% if person.status == "held" and tab != "held" %}<div data-held><span class="pill warn">Held</span> <small class="text-muted">until {{ person.hold_until|date:"j M, H:i T" }}</small></div>{% endif %}
-    {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
-    {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
+    {% if person.region %}<div><small class="text-muted">{% blocktranslate trimmed with region=person.get_region_display %}Region: {{ region }}{% endblocktranslate %}</small></div>{% endif %}
+    {% if person.join_link %}<div><small class="text-muted">{% blocktranslate trimmed with label=person.join_link.label %}via {{ label }}{% endblocktranslate %}</small></div>{% endif %}
+    {% if person.applied_late %}<div data-late><span class="pill mute">{% translate "late" %}</span> <small class="text-muted">{% blocktranslate trimmed with date=person.applied_at|date:day_format %}Sent {{ date }}.{% endblocktranslate %}{% if tournament.volunteer_applications_close_on %} {% blocktranslate trimmed with date=tournament.volunteer_applications_close_on|date:day_format %}Applications closed on {{ date }}.{% endblocktranslate %}{% endif %}</small></div>{% endif %}
+    {% if person.application_changed_at %}<div data-changed><small class="text-muted">{% timezone tournament.timezone %}{% blocktranslate trimmed with when=person.application_changed_at|date:when_format %}Changed on {{ when }}{% endblocktranslate %}{% endtimezone %}{% if person.change_line %}: {{ person.change_line }}{% endif %}</small></div>{% endif %}
+    {% if person.status == "held" and tab != "held" %}<div data-held><span class="pill warn">{% translate "Held" %}</span> <small class="text-muted">{% blocktranslate trimmed with when=person.hold_until|date:when_format %}until {{ when }}{% endblocktranslate %}</small></div>{% endif %}
+    {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">{% translate "Asked to retract" %}</span> <small>{{ person.retraction_requested_at|date:day_format }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
+    {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{% if marker.kind == "no_show" %}{% blocktranslate trimmed with date=marker.created_at|date:date_format %}Did not show up on {{ date }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed with date=marker.created_at|date:date_format %}Retracted an application on {{ date }}{% endblocktranslate %}{% endif %}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
   </td>
-  <td data-label="Wishes"><div class="stack-cell">
+  <td data-label="{% translate "Wishes" context "volunteer application" %}"><div class="stack-cell">
     {% if person.ranked_wishes %}
       <ol class="mb-0 ps-3">
         {% for wish in person.ranked_wishes %}<li>{{ wish.label }}{% if wish.league %} <span class="text-muted">· {{ wish.league }}</span>{% endif %}</li>{% endfor %}
       </ol>
     {% else %}<span class="text-muted">—</span>{% endif %}
-    {% if person.requested_roles %}<div><small>Asked for {{ person.requested_roles|join:", " }} ({{ person.join_link.label }})</small></div>{% endif %}
-    {% if person.review_offers_shown %}<div><small>Can review: {{ person.review_offers_shown|join:", " }}</small></div>{% endif %}
+    {% if person.requested_roles %}<div><small>{% blocktranslate trimmed with roles=person.requested_roles|join:", " link=person.join_link.label %}Asked for {{ roles }} ({{ link }}){% endblocktranslate %}</small></div>{% endif %}
+    {% if person.review_offers_shown %}<div><small>{% blocktranslate trimmed with documents=person.review_offers_shown|join:", " %}Can review: {{ documents }}{% endblocktranslate %}</small></div>{% endif %}
     {% if person.referee_card %}
       <dl class="small mb-0 mt-1 referee-card-answers">
         {% for label, text in person.referee_card %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text }}</dd>{% endfor %}
@@ -27,48 +28,48 @@
     {% endif %}
     {% if person.past_tournaments %}
       <details class="mt-1" data-past-tournament-lines>
-        <summary><small>Been to {{ person.past_tournaments|length }} RoboCup tournament{{ person.past_tournaments|length|pluralize }}, helped at {{ person.tournaments_worked }}</small></summary>
+        <summary><small>{% blocktranslate trimmed with helped=person.tournaments_worked count n=person.past_tournaments|length %}Been to {{ n }} RoboCup tournament, helped at {{ helped }}{% plural %}Been to {{ n }} RoboCup tournaments, helped at {{ helped }}{% endblocktranslate %}</small></summary>
         <ul class="small mb-0 ps-3">{% for line in person.past_tournament_lines %}<li>{{ line }}</li>{% endfor %}</ul>
       </details>
     {% endif %}
-    {% if person.travelling_with_team %}<div class="mt-1"><small class="text-muted">Travels with team:</small> <small>{{ person.team_name|default:"—" }}{% if person.staying_with_team %}, stays with them{% elif person.staying_with_team is False %}, stays elsewhere{% endif %}</small></div>{% endif %}
-    {% if person.bed_nights %}<div class="mt-1"><small class="text-muted">Asks for a bed:</small> <small>{{ person.bed_nights }}</small></div>{% endif %}
+    {% if person.travelling_with_team %}<div class="mt-1"><small class="text-muted">{% translate "Travels with team:" %}</small> <small>{% firstof person.team_name "—" as team %}{% if person.staying_with_team %}{% blocktranslate trimmed %}{{ team }}, stays with them{% endblocktranslate %}{% elif person.staying_with_team is False %}{% blocktranslate trimmed %}{{ team }}, stays elsewhere{% endblocktranslate %}{% else %}{{ team }}{% endif %}</small></div>{% endif %}
+    {% if person.bed_nights %}<div class="mt-1"><small class="text-muted">{% translate "Asks for a bed:" %}</small> <small>{{ person.bed_nights }}</small></div>{% endif %}
     {% if person.arrival_at or person.arrival_unknown or person.departure_at or person.departure_unknown %}<div class="mt-1"><small>{% include "people/_travel_answer.html" %}</small></div>{% endif %}
-    {% if person.visa_letter %}<div class="mt-1"><small>Needs a visa invitation letter</small></div>{% endif %}
-    {% if person.application_note %}<div class="mt-1"><small class="text-muted">Note:</small> <small>{{ person.application_note|linebreaksbr }}</small></div>{% endif %}
+    {% if person.visa_letter %}<div class="mt-1"><small>{% translate "Needs a visa invitation letter" %}</small></div>{% endif %}
+    {% if person.application_note %}<div class="mt-1"><small class="text-muted">{% translate "Note:" context "volunteer application" %}</small> <small>{{ person.application_note|linebreaksbr }}</small></div>{% endif %}
   </div></td>
-  <td data-label="Days available">
-    <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}{% if person.availability_note %}<div class="mt-1"><small class="text-muted">About the days:</small> <small>{{ person.availability_note|linebreaksbr }}</small></div>{% endif %}</div>
+  <td data-label="{% translate "Days available" %}">
+    <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}{% if person.availability_note %}<div class="mt-1"><small class="text-muted">{% translate "About the days:" %}</small> <small>{{ person.availability_note|linebreaksbr }}</small></div>{% endif %}</div>
   </td>
-  <td data-label="Languages">{{ person.language_names|default:"—" }}</td>
-  <td data-label="Warnings"><div class="stack-cell" data-role-warnings>
+  <td data-label="{% translate "Languages" %}">{{ person.language_names|default:"—" }}</td>
+  <td data-label="{% translate "Warnings" %}"><div class="stack-cell" data-role-warnings>
     {% for text in person.role_warnings %}<div><span class="pill warn">{{ text }}</span></div>{% empty %}<span class="text-muted">—</span>{% endfor %}
   </div></td>
-  <td data-label="Comments">
+  <td data-label="{% translate "Comments" %}">
     {% if person.comment_list or person.comment_choices %}
       <details data-application-comments>
-        <summary><small>{% if person.comment_list %}{{ person.comment_list|length }} comment{{ person.comment_list|length|pluralize }}{% else %}Add comment{% endif %}</small></summary>
+        <summary><small>{% if person.comment_list %}{% blocktranslate trimmed count n=person.comment_list|length %}{{ n }} comment{% plural %}{{ n }} comments{% endblocktranslate %}{% else %}{% translate "Add comment" %}{% endif %}</small></summary>
         {% include "people/_application_comments.html" with comments=person.comment_list choices=person.comment_choices idp=person.pk %}
       </details>
     {% else %}<span class="text-muted">—</span>{% endif %}
   </td>
   {% if tab == "held" %}
-    <td data-label="Approved by">{{ person.hold.side|default:"—" }}{% if person.hold.step %}<div><small class="text-muted">{% firstof person.hold.step.actor.email "—" %}, {{ person.hold.step.created_at|date:"j M, H:i T" }}</small></div>{% endif %}</td>
-    <td data-label="Hold ends">{{ person.hold.until|date:"j M, H:i T" }}<div><small class="text-muted">{% if person.hold.soon %}runs out soon{% else %}in {{ person.hold.until|timeuntil }}{% endif %}</small></div></td>
+    <td data-label="{% translate "Approved by" %}">{{ person.hold.side|default:"—" }}{% if person.hold.step %}<div><small class="text-muted">{% firstof person.hold.step.actor.email "—" %}, {{ person.hold.step.created_at|date:when_format }}</small></div>{% endif %}</td>
+    <td data-label="{% translate "Hold ends" %}">{{ person.hold.until|date:when_format }}<div><small class="text-muted">{% if person.hold.soon %}{% translate "runs out soon" %}{% else %}{% blocktranslate trimmed with time=person.hold.until|timeuntil %}in {{ time }}{% endblocktranslate %}{% endif %}</small></div></td>
   {% endif %}
-  {% if tab == "waitlist" %}<td data-label="On the list since">{{ person.decided_at|date:"j M Y" }}{% if person.decided_by %}<div><small class="text-muted">{{ person.decided_by.email }}</small></div>{% endif %}</td>{% endif %}
+  {% if tab == "waitlist" %}<td data-label="{% translate "On the list since" %}">{{ person.decided_at|date:date_format }}{% if person.decided_by %}<div><small class="text-muted">{{ person.decided_by.email }}</small></div>{% endif %}</td>{% endif %}
   <td class="text-end stack-actions" data-label="">
     {% if not person.can_approve and not person.can_veto %}
       {% if person.hold %}
-        <small class="text-muted">Waits for {{ person.hold.waits_for }}</small>
+        <small class="text-muted">{% blocktranslate trimmed with who=person.hold.waits_for %}Waits for {{ who }}{% endblocktranslate %}</small>
       {% elif person.decided_at and person.status != "waitlist" %}
-        <small class="text-muted">{% if person.status == "approved" %}Accepted{% else %}Declined{% endif %}{% if person.decided_by %} by {{ person.decided_by.email }}{% endif %}</small>
+        <small class="text-muted">{% if person.decided_by %}{% if person.status == "approved" %}{% blocktranslate trimmed with email=person.decided_by.email %}Accepted by {{ email }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed with email=person.decided_by.email %}Declined by {{ email }}{% endblocktranslate %}{% endif %}{% elif person.status == "approved" %}{% translate "Accepted" %}{% else %}{% translate "Declined" %}{% endif %}</small>
       {% endif %}
     {% endif %}
     {% if person.rejection_notice %}
       <div data-rejection-notice>
-        <span class="pill {% if person.rejection_notice.notice_state == 'skipped' %}mute{% else %}warn{% endif %}">E-mail {% if person.rejection_notice.notice_state == "skipped" %}skipped{% else %}not sent{% endif %}</span>
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
+        <span class="pill {% if person.rejection_notice.notice_state == 'skipped' %}mute{% else %}warn{% endif %}">{% if person.rejection_notice.notice_state == "skipped" %}{% translate "E-mail skipped" %}{% else %}{% translate "E-mail not sent" %}{% endif %}</span>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">{% translate "Send the e-mail" %}</a>
       </div>
     {% endif %}
     {% include "people/_approval_actions.html" %}

@@ -1,5 +1,7 @@
 """Names the inspection hub shares: its saved-filter list keys, its sports and its tab bar."""
 
+from django.utils.translation import gettext_lazy as _
+
 from core.models import League
 from core.roles import Cap
 
@@ -22,9 +24,9 @@ HUB_CAPS = (Cap.LEAGUE_CONFIGURE, Cap.INSPECTION_RECORD)
 # Inspection page, so the topbar trail ends at Inspection on every one. Only the first is for
 # inspectors; the others need ``league.configure``.
 INSPECTION_TABS = (
-    ("inspections", "Inspections", "inspection:hub"),
-    ("checklists", "Checklists", "inspection:checklists"),
-    ("setup", "Setup", "inspection:setup"),
+    ("inspections", _("Inspections"), "inspection:hub"),
+    ("checklists", _("Checklists"), "inspection:checklists"),
+    ("setup", _("Setup"), "inspection:setup"),
 )
 INSPECTION_TAB_VIEWS = frozenset(name for _, _, name in INSPECTION_TABS)
 

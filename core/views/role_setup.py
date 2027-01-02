@@ -5,6 +5,8 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.shortcuts import redirect
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView, UpdateView
 
@@ -18,6 +20,7 @@ from core.forms.volunteer import (
 from core.mixins import RoleRequiredMixin, TournamentLockedPostMixin
 from core.models import Person, Role
 from core.people.applications import rename_role_wishes
+from core.people.names import shown_role, shown_role_label, shown_role_name
 from core.people.role_edit import (
     editable_role_ids,
     is_junior_exec,
@@ -35,10 +38,17 @@ from core.web.crud import ConfirmDeleteView, TournamentFormViewMixin, Tournament
 from core.web.ui import tab_items
 
 ROLES_TABS = (
-    ("roles", "Roles", "tournament:roles"),
-    ("qualifications", "Qualifications", "tournament:qualifications"),
-    ("permissions", "Permissions", "tournament:role_permissions"),
+    ("roles", gettext_lazy("Roles"), "tournament:roles"),
+    ("qualifications", gettext_lazy("Qualifications"), "tournament:qualifications"),
+    ("permissions", gettext_lazy("Permissions"), "tournament:role_permissions"),
 )
+
+#: The delete page's question, by ``noun``.
+_DELETE_HEADINGS = {
+    "past tournament": gettext_lazy("Delete past tournament %(name)s?"),
+    "qualification": gettext_lazy("Delete qualification %(name)s?"),
+    "volunteer role": gettext_lazy("Delete volunteer role %(name)s?"),
+}
 
 
 class RoleEditGate:
@@ -115,7 +125,7 @@ class RoleRequirementsMixin:
             for field in form.fields.values():
                 field.disabled = True
         if self.request.method == "POST" and form.is_valid() and not self.requirements.is_valid():
-            form.add_error(None, "Check the requirements below.")
+            form.add_error(None, _("Check the requirements below."))
         return form
 
     def get_context_data(self, **kwargs):
@@ -156,7 +166,7 @@ class RolePermissionsView(RolesPageGate, RolesTabsMixin, TemplateView):
             {
                 "sport": sport.label,
                 "roles": [
-                    {"name": names[r.key], "summary": r.summary, "caps": r.caps}
+                    {"name": shown_role_name(names[r.key]), "summary": r.summary, "caps": r.caps}
                     for r in ROLES.values()
                     if r.sport == sport
                 ],
@@ -194,7 +204,9 @@ class RolesView(RolesPageGate, RolesTabsMixin, TemplateView):
         referee = roles.filter(is_referee=True, league=None).first()
         ctx["builtin_roles"] = [
             {
-                "name": stored[key].name if key in stored else preset.display_label,
+                "name": shown_role(stored[key], self.tournament)
+                if key in stored
+                else shown_role_name(preset.display_label),
                 "sport": preset.sport.label,
                 "summary": preset.summary,
                 "role": stored.get(key),
@@ -202,7 +214,9 @@ class RolesView(RolesPageGate, RolesTabsMixin, TemplateView):
             for key, preset in ROLES.items()
         ] + [
             {
-                "name": referee.name if referee else REFEREE_ROLE,
+                "name": shown_role(referee, self.tournament)
+                if referee
+                else shown_role_name(REFEREE_ROLE),
                 "sport": Sport.SOCCER.label,
                 "summary": REFEREE_SUMMARY,
                 "role": referee,
@@ -225,23 +239,24 @@ class _SetupFormMixin(TournamentFormViewMixin, _SetupObjectMixin):
 
 class _SetupDeleteMixin(_SetupObjectMixin):
     def get_confirm_heading(self):
-        return f"Delete {self.noun} {self.object}?"
+        return _DELETE_HEADINGS[self.noun] % {"name": self.object}
 
 
 class RoleCreateView(RoleEditGate, RoleRequirementsMixin, _SetupFormMixin, FormView):
     """A custom role: one name ticked across several leagues becomes one role per league."""
 
     form_class = VolunteerRoleCreateForm
-    submit_label = "Create"
+    submit_label = gettext_lazy("Create")
 
     def get_form_title(self):
-        return "New volunteer role"
+        return _("New volunteer role")
 
     def form_valid(self, form):
         with transaction.atomic():
             roles = form.save()
             self.save_requirements(roles)
-        messages.success(self.request, f"Created {', '.join(role.label for role in roles)}.")
+        names = ", ".join(shown_role_label(role, self.tournament) for role in roles)
+        messages.success(self.request, _("Created %(names)s.") % {"names": names})
         return redirect(self.get_success_url())
 
 
@@ -251,7 +266,10 @@ class RoleUpdateView(RoleRulesGate, RoleRequirementsMixin, _SetupFormMixin, Upda
     permission, or the referee role) keeps what it carries: a replace ignores the requirements."""
 
     model = Role
-    noun = "role"
+
+    def get_form_title(self):
+        name = shown_role_label(self.object, self.tournament)
+        return _("Edit role: %(name)s") % {"name": name}
 
     def form_valid(self, form):
         key = form.cleaned_data.get("merge_into")
@@ -271,7 +289,7 @@ class RoleUpdateView(RoleRulesGate, RoleRequirementsMixin, _SetupFormMixin, Upda
             )
         # The stored role, not the form's edited copy: nothing else is saved on a replace.
         role = Role.objects.select_related("league").get(pk=self.object.pk)
-        label = role.label
+        label = shown_role_label(role, self.tournament)
         try:
             with transaction.atomic():
                 league = role.league.name if role.league_id else None
@@ -284,8 +302,15 @@ class RoleUpdateView(RoleRulesGate, RoleRequirementsMixin, _SetupFormMixin, Upda
         _notify(granted)
         messages.success(
             self.request,
-            f"{label} replaced by {role_names(self.tournament)[key]}; "
-            f"{len(granted)} volunteer(s) holding it now hold the built-in role.",
+            _(
+                "%(role)s replaced by %(new)s; %(count)s volunteer(s) holding it now hold the "
+                "built-in role."
+            )
+            % {
+                "role": label,
+                "new": shown_role_name(role_names(self.tournament)[key]),
+                "count": len(granted),
+            },
         )
         return redirect(self.get_success_url())
 
@@ -297,23 +322,31 @@ class RoleUpdateView(RoleRulesGate, RoleRequirementsMixin, _SetupFormMixin, Upda
         )
         names = ", ".join(v.full_name for v in holders[:8])
         if len(holders) > 8:
-            names += f" and {len(holders) - 8} more"
+            names = _("%(names)s and %(count)s more") % {"names": names, "count": len(holders) - 8}
         if holders:
-            who = f"held by {len(holders)} volunteer{'s' if len(holders) != 1 else ''} ({names})"
+            replaces = ngettext(
+                "the custom role %(role)s, held by %(count)s volunteer (%(names)s). The role is "
+                "deleted with its assignments.",
+                "the custom role %(role)s, held by %(count)s volunteers (%(names)s). The role is "
+                "deleted with its assignments.",
+                len(holders),
+            )
+            by = _(
+                "the built-in role %(role)s: each of those volunteers gets it, with its permissions"
+            )
         else:
-            who = "held by nobody"
-        built_in = role_names(self.tournament)[key]
+            replaces = _(
+                "the custom role %(role)s, held by nobody. The role is deleted with its assignments."
+            )
+            by = _(
+                "the built-in role %(role)s: nobody gets it, because nobody holds the custom role"
+            )
+        built_in = shown_role_name(role_names(self.tournament)[key])
+        label = shown_role_label(role, self.tournament)
         return {
-            "replaces": f"the custom role {role.label}, {who}. The role is deleted with its assignments.",
-            "by": (
-                f"the built-in role {built_in}: "
-                + (
-                    "each of those volunteers gets it, with its permissions"
-                    if holders
-                    else "nobody gets it, because nobody holds the custom role"
-                )
-            ),
-            "confirm": f"Yes, replace {role.label} by {built_in}",
+            "replaces": replaces % {"role": label, "count": len(holders), "names": names},
+            "by": by % {"role": built_in},
+            "confirm": _("Yes, replace %(role)s by %(new)s") % {"role": label, "new": built_in},
         }
 
 
@@ -324,5 +357,11 @@ class RoleDeleteView(RoleEditGate, _SetupDeleteMixin, ConfirmDeleteView):
     lookup = {"permission": "", "is_referee": False}
     noun = "volunteer role"
 
+    def get_confirm_heading(self):
+        name = shown_role_label(self.object, self.tournament)
+        return _DELETE_HEADINGS[self.noun] % {"name": name}
+
     def get_confirm_warning(self):
-        return f"This also deletes {self.object.assignments.count()} assignment(s) of this role."
+        return _("This also deletes %(count)s assignment(s) of this role.") % {
+            "count": self.object.assignments.count()
+        }

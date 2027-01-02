@@ -5,6 +5,8 @@ from functools import cached_property
 from django import forms
 from django.urls import reverse
 from django.utils.html import strip_tags
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core import audience as aud
 from core.concurrency import ModelForm
@@ -84,14 +86,19 @@ class MailComposeForm(TranslationsMixin, forms.Form):
     teams = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        widget=PickList(group_by=team_league_group, noun="teams selected"),
-        label="Recipients",
-        help_text="Teams without matching contacts are skipped. Each address receives one email per selected team.",
+        widget=PickList(
+            group_by=team_league_group, noun=pgettext_lazy("after a number", "teams selected")
+        ),
+        label=_("Recipients"),
+        help_text=_(
+            "Teams without matching contacts are skipped. Each address receives one email per "
+            "selected team."
+        ),
     )
     #: The shared "who is it for" tree (P-M15b). Optional: a mail to nobody is refused when it
     #: is sent ("Nobody would get this mail"), the live list shows it before.
-    audience = AudienceField(required=False, label="Who gets it")
-    mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
+    audience = AudienceField(required=False, label=_("Who gets it"))
+    mentors_only = forms.BooleanField(required=False, label=_("Send to mentors only"))
     #: Set when the text came from a saved text (the document reminder): the sent rows then
     #: carry that mail type, and the Documents hub derives "sent" from them. Only the purposes
     #: composed by hand: the volunteer texts are sent by the application flow.
@@ -100,25 +107,29 @@ class MailComposeForm(TranslationsMixin, forms.Form):
         choices=[(purpose, purpose.label) for purpose in DEFAULTS],
         widget=forms.HiddenInput,
     )
-    subject = forms.CharField(max_length=255)
+    subject = forms.CharField(label=pgettext_lazy("message", "Subject"), max_length=255)
     html_body = forms.CharField(
         widget=forms.Textarea(
             attrs={
                 "rows": 10,
                 "data-rich-text": "true",
-                "data-placeholder": "Write the email…",
+                "data-placeholder": _("Write the email…"),
             }
         ),
-        label="HTML body",
-        help_text="Use ${team_name}, ${team_id}, ${tournament_name}, ${league_name}, "
-        "${portal_url} — substituted per recipient. Formatted with the toolbar above "
-        "the box; sanitized to a safe HTML subset on save.",
+        label=_("HTML body"),
+        help_text=_(
+            "Use ${team_name}, ${team_id}, ${tournament_name}, ${league_name}, "
+            "${portal_url} — substituted per recipient. Formatted with the toolbar above "
+            "the box; sanitized to a safe HTML subset on save."
+        ),
     )
     plain_body = forms.CharField(
         widget=forms.Textarea(attrs={"rows": 6}),
         required=False,
-        label="Plain-text body",
-        help_text="Leave blank to derive it from the HTML body (links become numbered references, [1]).",
+        label=_("Plain-text body"),
+        help_text=_(
+            "Leave blank to derive it from the HTML body (links become numbered references, [1])."
+        ),
     )
 
     def clean(self):
@@ -132,7 +143,7 @@ class MailComposeForm(TranslationsMixin, forms.Form):
             and "teams_shown" not in self.data
             and not cleaned.get("teams")
         ):
-            self.add_error("teams", "Pick at least one team.")
+            self.add_error("teams", gettext("Pick at least one team."))
         self.clean_translated_html(cleaned, "html_body")
         for language in self._languages:
             self._check_translation(cleaned, language)
@@ -145,7 +156,7 @@ class MailComposeForm(TranslationsMixin, forms.Form):
         if bool(cleaned[subject]) != bool(cleaned[body]):
             self.add_error(
                 body if cleaned[subject] else subject,
-                "Fill in both the subject and the body of this language, or neither.",
+                gettext("Fill in both the subject and the body of this language, or neither."),
             )
 
     def __init__(self, *args, teams, tournament=None, scope=None, mailing=None, **kwargs):
@@ -187,12 +198,17 @@ class MailTemplateForm(TranslationsMixin, ModelForm):
     class Meta:
         model = MailTemplate
         fields = ["name", "subject", "html_body"]
+        labels = {
+            "name": _("Name"),
+            "subject": pgettext_lazy("message", "Subject"),
+            "html_body": _("Html body"),
+        }
         widgets = {
             "html_body": forms.Textarea(
                 attrs={
                     "rows": 12,
                     "data-rich-text": "true",
-                    "data-placeholder": "Write the template…",
+                    "data-placeholder": _("Write the template…"),
                 }
             )
         }

@@ -1,4 +1,4 @@
-{% load static ui %}{% comment %}
+{% load i18n static ui %}{% comment %}
   Requests waiting for the viewer's decision, those on the waiting list, the vetoes an
   approval group member may lift, then the approved volunteers they may give roles to
   (collapsed: it is a management table, not a summary). Context: decidable_requests,
@@ -11,14 +11,14 @@
   approval group member opens no other page that shows them.
 {% endcomment %}
 {% if decidable_requests %}
-  {% card title="Waiting for approval" count=decidable_requests|length id="decide" heading=2 flush=True %}
+  {% card title=_("Waiting for approval") count=decidable_requests|length id="decide" heading=2 flush=True %}
     {% for req in decidable_requests %}
       {% include "tournament/_dashboard_request.html" %}
     {% endfor %}
   {% endcard %}
 {% endif %}
 {% if listed_requests %}
-  {% card title="Waiting list" count=listed_requests|length id="waitlist" heading=2 flush=True %}
+  {% card title=_("Waiting list") count=listed_requests|length id="waitlist" heading=2 flush=True %}
     {% for req in listed_requests %}
       {% include "tournament/_dashboard_request.html" %}
     {% endfor %}
@@ -26,12 +26,12 @@
 {% endif %}
 
 {% if liftable_vetoes %}
-  {% card title="Vetoes you can lift" count=liftable_vetoes|length id="vetoed" heading=2 flush=True %}
+  {% card title=_("Vetoes you can lift") count=liftable_vetoes|length id="vetoed" heading=2 flush=True %}
     {% for req in liftable_vetoes %}
       <div class="dash-request" data-liftable-veto>
         <div class="dash-request-who">
           <strong>{{ req.full_name }}</strong>
-          <span class="muted">Lifting the veto puts the application back {% if req.held_side %}to Held, with a fresh hold{% elif req.back_on_list %}on the waiting list, in its old place{% else %}to Waiting{% endif %}.</span>
+          <span class="muted">{% if req.held_side %}{% translate "Lifting the veto puts the application back to Held, with a fresh hold." %}{% elif req.back_on_list %}{% translate "Lifting the veto puts the application back on the waiting list, in its old place." %}{% else %}{% translate "Lifting the veto puts the application back to Waiting." %}{% endif %}</span>
         </div>
         {% include "people/_approval_actions.html" with person=req %}
       </div>
@@ -39,7 +39,7 @@
   {% endcard %}
 {% endif %}
 {% if peer_rows and peer_columns %}
-  {% card title="Approved volunteers" count=peer_rows|length id="approved" heading=2 collapsible=True collapsed=True remember=True %}
+  {% card title=_("Approved volunteers") count=peer_rows|length id="approved" heading=2 collapsible=True collapsed=True remember=True %}
     {% include "tournament/_volunteer_panel.html" %}
   {% endcard %}
 {% endif %}

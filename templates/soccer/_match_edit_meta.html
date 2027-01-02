@@ -1,15 +1,15 @@
-{% load tz team_tags %}
+{% load i18n tz team_tags %}
 <h1 class="h3 mb-3">
   <span class="lg-code">{{ match.long_label }}</span>
   {{ match.stage.league.name }} · {{ match.stage.name }}
 </h1>
 <div class="meta-row mb-3 text-muted small">
-  {% if match.scheduled_start %}<span>Scheduled: {% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M H:i T" }}{% endtimezone %}</span>{% elif match.is_unscheduled %}<span>{{ match.status_label }}</span>{% endif %}
-  {% if match.field %}<span class="ms-3">Field: {{ match.field.short_name|default:match.field.name }}</span>{% endif %}
+  {% if match.scheduled_start %}{% translate "D j M H:i T" context "date format" as start_format %}<span>{% timezone tournament.timezone %}{% blocktranslate with when=match.scheduled_start|date:start_format %}Scheduled: {{ when }}{% endblocktranslate %}{% endtimezone %}</span>{% elif match.is_unscheduled %}<span>{{ match.status_label }}</span>{% endif %}
+  {% if match.field %}<span class="ms-3">{% blocktranslate with name=match.field.short_name|default:match.field.name %}Field: {{ name }}{% endblocktranslate %}</span>{% endif %}
 </div>
 <div class="meta-row mb-3">
   <span class="fw-semibold">{{ match.home_label }}</span>
-  <span class="mx-2 text-muted">vs</span>
+  <span class="mx-2 text-muted">{% translate "vs" %}</span>
   <span class="fw-semibold">{{ match.away_label }}</span>
 </div>
 {% team_reach match.home_team %}{% team_reach match.away_team %}

@@ -1,54 +1,54 @@
 {# Activity filter controls (#399), inside templates/_saved_filter_bar.html. Needs filter (an ActivityFilter), choices and state. #}
-{% load picklist_tags %}
+{% load i18n picklist_tags %}
 <div>
-  <label>League</label>
-  {% picklist "league" pick.leagues selected=filter.leagues popover="Leagues" id="fbar-league" %}
+  <label>{% translate "League" %}</label>
+  {% picklist "league" pick.leagues selected=filter.leagues popover=_("Leagues") id="fbar-league" %}
 </div>
 <div>
-  <label>Team</label>
-  {% picklist "team" pick.teams selected=filter.teams popover="Teams" id="fbar-team" %}
+  <label>{% translate "Team" %}</label>
+  {% picklist "team" pick.teams selected=filter.teams popover=_("Teams") id="fbar-team" %}
 </div>
 <div>
-  <label>Referee</label>
-  {% picklist "referee" pick.referees selected=filter.referees popover="Referees" id="fbar-referee" %}
+  <label>{% translate "Referee" %}</label>
+  {% picklist "referee" pick.referees selected=filter.referees popover=_("Referees") id="fbar-referee" %}
 </div>
 <div>
-  <label for="fbar-match">Match</label>
+  <label for="fbar-match">{% translate "Match" %}</label>
   <input id="fbar-match" name="match" type="search" class="form-control form-control-sm{% if filter.match %} set{% endif %}"
-         placeholder="Code, e.g. SE-12" value="{{ filter.match|default:'' }}" autocomplete="off">
+         placeholder="{% translate "Code, e.g. SE-12" %}" value="{{ filter.match|default:'' }}" autocomplete="off">
 </div>
 <div>
-  <label>Field</label>
-  {% picklist "field" pick.fields selected=filter.fields popover="Fields" id="fbar-field" %}
+  <label>{% translate "Field" %}</label>
+  {% picklist "field" pick.fields selected=filter.fields popover=_("Fields") id="fbar-field" %}
 </div>
 <div>
-  <label>Event</label>
-  {% picklist "event" pick.event selected=filter.event single=True popover="Event" empty="any" label="Event" id="fbar-event" %}
+  <label>{% translate "Event" %}</label>
+  {% picklist "event" pick.event selected=filter.event single=True popover=_("Event") empty=_("any") label=_("Event") id="fbar-event" %}
 </div>
 <div>
-  <label>Source</label>
-  {% picklist "source" pick.source selected=filter.source single=True popover="Source" empty="any" label="Source" id="fbar-source" %}
+  <label>{% translate "Source" %}</label>
+  {% picklist "source" pick.source selected=filter.source single=True popover=_("Source") empty=_("any") label=_("Source") id="fbar-source" %}
 </div>
 <div>
-  <label>Who</label>
-  {% picklist "who" pick.who selected=filter.actor_id single=True popover="Who" empty="anyone" label="Who" id="fbar-who" %}
+  <label>{% translate "Who" %}</label>
+  {% picklist "who" pick.who selected=filter.actor_id single=True popover=_("Who") empty=_("anyone") label=_("Who") id="fbar-who" %}
 </div>
 <div>
-  <label>What</label>
-  {% picklist "what" pick.what selected=filter.kind single=True popover="What" empty="everything" label="What" id="fbar-what" %}
+  <label>{% translate "What" %}</label>
+  {% picklist "what" pick.what selected=filter.kind single=True popover=_("What") empty=_("everything") label=_("What") id="fbar-what" %}
 </div>
 <div>
-  <label for="fbar-from">From</label>
+  <label for="fbar-from">{% translate "From" %}</label>
   <input id="fbar-from" name="from" type="date" class="form-control form-control-sm{% if filter.date_from %} set{% endif %}"
          value="{{ filter.date_from|date:'Y-m-d' }}">
 </div>
 <div>
-  <label for="fbar-to">To</label>
+  <label for="fbar-to">{% translate "To" %}</label>
   <input id="fbar-to" name="to" type="date" class="form-control form-control-sm{% if filter.date_to %} set{% endif %}"
          value="{{ filter.date_to|date:'Y-m-d' }}">
 </div>
 <fieldset class="fbar-cats">
-  <legend>Category</legend>
+  <legend>{% translate "Category" %}</legend>
   {% for value, label in choices.categories %}
     <label class="form-check-label"><input class="form-check-input" type="checkbox" name="cat" value="{{ value }}"{% if value in filter.categories %} checked{% endif %}> {{ label }}</label>
   {% endfor %}

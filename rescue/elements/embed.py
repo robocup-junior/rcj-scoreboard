@@ -15,8 +15,12 @@ from __future__ import annotations
 import copy
 
 from django.db.models import Q
+from django.utils import translation
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 
 from core.activity.audit import audit_context
+from core.i18n.catalogs import ENGLISH
 from rescue.elements import schema
 from rescue.maps import format as map_format
 from rescue.models import RescueElementType, RescueMap, RescueRun
@@ -57,41 +61,57 @@ def embed(doc: dict, type_docs) -> dict:
 
 def _link_text(link) -> str:
     if not link:
-        return "not linked"
+        return _("not linked")
     values = ", ".join(f"{k} = {v}" for k, v in link["values"].items())
     return link["input"] + (f" ({values})" if values else "")
+
+
+def _yes_no(on: bool) -> str:
+    return pgettext("recorded answer", "yes") if on else pgettext("recorded answer", "no")
+
+
+def _shown(key: str, value) -> str:
+    """A field of a type, as its form names it."""
+    if key == "placement" and value in schema.PLACEMENT_LABELS:
+        return str(schema.PLACEMENT_LABELS[value])
+    if key == "role" and value in schema.ROLE_TITLES:
+        title = schema.ROLE_TITLES[value]
+        return _(title)
+    return value or _("none")
 
 
 def type_changes(old: dict, new: dict) -> list[str]:
     """What differs between two versions of a type, as plain sentences (empty: the same type)."""
     out = []
     for key, label in (
-        ("name", "Name"),
-        ("placement", "Placement"),
-        ("colour", "Colour"),
-        ("role", "Role"),
-        ("group", "Group"),
+        ("name", _("Name")),
+        ("placement", _("Placement")),
+        ("colour", _("Colour")),
+        ("role", pgettext("element type", "Role")),
+        ("group", _("Group")),
     ):
         if old.get(key) != new.get(key):
-            out.append(f"{label}: {old.get(key) or 'none'} → {new.get(key) or 'none'}.")
+            was, now = (_shown(key, version.get(key)) for version in (old, new))
+            out.append(f"{label}: {was} → {now}.")
     if old["icon"] != new["icon"]:
-        out.append("The icon changed.")
+        out.append(_("The icon changed."))
     if old["link"] != new["link"]:
-        out.append(f"Link: {_link_text(old['link'])} → {_link_text(new['link'])}.")
+        label = pgettext("to the rules", "Link")
+        out.append(f"{label}: {_link_text(old['link'])} → {_link_text(new['link'])}.")
     for name in sorted(set(old["effects"]) | set(new["effects"])):
         was, now = bool(old["effects"].get(name)), bool(new["effects"].get(name))
         if was != now:
-            out.append(
-                f"{schema.EFFECTS.get(name, name)}: {'yes' if was else 'no'} → {'yes' if now else 'no'}."
-            )
+            label = schema.EFFECTS.get(name)
+            label = _(label) if label else name
+            out.append(f"{label}: {_yes_no(was)} → {_yes_no(now)}.")
     before, after = ({f["key"]: f for f in t["fields"]} for t in (old, new))
     for key in before.keys() - after.keys():
-        out.append(f"The field {before[key]['label']} was removed.")
+        out.append(_("The field %(name)s was removed.") % {"name": before[key]["label"]})
     for key in after.keys() - before.keys():
-        out.append(f"The field {after[key]['label']} was added.")
+        out.append(_("The field %(name)s was added.") % {"name": after[key]["label"]})
     for key in before.keys() & after.keys():
         if before[key] != after[key]:
-            out.append(f"The field {after[key]['label']} changed.")
+            out.append(_("The field %(name)s changed.") % {"name": after[key]["label"]})
     return out
 
 
@@ -120,7 +140,7 @@ def diff_embedded(doc: dict, sources: dict[str, dict]) -> list[dict]:
 def _replaced(doc: dict, type_id: str, source_doc: dict) -> dict:
     old = next((t for t in doc["types"] if t["id"] == type_id), None)
     if old is None:
-        raise ValueError(f"The map has no type {type_id}.")
+        raise ValueError(f"The map has no type {type_id}.")  # not translated
     new = schema.validate_type(
         {
             **source_doc,
@@ -136,7 +156,9 @@ def update_embedded(doc: dict, type_id: str, source_doc: dict, *, locked: bool =
     """``doc`` with its embedded type ``type_id`` replaced by ``source_doc`` (keeping the id and the
     source). A ``locked`` map (judged runs) raises :class:`MapLocked`: duplicate it, or re-score."""
     if locked:
-        raise MapLocked("This map has judged runs: its types change only when you re-score them.")
+        raise MapLocked(
+            _("This map has judged runs: its types change only when you re-score them.")
+        )
     return _replaced(doc, type_id, source_doc)
 
 
@@ -196,7 +218,8 @@ def save_updated_types(map_row: RescueMap, *, user, reason: str) -> list[dict]:
     """Write the brought up to date types into ``map_row`` (a locked map too: geometry and elements
     are untouched). One audit entry for the map carries the reason and the type changes. Returns the
     changes (empty: nothing to update, nothing written)."""
-    doc, changes = _brought_up_to_date(map_row)
+    with translation.override(ENGLISH):  # the audit entry is English for everyone
+        doc, changes = _brought_up_to_date(map_row)
     if changes:
         with audit_context(
             actor=user,
