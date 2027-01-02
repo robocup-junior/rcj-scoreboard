@@ -37,6 +37,14 @@ picture. The page lists them last, with their place in the code.
 An agent looks at the pictures before it writes a translation: they are in
 `.translation-page/pictures/`, and `index.json` there says where each text stands on them.
 
+Texts with the same English stand together, also when only the case or the mark at the end differs.
+One button confirms the whole group, another takes one translation for every text with exactly the
+same English. A text that pages and scripts share is one text there and has one translation: `update`
+copies it to the other file, and `check` reports a difference.
+
+Mark the same English with the same words again rather than a variant of it. Give it a context only
+if its meaning differs, such as "Open" for a state and for a button.
+
 Send `translations.html` to the reviewers. They need only this file and a browser. They confirm
 or correct translations, download `translations.json` and send it back to you. A corrected text
 is in the download only after they pressed "Use my text". Then put the file on a branch and open
@@ -74,10 +82,33 @@ organizers tools that are not translated yet, its view calls `keep_english` for 
 ## When you add a language
 
 1. Add it to `LANGUAGES` in `rcj_scoreboard/settings.py`, named in its own words.
-2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py`. Texts with the context
-   `date format` are formats too, for Django's `date` filter: change the order and the marks, and
-   keep the month as a name and the zone (`T`).
+2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py` (copy `de`). Texts with
+   the context `date format` are formats too, for Django's `date` filter: change the order and the
+   marks, and keep the month as a name and the zone (`T`).
 3. Run `python manage.py translations update` and translate the new files.
+
+## German
+
+"Deutsch (Du)" (`de`) is informal, with a capital: Du, Dir, Dich, Dein. There is no formal form.
+Names of stages and leagues stay as they are.
+
+| English | German |
+|---|---|
+| organizers | Organisationsteam |
+| volunteer | Volunteer |
+| referee (person, activity) | Schiedsrichter*in, pfeifen |
+| judge, committee | Jury, Komitee |
+| Document reviewer, Robot inspector, Interviewer | Dokumentenbewertung, Roboterinspektion, Interviews |
+| application | Bewerbung |
+| request | Anfrage |
+| registration (RoboCup, Cvent) | Registrierung; "Anmeldung" is the sign-in |
+| join link, join code | Beitrittslink, Beitrittscode |
+| proof of travel | Reisenachweis |
+| privacy notice | Datenschutzhinweis |
+| deadline (documents) | Deadline |
+| dashboard | Dashboard |
+| Linear, Floating (tiles) | Linear, Floating, as in the English rulebook |
+| visa letter | Einladungsschreiben (Visum) |
 
 ## Mails to volunteers
 

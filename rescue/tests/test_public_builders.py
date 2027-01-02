@@ -13,6 +13,7 @@ import django_ratelimit.core
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils import translation
 
 from rescue.elements import library
 from rescue.elements.seeds import seed_types
@@ -23,6 +24,7 @@ from rescue.models import RescueElementType, RescueMap, RescueTileDesign
 from rescue.public import views
 from rescue.tests.line_map_helpers import library_designs
 from rescue.views.map_elements import public_builder_context
+from tests.helpers import GERMAN_BROWSER
 
 POSTS = ("cards", "check", "png", "targets_pdf")
 
@@ -177,3 +179,40 @@ def test_a_picture_is_of_a_floor_the_map_has_and_of_a_size_that_can_be_drawn(cli
     assert post(client, "png", browser_maze(), floor="x").status_code == 400
     big = map_format.empty("maze", width=60, length=60)
     assert post(client, "png", big).status_code == 413
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("home", "Line-Karte bauen"),
+        ("line", "Etagen, Route und Typen"),
+        ("maze", "Etagen und Typen"),
+    ],
+)
+def test_the_pages_and_answers_follow_the_browser(client, name, text):
+    page = client.get(reverse(f"rescue_public:{name}"), **GERMAN_BROWSER).content.decode()
+    assert '<html lang="de"' in page
+    assert text in page
+    if name == "maze":
+        german = Client(**GERMAN_BROWSER)
+        assert (
+            "Keine Startkachel" in post(german, "cards", map_format.empty("maze")).content.decode()
+        )
+        refused = sentence("check", post(german, "check", "no map"))
+        assert refused.startswith("Diese Datei ist keine Kartendatei")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kind", ["line", "maze"])
+def test_the_map_itself_is_the_same_in_every_language(kind):
+    """A file made on a German page holds the same names as one made on an English page."""
+
+    def names():
+        env = public_builder_context(kind)
+        return json.dumps([env[k] for k in sorted(env) if "json" in k or "document" in k])
+
+    with translation.override("de"):
+        german = names()
+    with translation.override("en"):
+        assert names() == german != "[]"

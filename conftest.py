@@ -20,9 +20,9 @@ def pytest_configure():
     # PBKDF2 costs ~0.28 s per make_password; the login views hash on every POST.
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
-    # The scoreboard has only English so far. The tests need a second language to choose; its
-    # texts stay in English, because nothing is translated into it.
-    settings.LANGUAGES = [("en", "English"), ("de", "Deutsch (Du)")]
+    from core.i18n.catalogs import compile_all
+
+    compile_all(only_stale=True)
 
 
 # The sweep tier is what the nightly `sweeps` workflow (`-m sweep`) runs; `addopts` deselects it

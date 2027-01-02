@@ -128,6 +128,12 @@ def test_switching_the_language_asks_before_it_drops_what_was_entered(applicant_
         menu.locator("summary").click()
     menu.get_by_role("button", name="Deutsch (Du)").click()
     expect(page.locator("html")).to_have_attribute("lang", "de")
+    expect(page.get_by_role("button", name="Anfrage abschicken", exact=True)).to_be_visible()
+    # The longer words still fit into their buttons on a phone.
+    page.set_viewport_size({"width": 390, "height": 844})
+    buttons = page.locator(".form-actions .btn")
+    assert buttons.count() == 3
+    assert buttons.evaluate_all("all => all.every(b => b.scrollWidth <= b.clientWidth)")
 
     # Nothing entered: no question.
     menu.locator("summary").click()

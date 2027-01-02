@@ -1,6 +1,9 @@
 """Languages: every text on a translated page is marked and translated, and visitors get the
 language they chose (core/i18n)."""
 
+import importlib
+from pathlib import Path
+
 import polib
 import pytest
 from django.urls import reverse
@@ -108,6 +111,50 @@ def _catalog(*entries):
     return catalog
 
 
+def test_a_text_of_pages_and_scripts_has_one_translation(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalogs, "folder", lambda *_: tmp_path)
+    messages = {domain: _messages(_entry("Save")) for domain in catalogs.DOMAINS}
+    monkeypatch.setattr(catalogs, "source_messages", lambda: messages)
+    page, script = tmp_path / "django.po", tmp_path / "djangojs.po"
+    _catalog(_entry("Save", "Speichern", tcomment=catalogs.AGENT_MARK)).save(str(page))
+    assert catalogs.update() == 0
+    (filled,) = catalogs.load(script)
+    assert filled.msgstr == "Speichern" and catalogs.is_agent_made(filled)
+    assert not catalogs.check()
+    _catalog(_entry("Save", "Sichern")).save(str(script))
+    (problem,) = catalogs.check()
+    assert "translate it differently: 'Save'" in problem
+
+
+def test_a_translation_somebody_started_is_not_filled_from_the_other_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalogs, "folder", lambda *_: tmp_path)
+    messages = {
+        domain: _messages(_entry("%(n)s team", msgid_plural="%(n)s teams"))
+        for domain in catalogs.DOMAINS
+    }
+    monkeypatch.setattr(catalogs, "source_messages", lambda: messages)
+    forms = {"django": ("%(n)s Gruppe", ""), "djangojs": ("%(n)s Team", "%(n)s Teams")}
+    for domain, texts in forms.items():
+        entry = _entry(
+            "%(n)s team", msgid_plural="%(n)s teams", msgstr_plural=dict(enumerate(texts))
+        )
+        _catalog(entry).save(str(tmp_path / f"{domain}.po"))
+    assert catalogs.update() == 1
+    (kept,) = catalogs.load(tmp_path / "django.po")
+    assert tuple(kept.msgstr_plural.values()) == forms["django"]
+
+
+def test_a_tall_page_gets_several_pictures_and_none_cuts_a_text(monkeypatch):
+    monkeypatch.syspath_prepend(Path(__file__).parents[2] / "scripts/translation_page")
+    pictures = importlib.import_module("pictures")
+    line = pictures.TALLEST
+    found = [[3, "", 5, line + 900, 80, 20], [1, "", 5, 10, 80, 20], [2, "", 5, line - 5, 80, 20]]
+    assert pictures._parts(found) == {
+        0: {1: [[5, 10, 80, 20, ""]]},
+        line - 5: {2: [[5, 0, 80, 20, ""]], 3: [[5, 905, 80, 20, ""]]},
+    }
+
+
 def test_a_changed_text_keeps_its_translation_as_a_proposal():
     old = _catalog(_entry("Save your answers", "Antworten speichern"), _entry("Gone", "Weg"))
     messages = _messages(_entry("Save your answers now"))
@@ -176,7 +223,8 @@ def _write(root, locale, *entries):
 
 @pytest.mark.django_db
 def test_a_page_opens_in_the_browsers_language_until_one_is_chosen(client):
-    assert '<html lang="de">' in client.get(LOGIN, **GERMAN).content.decode()
+    html = client.get(LOGIN, **GERMAN).content.decode()
+    assert '<html lang="de">' in html and "Gib Deine E-Mail-Adresse ein." in html
     assert '<html lang="en">' in client.get(LOGIN).content.decode()
     client.post(reverse("core:set_language"), {"language": "en"})
     assert '<html lang="en">' in client.get(LOGIN, **GERMAN).content.decode()
@@ -187,7 +235,8 @@ def test_a_visitor_chooses_a_language_and_the_account_remembers_it(client):
     response = client.post(reverse("core:set_language"), {"language": "de", "next": LOGIN})
     assert response.url == LOGIN
     page = client.get(LOGIN)
-    assert '<html lang="de">' in page.content.decode()
+    html = page.content.decode()
+    assert '<html lang="de">' in html and "Anmeldelink schicken" in html
     assert "Cookie" in page["Vary"]
     # A page that is not translated yet stays English as a whole.
     assert (
@@ -234,6 +283,29 @@ def test_unknown_languages_and_foreign_addresses_are_refused(client):
     assert client.post(url, {"language": "de", "next": "https://evil.example/"}).url == "/"
 
 
+def test_scripts_get_their_texts_in_the_chosen_language(client):
+    version = catalogs.script_version("de")
+    url = reverse("core:script_catalog", kwargs={"language": "de", "version": version})
+    response = client.get(url)
+    assert "Navigationsmen" in response.content.decode()
+    assert "immutable" in response["Cache-Control"]
+    unknown = reverse("core:script_catalog", kwargs={"language": "xx", "version": version})
+    assert client.get(unknown).status_code == 404
+
+
+def test_german_dates():
+    from datetime import UTC, datetime
+
+    from django.utils import formats
+
+    moment = datetime(2026, 5, 3, 14, 5, tzinfo=UTC)
+    with translation.override("de"):
+        assert formats.date_format(moment, "DATE_FORMAT") == "3. Mai 2026"
+        assert formats.date_format(moment, "DATETIME_FORMAT") == "3. Mai 2026 14:05 UTC"
+        assert formats.time_format(moment, "TIME_FORMAT") == "14:05 UTC"
+        assert formats.get_format("DATE_INPUT_FORMATS")[0] == "%Y-%m-%d"
+
+
 def _reviewed(english, was, forms, context=None, state="agent"):
     return {
         "domain": "django",
@@ -246,7 +318,7 @@ def _reviewed(english, was, forms, context=None, state="agent"):
 
 
 def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
-    monkeypatch.setattr(catalogs, "folder", lambda language: tmp_path)
+    monkeypatch.setattr(catalogs, "folder", lambda *_: tmp_path)
     nights = _entry(
         "One night",
         msgid_plural="%(n)s nights",

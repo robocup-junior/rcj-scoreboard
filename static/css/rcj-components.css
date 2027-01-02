@@ -524,6 +524,7 @@ fieldset:disabled .score-reset { display: none; }
 .card-notices { margin-top: .5rem; }
 @media (max-width: 760px) {
   .ranker.is-enhanced .ranker-buttons .btn, .form-actions .btn { min-height: 44px; min-width: 44px; }
+  .form-actions { flex-wrap: wrap; }
   .avail-head { flex-basis: 100%; }
   .ranker-item { flex-wrap: wrap; }
   .ranker-text { flex-basis: 6rem; }

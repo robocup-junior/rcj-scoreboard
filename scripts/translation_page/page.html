@@ -21,6 +21,9 @@ button:disabled{opacity:.5;cursor:default}
 .english{font-weight:600;font-size:16px;margin:0 0 10px;overflow-wrap:anywhere;white-space:pre-line}
 .english small{display:block;font-size:13px;color:var(--quiet)}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+.group{border-bottom:1px solid var(--line);border-left:4px solid var(--accent)}
+.group .row:last-child{border-bottom:0}
+.group-head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 16px 0;font-weight:600}
 .where{font:12px ui-monospace,monospace;margin:0 0 8px;overflow-wrap:anywhere}
 .note{font-size:13px;margin:0 0 8px}
 .shot{display:block;width:100%;padding:0;margin:0 0 4px;overflow:hidden;position:relative;height:200px;cursor:zoom-in}
@@ -50,6 +53,7 @@ dialog{width:min(1140px,96vw);height:92vh;padding:0;border:1px solid var(--line)
     <option value="open">my changes, not confirmed yet</option>
     <option value="missing">missing translations</option>
     <option value="none">texts without a picture</option>
+    <option value="groups">texts that occur more than once</option>
   </select></label>
   <input type="search" id="search" placeholder="Find a text" aria-label="Find a text">
   <span id="count" role="status"></span>
@@ -94,13 +98,13 @@ const keep = (key, answer) => {
   }
 };
 for (const text of DATA.texts) {
-  text.key = JSON.stringify([text.domain, text.context, ...text.english]);
+  text.keys = text.domains.map((domain) => JSON.stringify([domain, text.context, ...text.english]));
   for (const [code, translation] of Object.entries(text.translations)) {
     const count = text.english.length > 1 ? DATA.languages[code].forms.length : 1;
     translation.original = Array.from({length: count}, (_, n) => translation.forms[n] || "");
     translation.forms = [...translation.original];
-    const saved = kept[code + text.key];
-    if (saved && saved.from === JSON.stringify(translation.original)) {
+    const saved = text.keys.map((key) => kept[code + key]).find((one) => one && one.from === JSON.stringify(translation.original));
+    if (saved) {
       translation.forms = saved.forms;
       translation.done = saved.done && saved.state === translation.state;
     }
@@ -163,7 +167,26 @@ function shot([number, boxes]) {
 }
 dialog.querySelector("button").onclick = () => dialog.close();
 
-function field(text, code) {
+const store = (text, code) => {
+  const {original, state, forms, done} = text.translations[code];
+  keep(code + text.keys[0], {from: JSON.stringify(original), state, forms, done});
+};
+const ready = (text, code) => {
+  const {forms} = text.translations[code];
+  return forms.every((form) => form.trim()) && !lost(text, forms);
+};
+function confirmAll(texts, code, from) {
+  for (const text of texts) {
+    if (from) text.translations[code].forms = [...from.translations[code].forms];
+    text.translations[code].done = true;
+    store(text, code);
+  }
+  count();
+}
+
+// ``group``: the texts with nearly the same English, ``redraw`` shows them again, ``regroup``
+// only the buttons above them.
+function field(text, code, group, redraw, regroup) {
   const translation = text.translations[code], language = DATA.languages[code];
   const cell = make("div", "cell"), head = make("div", "head"), state = make("span");
   const warning = make("p", "warn"), button = make("button", "main");
@@ -184,9 +207,10 @@ function field(text, code) {
     button.textContent = edited ? "Use my text" : "Looks right";
   };
   const save = () => {
-    keep(code + text.key, {from: JSON.stringify(translation.original), state: translation.state, forms: translation.forms, done: translation.done});
+    store(text, code);
     update();
     count();
+    regroup();
   };
   translation.forms.forEach((form, n) => {
     const area = make("textarea");
@@ -204,6 +228,17 @@ function field(text, code) {
   });
   button.onclick = () => { translation.done = true; save(); };
   cell.append(warning, button);
+  const twins = group.filter((one) => same(one.english, text.english));
+  if (twins.length > 1) {
+    const all = make("button", "", `Use this for all ${twins.length}`);
+    all.title = "Takes this translation for every text here with the same English.";
+    all.onclick = () => {
+      if (!ready(text, code)) return;
+      confirmAll(twins, code, text);
+      redraw();
+    };
+    cell.append(" ", all);
+  }
   if (text.context === "consent") cell.append(make("p", "caption", "Visitors read this text in English until a person has reviewed it."));
   update();
   return cell;
@@ -221,53 +256,79 @@ function count() {
   $("#open").hidden = !open;
   $("#open").textContent = `${open === 1 ? "1 text you changed is" : `${open} texts you changed are`} not in the download yet. Press “Use my text” below each one. To find them, choose “my changes, not confirmed yet” under Show.`;
 }
+const groups = Object.values(Object.groupBy(DATA.texts, (text) => text.group));
 function render() {
   const codes = chosen(), filter = $("#filter").value, words = $("#search").value.trim().toLowerCase();
   main.style.setProperty("--n", `${Math.max(1, codes.length)}fr`);
-  const rows = [];
-  for (const text of DATA.texts) {
+  const wanted = (text) => {
     const translations = codes.map((code) => text.translations[code]);
-    if (filter === "todo" && translations.every(reviewed)) continue;
-    if (filter === "open" && !translations.some(unconfirmed)) continue;
-    if (filter === "missing" && !translations.some((one) => one.state === "missing" && !one.done)) continue;
-    if (filter === "none" && text.places.length) continue;
-    if (words && ![...text.english, ...translations.flatMap((one) => one.forms)].some((one) => one.toLowerCase().includes(words))) continue;
-    const row = make("section", "row"), left = make("div");
-    const right = make("div", "cell"), fields = make("div", "fields");
-    text.english.forEach((one, n) => {
-      const english = make("p", "english");
-      english.lang = "en";
-      english.append(make("small", "", text.english.length > 1 ? `English, for ${n ? "0, 2, 3, …" : "1"}` : "English"), one);
-      right.append(english);
-    });
-    if (text.context && text.context !== "consent") right.append(make("p", "note", `Meaning: ${text.context}`));
-    if (text.note) right.append(make("p", "note", text.note));
-    fields.append(...codes.map((code) => field(text, code)));
-    right.append(fields);
-    if (!text.places.length) left.append(make("p", "none", text.hidden ? `No picture: “${text.hidden}” holds this text where it is not visible, for example as the title of the browser tab.` : "No picture: no test shows this text on a page. The file below says where it is used."));
-    const show = (places) => left.append(...places.flatMap((place) => {
-      const times = place[1].length;
-      const how = place[1].every((box) => box[4]) && UNSEEN[place[1][0][4]];
-      return [
-        shot(place),
-        make("p", "caption", DATA.pictures[place[0]].name + (times > 1 ? `, ${times} times on this page` : "")),
-        ...(how ? [make("p", "note", how)] : []),
-      ];
-    }));
-    show(text.places.slice(0, 2));
-    const rest = text.places.slice(2);
-    if (rest.length) {
-      const more = make("button", "", rest.length > 1 ? `Show ${rest.length} more places` : "Show 1 more place");
-      more.onclick = () => { more.remove(); show(rest); };
-      left.append(more);
-    }
-    left.append(make("p", "where", text.at.join(", ")));
-    row.append(left, right);
-    rows.push(row);
-  }
+    if (filter === "todo" && translations.every(reviewed)) return false;
+    if (filter === "open" && !translations.some(unconfirmed)) return false;
+    if (filter === "missing" && !translations.some((one) => one.state === "missing" && !one.done)) return false;
+    if (filter === "none" && text.places.length) return false;
+    if (filter === "groups" && groups[text.group].length < 2) return false;
+    return !words || [...text.english, ...translations.flatMap((one) => one.forms)].some((one) => one.toLowerCase().includes(words));
+  };
+  // A group is shown whole, so that its texts can be compared.
+  const rows = groups.filter((group) => group.some(wanted)).map((group) => (group.length > 1 ? grouped(group, codes) : row(group[0], codes, group)));
   main.replaceChildren(...rows);
   if (!rows.length) main.append(make("p", "none", "No text matches."));
   count();
+}
+function grouped(group, codes) {
+  const box = make("div", "group"), head = make("div", "group-head");
+  const redraw = () => {
+    const rows = group.map((text) => row(text, codes, group, redraw, regroup));
+    box.replaceChildren(head, ...rows);
+    regroup();
+  };
+  const regroup = () => {
+    const exact = group.every((text) => same(text.english, group[0].english));
+    head.replaceChildren(make("span", "", `${group.length} texts with ${exact ? "the same" : "nearly the same"} English`));
+    for (const code of codes) {
+      const left = group.filter((text) => !reviewed(text.translations[code]));
+      const button = make("button", "", `${DATA.languages[code].name}: all ${group.length} look right`);
+      button.disabled = !left.length || !left.every((text) => ready(text, code));
+      button.onclick = () => { confirmAll(left, code); redraw(); };
+      head.append(button);
+    }
+  };
+  redraw();
+  return box;
+}
+function row(text, codes, group, redraw = () => {}, regroup = () => {}) {
+  const row = make("section", "row"), left = make("div");
+  const right = make("div", "cell"), fields = make("div", "fields");
+  text.english.forEach((one, n) => {
+    const english = make("p", "english");
+    english.lang = "en";
+    english.append(make("small", "", text.english.length > 1 ? `English, for ${n ? "0, 2, 3, …" : "1"}` : "English"), one);
+    right.append(english);
+  });
+  if (text.context && text.context !== "consent") right.append(make("p", "note", `Meaning: ${text.context}`));
+  if (text.note) right.append(make("p", "note", text.note));
+  fields.append(...codes.map((code) => field(text, code, group, redraw, regroup)));
+  right.append(fields);
+  if (!text.places.length) left.append(make("p", "none", text.hidden ? `No picture: “${text.hidden}” holds this text where it is not visible, for example as the title of the browser tab.` : "No picture: no test shows this text on a page. The file below says where it is used."));
+  const show = (places) => left.append(...places.flatMap((place) => {
+    const times = place[1].length;
+    const how = place[1].every((box) => box[4]) && UNSEEN[place[1][0][4]];
+    return [
+      shot(place),
+      make("p", "caption", DATA.pictures[place[0]].name + (times > 1 ? `, ${times} times on this page` : "")),
+      ...(how ? [make("p", "note", how)] : []),
+    ];
+  }));
+  show(text.places.slice(0, 2));
+  const rest = text.places.slice(2);
+  if (rest.length) {
+    const more = make("button", "", rest.length > 1 ? `Show ${rest.length} more places` : "Show 1 more place");
+    more.onclick = () => { more.remove(); show(rest); };
+    left.append(more);
+  }
+  left.append(make("p", "where", text.at.join(", ")));
+  row.append(left, right);
+  return row;
 }
 for (const [code, language] of Object.entries(DATA.languages)) {
   const label = make("label"), box = make("input");
@@ -283,11 +344,11 @@ $("#search").oninput = render;
 $("#download").onclick = () => {
   const languages = {};
   for (const code of Object.keys(DATA.languages)) {
-    languages[code] = DATA.texts.filter((text) => text.translations[code].done).map((text) => ({
-      domain: text.domain, context: text.context, english: text.english,
+    languages[code] = DATA.texts.filter((text) => text.translations[code].done).flatMap((text) => text.domains.map((domain) => ({
+      domain, context: text.context, english: text.english,
       was: text.translations[code].original, state: text.translations[code].state,
       forms: text.translations[code].forms,
-    }));
+    })));
   }
   const link = make("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(languages, null, 1)], {type: "application/json"}));

@@ -146,7 +146,7 @@ def rows():
         )
         for key, boxes in picture["texts"]:
             places.setdefault(tuple(key), []).append([number, boxes])
-    texts = []
+    texts = {}
     for domain, messages in catalogs.source_messages().items():
         for key, source in messages.items():
             english = catalogs.english_of(source)
@@ -156,22 +156,40 @@ def rows():
                     "The catalogs lack texts of the code, and their translations could not be "
                     "saved. Run `manage.py translations update` first."
                 )
-            texts.append(
-                {
-                    "domain": domain,
-                    "context": source.msgctxt,
-                    "english": english,
-                    "note": source.comment,
-                    "at": [where for where, _ in source.occurrences],
-                    "places": places.get((domain, *key), []),
-                    "hidden": hidden.get((domain, *key)),
-                    "translations": {
-                        language: _translation(entry) for language, entry in entries.items()
-                    },
-                }
-            )
-    texts.sort(key=_order)
-    return languages, pictures, texts
+            text = {
+                "domains": [domain],
+                "context": source.msgctxt,
+                "english": english,
+                "note": source.comment,
+                "at": [where for where, _ in source.occurrences],
+                "places": places.get((domain, *key), []),
+                "hidden": hidden.get((domain, *key)),
+                "translations": {
+                    language: _translation(entry) for language, entry in entries.items()
+                },
+            }
+            # A text that pages and scripts share is one text to review.
+            twin = texts.get((key, *english))
+            if twin and twin["translations"] == text["translations"]:
+                for part in ("domains", "at", "places"):
+                    twin[part] += text[part]
+                twin["note"] = twin["note"] or text["note"]
+                twin["hidden"] = twin["hidden"] or text["hidden"]
+            else:
+                texts[(key, *english) if twin is None else (domain, key)] = text
+    return languages, pictures, _grouped(sorted(texts.values(), key=_order))
+
+
+def _grouped(texts):
+    """Texts with the same English next to each other, where the first of them stands. The case
+    and a mark at the end make no difference: "Delete", "delete" and "Delete…"."""
+    groups = {}
+    for text in texts:
+        same = [re.sub(r"[\s.…:!?]+$", "", one).lower() for one in text["english"]]
+        groups.setdefault(tuple(same), []).append(text)
+    return [
+        text | {"group": number} for number, group in enumerate(groups.values()) for text in group
+    ]
 
 
 def _order(text):
