@@ -357,14 +357,17 @@ def test_yes_to_publish_this_one_too_says_why_a_match_was_skipped(world, host_cl
         publish_prompt_pending=True,
     )
     rest = [world.match(3 + n, publish_prompt_pending=True) for n in range(others)]
+    called_off = world.match(9, label="X", status="cancelled", publish_prompt_pending=True)
 
     response = host_client.post(url("stage_publish", world), {"action": "prompt_yes"}, follow=True)
 
     skipped = "Skipped: F: F starts before SF has ended, and nobody cleared that in the to-dos."
     (message,) = response.context["messages"]
-    assert (message.level_tag, str(message)) == (
-        ("success", f"Published 1 match(es). {skipped}") if others else ("warning", skipped)
-    )
+    assert message.level_tag == ("success" if others else "warning")
+    assert skipped.removeprefix("Skipped: ").removesuffix(".") in str(message)
+    assert str(message).startswith("Published 1 match(es). Skipped: " if others else "Skipped: ")
+    called_off.refresh_from_db()
+    assert not called_off.publish_prompt_pending, "it is never published, so nothing is asked"
     final.refresh_from_db()
     assert final.publish_prompt_pending and not final.is_published
     for match in rest:

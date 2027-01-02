@@ -52,9 +52,10 @@ def uncleared(tournament, going) -> dict[int, tuple[Match, Match, bool]]:
     matches a publish would change for the public) that may not be published.
 
     Judged on what the public would see afterwards: the working values of what goes out, the
-    published snapshot of every other published match. The waiting match of an early pair is held
-    without a clearance; the earlier one only if it would make a pair early that the public does not
-    see early yet. A held match keeps its old public state, so this repeats until nothing more is
+    published snapshot of every other published match. A match that is not public counts with its
+    planned values, but only as the match that another one waits for. The waiting match of an early pair is
+    held without a clearance; the earlier one only if it would make a public pair early that the
+    public does not see early yet. A held match keeps its old public state, so this repeats until nothing more is
     held. ``together``: the pair is early only because one of the two goes out without the other, so
     no clearance can help."""
     wanted = {m.pk for m in going}
@@ -87,10 +88,12 @@ def uncleared(tournament, going) -> dict[int, tuple[Match, Match, bool]]:
     held = {}
     while True:
         out = wanted - held.keys()
-        after = [m if m.pk in out else public.get(m.pk) for m in matches]
+        after = [m if m.pk in out else public.get(m.pk, m) for m in matches]
         bad = []
-        for problem in _early([m for m in after if m is not None]):
+        for problem in _early(after):
             pair = problem.match.pk, problem.other.pk
+            if pair[0] not in out and pair[0] not in public:
+                continue
             # A clearance is for the planned times, so it says nothing about any others.
             key = full_key(problem)
             if planned.get(pair) == key and key in cleared:

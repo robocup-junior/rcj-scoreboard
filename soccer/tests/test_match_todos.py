@@ -400,6 +400,20 @@ def _slot(tournament, time):
             {"F": "uncleared"},
             id="a change to a public early match",
         ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (9, 10)},
+            {"SF1": "internal", "F": "internal"},
+            ["F"],
+            {"F": "uncleared"},
+            id="the match it waits for is not public",
+        ),
+        pytest.param(
+            {"SF1": (9, 0), "F": (9, 10)},
+            {"SF1": "other field", "F": "internal"},
+            ["SF1"],
+            {},
+            id="an unrelated change, the early match is not public",
+        ),
     ],
 )
 def test_publishing_judges_what_the_public_would_see(
@@ -421,6 +435,8 @@ def test_publishing_judges_what_the_public_would_see(
         rows[label].refresh_from_db()
         if change == "other field":
             _change(rows[label], field=open_field(tournament))
+        elif change == "internal":
+            _change(rows[label], visibility="internal", published_snapshot=None)
         elif change == "cancelled":
             _change(rows[label], status=Match.Status.CANCELLED)
         elif change == "team picked by hand":
