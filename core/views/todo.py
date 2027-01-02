@@ -45,7 +45,8 @@ class TodoDismissView(_TodoWriteView):
         elif item.clearance and request.POST.get("covers") != item.covers_digest:
             messages.error(
                 request,
-                "These matches changed since you opened the page. Look at them again, then clear.",
+                "These matches changed since you opened the page, so nothing was cleared. "
+                "Look at them again, then press Clear.",
             )
         else:
             with transaction.atomic():

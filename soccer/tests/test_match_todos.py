@@ -399,7 +399,8 @@ def test_a_clearance_is_only_for_what_the_person_saw(tournament, stage, found, c
     (message,) = response.context["messages"]
     assert message.level_tag == "error"
     assert str(message) == (
-        "These matches changed since you opened the page. Look at them again, then clear."
+        "These matches changed since you opened the page, so nothing was cleared. "
+        "Look at them again, then press Clear."
     )
 
 
@@ -442,7 +443,7 @@ def _slot(tournament, time):
             {"SF1": (9, 0), "SF2": (9, 0), "F": (10, 0)},
             {"SF1": (10, 30), "SF2": (11, 20), "F": (11, 30)},
             ["SF1", "SF2", "F"],
-            {"SF1": "together", "SF2": "uncleared", "F": "uncleared"},
+            {"SF1": "F held", "SF2": "F held", "F": "uncleared"},
             id="held for a second feeder",
         ),
         pytest.param(
@@ -513,8 +514,9 @@ def test_publishing_judges_what_the_public_would_see(
 
     result = set_visibility(tournament, [rows[x].pk for x in selected], "publish", actor=host)
 
+    says = {" together": "together", "in the to-dos": "uncleared", "has ended": "F held"}
     kinds = {
-        text.partition(":")[0]: "together" if text.endswith(" together") else "uncleared"
+        text.partition(":")[0]: next(kind for end, kind in says.items() if text.endswith(end))
         for text in result.skipped
     }
     assert kinds == held
