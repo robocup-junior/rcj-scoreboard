@@ -182,14 +182,22 @@ def _hold_early(tournament, matches, result: PublishResult) -> list[Match]:
         if match.pk not in early:
             continue
         waiting, feeder, together = early[match.pk]
+        held_back = waiting.pk != match.pk and waiting.pk in early
         waiting, feeder = _label(waiting), _label(feeder)
-        reason = (
-            f"the public would see {waiting} start before {feeder} has ended. Publish "
-            f"{waiting} and {feeder} together"
-            if together
-            else f"{waiting} starts before {feeder} has ended, and nobody cleared that in the "
-            "to-dos"
-        )
+        if held_back:
+            reason = (
+                f"{waiting} waits for it and is not published, so the public would see {waiting} "
+                f"start before {feeder} has ended"
+            )
+        elif together:
+            reason = (
+                f"if it is published alone, the public sees {waiting} start before {feeder} has "
+                f"ended. Publish {waiting} and {feeder} together"
+            )
+        else:
+            reason = (
+                f"{waiting} starts before {feeder} has ended, and nobody cleared that in the to-dos"
+            )
         result.skipped.append(f"{_label(match)}: {reason}")
     return [m for m in matches if m.pk not in early]
 
