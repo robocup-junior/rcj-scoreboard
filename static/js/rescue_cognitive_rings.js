@@ -134,7 +134,7 @@
 
   // --- the control -----------------------------------------------------------------------------
 
-  const el = (...a) => root.rcj.el(...a);
+  const el = (...a) => globalThis.rcj.el(...a);
 
   /*
    * Draw the rings control into `host`: the rings as nested buttons (click a ring, then pick its
