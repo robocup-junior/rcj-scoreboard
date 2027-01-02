@@ -200,7 +200,7 @@ def test_the_same_digits_for_swapped_sides_still_ask(refused, decide, semi, clie
     assert (kept.state, kept.match.home_goals) == ("waiting", 3)
     assert kept_results.waiting(semi.stage.league.tournament) == [kept]
     todos = reverse("tournament:dashboard", args=[semi.stage.league.tournament.slug])
-    assert "The match had other teams or sides then." in client.get(todos).content.decode()
+    assert "The teams or sides have changed since." in client.get(todos).content.decode()
     page = client.get(url).content.decode()
     assert "Keep the saved result" in page and "Same score as the saved result" not in page
 
