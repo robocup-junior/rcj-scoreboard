@@ -100,9 +100,10 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
     box.fill(str(number))
     box.press("Enter")
     edit = reverse("soccer:match_edit", kwargs={"slug": slug, "number": number})
-    expect(page).to_have_url(live_server.url + edit + "#result")
     home = page.locator('input[name="home_goals"]')
     expect(home).to_be_focused()
+    # The fragment goes, so a form this page posts does not come back to it.
+    expect(page).to_have_url(live_server.url + edit)
     expect(home).to_be_in_viewport()
     # Selected: a typed digit replaces the saved score (a number box hides its selection).
     expect(home).not_to_have_value("")

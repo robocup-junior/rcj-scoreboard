@@ -1,5 +1,10 @@
 # What changed
 
+## 2027-01-02
+
+### Changed
+- **Results** A match number typed into the top bar's Jump to box opens the match page at the score, with the home goals ready to type. The small score box no longer opens over the page you were on; the field on the Enter results page still opens it.
+
 ## 2027-01-01
 
 ### Added
@@ -48,9 +53,6 @@
 - **Activity** The clock, the periods and the robots of a live match are in the activity log. They show when you tick Match state.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
 - **Displays** A to-do when a TV at the venue goes silent during the tournament's hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the match clock.
-
-### Changed
-- **Results** A match number typed into the top bar's Jump to box opens the match page at the score, with the home goals ready to type. The small score box no longer opens over the page you were on; the field on the Enter results page still opens it.
 
 ## 2026-12-29
 

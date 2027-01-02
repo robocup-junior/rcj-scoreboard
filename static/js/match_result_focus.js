@@ -8,6 +8,9 @@
       if (!home) return;
       home.focus({ preventScroll: true });
       home.select();
+      // The form posts to the page's own URL: a refused save must not come back here and take
+      // the focus from its error box or question.
+      history.replaceState(history.state, "", location.pathname + location.search);
     });
   });
 })();
