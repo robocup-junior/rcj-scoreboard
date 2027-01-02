@@ -5,12 +5,16 @@
 ### Added
 - **Leagues** A soccer league has a setting "Goals awarded for a forfeit". Leagues from the catalogue start with 10, the SuperTeam leagues with 3, and a league of your own starts empty. Existing catalogue leagues get these values.
 - **Match page** A match saved as a forfeit with both goal boxes empty gets the league's forfeit score: its goals for the team that did not forfeit, 0 for the other. The message after saving says so. Typed goals are kept, and a league without the setting still asks for them. If a saved forfeit holds the league's forfeit score and you pick the other team as the one that forfeited, the goals are swapped, and the message says so.
+- **To-dos** New to-dos: a team has no contact with an e-mail address, a soccer team has no match although matches are planned, the tournament starts soon and is still private or has no go-live date, and calendar items start soon that are not published. OnStage leagues are asked for their teams, too. Choose which ones show, and how early, on To-do settings, linked from Notification settings.
 
 ## 2027-01-01
 
 ### Added
 - **Displays** The live score of a soccer field gets into OBS by dragging a link from the new page "Score for OBS". The page shows the steps with pictures and the pixel sizes for Full HD and Ultra HD. Organizers can copy its link for volunteers, who need no account; it works until the tournament ends, also while the tournament is private.
 - **Displays** Between two matches, the overlay for livestreams shows the last result and the next match on the field.
+
+### Changed
+- **Matches** Live scores show a goal within a second also where a network does not let the page's usual connection through, and within about 3 seconds in the worst case. Before, it could take 20 seconds.
 
 ## 2026-12-31
 

@@ -273,7 +273,6 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
 
 
 def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
-    league_kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
     slug = ctx.tournament.slug
     out: list[TodoItem] = []
 
@@ -300,16 +299,6 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         cap_sport="soccer",
         done=data.referees_per_match == 0 or data.referees_ready,
         step="referees",
-    )
-    team_count = ctx.team_counts.get(league.pk, 0)
-    add(
-        key=f"league:{league.pk}:teams",
-        phase=PHASE_SETUP + 2,
-        title="Add the teams",
-        hint=f"{team_count} team{'s' if team_count != 1 else ''} so far.",
-        url=reverse("tournament:team_list", kwargs=league_kw),
-        done=team_count > 0,
-        step="teams",
     )
     add(
         key=f"league:{league.pk}:inspection",
