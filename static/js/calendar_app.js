@@ -742,7 +742,7 @@
       $('[data-export-open]').disabled = !loaded;
       const note = $('[data-ro-note]');
       note.textContent = !loaded ? gettext('The calendar could not be loaded. Reload the page to try again.')
-        : !C.D.matches.length && !C.D.events.length ? gettext('Nothing is published yet.') : '';
+        : !C.D.matches.length && !C.D.events.length ? gettext('No schedule is published yet.') : '';
       note.hidden = !note.textContent;
     });
     reload();

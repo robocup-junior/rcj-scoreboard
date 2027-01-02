@@ -5,6 +5,27 @@
 ### Added
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
+### Fixed
+- **Setup wizard** A page that the wizard opens after a save starts at its top, so the message about the save is in view. It could open scrolled down to where an earlier save on that page had left it.
+- **People** Add person: the question about a second person of the same name follows what the People list shows you.
+- **Match page** With JavaScript switched off, the red warning in the Teams card is shown before you press Change teams.
+- **Fixtures** On Generate round of a Swiss stage with an odd number of teams, the sentence about the bye names the team in the bye row, also after you gave the bye to another team.
+- **Teams** Create team now says which team was created.
+- **Schedule automatically** When no field lists the stage's league under "Leagues that play here", the page says so and links a field where you can pick the league. It used to say that field hours were missing.
+- **Standings** After "Publish final ranking", the message says that everyone who can see the tournament sees the ranking, and that visitors do not while the tournament is private. It used to say "now public".
+- **Create tournament** Region no longer starts as "None": it says "Choose a region", and a region admin of one region starts with that region picked. The same on Import from CatiGoal and on the organizer request.
+- **Fields** Add fields says before Save when a full name will be refused (a soccer field's name without a number, a name already in use, a name twice in the list, a name of more than 120 characters) and no longer previews it as created.
+- **Match page** After you save a result for teams whose robots were not cleared at inspection, the message says so in the past tense ("played without a robot cleared to play") and that the result is saved as entered. It used to say the teams "cannot play", as if the match were still to come.
+- **Public pages** An empty calendar on a public tournament, league or team page says "No schedule is published yet." It used to say "Nothing is published yet.", also while standings or the final ranking were public.
+- **Leagues** After the final ranking is published, the stage's row on the league page links to "Final ranking" instead of "Publish the final ranking".
+- **Stages** The sidebar lists a stage that Save made, renamed or removed right away, without a reload of the page.
+- **Progress** In a window 1280 px wide, the "Schedule" button of a match no longer reaches beyond the edge of the table.
+- **Teams** "Withdraw from tournament" on a Rescue team says that Rescue teams are not entered in stages, and links the team's runs, where a run can be set to No show.
+- **To-dos** "Ranking settings for …" of a Rescue stage opens the Runs tab of Ranking, where the settings are.
+- **Rescue ranking** A stage's Ranking page tells the committee where the ranking settings and the public rounds are set, with a link. The paragraph was never shown.
+- **Referees** On a person's page, a league unticked under "Can referee" is unticked under "Wants to referee" too when you save. Before, the league came back.
+- **Fixtures** Generate next round says how many matches of the round before have no result. It used to call them "scheduled", also when they had no time.
+
 ## 2026-12-30
 
 ### Added

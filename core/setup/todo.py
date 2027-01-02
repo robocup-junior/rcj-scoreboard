@@ -14,7 +14,7 @@ from __future__ import annotations
 import importlib
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from enum import IntEnum
 from zoneinfo import ZoneInfo
@@ -399,8 +399,9 @@ def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | Non
     ]
     step = next_step(mine, staff)
     if step is None:
-        # A finished league keeps a plain link to its final ranking, though it is done.
-        step = next(
+        # A finished league keeps a plain link to its final ranking, though it is done. The link
+        # is named for the page it opens: nothing is left to publish.
+        published = next(
             (
                 i
                 for i in mine
@@ -408,6 +409,8 @@ def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | Non
             ),
             None,
         )
+        if published is not None:
+            step = replace(published, title="Final ranking")
     return step
 
 

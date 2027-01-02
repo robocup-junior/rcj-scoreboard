@@ -16,7 +16,7 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.fixtures import FixtureGenerationError, plan_fixtures
+from soccer.fixtures import FixtureEdits, FixtureGenerationError, plan_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
@@ -180,7 +180,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
         play_round(stage, 2, [teams[:2]], completed=False)
         resp = _post(host_client, stage)
         assert resp.status_code == 200
-        assert "Round 2 has 1 scheduled match" in resp.content.decode()
+        assert "Round 2 has 1 match without a result" in resp.content.decode()
         assert not StageRound.objects.filter(stage=stage, index=3).exists()
 
     with facet("the max rounds refuse the post and offer no stage edit"):
@@ -231,6 +231,20 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
             for r in caplog.records
         )
         assert not StageRound.objects.filter(stage=stage, index=2).exists()
+
+
+def test_the_bye_sentence_names_the_team_moved_into_the_bye_row(swiss):
+    stage, teams = swiss(5)
+    play_round_1(stage, teams)
+    proposal = build_next_round_plan(stage).preview.proposal
+    seats = {seat.key: seat.team for seat in proposal.seats}
+    other = next(key for key in seats if key != "bye")
+    drawn, moved = seats["bye"], seats[other]
+    swapped = {key: team.pk for key, team in seats.items()} | {"bye": moved.pk, other: drawn.pk}
+
+    plan = build_next_round_plan(stage, FixtureEdits(assignment=swapped))
+
+    assert plan.bye_recipient_name == moved.name
 
 
 def test_a_stage_without_rounds_and_an_odd_number_of_teams(host_client, swiss):
@@ -331,7 +345,7 @@ def test_the_preconditions_and_where_each_failing_row_links_to_its_fix(league, s
         play_round(stage, 1, [teams[:2]], completed=False)
         row = row_in("Previous round complete")
         assert row.status == "fail"
-        assert "Round 1 has 1 scheduled match outstanding" in row.detail
+        assert "Round 1 has 1 match without a result" in row.detail
     with facet("a hand-created round has no matches and no host fix"):
         StageRoundFactory(stage=stage, index=1)
         row = row_in("Previous round complete")
