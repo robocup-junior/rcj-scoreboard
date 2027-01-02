@@ -57,7 +57,8 @@ class RefereePaintView(CapabilityRequiredMixin, View):
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        from soccer.models import MatchReferee, Referee
+        from soccer.models import Referee
+        from soccer.referees.assignments import unassign_from
 
         form = CalendarPaintForm(request.POST, tournament=self.tournament)
         if not form.is_valid():
@@ -120,7 +121,8 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                     rc.write_day(r, day, rc.paint_day(current, start, end, mode), tz)
             message = self._message(referees, data, mode)
         if clashes and not request.POST.get("keep"):
-            MatchReferee.objects.filter(pk__in=[c["pk"] for c in clashes]).delete()
+            for r in referees:
+                unassign_from(r, [c["match"] for c in clashes if c["referee"] == r])
         fresh = {
             r.pk: r
             for r in Referee.objects.filter(pk__in=[r.pk for r in referees])
@@ -145,9 +147,16 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                     }
                 ),
             }
-        kept = len(clashes) if request.POST.get("keep") else 0
+        note = ""
+        if clashes and request.POST.get("keep"):
+            n = len(clashes)
+            note = (
+                "1 shift is now outside the referee's hours; it stays assigned"
+                if n == 1
+                else f"{n} shifts are now outside the referees' hours; they stay assigned"
+            )
         return JsonResponse(
-            {"ok": True, "message": message, "stranded": kept, "undo": undo, "digests": digests}
+            {"ok": True, "message": message, "note": note, "undo": undo, "digests": digests}
         )
 
     def _referees(self, pks):
@@ -191,12 +200,16 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         return {d: rc.merge(ws) for d, ws in out.items()}
 
     def _assigned(self, referees, dates, start, end, tz):
-        from soccer.models import MatchReferee
+        """The shifts in the painted range on matches still to play: who refereed a played one
+        stays on record."""
+        from soccer.models import Match, MatchReferee
         from soccer.schedule.timing import effective_match_duration
 
         out = []
         for row in MatchReferee.objects.filter(
-            referee__in=referees, match__scheduled_start__isnull=False
+            referee__in=referees,
+            match__scheduled_start__isnull=False,
+            match__status=Match.Status.SCHEDULED,
         ).select_related(
             "match__stage__league__tournament__schedule_template",
             "match__stage__league__schedule_overrides",
@@ -212,6 +225,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                 out.append(
                     {
                         "pk": row.pk,
+                        "match": m.pk,
                         "referee": row.referee,
                         "code": m.code,
                         "when": f"{local:%H:%M %Z}",

@@ -10,6 +10,8 @@ Rules, all in this module:
   match that is cancelled later is the exception: its cancellation is published like any change.
 * A match without a start time may be published: teams see it under "to be scheduled", a
   planned round reads "not yet scheduled" (the host decides, nothing is refused).
+* A match that starts before the one that decides its teams has ended is published only with the
+  committee's clearance (``soccer.schedule.clearance``), judged on what the public would see.
 * One ``UPDATE`` per action under the tournament lock; ``Match.version`` is not bumped
   (visibility is not result data, a bump would make live scoring see false conflicts). One
   audit entry per match is written with ``log_bulk``.
@@ -37,7 +39,8 @@ from core.activity.audit import log_bulk
 from core.archive import lock_tournament
 from core.visibility import Visibility
 from soccer.models import Match
-from soccer.publish.snapshot import CHANGED, snapshot_of
+from soccer.publish.snapshot import CHANGED, PUBLISHED, snapshot_of
+from soccer.schedule import clearance
 from soccer.services import live_teams
 from soccer.stages.sections import sections
 
@@ -142,6 +145,8 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
                 result.skipped.append(f"{_label(match)}: {reason}")
             else:
                 todo.append(match)
+        if todo and action != UNPUBLISH:
+            todo = _hold_early(tournament, todo, result)
         if todo:
             publishing = action != UNPUBLISH
             if publishing:
@@ -166,6 +171,38 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
             if publishing:
                 _after_publish(tournament)
     return result
+
+
+def _hold_early(tournament, matches, result: PublishResult) -> list[Match]:
+    """``matches`` without those that may not be published for an early start
+    (``clearance.uncleared``), each of these named in ``result.skipped``."""
+    # Publishing one without changes again changes nothing for the public.
+    early = clearance.uncleared(tournament, [m for m in matches if m.publish_state != PUBLISHED])
+    for match in matches:
+        if match.pk not in early:
+            continue
+        waiting, feeder, together = early[match.pk]
+        # The other match of the pair was selected too, and did not go out either.
+        other = feeder if waiting.pk == match.pk else waiting
+        other_held = other.pk in early and (together or other is waiting)
+        waiting, feeder = _label(waiting), _label(feeder)
+        if other_held:
+            what = "the change to " if other.is_published else ""
+            reason = (
+                f"{what}{_label(other)} was skipped too, so the public would see {waiting} start "
+                f"before {feeder} has ended"
+            )
+        elif together:
+            reason = (
+                f"if it is published alone, the public sees {waiting} start before {feeder} has "
+                f"ended. Publish {waiting} and {feeder} together"
+            )
+        else:
+            reason = (
+                f"{waiting} starts before {feeder} has ended, and nobody cleared that in the to-dos"
+            )
+        result.skipped.append(f"{_label(match)}: {reason}")
+    return [m for m in matches if m.pk not in early]
 
 
 def _seed_legacy_notice_ends(tournament, matches) -> None:
@@ -310,13 +347,16 @@ def pending_prompts(stage) -> list[Match]:
 
 
 def answer_prompt(tournament, stage, publish: bool, *, actor=None) -> PublishResult:
-    """Yes publishes the waiting matches; no keeps them internal. Either way it is settled."""
+    """Yes publishes the waiting matches, and one held for a clearance keeps waiting. No keeps
+    them all internal and settles them."""
     ids = [m.pk for m in pending_prompts(stage)]
     result = PublishResult(action=PUBLISH)
-    if ids and publish:
-        result = set_visibility(tournament, ids, PUBLISH, actor=actor, stage=stage)
     with transaction.atomic():
         lock_tournament(tournament.pk)
+        if publish:
+            result = set_visibility(tournament, ids, PUBLISH, actor=actor, stage=stage)
+            # A bye or a cancelled match is never published, so nothing is left to ask about it.
+            ids = [m.pk for m in pending_prompts(stage) if m.pk in ids and _skip_reason(m)]
         waiting = Match.objects.filter(pk__in=ids, stage=stage, publish_prompt_pending=True)
         _update(list(waiting), {"publish_prompt_pending": False}, actor)
     return result

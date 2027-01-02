@@ -134,7 +134,10 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
             gone = set(entry["remove"])
             to_delete += [r for r in rows.get(match.pk, []) if r.referee_id in gone]
             to_create += [
-                MatchReferee(match=match, referee_id=a["referee"], role=a["role"])
+                # Checked above: their hours cover it.
+                MatchReferee(
+                    match=match, referee_id=a["referee"], role=a["role"], hours_covered=True
+                )
                 for a in entry["add"]
             ]
             outcome.applied.append(entry["code"])

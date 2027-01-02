@@ -15,7 +15,7 @@ standings rank and the back-to-back count; no table distance is used.
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 
 from core.models import Team
@@ -25,6 +25,7 @@ from soccer.schedule.autoplace import _earliest_slot, _pick_referees, predict_au
 from soccer.schedule.dependencies import _dependency_ceiling
 from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.report import UnplacedReason
+from soccer.schedule.slot_checks import referee_problems
 from soccer.schedule.timing import effective_match_duration, referees_per_match_for, rest_gap
 
 MAX_OPTIONS = 5
@@ -51,6 +52,8 @@ class RestOption:
     hits: list[TeamHit]
     referees: list
     reasons: list[str]
+    #: Why a referee who is already on the match cannot take this slot.
+    referee_warnings: list[str]
     recommended: bool = False
 
 
@@ -166,15 +169,17 @@ def _options_for(match, state, template, standing, n_referees, not_before):
                     )
         if reasons:
             referees = [ref for ref, _role in _pick_referees(match, start, state, n_referees)]
-            found.append(RestOption(start, pitch, hits, referees, reasons))
+            # The referees already on the match stay on it.
+            kept = [row.referee for row in match.match_referees.all()]
+            referee_warnings = [
+                text for ref in kept for _kind, text in referee_problems(ref, match, start, state)
+            ]
+            found.append(RestOption(start, pitch, hits, referees, reasons, referee_warnings))
         cursor = start + _NUDGE
         if len(found) >= limit:
             break
     found.sort(key=lambda option: _sort_key(option, template))
-    return [
-        RestOption(o.start, o.field, o.hits, o.referees, o.reasons, recommended=index == 0)
-        for index, o in enumerate(found)
-    ]
+    return [replace(option, recommended=index == 0) for index, option in enumerate(found)]
 
 
 def rest_clashes(stage) -> list[RestClash]:

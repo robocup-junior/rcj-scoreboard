@@ -345,6 +345,36 @@ def facet_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept(w
     assert publishing.flag_added_matches(swiss2, [other]) == []
 
 
+@pytest.mark.parametrize("others", [0, 1])
+def test_yes_to_publish_this_one_too_says_why_a_match_was_skipped(world, host_client, others):
+    semi = world.match(1, label="SF", visibility="published", scheduled_start=START)
+    final = world.match(
+        2,
+        label="F",
+        scheduled_start=START,
+        home_team=None,
+        home_placeholder=f"Winner of {semi.code}",
+        publish_prompt_pending=True,
+    )
+    rest = [world.match(3 + n, publish_prompt_pending=True) for n in range(others)]
+    called_off = world.match(9, label="X", status="cancelled", publish_prompt_pending=True)
+
+    response = host_client.post(url("stage_publish", world), {"action": "prompt_yes"}, follow=True)
+
+    skipped = "Skipped: F: F starts before SF has ended, and nobody cleared that in the to-dos."
+    (message,) = response.context["messages"]
+    assert message.level_tag == ("success" if others else "warning")
+    assert skipped.removeprefix("Skipped: ").removesuffix(".") in str(message)
+    assert str(message).startswith("Published 1 match(es). Skipped: " if others else "Skipped: ")
+    called_off.refresh_from_db()
+    assert not called_off.publish_prompt_pending, "it is never published, so nothing is asked"
+    final.refresh_from_db()
+    assert final.publish_prompt_pending and not final.is_published
+    for match in rest:
+        match.refresh_from_db()
+        assert match.is_published and not match.publish_prompt_pending
+
+
 def facet_the_fixture_writer_flags_a_new_row_of_a_published_planned_round(world):
     """A pairing that finds no planned row left is a new match in a published round."""
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=2)

@@ -315,11 +315,18 @@ def build_data(
     match_ids = {m["id"] for m in matches}
     from soccer.models import MatchReferee
 
-    for match_id, rid, first, last in MatchReferee.objects.filter(
+    had_hours = set()  # (match, referee) whose hours covered the match when they were assigned
+    for match_id, rid, first, last, covered in MatchReferee.objects.filter(
         match_id__in=match_ids
     ).values_list(
-        "match_id", "referee_id", "referee__person__first_name", "referee__person__last_name"
+        "match_id",
+        "referee_id",
+        "referee__person__first_name",
+        "referee__person__last_name",
+        "hours_covered",
     ):
+        if covered:
+            had_hours.add((match_id, rid))
         seats.setdefault(f"match:{match_id}", []).append(
             (people.REFEREE, people.SeatPerson(f"referee:{rid}", f"{first} {last}".strip()))
         )
@@ -396,7 +403,10 @@ def build_data(
                 done.add(person.key)
                 extra = {}
                 if person.key.startswith("referee:") and item["kind"] == "match":
-                    extra["problem"] = _shift_problem(by_referee[int(person.key[8:])], item, tz)
+                    rid = int(person.key[8:])
+                    extra["problem"] = _shift_problem(
+                        by_referee[rid], item, tz, had_hours=(item["id"], rid) in had_hours
+                    )
                 copies.add(item, person.key, **extra)
                 shown = True
         if not named and any(p["missing"] for p in item.get("people", ())):
@@ -425,21 +435,26 @@ def build_data(
     return out
 
 
-def _shift_problem(referee, match, tz) -> str:
-    """The existing availability warning for a shift outside the referee's hours (what "Keep the
-    shift" leaves behind), else an empty string. A referee with no hours at all is not judged."""
-    rows = list(referee.person.availability.all())
-    if not rows:
+def _shift_problem(referee, match, tz, *, had_hours=False) -> str:
+    """The warning for a shift outside the referee's hours (what "Keep the shift" leaves behind),
+    else an empty string. A referee with no hours at all is not judged, unless they had some for
+    this match when they were assigned."""
+    rows = [(row.starts_at, row.ends_at) for row in referee.person.availability.all()]
+    if not rows and not had_hours:
         return ""
     day = datetime.date.fromisoformat(match["day"]) if isinstance(match["day"], str) else None
     if day is None:
         return ""
-    start, end = match["start"], match["start"] + match["dur"]
-    if any(s <= start and end <= e for s, e in day_windows(rows, day, tz)):
+    start = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
+    start += datetime.timedelta(minutes=match["start"])
+    end = start.astimezone(datetime.UTC) + datetime.timedelta(minutes=match["dur"])
+    from core.calendar.availability import covers
+
+    if covers(rows, start, end):
         return ""
     from soccer.schedule import warnings
 
-    return warnings.sentence(warnings.REFEREE_OVERLAP, referee=rname(referee))
+    return warnings.sentence(warnings.REFEREE_HOURS, referee=rname(referee))
 
 
 def _block_event(day, block, index, per_url="") -> dict:

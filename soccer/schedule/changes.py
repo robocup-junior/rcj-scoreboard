@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from core.activity.audit import created_changes, log_bulk, log_change
 from core.archive import TournamentArchived
+from core.calendar.availability import covers
 from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
@@ -434,19 +435,44 @@ def _apply_changes(
                     [f"{match.code} changed. Reload before trying again."], stale=True
                 )
             # Preserve assignment IDs and timestamps when only the slot changes.
-            before = {row.referee_id: row.role for row in match.match_referees.all()}
+            before = {row.referee_id: row for row in match.match_referees.all()}
             after = {ref.pk: role for ref, role in placement.assignments}
-            removed = [ref_id for ref_id, role in before.items() if after.get(ref_id) != role]
+            removed = [ref_id for ref_id, row in before.items() if after.get(ref_id) != row.role]
+            end = placement.start + effective_match_duration(match)
             MatchReferee.objects.filter(match=match, referee_id__in=removed).delete()
             # bulk_create skips auditlog's signals; log the new rows like assign_referee does.
             added = MatchReferee.objects.bulk_create(
                 [
-                    MatchReferee(match=match, referee=ref, role=role, pinned=placement.pin_new)
+                    MatchReferee(
+                        match=match,
+                        referee=ref,
+                        role=role,
+                        pinned=placement.pin_new,
+                        # Another role is not another assignment: what held then still counts.
+                        hours_covered=before[ref.pk].hours_covered
+                        if ref.pk in before and not slot_changes(placement)
+                        else covers(state.ref_availability.get(ref.pk, ()), placement.start, end),
+                    )
                     for ref, role in placement.assignments
-                    if before.get(ref.pk) != role
+                    if ref.pk not in before or before[ref.pk].role != role
                 ]
             )
             log_bulk(added, action=LogEntry.Action.CREATE, changes_for=created_changes)
+            if slot_changes(placement):
+                # What held at the last assignment or move: outside their hours it was confirmed,
+                # so no to-do says later that the hours changed.
+                for covered in (True, False):
+                    if kept := [
+                        pk
+                        for pk, row in before.items()
+                        if after.get(pk) == row.role
+                        and covers(state.ref_availability.get(pk, ()), placement.start, end)
+                        is covered
+                        and row.hours_covered is not covered
+                    ]:
+                        MatchReferee.objects.filter(match=match, referee_id__in=kept).update(
+                            hours_covered=covered
+                        )
             match_hits = hits_by_pk.get(match.pk, ())
             slot_change = {}
             for kind, audit_key in _AUDIT_KEY.items():

@@ -6,6 +6,7 @@ import datetime
 import zoneinfo
 from copy import copy
 
+from core.calendar.availability import covers
 from core.calendar.hours import tournament_days
 from soccer.models.referee import conflict_of_interest_label
 from soccer.schedule import warnings as registry
@@ -25,6 +26,7 @@ from soccer.schedule.warnings import (
     OUTSIDE_TOURNAMENT_DATES,
     OUTSIDE_WINDOW,
     REFEREE_CONFLICT,
+    REFEREE_HOURS,
     REFEREE_OVERLAP,
     TEAM_OVERLAP,
     WRONG_LEAGUE_TABLE,
@@ -47,6 +49,23 @@ def open_hours_hint(hours, pitch, windows, start) -> str:
     )
     hint = f" {pitch.name} is open {day:%a %-d %b} {spans} ({hours.tournament.timezone})."
     return f"{hint} {reasons}" if reasons else hint
+
+
+def referee_problems(referee, match, start, state) -> list[tuple[str, str]]:
+    """``(kind, sentence)`` for why ``referee`` cannot take ``match`` at ``start``: inactive, not
+    eligible or on another match, and outside their hours. A conflict of interest is not asked
+    about here."""
+    duration = effective_match_duration(match)
+    if referee.tournament_id != match.stage.league.tournament_id:
+        return [(REFEREE_OVERLAP, registry.sentence(REFEREE_OVERLAP, referee=referee))]
+    found = []
+    if not _ref_eligible_for_slot(
+        referee, match, start, duration, state, ignore_conflicts=True, ignore_hours=True
+    ):
+        found.append((REFEREE_OVERLAP, registry.sentence(REFEREE_OVERLAP, referee=referee)))
+    if not covers(state.ref_availability.get(referee.pk, ()), start, start + duration):
+        found.append((REFEREE_HOURS, registry.sentence(REFEREE_HOURS, referee=referee)))
+    return found
 
 
 def placement_problems(placement, state, *, allow_unconfigured_field=False):
@@ -152,15 +171,7 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
                     registry.sentence(REFEREE_CONFLICT, referee=ref, conflict=conflict),
                 )
             )
-        if ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
-            ref, match, start, duration, state, ignore_conflicts=True
-        ):
-            problems.append(
-                (
-                    REFEREE_OVERLAP,
-                    registry.sentence(REFEREE_OVERLAP, referee=ref),
-                )
-            )
+        problems += referee_problems(ref, match, start, state)
     return problems
 
 

@@ -11,6 +11,7 @@ Dismissals are stored per tournament (:class:`core.models.TodoDismissal`).
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 from collections import defaultdict
 from collections.abc import Callable, Iterable
@@ -96,6 +97,8 @@ class TodoItem:
     during_event: bool = False
     #: Requires a decision on its own page, even when the dashboard card is folded.
     requires_confirmation: bool = False
+    #: Something is held back until a person allows it: its dismissal is that clearance.
+    clearance: bool = field(default=False, compare=False, repr=False)
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
     #: When what it is about happened ("a goal arrived"); None: not known.
@@ -116,6 +119,12 @@ class TodoItem:
     cap_sport: str | None = field(default=None, compare=False, repr=False)
     #: The sports such an item names without one of their leagues (a Referee wish: soccer).
     sports: tuple[str, ...] = field(default=(), compare=False, repr=False)
+
+    @property
+    def covers_digest(self) -> str:
+        """What ``covers`` names, for a form to send back: a clearance is given only for what the
+        person saw."""
+        return hashlib.sha256("\n".join(sorted(self.covers)).encode()).hexdigest()[:16]
 
     @property
     def tournament_wide(self) -> bool:
@@ -154,7 +163,11 @@ class TodoItem:
 
     @property
     def state_label(self) -> str:
-        return {State.OPEN: "To do", State.DONE: "Done", State.DISMISSED: "Dismissed"}[self.state]
+        return {
+            State.OPEN: "To do",
+            State.DONE: "Done",
+            State.DISMISSED: "Cleared" if self.clearance else "Dismissed",
+        }[self.state]
 
     @property
     def need_label(self) -> str:

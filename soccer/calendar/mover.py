@@ -539,7 +539,12 @@ def _int(raw):
 
 
 def _swap_row(row) -> dict:
-    return {"id": row.match.pk, "code": row.match.code, "messages": row.messages}
+    return {
+        "id": row.match.pk,
+        "code": row.match.code,
+        "messages": row.messages,
+        "level": row.level,
+    }
 
 
 def move_column(api, request, body):

@@ -733,3 +733,28 @@ def _is_saved(event: ControllerUpdate) -> bool:
         and _is_planned(match, event.teams)
         and (match.home_goals, match.away_goals) == (event.home_score, event.away_score)
     )
+
+
+def ending_access(tournament, now) -> list[LiveFeedToken]:
+    """The feed tokens in use that end before the tournament's last day is over, soonest first.
+    One that another token replaces, valid to the end for the same matches or more, is left out."""
+    tz = tournament_tz(tournament)
+    end = datetime.datetime.combine(
+        tournament.end_date + datetime.timedelta(days=1), datetime.time.min, tzinfo=tz
+    )
+    if now >= end:
+        return []
+    tokens = list(
+        LiveFeedToken.objects.filter(tournament=tournament, revoked_at__isnull=True).order_by(
+            "expires_at", "pk"
+        )
+    )
+    lasting = [t for t in tokens if t.expires_at >= end]
+
+    def replaced(token):
+        return any(
+            t.league_id in (None, token.league_id) and t.field_id in (None, token.field_id)
+            for t in lasting
+        )
+
+    return [t for t in tokens if t.last_used_at and t.expires_at < end and not replaced(t)]

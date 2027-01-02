@@ -50,6 +50,7 @@ LEFT_OUT = {
     "soccer.Match.updated_at": BOOKKEEPING,
     "soccer.Match.referees": "the exported MatchReferee records hold these assignments",
     "soccer.MatchReferee.pinned": PLANNING,
+    "soccer.MatchReferee.hours_covered": PLANNING,
     "soccer.Referee.person": "link to the person record; referee-assignments.csv has the name, contact details stay out",
     "soccer.Referee.experience_level": "personal data the referee planner uses",
     "soccer.Referee.past_events": "personal data the referee planner uses",
