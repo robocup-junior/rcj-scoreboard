@@ -9,7 +9,7 @@ from django.test import Client
 from playwright.sync_api import expect
 
 from rescue.tests.judge_views_helpers import LOG, JudgedRun, judge_url
-from tests.browser.judge_pages import with_flows
+from tests.browser.judge_pages import open_designer, with_flows
 
 NUMBER = re.compile(r"^-?\d+$")
 TABLET = {"width": 1280, "height": 800}
@@ -122,3 +122,20 @@ def test_the_scoring_zone_is_one_screen_and_next_sign_scrolls_under_the_fold_and
     down = page.evaluate("scrollY")
     page.get_by_role("button", name="↑ Scoring").click()
     page.wait_for_function("y => scrollY < y", arg=down)
+
+
+def test_try_it_shows_the_signing_cards_of_the_edit_view_under_the_fold(
+    db, context, live_server, page
+):
+    page = open_designer(context, live_server, page)
+    page.get_by_role("button", name="Review and sign").click()
+    cards = ["1. Judge signature", "2. Captain"]
+    for name in cards:
+        expect(page.locator("#jd-preview").get_by_role("heading", name=name)).to_be_visible()
+    page.get_by_role("button", name="Try it").click()
+    overlay = page.get_by_role("dialog")
+    for name in cards:
+        expect(overlay.get_by_role("heading", name=name)).not_to_be_in_viewport()
+    overlay.get_by_role("button", name="Next: sign →").click()
+    for name in cards:
+        expect(overlay.get_by_role("heading", name=name)).to_be_in_viewport()
