@@ -33,7 +33,7 @@ from core.roles import Cap, Sport
 from core.views.join import draw_qr_svg
 from inspection.checklists import notices_for_league
 from inspection.occasions import confirm_conditions_post
-from inspection.rules import block_message
+from inspection.rules import played_message
 from soccer.forms import MatchResultForm, MatchTeamsForm
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
@@ -424,7 +424,8 @@ class MatchEditView(MatchEditAccessMixin, View):
                 f"{match.away_label} ({match.code}).",
             )
         if blocks:
-            messages.warning(request, f"Inspection: {block_message(blocks)}")
+            # The match is over: say what was missing, not that the teams cannot play (#949).
+            messages.warning(request, f"Inspection: {played_message(blocks)}")
         paired = auto_pair_next_round(match, actor=request.user)
         # A cancel stays a working change until published (P-4): the dialog reminds the host, on
         # every cancel path (this form, the automatic pairing that cancels surplus rows).

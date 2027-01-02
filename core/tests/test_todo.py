@@ -113,7 +113,11 @@ def test_rescue_setup_overdue_runs_and_document_to_dos(rescue):
     items = _items(rescue)
     stage = rescue.stages.get(name="Main competition")
     assert not _by_step(items, "map", stage).done
-    assert not _by_step(items, "ranking_settings", stage).required
+    settings = _by_step(items, "ranking_settings", stage)
+    assert not settings.required
+    # It opens the league's card on the Runs tab of Ranking, where the settings are.
+    ranking = reverse("rescue:ranking_runs", kwargs={"slug": rescue.tournament.slug})
+    assert settings.url == f"{ranking}?league={rescue.pk}&once=1"
     rescue_factories.RescueMapFactory(stage=stage, is_finished=True)
     rescue_factories.RescueFieldFactory(tournament=rescue.tournament)
     TeamFactory(league=rescue)

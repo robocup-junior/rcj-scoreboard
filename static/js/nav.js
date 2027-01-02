@@ -76,7 +76,7 @@
     body.hidden = !open;
   }
 
-  sidebar.querySelectorAll(".side-toggle").forEach(function (toggle) {
+  function wire(toggle) {
     const node = toggle.closest("[data-nav-node]");
     if (!node) return;
     const saved = remembered(node.dataset.navNode);
@@ -90,6 +90,32 @@
       const open = toggle.getAttribute("aria-expanded") !== "true";
       setOpen(toggle, open);
       remember(node.dataset.navNode, open);
+    });
+  }
+  sidebar.querySelectorAll(".side-toggle").forEach(wire);
+
+  // A form saved in place (rcj.form) swaps its own block only. A league whose stages that save
+  // made, renamed or removed is drawn again from the answer, open or folded as it was.
+  function stages(league) {
+    return Array.prototype.map.call(league.querySelectorAll("a[data-pin-key]"), function (link) {
+      return link.dataset.pinKey + " " + link.getAttribute("href") + " " + link.textContent;
+    }).join("\n");
+  }
+  document.addEventListener("rcj:form-saved", function (e) {
+    sidebar.querySelectorAll(".side-league").forEach(function (old) {
+      const answer = e.detail.page.querySelector(
+        '#app-sidebar .side-league[data-nav-node="' + old.dataset.navNode + '"]'
+      );
+      if (!answer || stages(answer) === stages(old)) return;
+      const league = document.importNode(answer, true);
+      const was = old.querySelector(".side-toggle");
+      old.replaceWith(league);
+      const toggle = league.querySelector(".side-toggle");
+      if (toggle) {
+        wire(toggle);
+        if (was) setOpen(toggle, was.getAttribute("aria-expanded") === "true");
+      }
+      document.dispatchEvent(new CustomEvent("nav:redrawn", { detail: { root: league } }));
     });
   });
 })();

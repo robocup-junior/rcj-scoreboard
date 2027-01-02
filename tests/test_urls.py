@@ -512,6 +512,7 @@ EXPECTED_GATES = {
         "tournament:join_link_settings",
         "tournament:join_warning_done",
         "tournament:setup_breaks_add",
+        "tournament:todo_settings",
         "tournament:notification_reminders",
         "tournament:setup_reminders",
     },
@@ -598,6 +599,7 @@ EXPECTED_GATES = {
         "soccer:league_standings",
         "soccer:live_scores",
         "soccer:field_overlay",
+        "soccer:overlays",
         "soccer:next_matches",
         "soccer:schedule",
         "soccer:stage_standings",
@@ -643,6 +645,7 @@ EXPECTED_GATES = {
         "core:backup_start",
         "core:backup_status",
         "core:mail_sending",
+        "core:todo_settings",
         "core:question_list",
         "core:question_detail",
         "inspection:library",
@@ -687,6 +690,9 @@ EXPECTED_GATES = {
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).
     "ungated": {
+        "account_confirm_login_code",  # the sign-in pages, under the library's names
+        "account_login",
+        "account_request_login_code",
         "accounts:login",
         "accounts:login_sent",
         "accounts:logout",

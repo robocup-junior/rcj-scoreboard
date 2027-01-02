@@ -1,18 +1,18 @@
-"""Helpers shared between tests, moved out of ``test_auth_views``."""
+"""Helpers for signing in by e-mail in tests."""
 
-from sesame.utils import get_query_string
+import re
 
-from core.views.auth import SESSION_CHALLENGE_KEY
+from django.core import mail
 
 LOGIN_URL = "/accounts/login/"
+SENT_URL = "/accounts/login/sent/"
 
 
-VERIFY_URL = "/accounts/login/verify/"
+def mailed_link():
+    """The sign-in link in the last mail, without its host."""
+    return re.search(r"https?://[^/]+(/accounts/login/verify/\S+)", mail.outbox[-1].body)[1]
 
 
-def _challenge(client):
-    return client.session.get(SESSION_CHALLENGE_KEY)
-
-
-def _verify(client, user, challenge):
-    return client.get(f"{VERIFY_URL}{get_query_string(user)}&challenge={challenge}")
+def mailed_code():
+    """The code, on a line of its own in the last mail."""
+    return re.search(r"^[A-Z]{4}-[A-Z]{4}$", mail.outbox[-1].body, re.MULTILINE)[0]
