@@ -37,7 +37,7 @@ from django.utils.translation import pgettext, pgettext_lazy
 from core.i18n import content
 from core.i18n.marks import pgettext_noop
 
-#: The words of the two boxes, as the owner set them. The same on every page that shows them.
+#: The words of the two boxes, as dbscoach set them. The same on every page that shows them.
 RETAIN_LABEL = pgettext_lazy(
     "consent", "Retain my data and my volunteering record for easier sign up in the future"
 )

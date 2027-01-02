@@ -59,7 +59,7 @@ ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
         "the confirmation of the backlogged action; RUL-26 removed its button, the view stays"
     ),
     (r"RoboCup and related events", ("core/people/consent.py",)): (
-        'the owner\'s words for the "Notify me" box (#692, owner OK): RoboCup and other '
+        'dbscoach\'s words for the "Notify me" box (#692): RoboCup and other '
         "volunteering events beyond one tournament, not calendar items"
     ),
 }
