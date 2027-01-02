@@ -72,8 +72,13 @@ def dropped_out(tournament, now, rules: TodoRules | None = None) -> list[LiveSta
     return found
 
 
-def keys(tournament) -> list[str]:
-    return [key(state) for state in dropped_out(tournament, timezone.now())]
+def shown(tournament) -> list[str]:
+    """What these to-dos say, for an open page that asks whether it is still current: the teams
+    and the time until the to-do can change while the match stays silent."""
+    return [
+        f"{key(state)}:{state.home_team_id}:{state.away_team_id}:{state.due.timestamp():.0f}"
+        for state in dropped_out(tournament, timezone.now())
+    ]
 
 
 def key(state: LiveState) -> str:

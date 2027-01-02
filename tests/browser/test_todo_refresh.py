@@ -67,3 +67,28 @@ def test_a_drop_out_appears_and_goes_without_a_reload(
     _until(page, lambda: asked)
     assert len(asked) == 1
     assert_no_console_errors(page)
+
+
+def test_the_list_of_all_to_dos_comes_when_nobody_is_busy_on_the_page(
+    page, context, live_server, public_tournament, stage, host
+):
+    """Slow: it loads the dashboard four times."""
+    match = MatchFactory(stage=stage)
+    live(match)
+    sign_in(context, live_server, host)
+    page.clock.install()
+    page.goto(live_server.url + reverse("tournament:dashboard", args=[public_tournament.slug]))
+    # As it is while there is no to-do at all.
+    page.locator("#todo-dashboard").evaluate("(list) => list.remove()")
+    item = page.locator("#needs", has_text=f"No live score from match {match.code}")
+    every = page.locator("#todo-all")
+
+    page.get_by_role("link", name="Edit settings").first.focus()
+    live(match, silent=dt.timedelta(seconds=90))
+    _until(page, lambda: item.count() == 1)
+    page.clock.run_for(31_000)
+    expect(every).to_have_count(0)
+    page.evaluate("document.activeElement.blur()")
+    _until(page, lambda: every.count() == 1)
+    expect(item).to_have_count(1)
+    assert_no_console_errors(page)

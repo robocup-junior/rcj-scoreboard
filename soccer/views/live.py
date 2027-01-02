@@ -39,4 +39,4 @@ class LiveDropoutsView(CapabilityRequiredMixin, View):
     capability_sport = "soccer"
 
     def get(self, request, *args, **kwargs):
-        return JsonResponse({"dropouts": live_dropouts.keys(self.tournament)})
+        return JsonResponse({"dropouts": live_dropouts.shown(self.tournament)})
