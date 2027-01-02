@@ -98,13 +98,17 @@ Names of stages and leagues stay as they are.
 | volunteer | Volunteer |
 | referee (person, activity) | Schiedsrichter*in, pfeifen |
 | judge, committee | Jury, Komitee |
-| Document reviewer, Robot inspector, Interviewer | Dokumentenprüfung, Roboterinspektion, Interviews |
+| Document reviewer, Robot inspector, Interviewer | Dokumentenbewertung, Roboterinspektion, Interviews |
 | application | Bewerbung |
 | request | Anfrage |
 | registration (RoboCup, Cvent) | Registrierung; "Anmeldung" is the sign-in |
 | join link, join code | Beitrittslink, Beitrittscode |
 | proof of travel | Reisenachweis |
 | privacy notice | Datenschutzhinweis |
+| deadline (documents) | Deadline |
+| dashboard | Dashboard |
+| Linear, Floating (tiles) | Linear, Floating, as in the English rulebook |
+| visa letter | Einladungsschreiben (Visum) |
 
 ## Mails to volunteers
 

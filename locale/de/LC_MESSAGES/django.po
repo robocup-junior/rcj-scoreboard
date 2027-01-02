@@ -303,7 +303,7 @@ msgstr "Registrierung"
 # agent-translated
 #: core/enquiries/questions.py core/people/checklist.py
 msgid "Visa letter"
-msgstr "Visumsbrief"
+msgstr "Einladungsschreiben (Visum)"
 
 # agent-translated
 #: core/enquiries/questions.py
@@ -531,7 +531,7 @@ msgstr "Pfeifen"
 # agent-translated
 #: core/forms/form_texts.py
 msgid "Documents you can review"
-msgstr "Dokumente, die Du prüfen kannst"
+msgstr "Dokumente, die Du bewerten kannst"
 
 # agent-translated
 #: core/forms/form_texts.py templates/people/_accommodation_section.html
@@ -571,7 +571,7 @@ msgstr "Nimmst Du am RoboCup Symposium teil?"
 # agent-translated
 #: core/forms/join.py
 msgid "I need a visa invitation letter"
-msgstr "Ich brauche einen Einladungsbrief für ein Visum"
+msgstr "Ich brauche ein Einladungsschreiben für ein Visum"
 
 # agent-translated
 #: core/forms/join.py
@@ -1212,7 +1212,7 @@ msgstr ""
 # agent-translated
 #: core/mail/texts.py
 msgid "Your visa letter - ${tournament_name}"
-msgstr "Dein Visumsbrief - ${tournament_name}"
+msgstr "Dein Einladungsschreiben für das Visum - ${tournament_name}"
 
 # agent-translated
 #: core/mail/texts.py
@@ -1221,10 +1221,10 @@ msgid ""
 "is ready. Download it from your volunteer page: ${my_page_url}</p><p>If something in it is "
 "wrong, such as the spelling of your name, please tell us before you use it.</p>"
 msgstr ""
-"<p>Hallo ${first_name},</p><p>Dein Einladungsbrief für das Visum zu "
-"<strong>${tournament_name}</strong> ist fertig. Lad ihn auf Deiner Volunteer-Seite herunter: "
+"<p>Hallo ${first_name},</p><p>Dein Einladungsschreiben für das Visum zu "
+"<strong>${tournament_name}</strong> ist fertig. Lad es auf Deiner Volunteer-Seite herunter: "
 "${my_page_url}</p><p>Wenn etwas darin nicht stimmt, zum Beispiel die Schreibweise Deines Namens,"
-" sag uns bitte Bescheid, bevor Du ihn verwendest.</p>"
+" sag uns bitte Bescheid, bevor Du es verwendest.</p>"
 
 # agent-translated
 #: core/mail/texts.py
@@ -2059,11 +2059,11 @@ msgstr ""
 "\n"
 "Wer es sieht: das Organisationsteam dieses Turniers und die Personen, die dabei helfen, über Bewerbungen zu entscheiden und die Volunteers einzuplanen, zum Beispiel das Komitee einer Liga, in der Du helfen willst. Bei einem internationalen Turnier sehen es auch Personen von RoboCupJunior, die Bewerbungen bestätigen. Deinen Reisenachweis sehen nur die Personen, die Betten bestätigen. Wenn das Turnier nach Angaben zur Ernährung und anderen Einschränkungen fragt, sehen Deine Angaben nur das Organisationsteam und die Personen, die sich um alle Volunteers kümmern. Das Catering bekommt die Zahlen zur Ernährung ohne Namen.\n"
 "\n"
-"Wenn Du für RoboCup registriert werden sollst, gehen Dein Name, Deine E-Mail-Adresse, Dein Land, Deine Liga, der Tag Deiner Bewerbung, der Stand der Registrierung, wann er sich zuletzt geändert hat und ob Du einen Visumsbrief brauchst an Cvent, die Firma, deren System RoboCup dafür verwendet. Wenn das Organisationsteam hier einen Visumsbrief für Dich hochlädt, können ihn nur Du und die Personen öffnen, die sich um alle Volunteers kümmern. Er bleibt in den Unterlagen des Turniers, auch nachdem Deine Bewerbung gelöscht ist. Dann können ihn nur noch die Personen öffnen, die sich um alle Volunteers kümmern.\n"
+"Wenn Du für RoboCup registriert werden sollst, gehen Dein Name, Deine E-Mail-Adresse, Dein Land, Deine Liga, der Tag Deiner Bewerbung, der Stand der Registrierung, wann er sich zuletzt geändert hat und ob Du ein Einladungsschreiben für das Visum brauchst an Cvent, die Firma, deren System RoboCup dafür verwendet. Wenn das Organisationsteam hier ein Einladungsschreiben für das Visum für Dich hochlädt, können es nur Du und die Personen öffnen, die sich um alle Volunteers kümmern. Es bleibt in den Unterlagen des Turniers, auch nachdem Deine Bewerbung gelöscht ist. Dann können es nur noch die Personen öffnen, die sich um alle Volunteers kümmern.\n"
 "\n"
 "Fragen, die Du auf der Kontaktseite stellst, lesen die Personen, die sich bei dem ausgewählten Turnier um die Volunteers kümmern. Wenn Du kein Turnier auswählst, lesen sie die Administrator*innen dieser Website und können sie an ein Turnier weitergeben. Die Fragen werden beim Turnier aufbewahrt, oder ohne Turnier, bis jemand aus der Administration sie löscht.\n"
 "\n"
-"Wie lange es gespeichert wird: bis das Organisationsteam es löscht oder bis das Turnier archiviert wird, wenn Du unten keinen Haken bei „Meine Daten aufbewahren“ setzt. Dann werden Deine persönlichen Angaben gelöscht. In den Unterlagen des Turniers bleiben: Dein Name und Deine Rollen, was zu Deiner Bewerbung entschieden und kommentiert wurde, die Nächte einer Bettanfrage und die Entscheidung darüber, Deine Registrierung für RoboCup, ein Visumsbrief, den das Organisationsteam für Dich hochgeladen hat, Deine Spiele als Schiedsrichter*in, Deine Check-ins und Deine Essensgutscheine. Dein Reisenachweis wird beim Archivieren in jedem Fall gelöscht. Du kannst auf der Seite Deiner Bewerbung darum bitten, sie zurückzuziehen, und Du kannst das Organisationsteam bitten, Deine Daten zu berichtigen oder zu löschen.\n"
+"Wie lange es gespeichert wird: bis das Organisationsteam es löscht oder bis das Turnier archiviert wird, wenn Du unten keinen Haken bei „Meine Daten aufbewahren“ setzt. Dann werden Deine persönlichen Angaben gelöscht. In den Unterlagen des Turniers bleiben: Dein Name und Deine Rollen, was zu Deiner Bewerbung entschieden und kommentiert wurde, die Nächte einer Bettanfrage und die Entscheidung darüber, Deine Registrierung für RoboCup, ein Einladungsschreiben für das Visum, das das Organisationsteam für Dich hochgeladen hat, Deine Spiele als Schiedsrichter*in, Deine Check-ins und Deine Essensgutscheine. Dein Reisenachweis wird beim Archivieren in jedem Fall gelöscht. Du kannst auf der Seite Deiner Bewerbung darum bitten, sie zurückzuziehen, und Du kannst das Organisationsteam bitten, Deine Daten zu berichtigen oder zu löschen.\n"
 "\n"
 "Wenn Du dieses Formular ohne Anmeldung sendest, wartet es, bis Du es mit dem Link bestätigst, den wir Dir per E-Mail schicken. Wenn Du das nicht tust, wird es nach 3 Tagen gelöscht. Wenn Du den Link öffnest, wird ein Konto für Deine Adresse angelegt, falls es noch keins gibt. Eine solche Bewerbung ändert ein Profil nur, wenn bei „Meine Daten aufbewahren“ ein Haken ist.\n"
 "\n"
@@ -2181,7 +2181,7 @@ msgstr "Rescue: Roboterinspektion"
 #: core/people/names.py
 msgctxt "role"
 msgid "Rescue: Document reviewer"
-msgstr "Rescue: Dokumentenprüfung"
+msgstr "Rescue: Dokumentenbewertung"
 
 # agent-translated
 #: core/people/names.py
@@ -2205,7 +2205,7 @@ msgstr "OnStage: Jury"
 #: core/people/names.py
 msgctxt "role"
 msgid "OnStage: Document reviewer"
-msgstr "OnStage: Dokumentenprüfung"
+msgstr "OnStage: Dokumentenbewertung"
 
 # agent-translated
 #: core/people/names.py
@@ -2223,7 +2223,7 @@ msgstr "Soccer: Roboterinspektion"
 #: core/people/names.py
 msgctxt "role"
 msgid "Soccer: Document reviewer"
-msgstr "Soccer: Dokumentenprüfung"
+msgstr "Soccer: Dokumentenbewertung"
 
 # agent-translated
 #: core/people/names.py
@@ -2869,7 +2869,7 @@ msgstr "Organisationsteam"
 #: core/web/landing.py
 msgctxt "role"
 msgid "Reviewer"
-msgstr "Dokumentenprüfung"
+msgstr "Dokumentenbewertung"
 
 # agent-translated
 #: core/web/landing.py
@@ -2886,7 +2886,7 @@ msgstr "Teamkontakt"
 # agent-translated
 #: core/web/nav_sections.py templates/_sidebar.html
 msgid "Dashboard"
-msgstr "Übersicht"
+msgstr "Dashboard"
 
 # agent-translated
 #: core/web/nav_sections.py templates/_filter_league_name.html
@@ -2982,8 +2982,8 @@ msgid ""
 "AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on Earth has reached "
 "that date and time."
 msgstr ""
-"AoE steht für „Anywhere on Earth“ (UTC-12): Die Frist läuft ab, sobald das Datum und die Uhrzeit"
-" überall auf der Erde erreicht sind."
+"AoE steht für „Anywhere on Earth“ (UTC-12): Die Deadline läuft ab, sobald das Datum und die "
+"Uhrzeit überall auf der Erde erreicht sind."
 
 # agent-translated
 #: documents/deadlines.py
@@ -3128,7 +3128,7 @@ msgstr "Dieses Dokument ist nicht verfügbar."
 # agent-translated
 #: documents/portal_api.py
 msgid "The deadline has passed. This document can no longer be changed."
-msgstr "Die Frist ist abgelaufen. Dieses Dokument lässt sich nicht mehr ändern."
+msgstr "Die Deadline ist abgelaufen. Dieses Dokument lässt sich nicht mehr ändern."
 
 # agent-translated
 #: documents/portal_api.py
@@ -3149,8 +3149,8 @@ msgstr "Abschnitte …"
 #: documents/review_digest.py
 msgid "%(count)s document you review changed: %(tournament)s"
 msgid_plural "%(count)s documents you review changed: %(tournament)s"
-msgstr[0] "%(count)s Dokument, das Du prüfst, wurde geändert: %(tournament)s"
-msgstr[1] "%(count)s Dokumente, die Du prüfst, wurden geändert: %(tournament)s"
+msgstr[0] "%(count)s Dokument, das Du bewertest, wurde geändert: %(tournament)s"
+msgstr[1] "%(count)s Dokumente, die Du bewertest, wurden geändert: %(tournament)s"
 
 # agent-translated
 #: documents/review_digest.py
@@ -3165,15 +3165,15 @@ msgstr "My reviews öffnen"
 # agent-translated
 #: documents/review_digest.py
 msgid "you review documents in this tournament"
-msgstr "Du bei diesem Turnier Dokumente prüfst"
+msgstr "Du bei diesem Turnier Dokumente bewertest"
 
 # agent-translated
 #: documents/review_offers.py
 msgid ""
 "As a Document reviewer, enter how many documents you can review: at least %(minimum)s in total."
 msgstr ""
-"Gib für die Dokumentenprüfung an, wie viele Dokumente Du prüfen kannst: insgesamt mindestens "
-"%(minimum)s."
+"Gib für die Dokumentenbewertung an, wie viele Dokumente Du bewerten kannst: insgesamt mindestens"
+" %(minimum)s."
 
 # agent-translated
 #: documents/submit.py
@@ -3412,7 +3412,7 @@ msgstr[1] "%(count)s Kacheln sind vom Start aus nicht erreichbar: %(names)s."
 # agent-translated
 #: rescue/maps/checks.py
 msgid "No start tile: linear and floating tiles can't be worked out yet."
-msgstr "Keine Startkachel: Lineare und schwebende Kacheln lassen sich noch nicht bestimmen."
+msgstr "Keine Startkachel: Linear- und Floating-Kacheln lassen sich noch nicht bestimmen."
 
 # agent-translated
 #: rescue/maps/checks.py
@@ -5996,9 +5996,9 @@ msgid ""
 "application is deleted, only the people managing all volunteers can open it, so download it "
 "before."
 msgstr ""
-"Der Visumsbrief, den das Organisationsteam für Dich hochgeladen hat, bleibt in den Unterlagen "
-"des Turniers. Sobald Deine Bewerbung gelöscht ist, können ihn nur noch die Personen öffnen, die "
-"sich um alle Volunteers kümmern. Lad ihn deshalb vorher herunter."
+"Das Einladungsschreiben für das Visum, das das Organisationsteam für Dich hochgeladen hat, "
+"bleibt in den Unterlagen des Turniers. Sobald Deine Bewerbung gelöscht ist, können es nur noch "
+"die Personen öffnen, die sich um alle Volunteers kümmern. Lad es deshalb vorher herunter."
 
 # agent-translated
 #: templates/people/_retract.html
@@ -6008,7 +6008,7 @@ msgstr "Bewerbung zurückziehen"
 # agent-translated
 #: templates/people/_review_counts.html
 msgid "Document review questions added below."
-msgstr "Unten sind Fragen zur Dokumentenprüfung dazugekommen."
+msgstr "Unten sind Fragen zur Dokumentenbewertung dazugekommen."
 
 # agent-translated
 #: templates/people/_review_counts.html
@@ -6017,14 +6017,14 @@ msgid ""
 "teams' hand-ins of it you can review (each takes about 30 minutes): at least %(minimum)s in "
 "total."
 msgstr ""
-"Bei der Dokumentenprüfung bewertest Du Dokumente von Teams nach einem Bewertungsbogen. Gib für "
-"jedes Dokument an, von wie vielen Teams Du es prüfen kannst (je etwa 30 Minuten): insgesamt "
+"Bei der Dokumentenbewertung bewertest Du Dokumente von Teams nach einem Bewertungsbogen. Gib für"
+" jedes Dokument an, von wie vielen Teams Du es bewerten kannst (je etwa 30 Minuten): insgesamt "
 "mindestens %(minimum)s."
 
 # agent-translated
 #: templates/people/_review_counts.html
 msgid "Only if you wish a Document reviewer role; otherwise leave these blank."
-msgstr "Nur wenn Du Dir eine Rolle in der Dokumentenprüfung wünschst. Sonst lass das hier leer."
+msgstr "Nur wenn Du Dir eine Rolle in der Dokumentenbewertung wünschst. Sonst lass das hier leer."
 
 # agent-translated
 #: templates/people/_slot_manager_line.html
@@ -6464,7 +6464,7 @@ msgstr "Dieses Formular lässt sich im Moment nur lesen."
 # agent-translated
 #: templates/portal/document.html
 msgid "Deadline: %(deadline_text)s"
-msgstr "Frist: %(deadline_text)s"
+msgstr "Deadline: %(deadline_text)s"
 
 # agent-translated
 #: templates/portal/document.html
@@ -6472,13 +6472,14 @@ msgid ""
 "The deadline has passed. Your hand-in is still accepted and marked late, with a %(penalty)s%% "
 "penalty."
 msgstr ""
-"Die Frist ist abgelaufen. Deine Abgabe wird noch angenommen und als verspätet markiert, mit "
+"Die Deadline ist abgelaufen. Deine Abgabe wird noch angenommen und als verspätet markiert, mit "
 "%(penalty)s%% Abzug."
 
 # agent-translated
 #: templates/portal/document.html
 msgid "The deadline has passed. Your hand-in is still accepted and marked late."
-msgstr "Die Frist ist abgelaufen. Deine Abgabe wird noch angenommen und als verspätet markiert."
+msgstr ""
+"Die Deadline ist abgelaufen. Deine Abgabe wird noch angenommen und als verspätet markiert."
 
 # agent-translated
 #: templates/portal/document.html
@@ -6488,7 +6489,7 @@ msgstr "Verspätet"
 # agent-translated
 #: templates/portal/document.html
 msgid "Your last submit was after the deadline."
-msgstr "Deine letzte Abgabe kam nach der Frist."
+msgstr "Deine letzte Abgabe kam nach der Deadline."
 
 # agent-translated
 #: templates/portal/document.html
@@ -6621,22 +6622,22 @@ msgstr[1] "%(answered)s von %(total)s Fragen beantwortet."
 # agent-translated
 #: templates/portal/documents.html templates/portal/overview.html
 msgid "Due %(deadline)s (closed)"
-msgstr "Frist: %(deadline)s (geschlossen)"
+msgstr "Deadline: %(deadline)s (geschlossen)"
 
 # agent-translated
 #: templates/portal/documents.html
 msgid "Due %(deadline)s (overdue, late hand-ins are accepted)"
-msgstr "Frist: %(deadline)s (überfällig, verspätete Abgaben werden angenommen)"
+msgstr "Deadline: %(deadline)s (überfällig, verspätete Abgaben werden angenommen)"
 
 # agent-translated
 #: templates/portal/documents.html
 msgid "Due %(deadline)s (deadline passed; changes are marked late)"
-msgstr "Frist: %(deadline)s (abgelaufen; Änderungen werden als verspätet markiert)"
+msgstr "Deadline: %(deadline)s (abgelaufen; Änderungen werden als verspätet markiert)"
 
 # agent-translated
 #: templates/portal/documents.html templates/portal/overview.html
 msgid "Due %(deadline)s"
-msgstr "Frist: %(deadline)s"
+msgstr "Deadline: %(deadline)s"
 
 # agent-translated
 #: templates/portal/documents.html
@@ -6922,7 +6923,7 @@ msgstr "Etagen (Bild auf, Bild ab)"
 # agent-translated
 #: templates/rescue/_map_builder.html
 msgid "Floating tiles shown"
-msgstr "Schwebende Kacheln anzeigen"
+msgstr "Floating-Kacheln anzeigen"
 
 # agent-translated
 #: templates/rescue/_map_builder.html
@@ -7058,7 +7059,7 @@ msgstr ""
 "Ziehe mit dem Werkzeug „Wand“ (L) an Kachelkanten entlang; die Außenwand ist schon da und lässt "
 "sich nicht ändern. Mit gedrückter Umschalttaste entsteht eine gerade Strecke. Ein Klick auf eine"
 " Kante setzt oder entfernt die Wand. Der Radierer (E) entfernt Wände, Elemente und Füllungen; "
-"beim Ziehen entfernt er nur die Art, mit der Du angefangen hast. Schwebende Kacheln sind "
+"beim Ziehen entfernt er nur die Art, mit der Du angefangen hast. Floating-Kacheln sind "
 "schraffiert: Wähle eine aus, um zu sehen, welche Kette von Wänden nicht mit der Außenwand "
 "verbunden ist."
 
@@ -7338,12 +7339,12 @@ msgstr "nicht bestimmt"
 # agent-translated
 #: templates/rescue/_map_elements_cards.html
 msgid "(%(points)s on a floating tile)"
-msgstr "(%(points)s auf einer schwebenden Kachel)"
+msgstr "(%(points)s auf einer Floating-Kachel)"
 
 # agent-translated
 #: templates/rescue/_map_elements_cards.html
 msgid "(%(points)s on a linear tile)"
-msgstr "(%(points)s auf einer linearen Kachel)"
+msgstr "(%(points)s auf einer Linear-Kachel)"
 
 # agent-translated
 #: templates/rescue/_map_elements_cards.html
