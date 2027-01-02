@@ -97,24 +97,25 @@ def test_per_question_columns_of_different_length_are_refused_in_either_order(or
     )
 
 
-def test_the_trial_scoring_accepts_nodes_that_store_different_numbers_of_questions():
-    """A node keeps the questions its rubric dropped, so the stored number can exceed the real one."""
+@pytest.mark.parametrize("second", ["b.scores > cb.scores", "b.q.1 > cb.scores"])
+def test_the_trial_scoring_leaves_the_number_of_questions_to_the_real_scoring(second):
+    """A node keeps the questions its rubric dropped, so the stored number can differ from it."""
 
     def item(node_id, *keys):
         return (node_id, *questions_item(*keys)[1:])
 
     g = make(
         "ranking",
-        [item("a", "1", "2"), item("b", "1", "2", "3"), ("ca", "avg", None),
+        [item("a", "1"), item("b", "1", "2", "3"), ("ca", "avg", None),
          ("cb", "avg", None), ("best", "max", None), ("s", "sum", None), ("r", "result", None)],
         "a.scores > ca.scores",
-        "b.scores > cb.scores",
+        second,
         "ca.value > best.values",
         "cb.value > best.values",
         "best.out > s.in",
         "s.out > r.score",
     )  # fmt: skip
-    assert codes(g, "error") == set()
+    assert dryrun.problems(g) == []
 
 
 def test_nothing_can_be_wired_into_a_typed_in_score():

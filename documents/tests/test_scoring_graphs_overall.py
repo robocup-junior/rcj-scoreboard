@@ -229,7 +229,10 @@ def test_the_check_refuses_documents_combined_per_question_once_their_lengths_di
     forged = copy.deepcopy(graph)
     forged["nodes"][-7]["settings"]["part"] = ["x"]
     assert forged["nodes"][-7]["type"] == "assessed"
-    overall.part_problems(forged, parts_of(league))  # no TypeError: the check reports the setting
+    # No TypeError: a part that is no text is no part of the league, so it has no rows.
+    assert [p.code for p in errors(overall.part_problems(forged, parts_of(league)))] == [
+        "question-count"
+    ]
     draft.counts_toward_ranking = False
     draft.save()
     assert found() == [
