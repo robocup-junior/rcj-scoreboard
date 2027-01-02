@@ -40,7 +40,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     contacts it cleared.
   - **Audit log:** the values are masked (`[redacted]`); the log shows only that they were
     set, changed or cleared, and who cleared them on archive.
-- **Results that the site refused** (2026-12-31, to be confirmed by the owner). When the referee
+- **Results that the site refused** (2026-12-31, to be confirmed by dbscoach). When the referee
   app sends a result that cannot be saved, the site keeps it (`KeptResult`), so that it is not only
   on the referee's phone.
   - *What is kept:* the score, the referee's comment (free text, which may name people) and the

@@ -24,7 +24,7 @@ KINDS = (
         "A referee sent a result that the site did not save",
         RESULTS,
         urgent=True,
-        help="As soon as it arrives.",
+        since="it arrived",
     ),
     TodoKind(
         "live_mismatch",
@@ -229,6 +229,7 @@ def kept_result_items(league, ctx, kept_results) -> list:
             stage=first.stage if len(by_match) == 1 else None,
             phase=PHASE_STAGES,
             step="kept_result",
+            since=min(kept.received_at for kept in mine),
             title=title,
             hint=hint,
             url=reverse(
