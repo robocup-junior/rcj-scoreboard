@@ -488,7 +488,7 @@ Every filtered list and every table behaves the same way:
   destructive action on the first row, one pair per row below, 44 px targets. A bulk bar may hold more
   than one `btn-primary`: each apply button is primary for its own field.
 - **The volunteer lists** (applications, Registration, Accommodation, Groups, On site and their tabs) are one table
-  layout, `.volunteer-table` (`rcj-pages.css`): the same columns stand in the same place on every page (tick, name,
+  layout, `.volunteer-table` (`rcj-components.css`): the same columns stand in the same place on every page (tick, name,
   league on the left; status, actions on the right) and every row has one height. A cell holds at most two lines; what
   needs more opens in a pop-up, and an action used rarely sits under "More".
 - **Sortable columns** are `<table data-sortable id="…">` (`static/js/table_sort.js`): headers become buttons (first click descending, `data-sort-type="text"` ascending), numeric cells carry `data-sort-value`, ties keep server order, the choice is remembered per user.

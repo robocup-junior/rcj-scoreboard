@@ -731,3 +731,46 @@ fieldset:disabled .score-reset { display: none; }
 .soccer-error-summary p { margin: 0; max-width: 76ch; }
 .soccer-error-summary ul { margin: 10px 0; padding-left: 20px; }
 .soccer-error-summary > a { display: inline-flex; margin-top: 8px; }
+
+/* The volunteer lists: the same columns in the same place on every page, and one row height.
+   Tick, name and league stand on the left, status and actions on the right; a column with no
+   width shares what is left. What needs more than two lines opens in a pop-up. */
+.volunteer-table .row-actions { display: flex; flex-wrap: wrap; }
+@media (min-width: 761px) {
+  .volunteer-table { table-layout: fixed; min-width: 980px; }
+  .volunteer-table > tbody > tr > td { height: 70px; }
+  .volunteer-table > tbody > tr > td .pill:not(.support-icon) { padding-inline: 5px; white-space: nowrap; }
+  .volunteer-table > :not(caption) > tr > * { padding-inline: 7px; }
+  .volunteer-table .row-tick { width: 34px; padding-left: 12px; }
+  .volunteer-table .col-name { width: 122px; }
+  /* A list without tick boxes: the name takes their place too. */
+  .volunteer-table .col-name:first-child { width: 156px; }
+  .volunteer-table > :not(caption) > tr > :first-child { padding-left: 12px; }
+  .volunteer-table .col-league { width: 140px; }
+  .volunteer-table .col-days { width: 152px; }
+  .volunteer-table .col-short { width: 104px; }
+  .volunteer-table .col-group { width: 140px; }
+  .volunteer-table .col-status { width: 126px; }
+  .volunteer-table .col-decision { width: 292px; }
+  .volunteer-table .col-action { width: 136px; }
+  .volunteer-table .row-actions { gap: 4px; }
+  .volunteer-table .stack-actions > .row-actions .btn { padding-inline: 5px; }
+  .volunteer-table .application-open .btn { padding-inline: 6px; white-space: nowrap; }
+  .volunteer-table [data-rejection-notice] { margin-bottom: 4px; }
+  .volunteer-table .day-strip { gap: 1px; }
+  .volunteer-table .role-picks { display: flex; gap: 4px; }
+  .volunteer-table.onsite-list { min-width: calc(400px + var(--points) * 150px); }
+  .volunteer-table.onsite-list :is(form, .btn) { white-space: nowrap; }
+}
+.volunteer-table .pill + .pill, .volunteer-table div > .pill { margin-top: 2px; }
+.application-open { display: flex; align-items: center; gap: 4px; }
+.from-waiting-list { margin-top: 4px; }
+.application-icons { display: flex; gap: 4px; margin-top: 4px; }
+.application-icons:empty { display: none; }
+.btn-link-name { appearance: none; border: 0; padding: 0; background: none; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
+.btn-link-name:hover { text-decoration: underline; }
+/* The days of the tournament: filled when they can come, half filled for some hours. */
+.day-strip { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.day-strip > span { width: 16px; padding: 2px 0; border-radius: 3px; border: 1px solid var(--line); font-size: 9.5px; line-height: 1.15; text-align: center; color: var(--mute); }
+.day-strip > .day-on { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); color: var(--ok); }
+.day-strip > .day-part { background: linear-gradient(135deg, var(--ok-soft) 50%, transparent 50%); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); color: var(--ok); }
