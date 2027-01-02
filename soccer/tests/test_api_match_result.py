@@ -3,6 +3,7 @@ import logging
 
 import pytest
 from auditlog.models import LogEntry
+from django.db import transaction
 from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
@@ -13,7 +14,8 @@ from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
 from soccer.api import reconcile
 from soccer.api import views as api_views
 from soccer.api.views import MatchResultAPIView, _legacy_request_hash, _request_hash
-from soccer.models import Match, MatchCapabilityToken, ResultSubmission
+from soccer.models import KeptResult, Match, MatchCapabilityToken, ResultSubmission
+from soccer.services import kept_results
 from soccer.tests.factories import MatchFactory, ModuleFactory
 from soccer.tests.referee_api_helpers import make_submit, mint_scorer_token
 from tests.audit_guard import unlogged_writes
@@ -229,12 +231,12 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
     view = MatchResultAPIView()
     request_hash = _request_hash(2, 1, "")
 
-    first, replayed = view._record(token, "k1", request_hash, 200, {"n": 1})
+    first, replayed = view._record(token, "k1", request_hash, 200, {"n": 1}, saved_at=None)
     assert not replayed and first.idempotency_key == "k1"
-    replay, replayed = view._record(token, "k1", request_hash, 200, {"n": 2})
+    replay, replayed = view._record(token, "k1", request_hash, 200, {"n": 2}, saved_at=None)
     assert replayed and replay == first
     assert (replay.response_status, replay.response_body) == (200, {"n": 1})
-    assert view._record(token, "k2", request_hash, 200, {"n": 3}) is None
+    assert view._record(token, "k2", request_hash, 200, {"n": 3}, saved_at=None) is None
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
@@ -302,8 +304,11 @@ def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
             "away_goals": None,
             "version": match.version,
         },
+        "kept": True,
     }
     assert match.home_team_id == replacement.pk
+    # The phone may have shown the old team, so nobody knows whose goals they are.
+    assert KeptResult.objects.get().teams_changed
 
 
 @pytest.mark.parametrize(
@@ -339,6 +344,7 @@ def test_completed_elsewhere_is_409_terminal(
             "version": match.version,
             "reported_by": reporter.pk,
         },
+        "kept": True,
     }
     assert not ResultSubmission.objects.filter(token=token).exists()
     token.refresh_from_db()
@@ -373,6 +379,215 @@ def test_cas_miss_rechecks_a_concurrent_same_key_winner(submit, token, monkeypat
     resp = submit(home_goals=1, away_goals=0)
     assert resp.status_code == 409
     assert resp.json()["reason"] == "idempotency_key_reused"
+
+
+# -- refused results that are kept for the committee ------------------------------------
+
+
+def _set(row, **values):
+    with unlogged_writes("test data: what happened before the result came"):
+        type(row).objects.filter(pk=row.pk).update(**values)
+
+
+def _expire(token, **values):
+    _set(token, expires_at=timezone.now() - dt.timedelta(minutes=1), **values)
+
+
+def _refused_because(why, match, token):
+    status = Match.Status
+    if why == "has_result":
+        _set(match, status=status.COMPLETED, home_goals=1, away_goals=1, version=9)
+    elif why in ("cancelled", "forfeited"):
+        _set(match, status=why)
+    elif why == "changed":
+        _set(match, version=9)
+    elif why == "link_used":
+        _set(token, consumed_at=timezone.now())
+    elif why == "draw":
+        _set(match.stage, stage_type="single_elim")
+    elif why == "link_expired":
+        _expire(token)
+
+
+@pytest.mark.parametrize(
+    ("case", "status", "reason", "why"),
+    [
+        ("has_result", 409, "terminal", "has_result"),
+        ("cancelled", 422, "invalid", "closed"),
+        ("forfeited", 422, "invalid", "closed"),
+        ("changed", 409, "conflict", "changed"),
+        ("link_used", 409, "consumed", "link_used"),
+        ("draw", 422, "invalid", "draw"),
+        ("link_expired", 401, "unauthorized", "link_expired"),
+    ],
+)
+def test_a_refused_result_is_kept_once(submit, match, token, scorer, case, status, reason, why):
+    _refused_because(case, match, token)
+    sent = {
+        "version": match.version,
+        "home_goals": 2,
+        "away_goals": 2,
+        "comment": "The clock stopped",
+        "comment_teams": [match.away_team_id, 10**20],
+        "home_confirmed": True,
+        "device_submitted_at": "2026-11-03T14:05:09+01:00",
+    }
+    for _ in range(2):  # a retry has the same key
+        resp = submit(**sent)
+        body = resp.json()
+        assert (resp.status_code, body["reason"], body["kept"]) == (status, reason, True)
+        if status == 401:  # an expired link reads nothing about the match
+            assert body == {"ok": False, "reason": reason, "kept": True}
+            continue
+        match.refresh_from_db()
+        assert {**body["current"], "reported_by": None} == {
+            "status": match.status,
+            "home_goals": match.home_goals,
+            "away_goals": match.away_goals,
+            "version": match.version,
+            "reported_by": None,
+        }
+    kept = KeptResult.objects.get()
+    assert (kept.match_id, kept.token_id, kept.sent_by_id) == (match.pk, token.pk, scorer.pk)
+    assert (kept.score, kept.comment) == ("2:2", "The clock stopped")
+    assert kept.comment_team_ids == [match.away_team_id]
+    assert (kept.home_confirmed, kept.away_confirmed) == (True, False)
+    assert kept.device_submitted_at == dt.datetime(2026, 11, 3, 13, 5, 9, tzinfo=dt.UTC)
+    assert (kept.why, kept.state, kept.teams_changed) == (why, "waiting", False)
+    # The key again with other scores is not what was kept.
+    assert "kept" not in submit(**{**sent, "home_goals": 7}).json()
+
+
+def test_a_kept_result_survives_the_rollback_of_the_refused_write(submit, match, monkeypatch):
+    def fail(**kwargs):
+        Match.objects.filter(pk=match.pk).update(comment="half written")
+        transaction.set_rollback(True)
+        return False
+
+    monkeypatch.setattr(api_views, "commit_match_result_cas", fail)
+    assert submit().json()["reason"] == "conflict"
+    match.refresh_from_db()
+    assert match.comment == ""
+    assert KeptResult.objects.get().score == "2:1"
+
+
+@pytest.mark.parametrize(
+    ("change", "fields", "status"),
+    [
+        (lambda match, token: _revoke(token), {}, 401),
+        (lambda match, token: _set(token.created_by, is_active=False), {}, 401),
+        (lambda match, token: _archive(match), {}, 423),
+        (lambda match, token: (_archive(match), _expire(token)), {}, 401),
+        # Its day is over: it takes no live events any more either.
+        (
+            lambda match, token: _expire(token, created_at=timezone.now() - dt.timedelta(days=2)),
+            {},
+            401,
+        ),
+        (lambda match, token: None, {"home_goals": -1}, 422),
+        (lambda match, token: _expire(token), {"home_goals": -1}, 401),
+        # It became the result; the committee corrected it since.
+        (
+            lambda match, token: (_store(token, _request_hash(2, 1, "")), _expire(token)),
+            {},
+            401,
+        ),
+    ],
+    ids=[
+        "revoked",
+        "lost-the-right",
+        "archived",
+        "archived-and-expired",
+        "day-over",
+        "malformed",
+        "malformed-and-expired",
+        "saved-before",
+    ],
+)
+def test_what_is_not_kept(submit, match, token, change, fields, status):
+    change(match, token)
+    resp = submit(**fields)
+    assert resp.status_code == status
+    assert not {"kept", "current"} & set(resp.json())
+    assert not KeptResult.objects.exists()
+
+
+def test_the_newest_result_of_a_link_counts(submit, match, token, monkeypatch):
+    _set(match.stage, stage_type="single_elim")
+    monkeypatch.setattr(kept_results, "MAX_PER_LINK", 2)
+
+    def states():
+        return list(KeptResult.objects.values_list("idempotency_key", "state"))
+
+    for key in ("k1", "k2"):
+        assert submit(home_goals=1, idempotency_key=key).json()["kept"]
+    assert states() == [("k1", "earlier"), ("k2", "waiting")]
+    assert submit(home_goals=1, idempotency_key="k1").json()["kept"]  # a retry changes nothing
+    assert states() == [("k1", "earlier"), ("k2", "waiting")]
+    # Past the limit the newest is kept and the oldest makes room, unless somebody decided on it.
+    assert submit(home_goals=1, idempotency_key="k3").json()["kept"]
+    assert states() == [("k2", "earlier"), ("k3", "waiting")]
+    _set(KeptResult.objects.get(idempotency_key="k2"), decided_at=timezone.now())
+    for key in ("k4", "k5"):
+        assert submit(home_goals=1, idempotency_key=key).json()["kept"]
+    assert states() == [("k2", "earlier"), ("k4", "earlier"), ("k5", "waiting")]
+    # The corrected one becomes the result: nothing is left to decide.
+    assert submit(idempotency_key="k6").status_code == 200
+    assert "waiting" not in dict(states()).values()
+    other = make_submit(submit.client, match, mint_scorer_token(match))
+    assert other().json()["kept"]
+    assert states()[-1] == ("k1", "same")
+
+
+def test_an_expired_link_leaves_little(submit, match, token, monkeypatch):
+    monkeypatch.setattr(kept_results, "MAX_AFTER_EXPIRY", 2)
+    comment = "x" * 600
+    _set(match, version=9)
+    assert submit(version=0, comment=comment, idempotency_key="live").json()["kept"]
+    _expire(token)
+    for key in ("k1", "k2", "k3"):
+        assert submit(comment=comment, idempotency_key=key).json()["kept"]
+    # A retry of either kind is still recognised.
+    for key in ("live", "k3"):
+        assert submit(comment=comment, idempotency_key=key).json()["kept"]
+    rows = KeptResult.objects.values_list("idempotency_key", "state", "comment")
+    assert [(key, state, len(text)) for key, state, text in rows] == [
+        ("live", "earlier", 600),
+        ("k2", "earlier", 500),
+        ("k3", "waiting", 500),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("refused", "state"), [("before_the_save", "earlier"), ("after_the_save", "waiting")]
+)
+def test_late_bookkeeping_leaves_what_came_after_the_saved_result(
+    submit, match, scorer, refused, state
+):
+    # The result was saved, but the request ended before it was recorded; the retry records it.
+    def send_refused():
+        assert submit(home_goals=3, version=99, idempotency_key="k2").json()["kept"]
+
+    if refused == "before_the_save":
+        send_refused()
+    _complete(match, scorer, reported_at=timezone.now())
+    if refused == "after_the_save":
+        send_refused()
+    assert submit().status_code == 200
+    assert KeptResult.objects.get().state == state
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [("idempotency_key", "k\x00"), ("idempotency_key", "k\ud800"), ("comment", "a \udfff")],
+)
+def test_text_that_cannot_be_stored_is_malformed(submit, match, token, field, text):
+    resp = submit(**{field: text})
+    assert resp.status_code == 422 and list(resp.json()["errors"]) == [field]
+    _expire(token)
+    resp = submit(**{field: text})
+    assert (resp.status_code, resp.json()) == (401, {"ok": False, "reason": "unauthorized"})
+    assert not KeptResult.objects.exists()
 
 
 # -- actual_modules reconciliation ---------------------------------------------------
@@ -503,7 +718,7 @@ class TestActualModules:
         assert "skipped_stale_report" in reasons()
 
     def test_record_race_rechecks_the_hash_before_reconciling(self, submit, modules, monkeypatch):
-        def record_other_payload(self, token, idem, req_hash, status, out):
+        def record_other_payload(self, token, idem, req_hash, status, out, *, saved_at):
             other_hash = _request_hash(
                 2,
                 1,

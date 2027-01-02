@@ -27,6 +27,7 @@ from soccer.models.config import (
     parse_knockout_choice,
     plays_third_place,
 )
+from soccer.models.kept_result import KeptResult
 from soccer.models.live import LiveEvent, LiveState
 from soccer.models.live_feed import ControllerTeam, ControllerUpdate, LiveFeedToken
 from soccer.models.match import Match
@@ -68,6 +69,7 @@ __all__ = [
     "ControllerUpdate",
     "FieldAvailability",
     "FieldHoursDay",
+    "KeptResult",
     "LeagueScheduleOverrides",
     "LiveEvent",
     "LiveFeedToken",
@@ -105,6 +107,7 @@ _AUDIT_OPTIONS = {
     # The match-number counter moves with every new match; the matches' own entries say it all.
     ScheduleTemplate: {"exclude_fields": ["last_match_number"]},
     MatchNoteReview: {"mask_fields": ["reviewed_comment", "note"], "mask_callable": _REDACT},
+    KeptResult: {"exclude_fields": ["idempotency_key"]},
     LiveFeedToken: {"exclude_fields": ["selector", "verifier_hash", "last_used_at"]},
     RefereeTeamConflict: {"mask_fields": ["reason"], "mask_callable": _REDACT},
 }
@@ -119,6 +122,7 @@ for model, path in (
     (RefereeTeamConflict, "referee__tournament"),
     (MatchNoteReview, "match__stage__league__tournament"),
     (MatchReferee, "match__stage__league__tournament"),
+    (KeptResult, "match__stage__league__tournament"),
     (SoccerStageConfig, "stage__league__tournament"),
     (RefereePlanSettings, "tournament"),
     (FieldAvailability, "field__tournament"),

@@ -30,11 +30,18 @@ from soccer.api.auth import (
 )
 from soccer.api.reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 from soccer.inspection_gate import KIND
-from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
+from soccer.models import (
+    STAGE_TYPE_SINGLE_ELIM,
+    KeptResult,
+    Match,
+    MatchCapabilityToken,
+    Module,
+    ResultSubmission,
+)
 from soccer.results.scoring import result_warnings
 from soccer.results.team_notes import referee_notes
 from soccer.schedule.timing import effective_match_timing
-from soccer.services import live_events, live_push
+from soccer.services import kept_results, live_events, live_push
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     comment_marks,
@@ -122,6 +129,15 @@ def _legacy_request_hash(home, away, comment):
     return _sha256_json({"home_goals": home, "away_goals": away, "comment": comment})
 
 
+def _storable(text: str) -> bool:
+    """Whether the database takes ``text``: no NUL and no lone surrogate, which JSON allows."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return "\x00" not in text
+
+
 @dataclass
 class _Submission:
     """A validated result body plus every hash shape a stored replay may carry."""
@@ -161,6 +177,10 @@ class _Submission:
             isinstance(pk, bool) or not isinstance(pk, int) for pk in teams
         ):
             errors["comment_teams"] = ["must be a list of ids"]
+        # The database takes neither. The app retries a 500 for ever, but stops on a refusal.
+        for name, text in (("idempotency_key", idem), ("comment", comment)):
+            if isinstance(text, str) and not _storable(text):
+                errors[name] = ["must not contain NUL or unpaired surrogate characters"]
         present = "actual_modules" in body
         modules = (
             parse_actual_modules(body["actual_modules"]) if present else {"home": [], "away": []}
@@ -466,14 +486,17 @@ class MatchResultAPIView(View):
     @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="POST", block=False))
     @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="POST", block=False))
     def post(self, request):
-        token, refusal = _authenticate(request)
+        # An expired link is still refused, but what it sends is kept for the committee.
+        token, refusal = _authenticate(request, allow_expired=True)
         if refusal is not None:
             return refusal
         body = parse_json_body(request)
-        if body is None:
-            return invalid_response({"__all__": ["malformed body"]})
-        sub, errors = _Submission.parse(body)
+        sub, errors = (
+            (None, {"__all__": ["malformed body"]}) if body is None else _Submission.parse(body)
+        )
         if errors:
+            if not token.is_live():
+                return _json(401, ok=False, reason="unauthorized")
             return invalid_response(errors)
         # Every write of the submission (the result, propagated bracket placeholders,
         # reconciled module MACs) names the link it came through: the actor alone is
@@ -487,11 +510,24 @@ class MatchResultAPIView(View):
         }
         try:
             with audit_context(actor=token.created_by, additional_data=marker):
-                return self._submit(token, sub)
-        except _TokenRefused:
-            return _json(401, ok=False, reason="unauthorized")
+                try:
+                    return self._submit(token, sub)
+                except _TokenRefused:  # expired, or revoked: then nothing is kept
+                    why = KeptResult.Why.LINK_EXPIRED
+                    return self._refuse(token, sub, why, 401, reason="unauthorized")
         except _Archived:
             return _json(423, ok=False, reason="archived")
+
+    @staticmethod
+    def _refuse(token, sub, why, status, **body):
+        """The refusal, with the submission kept for the Soccer committee where that applies.
+        Call it outside a transaction: what is kept must outlive the refused write."""
+        match = kept_results.keep(token, sub, why)
+        if match is not None:
+            if status != 401:  # an expired link reads nothing about the match
+                body = {"current": current_state(match), **body}
+            body["kept"] = True
+        return _json(status, ok=False, **body)
 
     def _submit(self, token, sub):
         replay = self._replay_response(token, sub)
@@ -508,7 +544,10 @@ class MatchResultAPIView(View):
         # ``consumed_at`` was just re-read by the replay check above.
         if token.consumed_at is not None:
             current = Match.objects.get(pk=token.match_id)
-            return _json(409, ok=False, reason="consumed", current=current_state(current))
+            why = KeptResult.Why.LINK_USED
+            return self._refuse(
+                token, sub, why, 409, reason="consumed", current=current_state(current)
+            )
 
         match = token.match
         # Informational only: the app may still send a score for a blocked robot's team.
@@ -526,13 +565,23 @@ class MatchResultAPIView(View):
         )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
-            return invalid_response({k: list(v) for k, v in model_errors.items()})
+            errors = {k: list(v) for k, v in model_errors.items()}
+            why = self._why_invalid(match, sub, errors)
+            return self._refuse(token, sub, why, 422, reason="invalid", errors=errors)
 
         if self._commit(match, payload, sub.version, token):
             response = self._finalize(token, match, sub, warning)
         else:
             response = self._recover_after_cas_miss(token, match, sub)
-        return response if response is not None else self._classify_failure(match)
+        return response if response is not None else self._classify_failure(token, match, sub)
+
+    @staticmethod
+    def _why_invalid(match, sub, errors):
+        if "status" in errors:
+            return KeptResult.Why.CLOSED
+        if match.stage.stage_type == STAGE_TYPE_SINGLE_ELIM and sub.home == sub.away:
+            return KeptResult.Why.DRAW
+        return KeptResult.Why.INVALID
 
     def _replay_response(self, token, sub):
         """Stored response for a same-key replay; 409 for a same-key different payload.
@@ -596,7 +645,9 @@ class MatchResultAPIView(View):
             match.home_points,
             match.away_points,
         )
-        recorded = self._record(token, sub.idem, sub.request_hash, 200, out)
+        recorded = self._record(
+            token, sub.idem, sub.request_hash, 200, out, saved_at=match.reported_at
+        )
         if recorded is None:
             return None
         submission, replayed = recorded
@@ -631,19 +682,22 @@ class MatchResultAPIView(View):
                     return self._finalize(token, current, sub)
         return None
 
-    def _classify_failure(self, match):
+    def _classify_failure(self, token, match, sub):
+        why = KeptResult.Why
         current = Match.objects.get(pk=match.pk)
         state = current_state(current)
         if current.status != Match.Status.SCHEDULED:
-            return _json(
+            return self._refuse(
+                token,
+                sub,
+                why.HAS_RESULT if current.status == Match.Status.COMPLETED else why.CLOSED,
                 409,
-                ok=False,
                 reason="terminal",
                 current={**state, "reported_by": current.reported_by_id},
             )
-        return _json(409, ok=False, reason="conflict", current=state)
+        return self._refuse(token, sub, why.CHANGED, 409, reason="conflict", current=state)
 
-    def _record(self, token, idem, req_hash, status, out):
+    def _record(self, token, idem, req_hash, status, out, *, saved_at):
         """Consume the token at most once and store the reply, under a token row lock.
 
         ``(submission, replayed)`` for a new result or same-key replay, or None
@@ -671,6 +725,7 @@ class MatchResultAPIView(View):
                     response_status=status,
                     response_body=out,
                 )
+                kept_results.settle_earlier(token, before=saved_at)
             return submission, False
         except IntegrityError:
             # Same-key race the lock did not serialise (SQLite): return the winner's

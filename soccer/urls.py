@@ -12,6 +12,7 @@ from soccer.views import (
     award_ranking,
     display,
     inspection,
+    kept_results,
     live,
     match_edit,
     overall_results,
@@ -68,6 +69,7 @@ match_patterns = [
         name="match_inspection_confirm",
     ),
     path("result.json", results_entry.MatchResultJSONView.as_view(), name="match_result_json"),
+    path("kept-result/", kept_results.MatchKeptResultView.as_view(), name="match_kept_result"),
     # GET on /confirm/ renders the confirmation, POST on /reopen/ performs it.
     path("reopen/", match_edit.MatchReopenView.as_view(), name="match_reopen"),
     path("reopen/confirm/", match_edit.MatchReopenView.as_view(), name="match_reopen_confirm"),

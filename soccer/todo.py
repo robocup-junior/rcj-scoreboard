@@ -41,14 +41,17 @@ from soccer.results.todo import (
     controller_final_items,
     double_goal_items,
     ending_access_items,
+    kept_result_items,
     late_goal_items,
     live_mismatch_items,
+    without_kept_results,
 )
 from soccer.schedule import todo as schedule_todo
 from soccer.schedule import warnings as registry
 from soccer.schedule.clash_notices import clash_notices
 from soccer.schedule.problems import matches_to_play, outside_hours
 from soccer.schedule.rest_prediction import predicted_rest_problems
+from soccer.services import kept_results
 from soccer.services.advance import advance_state
 from soccer.services.live_events import late_goals, possible_double_goals, result_mismatches
 from soccer.services.live_feed import ending_access, finals_to_decide
@@ -66,6 +69,8 @@ class Problems:
     matches: schedule_todo.MatchProblems = field(default_factory=schedule_todo.MatchProblems)
     #: Final scores of game controllers that an organizer has to decide on.
     controller_finals: list = field(default_factory=list)
+    #: Results of the referee app that the site refused and somebody has to decide on.
+    kept_results: list = field(default_factory=list)
     #: Feed tokens of game controllers that end before the tournament does.
     ending_access: list = field(default_factory=list)
     #: Stages whose teams no longer are the ones that qualified, after a corrected result.
@@ -75,6 +80,7 @@ class Problems:
 def _load_problems(ctx, stages, summaries, to_play) -> Problems:
     prefetch_related_objects(to_play, "match_referees")
     decides_finals = ctx.staff is None or Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
+    corrects = ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="soccer")
     # Without fixtures, Advance still asks for the teams; once all is played it is too late.
     running = [s for s in stages if (summary := summaries.get(s.pk)) and not summary.is_complete]
     return Problems(
@@ -87,12 +93,14 @@ def _load_problems(ctx, stages, summaries, to_play) -> Problems:
         if decides_finals
         else [],
         ending_access=ending_access(ctx.tournament, ctx.now) if decides_finals else [],
+        kept_results=kept_results.waiting(ctx.tournament) if corrects else [],
         changed_qualifiers=changed_qualifiers(running),
     )
 
 
 def _problem_items(league, ctx, problems: Problems) -> list[TodoItem]:
     return [
+        *kept_result_items(league, ctx, problems.kept_results),
         *controller_final_items(league, ctx, problems.controller_finals),
         # The tournament's, so every league gives the same one (``league`` is None).
         *ending_access_items(ctx, problems.ending_access),
@@ -294,6 +302,8 @@ def load(ctx: TodoContext) -> SoccerData:
     to_play = matches_to_play(ctx.tournament)
     # These are never a stage's next step, so pages that only pick one skip them.
     watches = setup and not ctx.tournament.is_archived
+    problems = _load_problems(ctx, stages, summaries, to_play) if watches else Problems()
+    not_asked = without_kept_results(problems.kept_results, ctx.dismissed)
     return SoccerData(
         next_rounds=next_rounds_to_publish(soccer_stages),
         # Published, and no place changed by hand since (a change reopens the item).
@@ -302,10 +312,10 @@ def load(ctx: TodoContext) -> SoccerData:
             for league in leagues
         },
         note_reviews=pending_reviews(ctx.tournament) if reviews_results else [],
-        live_mismatches=result_mismatches(ctx.tournament) if reviews_results else [],
-        late_goals=late_goals(ctx.tournament) if reviews_results else [],
+        live_mismatches=not_asked(result_mismatches(ctx.tournament)) if reviews_results else [],
+        late_goals=not_asked(late_goals(ctx.tournament)) if reviews_results else [],
         double_goals=possible_double_goals(ctx.tournament) if reviews_results else [],
-        problems=_load_problems(ctx, stages, summaries, to_play) if watches else Problems(),
+        problems=problems,
         clash_notices=clash_notices(ctx.tournament, to_play),
         closed_hours=outside_hours(ctx.tournament, to_play),
         # Optional items only: never a next step, so pages that only pick one skip it.
@@ -977,6 +987,7 @@ SPORT = TodoSport(
             "unfilled_match",
             "changed_qualifiers",
             "controller_final",
+            "kept_result",
         }
     ),
 )

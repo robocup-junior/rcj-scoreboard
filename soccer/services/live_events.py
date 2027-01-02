@@ -26,7 +26,7 @@ from django.db.models import Exists, F, Min, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from core.activity.audit import log_bulk
-from soccer.models import LiveEvent, LiveState, Match
+from soccer.models import KeptResult, LiveEvent, LiveState, Match
 from soccer.models.live import CONTROLLER_KEY
 from soccer.services.match_writes import parse_device_time
 
@@ -614,7 +614,9 @@ def result_mismatches(tournament) -> list[Match]:
     """Completed matches whose last event came after the result and has another score.
 
     Each match carries that score as ``live_home`` and ``live_away``. Correcting the result
-    records it anew, so the events count as seen and the match leaves the list.
+    records it anew, so the events count as seen and the match leaves the list. So does a score
+    that the referee also sent as the result: the committee is asked about that one
+    (``soccer.services.kept_results``), or has decided to keep the saved one.
     """
     last = LiveEvent.objects.filter(
         match=OuterRef("pk"), key=OuterRef("live_state__key"), run=OuterRef("live_state__run")
@@ -628,6 +630,20 @@ def result_mismatches(tournament) -> list[Match]:
         )
         .filter(live_received__gt=F("reported_at"))
         .exclude(live_home=F("home_goals"), live_away=F("away_goals"))
+        .exclude(
+            Exists(
+                KeptResult.objects.filter(
+                    Q(state=KeptResult.State.WAITING)
+                    | Q(
+                        state=KeptResult.State.SET_ASIDE,
+                        decided_at__gte=OuterRef("reported_at"),
+                    ),
+                    match=OuterRef("pk"),
+                    home_goals=OuterRef("live_home"),
+                    away_goals=OuterRef("live_away"),
+                )
+            )
+        )
         .select_related("stage")
         .order_by("number", "pk")
     )

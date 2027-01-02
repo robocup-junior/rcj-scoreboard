@@ -37,16 +37,11 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
             f"Cannot resolve placeholders from bye feeder {match.code}: "
             "SE generation does not emit byes as feeders; this call is a bug."
         )
-    winner, loser = winner_loser(match)
-    slot_for = {f"{WINNER_PREFIX}{match.code}": winner, f"{RUNNERUP_PREFIX}{match.code}": loser}
+    slot_for = _slots(match)
+    winner, loser = slot_for.values()
 
     with actor_context(actor):
-        deps = list(
-            Match.objects.select_for_update(of=("self",))
-            .filter(stage__league__tournament_id=match.stage.league.tournament_id)
-            .filter(Q(home_placeholder__in=list(slot_for)) | Q(away_placeholder__in=list(slot_for)))
-            .order_by("stage__order", "sequence", "id")
-        )
+        deps = list(_dependents(match, slot_for).select_for_update(of=("self",)))
         if not deps:
             # Round-robin, Swiss and group matches feed nothing; a draw there is fine.
             return 0
@@ -90,6 +85,37 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
             getattr(actor, "username", None),
         )
         return written
+
+
+def _slots(match) -> dict:
+    """``{placeholder: team}``: what the matches after ``match`` call its winner and its loser."""
+    winner, loser = winner_loser(match)
+    return {f"{WINNER_PREFIX}{match.code}": winner, f"{RUNNERUP_PREFIX}{match.code}": loser}
+
+
+def _dependents(match, slot_for):
+    return (
+        Match.objects.filter(stage__league__tournament_id=match.stage.league.tournament_id)
+        .filter(Q(home_placeholder__in=list(slot_for)) | Q(away_placeholder__in=list(slot_for)))
+        .order_by("stage__order", "sequence", "id")
+    )
+
+
+def closed_dependents(match) -> list[Match]:
+    """The matches after ``match`` that are over or cancelled and that its result, as set on the
+    instance (saved or not), would give another team. ``resolve_downstream_placeholders`` refuses
+    to change them."""
+    slot_for = _slots(match)
+    return [
+        dep
+        for dep in _dependents(match, slot_for).exclude(status=Match.Status.SCHEDULED)
+        if any(
+            getattr(dep, f"{side}_team_id") != (team and team.pk)
+            for side in ("home", "away")
+            for placeholder, team in slot_for.items()
+            if getattr(dep, f"{side}_placeholder") == placeholder
+        )
+    ]
 
 
 def unfilled_sides(tournament, matches) -> list[tuple[Match, str, Match]]:

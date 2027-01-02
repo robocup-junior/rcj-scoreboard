@@ -41,6 +41,7 @@ from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
     auto_seed_from_source,
+    kept_results,
     preview_auto_seed,
 )
 from soccer.services.advance import tie_rows
@@ -709,6 +710,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
                 "page_crumb": "Delete all matches",
                 "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
                 "match_count": Match.objects.filter(stage=stage).count(),
+                "kept_waiting": len(kept_results.waiting(self.tournament, stage=stage)),
             },
         )
 

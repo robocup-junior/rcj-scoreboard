@@ -210,6 +210,9 @@ EXPECTED_GATES = {
         "cabinet:sport",
         "cabinet:team",
     },
+    "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchKeptResultView)": {
+        "soccer:match_kept_result",
+    },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchNoteReviewView)": {
         "soccer:match_note_review",
     },

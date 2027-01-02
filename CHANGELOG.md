@@ -9,6 +9,7 @@
 - **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 - **Dashboard** Six new to-dos for organizers and the Soccer committee: a match that starts soon with too few referees, a referee in two matches at once, a match that overlaps an interview or another calendar item, a knockout match still without a team, a corrected result that changes who goes on, and (organizers only) a final score from a controller that waits. Each goes away once it is solved. If it is fine as it is, dismiss it: that counts for everybody, and it comes back when a new problem of its kind appears, or the same one again after it was solved.
 - **Dashboard** The list of dismissed to-dos says who dismissed each one and when.
+- **Matches** A result that a referee sends from the app is no longer lost when the site cannot save it, for example because the match already has a result or the link has expired. The Soccer committee gets a to-do and compares both results on the match page, then uses the sent one or keeps the saved one.
 
 ## 2026-12-30
 

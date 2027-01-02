@@ -56,7 +56,7 @@ from soccer.referees.assignments import (
 from soccer.results.scoring import result_warnings, unconfirmed
 from soccer.results.team_notes import referee_notes
 from soccer.schedule import warnings as registry
-from soccer.services import live_push, live_teams
+from soccer.services import kept_results, live_push, live_teams
 from soccer.services.live_timeline import timeline
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_teams import (
@@ -227,6 +227,8 @@ class MatchEditView(MatchEditAccessMixin, View):
         context["revocable_app_tokens_text"] = SimpleLazyObject(
             lambda: _revocable_tokens_text(match)
         )
+        if Cap.RESULTS_CORRECT in context["caps"]:
+            context["kept_results"] = kept_results.page_section(match)
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
             assignees = list(
                 match.match_referees.select_related("referee__person").order_by(

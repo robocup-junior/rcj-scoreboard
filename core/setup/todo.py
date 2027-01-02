@@ -614,7 +614,7 @@ class TodoPanel:
 
 
 def _due_text(item: TodoItem, now: datetime) -> str:
-    if item.due is None:
+    if item.due is None or item.due == now:  # due as long as it exists: no time to name
         return ""
     local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
     if local.date() < today:
