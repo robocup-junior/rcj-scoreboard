@@ -1,12 +1,15 @@
 """Standings: points, then the league's tiebreak order (goal difference, goals scored,
-head-to-head; recursive), then a forced order that only decides where an order is needed."""
+head-to-head, which is recursive, and Buchholz), then a forced order that only decides where
+an order is needed."""
 
 from collections import Counter
 from dataclasses import dataclass
 from itertools import groupby
+from operator import attrgetter
 
 from core.models import Stage, StageEntry, Team
 from soccer.models import Match
+from soccer.results.buchholz import buchholz
 from soccer.results.scoring import counted_goals
 
 
@@ -25,6 +28,9 @@ class Row:
     points: int = 0
     h2h_points: int = 0
     h2h_goal_diff: int = 0
+    #: The opponents' points added up (``results.buchholz``); ``None`` unless the league's
+    #: tiebreak order uses it.
+    buchholz: int | None = None
     rank: int = 0
     qualifies: bool = False
     resolved_by_fallback: bool = False
@@ -59,13 +65,16 @@ def compute(stage: Stage, group: int | None = None) -> list[Row]:
         entries = entries.filter(group=group)
         matches = matches.filter(group=group)
 
+    entries = list(entries)
     rows = {e.team_id: Row(team=e.team) for e in entries}
     matches = list(matches)
-    _annotate_effective_points(matches, stage.league.scoring())
+    scheme = stage.league.scoring()
+    criteria = list(scheme.tiebreak_order)
+    _annotate_effective_points(matches, scheme)
     _fold_match_stats(rows, matches)
-    ranked = _rank_partition(
-        list(rows.values()), _index_h2h(matches), list(stage.league.scoring().tiebreak_order)
-    )
+    if "buchholz" in criteria:
+        _set_buchholz(rows, matches, entries, stage, scheme)
+    ranked = _rank_partition(list(rows.values()), _index_h2h(matches), criteria)
 
     num_q = _num_qualifiers(stage)
     for i, row in enumerate(ranked, start=1):
@@ -145,6 +154,31 @@ def _fold_match_stats(rows, matches):
         row.goal_diff = row.goals_for - row.goals_against
 
 
+def _set_buchholz(rows, matches, entries, stage, scheme):
+    """Fill ``Row.buchholz`` from the matches the table counts (one query for the rounds)."""
+    rounds = dict(stage.stage_rounds.values_list("pk", "index"))
+    games = [
+        (
+            m.home_team_id,
+            None if m.is_bye else m.away_team_id,
+            rounds.get(m.stage_round_id),
+            not m.is_bye and m.status != Match.Status.COMPLETED,
+        )
+        for m in matches
+        if not m._eff_skip
+        and m.home_team_id is not None
+        and (m.is_bye or m.away_team_id is not None)
+    ]
+    totals = buchholz(
+        {team_id: row.points for team_id, row in rows.items()},
+        games,
+        withdrawn={e.team_id for e in entries if e.status == StageEntry.Status.WITHDRAWN},
+        points_draw=scheme.points_draw,
+    )
+    for team_id, row in rows.items():
+        row.buchholz = totals[team_id]
+
+
 def _credit(row, goals_for, goals_against, points, outcome):
     row.played += 1
     row.goals_for += goals_for
@@ -218,8 +252,15 @@ def _resolve(tied, matches_by_pair, criteria, written):
     return result
 
 
+_STAT = {
+    "goal_difference": attrgetter("goal_diff"),
+    "goals_scored": attrgetter("goals_for"),
+    "buchholz": attrgetter("buchholz"),
+}
+
+
 def _stat_parts(tied, criterion):
-    key = (lambda r: r.goal_diff) if criterion == "goal_difference" else (lambda r: r.goals_for)
+    key = _STAT[criterion]
     return _group_consecutive(sorted(tied, key=lambda r: -key(r)), key=key)
 
 

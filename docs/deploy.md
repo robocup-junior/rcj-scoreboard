@@ -915,6 +915,27 @@ unarchiving restores cleared answers.
   ALTER TABLE soccer_liveevent ALTER COLUMN remaining_ms SET NOT NULL;
   ```
 
+## Notes for the Buchholz tiebreak release (Shape 92)
+
+No migration: `buchholz` is one more key a league may hold in `tiebreak_order`.
+
+- **Going back:** the code before this release does not know the key. With `buchholz` in a
+  league's order, that league's standings page, the standings on its league page and its Advance
+  page fail. Swiss pairing and Advance rank by goals scored where Buchholz stood, without an
+  error, and saving the league form drops the key. Before the revert is deployed, take the key
+  out of every league in `python manage.py shell`, and run the lines again after the deploy in
+  case an organizer added it in between. The other criteria of the league stay in their order:
+
+  ```python
+  from core.models import League
+
+  for league in League.objects.all():
+      if "buchholz" in league.tiebreak_order:
+          league.tiebreak_order = [key for key in league.tiebreak_order if key != "buchholz"]
+          league.save(update_fields=["tiebreak_order"])
+          print(league.tournament.slug, league.abbrev, league.tiebreak_order)
+  ```
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the

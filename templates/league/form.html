@@ -89,7 +89,21 @@
         {% include "soccer/_setup_field.html" with field=form.points_loss %}
         {% include "soccer/_setup_field.html" with field=form.bye_home_goals %}
         {% include "soccer/_setup_field.html" with field=form.goal_diff_cap %}
-        {% include "soccer/_setup_field.html" with field=form.tiebreak_order %}
+        <div>
+          {% include "soccer/_setup_field.html" with field=form.tiebreak_order %}
+          <details class="info-tip mb-3">
+            <summary aria-label="About Buchholz" title="About Buchholz">i</summary>
+            <div class="info-tip-body">
+              <strong>Buchholz</strong>
+              <p class="mb-2">The points of the opponents a team has played so far in the stage, added up.</p>
+              <ul class="mb-0 ps-3">
+                <li>A bye counts as an opponent with the team's own points.</li>
+                <li>A forfeit counts like a played match against the scheduled opponent.</li>
+                <li>A withdrawn opponent counts with the points it has, plus a draw for each Swiss round played after its last match.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
       </div>
       <p class="setup-intro" data-bye-line>A bye counts as a <strong data-bye-goals>{{ form.bye_home_goals.value|default_if_none:"" }}</strong>:0 win, worth <strong data-bye-points>{{ form.points_win.value|default_if_none:"" }}</strong> points. (The points are the win points.)</p>
       <p class="setup-intro" data-cap-example>Try it: a finished match
