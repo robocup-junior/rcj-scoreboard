@@ -336,16 +336,16 @@ def pending_prompts(stage) -> list[Match]:
 
 
 def answer_prompt(tournament, stage, publish: bool, *, actor=None) -> PublishResult:
-    """Yes publishes the waiting matches; no keeps them internal. Either way it is settled."""
+    """Yes publishes the waiting matches, and one that may not be published yet keeps waiting
+    (``set_visibility`` settles the others). No keeps them all internal and settles them."""
     ids = [m.pk for m in pending_prompts(stage)]
-    result = PublishResult(action=PUBLISH)
-    if ids and publish:
-        result = set_visibility(tournament, ids, PUBLISH, actor=actor, stage=stage)
+    if publish:
+        return set_visibility(tournament, ids, PUBLISH, actor=actor, stage=stage)
     with transaction.atomic():
         lock_tournament(tournament.pk)
         waiting = Match.objects.filter(pk__in=ids, stage=stage, publish_prompt_pending=True)
         _update(list(waiting), {"publish_prompt_pending": False}, actor)
-    return result
+    return PublishResult(action=PUBLISH)
 
 
 def publish_quietly(matches) -> int:

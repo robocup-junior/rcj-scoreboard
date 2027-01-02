@@ -20,6 +20,15 @@ ACTION_LABELS = {
 }
 
 
+def _skipped(result) -> str:
+    return "Skipped: " + "; ".join(result.skipped[:8]) + "."
+
+
+def _outcome(result) -> str:
+    text = f"{ACTION_LABELS[result.action]} {result.changed} match(es)."
+    return f"{text} {_skipped(result)}" if result.skipped else text
+
+
 def _row(match, published=None):
     home, away = match.home_label, match.away_label
     public = (match.public_home_label, match.public_away_label)
@@ -82,7 +91,10 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
                     self.tournament, self.stage, action == "prompt_yes", actor=request.user
                 )
                 if action == "prompt_yes":
-                    messages.success(request, f"Published {result.changed} match(es).")
+                    if result.changed:
+                        messages.success(request, _outcome(result))
+                    elif result.skipped:
+                        messages.warning(request, _skipped(result))
                 else:
                     messages.info(request, "Left internal: teams cannot see it yet.")
             elif action in ("hide_placeholders", "show_placeholders"):
@@ -104,10 +116,7 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
                     result = publishing.set_visibility(
                         self.tournament, ids, action, actor=request.user, stage=self.stage
                     )
-                    text = f"{ACTION_LABELS[action]} {result.changed} match(es)."
-                    if result.skipped:
-                        text += " Skipped: " + "; ".join(result.skipped[:8]) + "."
-                    messages.success(request, text)
+                    messages.success(request, _outcome(result))
             else:
                 messages.error(request, "Choose Publish, Unpublish or a placeholder setting.")
         except TournamentArchived:
