@@ -1115,8 +1115,9 @@ In addition to Django request counts and latencies, use these PromQL queries.
   second. Raise the workers on a machine with more cores. PostgreSQL needs up
   to 8 connections per worker with the defaults.
 - **Web server**: gunicorn runs `rcj_scoreboard.asgi` with uvicorn workers.
-  Only the WebSockets at `/live/` and `/api/v1/soccer/match/live/` are async;
-  every other request, and each message from a phone, runs the same Django as
+  Only the WebSockets at `/live/` and `/api/v1/soccer/match/live/`, and the live
+  scores at `/live/stream/` and `/live/now/`, are async; every other request, and
+  each message from a phone, runs the same Django as
   `rcj_scoreboard.wsgi`, in a thread. gunicorn's `timeout` therefore
   does not end a request that takes too long. A request whose body stops
   arriving for 60 seconds, or arrives slower than 10 kB a second, is given up.
@@ -1171,7 +1172,9 @@ everything that was entered.
 `0` switches a limit off. `VISITOR_LIMITS=0` switches off both limits and the turns.
 
 These requests are never refused and do not count for the limits, but they take turns: everything
-under `/api/`, the live scores that a page asks for, the health check, metrics and static files.
+under `/api/`, `live.json` (where a page with live scores gets a new pass), the health check,
+metrics and static files. The live scores under `/live/` never reach this queue and have limits of
+their own (see "Places for live scores" above).
 The referee app and the game controllers have threads of their own and do not wait in this queue.
 Sign-in, calendar feeds and the public forms have stricter limits of their own in addition.
 
