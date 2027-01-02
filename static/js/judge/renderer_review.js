@@ -257,6 +257,7 @@
 
   // Whether each sign button is on; app.js asks too while the keyboard composes and nothing is redrawn.
   const freshScore = (sc) => sc.value != null && !sc.pending && !sc.error; // not an earlier answer
+  const scored = (s) => !!s.sample || freshScore(s.score || {}); // Try it has no server to ask
   J.CAPTAIN_DROPPED = "The score or the entries changed, so the captain's answer was cleared. Ask the captain again.";
   J.canSign = {
     "sign-judge": (s) => {
@@ -265,7 +266,7 @@
     },
     "captain-sign": (s) => {
       const ui = s.ui || {};
-      if (!(s.signatures || {}).judge || !freshScore(s.score || {}) || !(ui.capName || "").trim()) return false;
+      if (!(s.signatures || {}).judge || !scored(s) || !(ui.capName || "").trim()) return false;
       if (ui.capCannot) return !!(ui.capReason || "").trim();
       return ui.capAgrees != null && (ui.capAgrees !== false || !!(ui.capComment || "").trim())
         && (ui.capTyped ? !!(ui.capTypedText || "").trim() : !!ui.capDrawn);
@@ -293,7 +294,7 @@
     const sc = ctx.s.score || {};
     if (!sig(ctx, "judge")) return "The judge signs first.";
     if (sc.error) return "The server could not check the score: use Check again at the score.";
-    return freshScore(sc) ? "" : "Checking the score…";
+    return scored(ctx.s) ? "" : "Checking the score…";
   }
 
   // The captain reads the score above and answers here, under the judge's signature (D168).
@@ -322,7 +323,7 @@
   }
 
   function signCard(ctx) {
-    if (ctx.frame) return `<div class="rj-card"><h3>1. Judge signature</h3><div class="rj-pad rj-pad-none">Judge signs here</div></div><div class="rj-card"><h3>2. Captain</h3><div class="rj-pad rj-pad-none">Captain answers and signs here</div></div>`;
+    if (ctx.design) return `<div class="rj-card"><h3>1. Judge signature</h3><div class="rj-pad rj-pad-none">Judge signs here</div></div><div class="rj-card"><h3>2. Captain</h3><div class="rj-pad rj-pad-none">Captain answers and signs here</div></div>`;
     if (ctx.run.locked) {
       return `<div class="rj-card"><h3>Signatures ${ctx.run.disputed ? ctx.pill("⚠ Disputed", "danger") : ""}</h3>${sig(ctx, "judge") ? `<p>Judge: ${ctx.esc(sig(ctx, "judge").name)}</p>` : ""}${captainSummary(ctx)}</div>`;
     }
@@ -344,7 +345,7 @@
       ? ctx.linkBtn(ctx, run.locked ? "← My schedule" : "← Scoring page", run.locked ? run.urls.schedule : run.urls.scoring, "") : "";
     const next = ctx.design ? `<div class="rj-fold" role="separator"><span>Fold: Next: sign → sits here, signing is always below</span></div>` : `<div class="rj-next">${ctx.btn(ctx, run.locked ? "Signatures ↓" : "Next: sign →", { a: "sign-next" }, "rj-main rj-fill", { always: true })}</div>`;
     const prev = ctx.design ? "" : `<div class="rj-sign-up">${ctx.btn(ctx, "↑ Scoring", { a: "sign-prev" }, "rj-link rj-secondary", { always: true })}</div>`;
-    return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head("Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.frame ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>`;
+    return `<div class="rj-zone rj-zone-score" role="region" tabindex="-1" aria-label="Scoring">${ctx.screen(`${ctx.head("Review and sign", `${run.team_name} · ${ctx.runSub(run)}`, ctx.syncPill(ctx), back)}${ctx.lockedBanner(ctx)}${cap}${ctx.grid(ctx)}`)}${next}</div><section class="rj-zone rj-zone-sign${ctx.design ? " is-locked" : ""}" id="rj-sign" tabindex="-1" aria-label="Signing">${prev}${signCard(ctx)}</section>`;
   }
 
   // Signature pads are canvases: mounted after every draw, strokes live in RCJJudge.pads.

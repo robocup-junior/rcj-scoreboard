@@ -247,3 +247,46 @@ def test_try_it_shows_the_page_in_a_picked_tablet_size_that_turns_is_kept_and_ne
         assert found["cuts"] == [], found
         left, top, right, bottom = found["inside"]
         assert left >= 0 and top >= 0 and right <= window[0] and bottom <= window[1], found
+    page.keyboard.press("Escape")
+    # Review: the two zones take turns, the signing section is scaled into the frame and signs on Try it's own state
+    page.get_by_role("button", name="Review and sign").click()
+    page.get_by_role("button", name="Try it").click()
+    overlay.locator(".jd-try-size [data-pl-pop-btn]").click()
+    overlay.get_by_label(re.compile("1024 by 768")).check()  # a tablet
+    submit = overlay.get_by_role("button", name="Submit run")
+    expect(submit).not_to_be_visible()
+    overlay.get_by_role("button", name="Next: sign →").click()
+    expect(submit).to_be_in_viewport(ratio=0.99)  # the whole section, no scrolling
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    judge = overlay.locator(".rj-card", has=page.locator('[data-in="judgeName"]'))
+    judge.locator('[data-in="judgeName"]').fill("Jo Judge")
+    box = judge.locator("canvas").bounding_box()
+    page.mouse.move(box["x"] + 30, box["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 120, box["y"] + 60, steps=5)
+    page.mouse.up()  # drawn on the scaled pad
+    judge.get_by_role("button", name="Sign", exact=True).click()
+    expect(overlay.get_by_role("img", name="Signature of Jo Judge")).to_be_visible()
+    captain = overlay.locator(".rj-captain")
+    captain.locator('[data-in="capName"]').fill("Cap Tain")
+    captain.get_by_role("button", name="✓ I agree").click()
+    captain.get_by_role("button", name="Type the name instead").click()
+    captain.locator('[data-in="capTypedText"]').fill("Cap Tain")
+    captain.get_by_role("button", name="Sign as captain").click()
+    overlay.get_by_role("button", name="Remove captain's signature").last.click()
+    expect(captain.locator('[data-in="capName"]')).to_have_value("")
+    captain.locator('[data-in="capName"]').fill("Cap Tain")
+    captain.get_by_label("Captain cannot sign").check()
+    captain.locator('[data-in="capReason"]').fill("Hurt hand")
+    captain.get_by_role("button", name="Save without the captain's signature").click()
+    submit.click()
+    expect(overlay.get_by_text("Captain could not sign: Hurt hand")).to_be_visible()
+    expect(submit).to_have_count(0)
+    assert sent == []
+    page.keyboard.press("Escape")  # a new Try it starts unsigned
+    page.get_by_role("button", name="Try it").click()
+    overlay.get_by_role("button", name="Next: sign →").click()
+    expect(overlay.locator('[data-in="judgeName"]')).to_have_value("")
+    overlay.get_by_role("button", name="↑ Scoring").click()
+    expect(overlay.get_by_role("button", name="Next: sign →")).to_be_visible()
