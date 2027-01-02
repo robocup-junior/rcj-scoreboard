@@ -42,6 +42,11 @@ class TodoDismissView(_TodoWriteView):
             raise PermissionDenied("Only organizers can dismiss this item.")
         if item.state == State.DONE:
             messages.info(request, f"“{item.title}” is already done.")
+        elif item.clearance and request.POST.get("covers") != item.covers_digest:
+            messages.error(
+                request,
+                "These matches changed since you opened the page. Look at them again, then clear.",
+            )
         else:
             with transaction.atomic():
                 for dismissed in item.covers or (key,):

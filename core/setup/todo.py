@@ -11,6 +11,7 @@ Dismissals are stored per tournament (:class:`core.models.TodoDismissal`).
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 from collections import defaultdict
 from collections.abc import Callable, Iterable
@@ -118,6 +119,12 @@ class TodoItem:
     cap_sport: str | None = field(default=None, compare=False, repr=False)
     #: The sports such an item names without one of their leagues (a Referee wish: soccer).
     sports: tuple[str, ...] = field(default=(), compare=False, repr=False)
+
+    @property
+    def covers_digest(self) -> str:
+        """What ``covers`` names, for a form to send back: a clearance is given only for what the
+        person saw."""
+        return hashlib.sha256("\n".join(sorted(self.covers)).encode()).hexdigest()[:16]
 
     @property
     def tournament_wide(self) -> bool:

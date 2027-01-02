@@ -273,7 +273,9 @@ def test_a_match_before_its_feeder_is_not_published_without_clearance(
     assert client_for("referee").post(dismissal, {"key": item.key}).status_code == 403
     committee = client_for("soccer.committee")
     # The page's own clock: the first day has not begun.
-    assert committee.post(dismissal, {"key": item.key}).status_code == 302
+    seen = {"key": item.key, "covers": item.covers_digest}
+    assert f'value="{item.covers_digest}"' in committee.get(page).content.decode()
+    assert committee.post(dismissal, seen).status_code == 302
     assert "Cleared by " in committee.get(page).content.decode()
     assert publish() == [] and final.is_published
 
@@ -307,6 +309,32 @@ def test_the_public_never_sees_a_match_before_its_feeder_uncleared(
     dismiss(item)
     run_timed_work(tournament.pk, late)
     assert found("early_start", late)[0].dismissed and publish() == []
+
+
+@pytest.mark.parametrize("sent", ["of the old page", "none"])
+def test_a_clearance_is_only_for_what_the_person_saw(tournament, stage, found, client_for, sent):
+    semi = scheduled_match(stage, start=at(tournament, 9))
+    final = scheduled_match(
+        stage,
+        start=at(tournament, 9, 10),
+        home_team=None,
+        home_placeholder=f"Winner of {semi.code}",
+    )
+    (item,) = found("early_start")
+    data = {"key": item.key}
+    if sent == "of the old page":
+        data["covers"] = item.covers_digest
+    _change(final, scheduled_start=at(tournament, 9, 5))  # a colleague, meanwhile
+
+    url = reverse("tournament:todo_dismiss", args=[tournament.slug])
+    response = client_for("soccer.committee").post(url, data, follow=True)
+
+    assert not TodoDismissal.objects.exists()
+    (message,) = response.context["messages"]
+    assert message.level_tag == "error"
+    assert str(message) == (
+        "These matches changed since you opened the page. Look at them again, then clear."
+    )
 
 
 def _slot(tournament, time):
