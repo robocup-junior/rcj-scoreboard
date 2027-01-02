@@ -56,6 +56,12 @@ def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     feed.pass_time(3000)
     expect(place.locator(".live-clock")).to_have_text("10:00")
 
+    # A game controller's clock counts down, and stops at the end too.
+    feed.say(states=[state(feed, match, ms=0, left=5_000, down=True)])
+    expect(place.locator(".live-clock")).to_have_text(re.compile(r"^0:0[1-5] left$"))
+    feed.pass_time(6000)
+    expect(place.locator(".live-clock")).to_have_text("0:00 left")
+
     feed.say(states=[state(feed, match, final="3\N{EN DASH}1")])
     expect(place).to_have_text("3\N{EN DASH}1final")
     feed.say(gone=[match.pk])
@@ -239,4 +245,12 @@ def test_a_long_name_makes_room_for_the_score_on_a_venue_screen(
         "(el) => el.querySelector('.marquee').offsetWidth - el.clientWidth"
         " + parseFloat(el.style.getPropertyValue('--marquee-shift'))"
     ) == pytest.approx(0, abs=1)
+    # Other teams play than planned: their names stand in the row, until the planned ones play.
+    playing = state(feed, match, seen=feed.now()) | {"teams": ["Carol", "Dave"]}
+    feed.say(states=[playing])
+    expect(names).to_have_text("Carol - Dave")
+    expect(names).not_to_have_class(re.compile("scrolls"))
+    feed.say(states=[playing | {"teams": None}])
+    expect(names).to_contain_text(long)
+    expect(names).to_have_class(re.compile("scrolls"))
     assert_no_console_errors(page)

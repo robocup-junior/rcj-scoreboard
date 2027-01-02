@@ -3,7 +3,12 @@ from django.conf import settings
 
 from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
-from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
+from core.forms import (
+    REGION_PROMPT,
+    RegionPickerMixin,
+    TimezoneField,
+    suggested_region_timezones,
+)
 from core.i18n import choice
 from core.models import OrganizerRequest, Tournament
 from core.people.role_tokens import role_names
@@ -280,7 +285,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         fields = ["region", *_SETTINGS_FIELDS]
         widgets = {
             **TournamentSettingsForm.Meta.widgets,
-            "region": PickList(single=True, label="Region"),
+            "region": PickList(single=True, label="Region", empty=REGION_PROMPT),
         }
 
     start_from = forms.ChoiceField(
@@ -358,7 +363,7 @@ class OrganizerRequestForm(ModelForm):
         labels = {"name": "Tournament name", "message": "Message to the region admins"}
         help_texts = {"slug": "Short web address for the tournament, e.g. german-open-2026."}
         widgets = {
-            "region": PickList(single=True, label="Region"),
+            "region": PickList(single=True, label="Region", empty=REGION_PROMPT),
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),

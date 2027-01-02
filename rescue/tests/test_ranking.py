@@ -74,3 +74,9 @@ def test_the_ranking_page_and_its_print_view_list_the_standings_for_the_committe
         resp = client.get(url)
         assert resp.status_code == 200
         assert b"Alpha" in resp.content
+    # The committee is told where the rounds are made public: the Runs tab of Ranking.
+    from django.urls import reverse
+
+    runs_tab = reverse("rescue:ranking_runs", kwargs={"slug": tournament.slug})
+    page = client.get(_stage_ranking_url(tournament, stage.league, stage)).content.decode()
+    assert f'href="{runs_tab}?sport=rescue"' in page

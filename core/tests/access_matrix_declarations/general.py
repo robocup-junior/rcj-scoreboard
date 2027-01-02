@@ -102,6 +102,7 @@ CAPABILITIES = {
         Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT
     ),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:live_feed": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
     "tournament:ical_link_rotate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -150,6 +151,7 @@ CAPABILITIES = {
     "tournament:setup_move": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "inspection:setup": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "tournament:todo_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -382,6 +384,7 @@ PUBLIC = frozenset(
         "tournament:team_schedule",
         "tournament:team_follow",
         "soccer:field_overlay",
+        "soccer:overlays",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:schedule",
@@ -737,11 +740,15 @@ GLOBAL = {
     "android_assetlinks": G_PUBLIC,
     "apple_app_site_association": G_PUBLIC,
     "accounts:login": G_PUBLIC,
-    "accounts:login_sent": G_PUBLIC,
+    "accounts:login_sent": G_SIGNED_IN,  # and visitors who wait for an e-mail
     "accounts:verify": G_PUBLIC,
     "core:apply_sent": G_PUBLIC,
     "core:apply_confirm": G_PUBLIC,  # the mailed token is the credential
     "accounts:logout": G_LOGOUT,
+    # The sign-in pages, under the names django-allauth looks for.
+    "account_login": G_PUBLIC,
+    "account_request_login_code": G_PUBLIC,
+    "account_confirm_login_code": G_SIGNED_IN,
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:app_start": G_SIGNED_IN,  # the referee app's start: a redirect to your own schedule
     "core:whats_new": G_SIGNED_IN,  # the changelog; any signed-in reader
@@ -758,6 +765,7 @@ GLOBAL = {
     "core:profile": G_SIGNED_IN,
     "core:question_list": G_SITE_ADMIN,  # questions sent without a tournament
     "core:question_detail": G_SITE_ADMIN,
+    "core:todo_settings": G_SITE_ADMIN,
     "core:mail_sending": G_SITE_ADMIN,  # the scheduler's last run and "Run now"
     "core:shortlink_list": G_SITE_ADMIN,
     "core:shortlink_create": G_SITE_ADMIN,
@@ -809,4 +817,7 @@ GLOBAL = {
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
     "soccer_api:match_events": G_API_TOKEN,
+    "live_api:events": G_API_TOKEN,
+    "live_api:matches": G_API_TOKEN,
+    "live_api:team": G_API_TOKEN,
 }

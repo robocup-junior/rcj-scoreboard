@@ -482,6 +482,9 @@ class FieldsAddView(LocationsView):
                 "groupLabels": dict(Field.Group.choices),
                 "usedNames": list(self.tournament.fields.values_list("name", flat=True)),
                 "maxBulk": MAX_BULK,
+                "maxName": Field._meta.get_field("name").max_length,
+                "maxShort": Field._meta.get_field("short_name").max_length,
+                "usedShortNames": list(self.tournament.fields.values_list("short_name", flat=True)),
             },
             max_bulk=MAX_BULK,
         )

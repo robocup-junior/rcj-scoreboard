@@ -88,9 +88,39 @@
   function clockText(state, now) {
     if (state.stage === "half_time") return gettext("half-time");
     if (state.stage === "full_time") return gettext("full time");
-    const passed = state.running ? Math.min(Math.max(now - state.as_of, 0), state.left) : 0;
-    const seconds = Math.floor((state.ms + passed) / 1000);
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; // not translated
+    if (state.stage === "pre") return gettext("not started");
+    if (state.stage === "shootout") return gettext("shoot-out");
+    // A game controller may not know the time left (MSL): then the clock runs uncapped.
+    const cap = state.left === null ? Infinity : state.left;
+    const passed = state.running ? Math.min(Math.max(now - state.as_of, 0), cap) : 0;
+    const seconds = state.down
+      ? Math.ceil((state.left - passed) / 1000)
+      : Math.floor((state.ms + passed) / 1000);
+    const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; // not translated
+    const extra = state.stage === "extra_time";
+    const text = state.down
+      ? extra ? gettext("%(time)s left extra time") : gettext("%(time)s left")
+      : extra ? gettext("%(time)s extra time") : "%(time)s"; // not translated
+    return interpolate(text, { time }, true);
+  }
+
+  // Other teams may play than planned. A [data-live-row] shows them where it has the planned ones
+  // ([data-live-names]: "home", "away" or "both"); elsewhere they stand in the score itself.
+  const planned = new WeakMap(); // the element of the names -> what the page had in it
+  function drawNames(place, teams) {
+    const lines = place.closest("[data-live-row]")?.querySelectorAll("[data-live-names]") ?? [];
+    let changed = false;
+    for (const line of lines) {
+      const text = teams && { home: teams[0], away: teams[1], both: teams.join(" - ") }[line.dataset.liveNames];
+      if (line.dataset.shown === (text ?? undefined)) continue;
+      if (!planned.has(line)) planned.set(line, [...line.childNodes]);
+      if (text) line.dataset.shown = text;
+      else delete line.dataset.shown;
+      line.replaceChildren(...(text ? [text] : planned.get(line)));
+      changed = true;
+    }
+    if (changed) place.dispatchEvent(new CustomEvent("live:resized", { bubbles: true }));
+    return lines.length > 0;
   }
 
   function draw(id) {
@@ -103,7 +133,11 @@
       if (state) {
         const quiet = now - state.seen;
         const isOld = quiet >= (asking ? QUIET + ASK_EVERY : QUIET);
-        setText(score, final ? state.final : `${state.home}\u2013${state.away}`);
+        const goals = `${state.home}\u2013${state.away}`;
+        const named = drawNames(place, state.teams);
+        const [home, away] = state.teams || [];
+        const all = state.teams && !named ? `${home} ${goals} ${away}` : goals;
+        setText(score, final ? state.final : all);
         setText(clock, final ? "" : clockText(state, now));
         setText(tag, final ? gettext("final") : gettext("live, not final"));
         setText(note, final || !isOld ? "" : ago(quiet));
@@ -148,7 +182,8 @@
     const now = performance.now() + offset;
     let next = 250;
     for (const state of states.values()) {
-      if (state.running) next = Math.min(next, 1000 - ((state.ms + now - state.as_of) % 1000));
+      const shown = (state.down ? -state.left : state.ms) + now - state.as_of;
+      if (state.running) next = Math.min(next, 1000 - (((shown % 1000) + 1000) % 1000));
     }
     setTimeout(tick, next + 1);
   }

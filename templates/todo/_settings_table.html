@@ -1,0 +1,3 @@
+{# The lines of to-do settings without groups (core.forms.todo_settings), for a page about one subject; needs form, inside a <form>. #}
+{% include "todo/_settings_enter.html" %}
+<div class="todo-set">{% for row in form.rows %}{% include "todo/_settings_row.html" %}{% endfor %}</div>

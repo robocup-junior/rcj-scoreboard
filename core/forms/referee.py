@@ -163,8 +163,8 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
         label="Wants to referee",
         help_text=(
             "Leagues they would like to referee, a subset of the ones above (ticking one here "
-            "also ticks it above). The planner prefers these and uses the others only when it "
-            "has to."
+            "also ticks it above, and unticking one above also unticks it here). The planner "
+            "prefers these and uses the others only when it has to."
         ),
     )
 
@@ -258,7 +258,18 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
         return set(self.instance.conflicts.values_list("team_id", flat=True))
 
     def clean_wanted_leagues(self):
-        return fold_wanted(self.cleaned_data)
+        cleaned = self.cleaned_data
+        if "leagues" in cleaned:
+            # A league unticked under "Can referee" leaves "Wants to referee" too. Still posted
+            # as wanted, it would come back through ``fold_wanted`` and the edit would be lost.
+            can = {league.pk for league in cleaned["leagues"]}
+            unticked = (set(self._eligible_league_ids()) - can) & set(
+                self.fields["wanted_leagues"].initial
+            )
+            cleaned["wanted_leagues"] = [
+                league for league in cleaned["wanted_leagues"] if league.pk not in unticked
+            ]
+        return fold_wanted(cleaned)
 
     def clean_conflict_teams(self):
         return set(self.cleaned_data.get("conflict_teams") or ())

@@ -46,6 +46,15 @@ NEED_TEXT = {
     Need.PREGAME_INSPECTION: "needs an inspection before this {noun}",
 }
 
+# The same needs once the occasion was played: the message after its result is saved (#949).
+NEED_TEXT_PLAYED = {
+    Need.INSPECTION: "was not inspected",
+    Need.INSPECTION_TODAY: "was not inspected that day",
+    Need.FAILED: "had failed its inspection",
+    Need.CONDITIONS: "had open conditions",
+    Need.PREGAME_INSPECTION: "was not inspected before this {noun}",
+}
+
 # Worst first, for the team rollup.
 STATUS_RANK = ("missing", "failed", "conditional", "pregame", "ok")
 
@@ -79,6 +88,10 @@ class RobotClearance:
     def reasons_for(self, noun: str) -> str:
         """The needs in words; ``noun`` names the occasion (the sport's: "match", "run")."""
         return ", ".join(NEED_TEXT[need].format(noun=noun) for need in self.needs)
+
+    def played_reasons_for(self, noun: str) -> str:
+        """``reasons_for`` after the occasion was played."""
+        return ", ".join(NEED_TEXT_PLAYED[need].format(noun=noun) for need in self.needs)
 
 
 @dataclass(frozen=True)
@@ -160,6 +173,20 @@ class TeamClearance:
         if self.warns or not self.can_play:
             return f"{self.team.name}: {parts}."
         return f"{self.team.name}: {parts}; it may not play."
+
+    @property
+    def played_message(self) -> str:
+        """``message`` for an occasion that was played all the same: what was missing, in the
+        past tense (a result is never refused for an inspection)."""
+        if not self.cant_play:
+            return ""
+        parts = "; ".join(
+            f"{self.robot_name(r)} {r.played_reasons_for(self.occasion_noun)}"
+            for r in self.cant_play
+        )
+        if self.blocked:
+            return f"{self.team.name} played without a robot cleared to play: {parts}."
+        return f"{self.team.name}: {parts}."
 
 
 @dataclass(frozen=True)
@@ -520,3 +547,11 @@ def day_clearances(teams, profile, date) -> dict:
 
 def block_message(blocks) -> str:
     return " ".join(block.message for block in blocks)
+
+
+def played_message(blocks) -> str:
+    """What to say about ``blocks`` once the result is saved (``""`` without blocks)."""
+    if not blocks:
+        return ""
+    played = " ".join(block.played_message for block in blocks)
+    return f"{played} The result is saved as entered."

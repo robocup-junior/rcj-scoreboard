@@ -1,6 +1,6 @@
 """Scrub capability tokens carried in URLs from log records: referee
-tokens (`/r/<selector>.<secret>`), calendar export links (`/ical/<token>.ics`) and the login link's `token=` and
-`challenge=` query values. `django.request` logs the path of every
+tokens (`/r/<selector>.<secret>`), calendar export links (`/ical/<token>.ics`) and the sign-in link's `token=`
+query value. `django.request` logs the path of every
 4xx/5xx response, in the message and in the `request` extra (its repr)."""
 
 import copy
@@ -19,7 +19,7 @@ _TOKEN_RES = (
 # A query pair; the key is matched after percent-decoding, as Django reads it, so
 # ``%74oken=`` hides like ``token=``.
 _QUERY_PAIR_RE = re.compile(r"([?&])([^=&#\s\"']+)=([^&#\s\"']+)")
-_SECRET_QUERY_KEYS = {"token", "challenge"}
+_SECRET_QUERY_KEYS = {"token"}
 
 
 def _scrub_query_pair(match):

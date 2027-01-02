@@ -12,6 +12,7 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    free_number,
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -68,7 +69,10 @@ class MatchFactory(factory.django.DjangoModelFactory):
         model = "soccer.Match"
 
     stage = factory.SubFactory(StageFactory)
-    sequence = factory.Sequence(lambda n: n + 1)
+    # Free in the stage, like the stage's own order number: a test may set ``sequence=1`` beside.
+    sequence = factory.LazyAttributeSequence(
+        lambda o, n: free_number(o.stage.matches if o.stage.pk else None, "sequence", n)
+    )
     home_team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
     away_team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
     status = Match.Status.SCHEDULED

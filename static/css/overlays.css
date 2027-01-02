@@ -1,0 +1,39 @@
+/* The page "Score for OBS" (templates/soccer/overlays.html). */
+.obs-fields { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.obs-fields li { display: flex; align-items: center; gap: 8px; }
+.obs-drag { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px; border: 2px dashed var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; text-decoration: none; cursor: grab; }
+.obs-drag:hover { border-style: solid; color: var(--accent); }
+.obs-drag:active { cursor: grabbing; }
+.obs-steps { margin: 0; padding-left: 22px; }
+.obs-steps li { margin-bottom: 18px; }
+.obs-steps li:last-child { margin-bottom: 6px; }
+.obs-steps p { margin: 0 0 8px; }
+/* The four steps with pictures: two beside each other where there is room. */
+.obs-steps.is-wide { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 18px 44px; }
+.obs-steps.is-wide li { margin: 0; }
+.obs-steps img { display: block; width: 100%; max-width: 860px; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.obs-formats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px 28px; }
+.obs-formats figure { margin: 0; }
+.obs-formats figcaption { margin-bottom: 6px; }
+.obs-formats .table { margin: 6px 0 0; }
+.obs-formats th { width: 84px; font-weight: 600; }
+.obs-place { display: block; width: 100%; height: auto; }
+.obs-video { fill: #6b625b; }
+.obs-field { fill: #2f7d46; }
+.obs-lines { fill: none; stroke: #fff; stroke-width: 2; }
+.obs-robot { fill: #1c1917; stroke: #fff; stroke-width: 1.5; }
+.obs-ball { fill: #f26223; }
+.obs-source { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 9 6; }
+.obs-plate { fill: #140e0a; }
+.obs-plate-text { fill: #fff; font: 600 12px 'Inter', sans-serif; text-anchor: middle; }
+.obs-plate-text .obs-score { font-size: 20px; }
+.obs-dim path { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.obs-dim .obs-inside { stroke: #fff; }
+.obs-dim .obs-guide { stroke: #fff; stroke-dasharray: 4 4; }
+.obs-light { fill: #fff; }
+.obs-ink { fill: var(--ink); }
+.obs-number { fill: var(--ink); font: 600 18px 'Geist Mono', monospace; text-anchor: middle; }
+.obs-number.obs-light { fill: #fff; }
+.obs-number.obs-start { text-anchor: start; }
+.obs-help dt { font-weight: 600; }
+.obs-help dd { margin: 0 0 10px; }

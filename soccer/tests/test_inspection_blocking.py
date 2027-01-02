@@ -250,7 +250,8 @@ class TestMatchPage:
         assert a.met_at is None
 
     def facet_a_score_is_saved_with_a_warning(self, scorer_client, setup):
-        conditional(setup.home_team)
+        conditional(setup.home_team, 1)
+        conditional(setup.home_team, 2)
         resp = scorer_client.post(
             edit_url(setup),
             {
@@ -265,7 +266,11 @@ class TestMatchPage:
         )
         setup.refresh_from_db()
         assert setup.status == Match.Status.COMPLETED
-        assert "Inspection:" in resp.content.decode()
+        # The match is over (#949): the message says what was missing, not "cannot play".
+        assert [str(m) for m in resp.context["messages"]][1] == (
+            "Inspection: Alpha played without a robot cleared to play: robot 1 had open"
+            " conditions; robot 2 had open conditions. The result is saved as entered."
+        )
 
     @pytest.mark.django_db
     def test_scenarios(self, request, setup):

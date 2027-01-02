@@ -82,6 +82,8 @@ _SITE: set[type[Model]] = set()
 #: sets and others) and the contact page's questions to the site admins. Those rows write no
 #: entry; every row with a tournament is audited as usual.
 _UNSCOPED_ROWS: set[type[Model]] = set()
+#: Those of them whose rows without a tournament are settings of the site, and are logged as such.
+_SITE_ROWS: set[type[Model]] = set()
 #: Those of them whose row without a tournament may be given one later (``may_join_tournament``).
 _MAY_JOIN: set[type[Model]] = set()
 #: ``additional_data`` flag of a many-to-many entry that lists exactly the members changed.
@@ -151,6 +153,8 @@ def _get_additional_data(self) -> dict:
     # auditlog does not tell this hook the entry's action; ``_note_action`` (its ``pre_log``
     # signal) does, just before. ``None``: a many-to-many entry, or a caller of its own.
     action = self.__dict__.pop("_audit_action", None)
+    if type(self) in _SITE_ROWS and _scope_is_missing(self):
+        return _get_site_additional_data(self)
     return {
         **write_context_of(self),
         **(_MARKERS.get() or {}),
@@ -179,7 +183,7 @@ def _involves_data(obj, action: int) -> dict:
 
 @receiver(pre_log, dispatch_uid="audit_note_action")
 def _note_action(sender, instance, action, **kwargs):
-    if sender in _UNSCOPED_ROWS and _scope_is_missing(instance):
+    if sender in _UNSCOPED_ROWS - _SITE_ROWS and _scope_is_missing(instance):
         return False  # auditlog: a receiver returning False cancels the entry
     if sender in _SCOPES:
         instance._audit_action = action
@@ -314,11 +318,15 @@ def audit_register(
     *,
     tournament: str,
     unscoped_rows: bool = False,
+    site_rows: bool = False,
     may_join_tournament: bool = False,
     mask_label_on_delete: bool = False,
     **auditlog_kwargs,
 ) -> None:
-    """``may_join_tournament``: a row without a tournament (``unscoped_rows``) may be moved into
+    """``unscoped_rows``: a row may have no tournament and then gets no entry; with ``site_rows``
+    such a row is the site's setting and gets a site entry.
+
+    ``may_join_tournament``: a row without a tournament (``unscoped_rows``) may be moved into
     one. A site row that tournaments copy must not be: a copy that forgets to make a new row would
     take the site's own away.
 
@@ -328,8 +336,10 @@ def audit_register(
     it off, archiving deletes no such row, and an explicit delete must not leave the label
     behind."""
     audit_scope(model, tournament=tournament)
-    if unscoped_rows:
+    if unscoped_rows or site_rows:
         _UNSCOPED_ROWS.add(model)
+    if site_rows:
+        _SITE_ROWS.add(model)
     if may_join_tournament:
         _MAY_JOIN.add(model)
     auditlog.register(model, **auditlog_kwargs)
@@ -686,6 +696,13 @@ def _require_tournament(sender, instance, **kwargs):
         if data.get("scope") != SITE_SCOPE or "tournament_id" in data:
             raise AuditScopeError(f"Audit entry for {instance.object_repr!r} is not site-scoped")
         return
+    if (
+        data.get("scope") == SITE_SCOPE
+        and "tournament_id" not in data
+        and instance.content_type_id
+        and instance.content_type.model_class() in _SITE_ROWS
+    ):
+        return  # a row of the site in a table that also holds the tournaments' rows
     if not isinstance(data.get("tournament_id"), int) or "scope" in data:
         raise AuditScopeError(f"Audit entry for {instance.object_repr!r} has no tournament_id")
     if not _VERIFIED.get():
