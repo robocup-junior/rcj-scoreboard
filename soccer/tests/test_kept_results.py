@@ -8,6 +8,7 @@ from django.urls import reverse
 from core.models import PendingToast
 from core.tests.factories import StageFactory, TeamFactory
 from soccer.models import KeptResult, Match
+from soccer.services import kept_results
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.referee_api_helpers import make_submit, mint_scorer_token
 from tests.audit_guard import unlogged_writes
@@ -174,3 +175,29 @@ def test_a_result_that_cannot_be_used(refused, decide, semi, final, league):
     refuses("cancelled", kept)
     decide(kept, "keep")
     assert kept.state == "set_aside"
+
+
+@pytest.mark.parametrize("swap", ["before_it_came", "after_it_came"])
+def test_the_same_digits_for_swapped_sides_still_ask(refused, decide, semi, client_for, swap):
+    home, away = semi.home_team, semi.away_team
+    minted = mint_scorer_token(semi)
+
+    def swap_sides():
+        semi.home_team, semi.away_team = away, home
+        semi.save()
+
+    if swap == "before_it_came":
+        swap_sides()
+    kept = refused(semi, minted=minted)
+    if swap == "after_it_came":
+        swap_sides()
+    client = client_for("soccer.committee")
+    url = reverse("soccer:match_edit", args=[semi.stage.league.tournament.slug, semi.number])
+    semi.refresh_from_db()
+    data = {"version": semi.version, "status": "completed", "home_goals": 3, "away_goals": 1}
+    client.post(url, data)
+    kept.refresh_from_db()
+    assert (kept.state, kept.match.home_goals) == ("waiting", 3)
+    assert kept_results.waiting(semi.stage.league.tournament) == [kept]
+    page = client.get(url).content.decode()
+    assert "Keep the saved result" in page and "Same score as the saved result" not in page

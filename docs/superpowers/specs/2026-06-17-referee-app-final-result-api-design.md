@@ -420,8 +420,9 @@ its own after the refused write, so it survives that one's rollback. Unique per 
 - `waiting`: the newest of its link. It is a to-do for the Soccer committee while the match has no
   result or another score. On the match page they use it as the result or keep the saved one.
 - `earlier`: the same link sent another result later.
-- `same`: equal to the official score, when it came or once somebody entered that score. Nobody is
-  asked.
+- `same`: equal to the official result, when it came or once somebody entered it. Nobody is asked.
+  Equal means the same goals for the same home and away team, and no team changed after the link
+  was made: the same digits for swapped sides are the opposite result.
 - `used`, `set_aside`: decided.
 
 Using a kept result over a saved one tells the person who entered the replaced one, as reopening a

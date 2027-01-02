@@ -173,16 +173,18 @@ def commit_match_result_cas(
 
 
 def _settle_kept_results(match) -> None:
-    """The match now has the score of a refused result that waited for the committee: nothing is
+    """The match now has the result of a refused one that waited for the committee: nothing is
     left to decide (``soccer.services.kept_results``). The caller holds the tournament's lock."""
+    # Here, not at the top: ``kept_results`` imports this module.
+    from soccer.services.kept_results import is_saved
+
     if match.status != Match.Status.COMPLETED:
         return
     state = KeptResult.State
-    for kept in match.kept_results.filter(
-        state=state.WAITING, home_goals=match.home_goals, away_goals=match.away_goals
-    ):
-        kept.state = state.SAME
-        kept.save(update_fields=["state"])
+    for kept in match.kept_results.filter(state=state.WAITING):
+        if is_saved(match, kept):
+            kept.state = state.SAME
+            kept.save(update_fields=["state"])
 
 
 def cleared_payload(status=Match.Status.SCHEDULED, **overrides):

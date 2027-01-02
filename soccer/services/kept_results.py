@@ -12,7 +12,6 @@ import copy
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
-from django.db.models import F
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
@@ -97,7 +96,7 @@ def keep(token, sub, why: Why) -> Match | None:
         expired = why == Why.LINK_EXPIRED
         _make_room(link, expired=expired)
         settle_earlier(link)
-        KeptResult.objects.create(
+        kept = KeptResult(
             match=match,
             token=link,
             idempotency_key=sub.idem,
@@ -107,10 +106,12 @@ def keep(token, sub, why: Why) -> Match | None:
             teams_changed=_teams_changed_since(match, link.created_at),
             device_submitted_at=sub.device_submitted_at,
             why=why,
-            state=State.SAME if _is_saved(match, sub.home, sub.away) else State.WAITING,
             comment=short if expired else sub.comment,
             **sent,
         )
+        if is_saved(match, kept):
+            kept.state = State.SAME
+        kept.save()
         return match
 
 
@@ -157,29 +158,33 @@ def _teams_changed_since(match, moment) -> bool:
     )
 
 
-def _is_saved(match, home, away) -> bool:
-    return match.status == Match.Status.COMPLETED and (match.home_goals, match.away_goals) == (
-        home,
-        away,
+def is_saved(match, kept: KeptResult) -> bool:
+    """Whether the saved result of ``match`` is what ``kept`` says: the same goals for the same
+    teams. Once the teams changed, the same digits can mean the opposite result."""
+    return (
+        match.status == Match.Status.COMPLETED
+        and not kept.teams_changed
+        and (match.home_team_id, match.away_team_id, match.home_goals, match.away_goals)
+        == (kept.home_team_id, kept.away_team_id, kept.home_goals, kept.away_goals)
     )
 
 
 # --- What the committee decides -----------------------------------------------------------
 
 
-def waiting(tournament) -> list[KeptResult]:
+def waiting(tournament, *, stage=None) -> list[KeptResult]:
     """The kept results that ask for a decision, the oldest first: the match has no result, or
-    another score."""
-    return list(
-        KeptResult.objects.filter(match__stage__league__tournament=tournament, state=State.WAITING)
-        .exclude(
-            match__status=Match.Status.COMPLETED,
-            match__home_goals=F("home_goals"),
-            match__away_goals=F("away_goals"),
-        )
-        .select_related("match__stage")
-        .order_by("pk")
+    another one than was sent. ``stage`` narrows them to its matches."""
+    rows = KeptResult.objects.filter(
+        match__stage__league__tournament=tournament, state=State.WAITING
     )
+    if stage is not None:
+        rows = rows.filter(match__stage=stage)
+    return [
+        kept
+        for kept in rows.select_related("match__stage").order_by("pk")
+        if not is_saved(kept.match, kept)
+    ]
 
 
 def refusal(kept: KeptResult, match) -> str:
@@ -321,7 +326,7 @@ def page_section(match) -> dict | None:
             "about": _about(match, marks["comment_about_home"], marks["comment_about_away"]),
             "agreed": _about(kept, kept.home_confirmed, kept.away_confirmed),
         }
-        if kept.state == State.WAITING and _is_saved(match, kept.home_goals, kept.away_goals):
+        if kept.state == State.WAITING and is_saved(match, kept):
             kept.state = State.SAME  # saved past ``commit_match_result_cas``, as the admin does
         if kept.state == State.WAITING:
             waiting.append({**shown, "refusal": refusal(kept, match)})
