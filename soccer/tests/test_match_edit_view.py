@@ -11,6 +11,7 @@ from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -175,6 +176,19 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
             assert match.status == Match.Status.FORFEITED
             win = tournament.points_win
             assert (match.home_points, match.away_points) == ((win, 0) if home_wins else (0, win))
+
+    with facet(client, match):  # empty goal boxes: the league's forfeit score, and the message
+        with unlogged_writes("test data: the league's forfeit goals"):
+            League.objects.filter(pk=stage.league_id).update(forfeit_goals=10)
+        response = _post(
+            client, match, status="forfeited", forfeit_side="away", home_goals="", away_goals=""
+        )
+        match.refresh_from_db()
+        assert (match.home_goals, match.away_goals) == (10, 0)
+        assert (
+            f"Saved: {match.home_team.name} 10:0 {match.away_team.name} ({match.code}). "
+            "The goal boxes were empty, so the league's forfeit score was filled in."
+        ) in [str(m) for m in get_messages(response.wsgi_request)]
 
     for error in [FixtureGenerationError("downstream corruption"), ValidationError("must differ")]:
         with facet(client, match):  # a failing propagation keeps the feeder's result

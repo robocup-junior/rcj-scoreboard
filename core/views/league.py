@@ -208,6 +208,7 @@ class LeagueCreateView(
             # restores it, TP-10); restore it on save if hosts ask for that.
             "table_type": entry.table_type,
             "bye_home_goals": entry.bye_home_goals,
+            "forfeit_goals": entry.forfeit_goals,
             "rescue_subleague": entry.subleague,
         }
 

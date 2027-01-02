@@ -64,6 +64,7 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
         cleaned_data["points_win"] = None
         cleaned_data["points_draw"] = None
         cleaned_data["points_loss"] = None
+        cleaned_data["forfeit_goals"] = None
         if cleaned_data.get("bye_home_goals") in (None, ""):
             current = getattr(instance, "bye_home_goals", None)
             cleaned_data["bye_home_goals"] = current or _SOCCER_SCORING_DEFAULTS["bye_home_goals"]
@@ -283,6 +284,15 @@ class LeagueForm(ModelForm):
         label="Goals awarded for a bye",
         help_text="Credited to the team that gets a bye.",
     )
+    forfeit_goals = forms.IntegerField(
+        required=False,
+        min_value=0,
+        label="Goals awarded for a forfeit",
+        help_text=(
+            "Credited to the other team when a match is saved as a forfeit with both goal boxes "
+            "empty; the team that forfeited gets 0. Leave empty to type the goals of each forfeit."
+        ),
+    )
     goal_diff_cap = forms.IntegerField(
         initial=SOCCER_GOAL_DIFF_CAP_DEFAULT,
         required=False,
@@ -342,6 +352,7 @@ class LeagueForm(ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "forfeit_goals",
             "day_starts_at",
             "day_ends_at",
             "tiebreak_order",

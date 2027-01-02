@@ -80,6 +80,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
     def __init__(self, *args, strict_choices=True, **kwargs):
         super().__init__(*args, **kwargs)
         instance = self.instance
+        self.keep_mine = not strict_choices
         # A keep_mine retry leaves the state machine to shadow validation.
         allowed = (
             Match.allowed_next_statuses(instance.status) if strict_choices else set(Match.Status)
@@ -98,6 +99,10 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         self._name_sides(instance)
         #: A score came with status Scheduled and nobody has said yet what to do with it.
         self.typed_score_unanswered = False
+        #: The goals the form filled in for a forfeit saved with both goal boxes empty.
+        self.forfeit_goals_filled = None
+        #: A saved forfeit score was turned round for the other forfeiting team.
+        self.forfeit_goals_swapped = False
 
     def _name_sides(self, instance):
         """Say which team each goal box and forfeit choice is about."""
@@ -114,6 +119,50 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             ("home", f"{home} forfeits: {away} gets {points}, {home} 0"),
             ("away", f"{away} forfeits: {home} gets {points}, {away} 0"),
         ]
+        goals = instance.stage.league.scoring().forfeit_goals
+        self.fields["forfeit_side"].help_text = (
+            "This league has no forfeit score in its settings: type the goals."
+            if goals is None
+            else f"Leave both goal boxes empty to save the league's forfeit score: {goals}:0 "
+            "for the team that did not forfeit."
+        )
+
+    def _fill_forfeit_goals(self, cleaned):
+        """A forfeit gets the league's forfeit score (its goals for the team that did not
+        forfeit, 0 for the other) when both goal boxes are empty, or when a saved forfeit holds
+        that score and now the other team is the one that forfeited. A league without the
+        setting fills nothing, and goals typed differently are kept."""
+        side = cleaned.get("forfeit_side")
+        goals = self.instance.stage.league.scoring().forfeit_goals
+        if goals is None or not side or "home_goals" in self.errors or "away_goals" in self.errors:
+            return
+        score = (0, goals) if side == "home" else (goals, 0)
+        typed = (cleaned.get("home_goals"), cleaned.get("away_goals"))
+        stored = (self.instance.home_goals, self.instance.away_goals)
+        if typed == (None, None):
+            self.forfeit_goals_filled = goals
+        elif (
+            self.instance.status == Match.Status.FORFEITED
+            and typed == score[::-1]
+            and typed != score
+            and self._is_saved_score_of_other_side(side, typed, stored, score)
+        ):
+            self.forfeit_goals_swapped = True
+        else:
+            return
+        cleaned["home_goals"], cleaned["away_goals"] = score
+
+    def _is_saved_score_of_other_side(self, side, typed, stored, score):
+        """Whether ``typed`` is a saved forfeit score as the page showed it, not typed now.
+        The points say which team the saved forfeit was: the goals may have been typed the
+        wrong way round. On "Keep mine" someone else may have swapped the row meanwhile."""
+        points = (self.instance.home_points, self.instance.away_points)
+        if None in points or points[0] == points[1]:
+            return False
+        same_side = (points[0] < points[1]) == (side == "home")
+        if same_side:
+            return self.keep_mine and stored == score
+        return stored == typed
 
     def _seed_awarded_points(self, instance):
         """Show points that were awarded by hand, so a later edit does not reset them (#433)."""
@@ -160,6 +209,8 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         ):
             # A scheduled match keeps no score: never drop a typed one without asking.
             self.typed_score_unanswered = True
+        if status == Match.Status.FORFEITED:
+            self._fill_forfeit_goals(cleaned)
         if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):
             for field in ("home_goals", "away_goals"):
                 if cleaned.get(field) is None:

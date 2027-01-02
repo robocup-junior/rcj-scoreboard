@@ -174,8 +174,12 @@ def test_a_new_league_and_a_superteam_league_start_with_a_ten_goal_cap(tournamen
     standard, superteam = create_catalog_leagues(
         tournament, [BY_KEY["soccer_vision"], BY_KEY["soccer_superteam"]]
     )
-    assert (standard.goal_diff_cap, standard.bye_home_goals) == (10, 10)
-    assert (superteam.goal_diff_cap, superteam.bye_home_goals) == (10, 3)
+    assert (standard.goal_diff_cap, standard.bye_home_goals, standard.forfeit_goals) == (10, 10, 10)
+    assert (superteam.goal_diff_cap, superteam.bye_home_goals, superteam.forfeit_goals) == (
+        10,
+        3,
+        3,
+    )
 
 
 # -- what the league plays comes first; the code is fixed once used (LF-004, LF-016) -------------
@@ -188,13 +192,20 @@ def test_a_new_league_keeps_an_answer_it_was_given():
 
 def test_a_league_in_use_keeps_its_code(league):
     form = LeagueForm(
-        instance=league, in_use="In use: 1 team.", data=_soccer(name="Renamed", abbrev="XX")
+        instance=league,
+        in_use="In use: 1 team.",
+        data=_soccer(name="Renamed", abbrev="XX", forfeit_goals=4),
     )
     assert form.fields["abbrev"].disabled
     assert "In use: 1 team." in form.fields["abbrev"].help_text
     assert form.is_valid(), form.errors
     league = form.save()
     assert (league.name, league.abbrev) == ("Renamed", "IR")  # the name stays editable
+    assert league.forfeit_goals == 4
+    # The forfeit goals may be left empty: the goals of each forfeit are then typed.
+    form = LeagueForm(instance=league, in_use="In use: 1 team.", data=_soccer(name="Renamed"))
+    assert form.is_valid(), form.errors
+    assert form.save().forfeit_goals is None
 
 
 def test_a_league_not_in_use_may_still_change_its_code(league):

@@ -25,6 +25,8 @@ class LeagueScoring:
     points_draw: int
     points_loss: int
     bye_home_goals: int
+    #: Goals of the team that did not forfeit; ``None`` = the organizer types them each time.
+    forfeit_goals: int | None = None
     #: Largest goal difference a game counts for in the standings; ``None`` = no cap (#433).
     goal_diff_cap: int | None = None
     #: Criteria after points, in order; a team the list cannot separate shares the place (#432).
@@ -107,6 +109,14 @@ class League(models.Model):
     points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
     bye_home_goals = models.PositiveSmallIntegerField(
         default=10, help_text="Goals credited to the present team in a bye win (away gets 0)."
+    )
+    forfeit_goals = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Goals credited to the other team when a match is forfeited (the forfeiting team "
+            "gets 0). Empty: the goals are typed with each forfeit."
+        ),
     )
     # NULL day bounds inherit the tournament's daily window; it is both or neither.
     day_starts_at = models.TimeField(
@@ -231,6 +241,7 @@ class League(models.Model):
                 self.points_loss if self.points_loss is not None else SOCCER_POINTS_LOSS_DEFAULT
             ),
             bye_home_goals=self.bye_home_goals,
+            forfeit_goals=self.forfeit_goals,
             goal_diff_cap=self.goal_diff_cap,
             tiebreak_order=tuple(self.tiebreak_order),
         )

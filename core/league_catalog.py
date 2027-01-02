@@ -43,6 +43,9 @@ class CatalogLeague:
     #: Goals credited for a bye (soccer): a standard league's 10:0, a SuperTeam league's 3:0.
     #: The points of a bye are the win points.
     bye_home_goals: int = 10
+    #: Goals credited to the other team when a match is forfeited (soccer): 10 in a standard
+    #: league, 3 in a SuperTeam league. ``None``: no fixed score, the organizer types the goals.
+    forfeit_goals: int | None = None
     aliases: tuple[str, ...] = ()  # retired names that are still recognised
     subleague: str = ""  # a RescueLeagueConfig.Subleague value (rescue)
     # Names hosts and events use for the same league. Shown on the picker only: they are not
@@ -63,6 +66,7 @@ SOCCER_LEAGUES = (
         table_type="2v2",
         inspection_category="infrared",
         robots_per_team=2,
+        forfeit_goals=10,
         aliases=("Soccer Lightweight", "Lightweight"),
         also_called=("2vs2 Lightweight", "2vs2 Infrared"),
     ),
@@ -74,6 +78,7 @@ SOCCER_LEAGUES = (
         table_type="2v2",
         inspection_category="vision",
         robots_per_team=2,
+        forfeit_goals=10,
         aliases=("Soccer Open", "Open"),
         also_called=("2vs2 Open",),
     ),
@@ -85,6 +90,7 @@ SOCCER_LEAGUES = (
         table_type="1v1",
         inspection_category="entry_sk",
         robots_per_team=1,
+        forfeit_goals=10,
         aliases=("Soccer 1v1 Entry Standard Kit", "Entry Standard Kit", "1:1 Standard Kit"),
         also_called=("1vs1 Standard Kit",),
     ),
@@ -96,6 +102,7 @@ SOCCER_LEAGUES = (
         table_type="1v1",
         inspection_category="entry_ir",
         robots_per_team=1,
+        forfeit_goals=10,
         aliases=(
             "Soccer Entry Lightweight",
             "Soccer 1v1 Entry Lightweight",
@@ -104,8 +111,8 @@ SOCCER_LEAGUES = (
         ),
         also_called=("1vs1 Lightweight", "1vs1 Infrared"),
     ),
-    # SuperTeam (CONCEPT3-4 a, MISC-1 a): soccer leagues like the others, except that a bye is a
-    # 3:0 win (still the win points). Vision and Infrared run side by side, each with its own teams
+    # SuperTeam (CONCEPT3-4 a, MISC-1 a): soccer leagues like the others, except that a bye and a
+    # forfeit are 3:0 wins (still the win points). Vision and Infrared run side by side, each with its own teams
     # and table. The Vision row keeps the key of the former single SuperTeam row, which existing
     # leagues store. The codes are placeholders, like the others.
     CatalogLeague(
@@ -114,6 +121,7 @@ SOCCER_LEAGUES = (
         abbrev="SSTV",
         league_type="soccer",
         bye_home_goals=3,
+        forfeit_goals=3,
         aliases=("Soccer SuperTeam",),
         also_called=("SuperTeam Vision",),
     ),
@@ -123,6 +131,7 @@ SOCCER_LEAGUES = (
         abbrev="SSTIR",
         league_type="soccer",
         bye_home_goals=3,
+        forfeit_goals=3,
         also_called=("SuperTeam Infrared",),
     ),
 )

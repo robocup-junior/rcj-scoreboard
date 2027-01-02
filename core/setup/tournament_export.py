@@ -31,7 +31,7 @@ from interviews.ranking_page import InterviewsTabMixin
 # here or in _LEFT_OUT below.
 _FIELDS = {
     "core.Tournament": "name slug region timezone start_date end_date is_public is_archived archived_at award_scoring",
-    "core.League": "tournament name abbrev order league_type points_win points_draw points_loss bye_home_goals goal_diff_cap tiebreak_order final_ranking_published_at final_ranking_published_places",
+    "core.League": "tournament name abbrev order league_type points_win points_draw points_loss bye_home_goals forfeit_goals goal_diff_cap tiebreak_order final_ranking_published_at final_ranking_published_places",
     "core.Stage": "league name order league_app stage_type status",
     "core.StageEntry": "stage team group seed status",
     "core.StageRound": "stage index paired_at",

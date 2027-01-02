@@ -3,6 +3,8 @@
 ## 2027-01-02
 
 ### Added
+- **Leagues** A soccer league has a setting "Goals awarded for a forfeit". Leagues from the catalogue start with 10, the SuperTeam leagues with 3, and a league of your own starts empty. Existing catalogue leagues get these values.
+- **Match page** A match saved as a forfeit with both goal boxes empty gets the league's forfeit score: its goals for the team that did not forfeit, 0 for the other. The message after saving says so. Typed goals are kept, and a league without the setting still asks for them. If a saved forfeit holds the league's forfeit score and you pick the other team as the one that forfeited, the goals are swapped, and the message says so.
 - **To-dos** New to-dos: a team has no contact with an e-mail address, a soccer team has no match although matches are planned, the tournament starts soon and is still private or has no go-live date, and calendar items start soon that are not published. OnStage leagues are asked for their teams, too. Choose which ones show, and how early, on To-do settings, linked from Notification settings.
 - **Dashboard** When the live score of a running match stops coming in for a minute, hosts and the soccer committee get a to-do at the top of Needs you. It appears without a reload. Hosts can set after how long it appears, or switch it off, in the To-do settings.
 
