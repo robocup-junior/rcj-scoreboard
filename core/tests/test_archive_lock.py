@@ -119,6 +119,10 @@ READ_ONLY = frozenset(
         "tournament:mail_template_list",
         "soccer:schedule",
         "soccer:live_scores",
+        "soccer:live_dropouts",
+        "soccer:live_now",
+        "soccer:live_outages",
+        "soccer:live_reliability",
         "soccer:field_overlay",
         "soccer:overlays",
         "soccer:next_matches",
@@ -204,6 +208,7 @@ READ_ONLY = frozenset(
 LOCKED = frozenset(
     {
         "tournament:live_feed",
+        "soccer:live_settings",
         "tournament:registration",
         "tournament:visa_letters",
         "tournament:accommodation",

@@ -1,0 +1,19 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static ui %}
+
+{% block page_title %}Live settings · {% endblock %}
+{% block tournament_heading %}Live{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/live_section.css' %}">
+{% page_tabs tabs label="Live" %}
+{% card title="To-do for a live score that stops" %}
+  <form method="post" novalidate>
+    {% csrf_token %}{{ form.token }}
+    {% include "_error_summary.html" with latest_url=request.path %}
+    <fieldset{% if not may_change %} disabled{% endif %}>{% include "todo/_settings_table.html" %}</fieldset>
+    {% if may_change %}<button type="submit" class="btn btn-primary">Save</button>{% endif %}
+  </form>
+{% endcard %}
+<p class="text-muted">The list of outages has them all, whatever you set here. {% if may_change %}The same line is on the page <a href="{% url 'tournament:todo_settings' slug=tournament.slug %}">To-do settings</a>, with all other to-dos.{% else %}Only hosts can change this.{% endif %}</p>
+{% endblock %}

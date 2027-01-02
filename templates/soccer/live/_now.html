@@ -1,0 +1,22 @@
+{# The matches being reported; live_now.js puts a new one in its place every 3 seconds. #}
+{% load ui %}
+{% if states %}
+<div class="table-wrap">
+  <table class="table table-sm table-borderless live-rows" aria-label="Matches being played">
+    <thead><tr><th>Field</th><th>Match</th><th>Live score</th><th>From</th><th>Last update</th></tr></thead>
+    <tbody>
+      {% for state in states %}
+      <tr>
+        <td>{{ state.match.field.name|default:"—" }}</td>
+        <td><a href="{% url 'soccer:match_edit' slug=tournament.slug number=state.match.number %}">{{ state.match.code }}</a></td>
+        <td class="wide">{{ state.home_team.name|default:"?" }} {{ state.home }}–{{ state.away }} {{ state.away_team.name|default:"?" }} · {{ state.get_game_stage_display|lower }}</td>
+        <td>{{ state.sender }}</td>
+        <td><span class="pill {% if state.todo %}danger{% elif state.late %}warn{% else %}ok{% endif %}">{{ state.age }} ago{% if state.todo %} · to-do{% endif %}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+{% card_empty "No phone or controller reports a match now." %}
+{% endif %}

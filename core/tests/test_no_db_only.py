@@ -115,6 +115,7 @@ WRITERS: dict[str, str] = {
     "soccer.ResultSubmission": "soccer_api:match_result",
     "soccer.LiveEvent": "soccer_api:match_events",
     "soccer.LiveState": "soccer_api:match_events",
+    "soccer.LiveOutage": "soccer_api:match_events",
     "soccer.ControllerUpdate": "live_api:events",
     "soccer.LiveFeedToken": "tournament:live_feed",
     "soccer.ControllerTeam": "live_api:team",

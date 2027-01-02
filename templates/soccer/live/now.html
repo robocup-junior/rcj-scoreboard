@@ -1,0 +1,15 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load form_extras static tz ui %}
+
+{% block page_title %}Live · {% endblock %}
+{% block tournament_heading %}Live{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/live_section.css' %}">
+{% page_tabs tabs label="Live" %}
+{% card title="Matches being played" flush=True %}
+  <div data-live-now="?part=now">{% include "soccer/live/_now.html" %}</div>
+{% endcard %}
+<p class="text-muted">The page updates by itself. A match turns red when the to-do for it appears.</p>
+<script src="{% static 'js/live_now.js' %}" defer></script>
+{% endblock %}

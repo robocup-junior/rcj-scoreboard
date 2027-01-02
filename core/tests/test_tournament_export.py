@@ -93,6 +93,7 @@ def test_archived_handoff_links_assignments_results_and_audit(
         table,
         "standings/IR-overall.html",
         "matches.csv",
+        "live-outages.csv",
         "teams.csv",
         "reviewers.csv",
         "interviewers.csv",

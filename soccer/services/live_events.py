@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import datetime
 import json
 import re
@@ -28,6 +29,7 @@ from django.utils import timezone
 from core.activity.audit import log_bulk
 from soccer.models import LiveEvent, LiveState, Match
 from soccer.models.live import CONTROLLER_KEY
+from soccer.services import live_outages
 from soccer.services.match_writes import parse_device_time
 
 VERSION = 1
@@ -383,6 +385,7 @@ def _follow(match, batch, fresh, now):
         Match.objects.select_for_update(no_key=True).filter(pk=match.pk).exists()
         state = states.first()
     seen = set(LiveEvent.objects.filter(match=match).values_list("key", "run").distinct())
+    before, again, heard = copy.copy(state), False, False
     newest = None
     for event in fresh:
         run = (event.key, event.run)
@@ -395,6 +398,7 @@ def _follow(match, batch, fresh, now):
             ):
                 # A new start loads the planned teams, a takeover goes on with those that play.
                 goes_on = state is not None and event.type == "takeover"
+                again = not goes_on
                 home, away = state.teams if goes_on else (match.home_team_id, match.away_team_id)
                 state = LiveState(
                     pk=state.pk if state else None,
@@ -419,8 +423,11 @@ def _follow(match, batch, fresh, now):
         if not overtaken:
             reading = {name: getattr(event, name) for name in _CLOCK}
             set_clock(state, reading, at=event.at, sent_at=batch.sent_at, now=now)
+            heard = True
     if newest is None:
         return
+    if before is not None and heard:
+        live_outages.record(match, before, now, key=state.key, again=again)
     state.home, state.away = newest.home, newest.away
     state.save()
 
@@ -486,6 +493,7 @@ def apply_clock(match, batch, now) -> bool:
         state = followed.first()
         if state is None:
             return False
+        live_outages.record(match, state, now, key=batch.key)
         set_clock(state, batch.clock, at=batch.sent_at, sent_at=batch.sent_at, now=now)
         state.save(update_fields=[*_CLOCK, "as_of", "lag", "sent_at", "last_seen"])
     return True

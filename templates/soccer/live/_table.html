@@ -1,0 +1,22 @@
+{# Outages or gaps: needs rows, label and tz; one_match leaves out the field and the match. #}
+{% load tz %}
+<div class="table-wrap">
+  <table class="table table-sm table-borderless live-rows" aria-label="{{ label }}">
+    <thead><tr><th>Start</th><th>Length</th>{% if not one_match %}<th>Field</th><th>Match</th>{% endif %}<th>From</th><th>How it ended</th><th></th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.began_at|timezone:tz|date:"H:i:s" }}</td>
+        <td>{{ row.lasted_text }}</td>
+        {% if not one_match %}
+        <td>{{ row.field.name|default:"—" }}</td>
+        <td><a href="{% url 'soccer:match_edit' slug=tournament.slug number=row.match.number %}">{{ row.match.code }}</a></td>
+        {% endif %}
+        <td>{{ row.sender }}</td>
+        <td class="wide">{% if row.still %}<span class="pill danger">still silent</span>{% elif row.left %}No update came any more{% else %}{{ row.ending }}{% endif %}{% if row.fields_at_once %} <span class="pill mute">{{ row.fields_at_once }} fields at once</span>{% endif %}</td>
+        <td>{% if row.todo %}<span class="pill warn">to-do</span>{% elif row.kind == "gap" %}<span class="pill mute">short gap</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

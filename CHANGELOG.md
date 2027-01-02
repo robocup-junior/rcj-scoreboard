@@ -8,6 +8,8 @@
 ## 2027-01-01
 
 ### Added
+- **Dashboard** When the live score of a running match stops coming in for a minute, hosts and the soccer committee get a to-do at the top of Needs you. It appears without a reload. Hosts can set after how long it appears, or switch it off, in the To-do settings.
+- **Matches** A Live section in the Soccer menu, for hosts and the soccer committee. It shows the matches being played now, every outage of a live score, and how reliable each field and each phone or controller was. Hosts choose there after how long without an update the to-do appears. The Live feed page is its Controllers tab.
 - **Displays** The live score of a soccer field gets into OBS by dragging a link from the new page "Score for OBS". The page shows the steps with pictures and the pixel sizes for Full HD and Ultra HD. Organizers can copy its link for volunteers, who need no account; it works until the tournament ends, also while the tournament is private.
 - **Displays** Between two matches, the overlay for livestreams shows the last result and the next match on the field.
 

@@ -1,4 +1,6 @@
-"""Host standings and the two match lists in the tournament ZIP."""
+"""Host standings, the two match lists and the outages of live scores in the tournament ZIP."""
+
+from django.utils import timezone
 
 from core.roles import Cap
 from core.setup.tournament_export import (
@@ -12,6 +14,7 @@ from core.setup.tournament_export import (
 from soccer.models import Match, MatchReferee
 from soccer.results import place_overrides
 from soccer.results.award_ranking import award_ranking
+from soccer.services import live_outages as service
 from soccer.stages.run_state import get_stage_run_state
 
 FIELDS = {
@@ -67,6 +70,7 @@ LEFT_OUT = {
     "soccer.ControllerUpdate": "raw controller updates; a confirmed final is exported as the result",
     "soccer.LiveFeedToken": "controller credentials (secret hashes); minted again for a tournament",
     "soccer.ControllerTeam": "what the controllers call the teams; they send it again",
+    "soccer.LiveOutage": "live-outages.csv lists them",
     "soccer.LiveState": "the live clock and score while a match is played; the result is exported",
     "soccer.RefereePlanDraft": PLANNING,
     "soccer.Module": "MAC address of a robot's hardware module (device identifier)",
@@ -84,6 +88,11 @@ def csv_files(tournament, tz):
         "referee-assignments.csv",
         "number code role referee_id referee",
         assignments(tournament),
+    )
+    yield (
+        "live-outages.csv",
+        "number code league field from start end seconds",
+        live_outages(tournament, tz),
     )
 
 
@@ -124,6 +133,22 @@ def assignments(tournament):
             row.role,
             row.referee_id,
             row.referee.person.full_name,
+        )
+
+
+def live_outages(tournament, tz):
+    rows = service.outages(tournament, timezone.now())
+    names = service.sender_names(tournament, [row.key for row in rows])
+    for row in reversed(rows):
+        yield (
+            row.match.number,
+            row.match.code,
+            row.match.stage.league.abbrev,
+            row.field.name if row.field else "",
+            names[row.key],
+            row.began_at.astimezone(tz).isoformat(),
+            row.ended_at.astimezone(tz).isoformat(),
+            round(row.length.total_seconds()),
         )
 
 

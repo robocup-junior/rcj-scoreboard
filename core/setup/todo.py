@@ -88,6 +88,8 @@ class TodoItem:
     own_dismissal: bool = field(default=False, compare=False, repr=False)
     #: Belongs to the event's running (results), not to the set-up before it.
     during_event: bool = False
+    #: About a match that is being played now: "Needs you" names it before others as urgent as it.
+    match_running: bool = False
     #: Requires a decision on its own page, even when the dashboard card is folded.
     requires_confirmation: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).

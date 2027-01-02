@@ -1,0 +1,64 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load form_extras static tz ui %}
+
+{% block page_title %}Outages · {% endblock %}
+{% block tournament_heading %}Live{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/live_section.css' %}">
+{% page_tabs tabs label="Live" %}
+{% include "soccer/live/_days.html" %}
+{% for began, count in together %}
+<p class="live-together"><strong>{{ began|timezone:tz|date:"H:i:s" }}: {{ count }} fields at the same moment.</strong> Then it is usually the server or the network of the venue, not a phone.</p>
+{% endfor %}
+
+{% card title="The day on each field" %}
+  {% if line %}
+  <p class="text-muted">All times {{ tournament.timezone }} ({{ noon|timezone:tz|date:"T" }}). Open a match to enlarge it.</p>
+  <div class="live-scroll" tabindex="0" role="group" aria-label="The day on each field"><div class="live-line">
+    {% for lane in line.lanes %}
+    <div class="live-lane"><b>{{ lane.name }}</b><div class="live-track">
+      {% for match in lane.matches %}<a data-filter-swap href="{{ match.url }}" style="left:{{ match.left }};width:{{ match.width }}" aria-label="{{ match.label }}" title="{{ match.label }}"></a>{% endfor %}
+      {% include "soccer/live/_track.html" with marks=lane.marks %}
+      {% if line.now %}<span class="live-nowline" style="left:{{ line.now }}"></span>{% endif %}
+    </div></div>
+    {% endfor %}
+    {% include "soccer/live/_ticks.html" with ticks=line.ticks %}
+  </div></div>
+  <p class="live-legend"><span><i class="play"></i>match being played</span><span><i class="outage"></i>outage</span><span><i class="todo"></i>outage with a to-do</span></p>
+  {% else %}
+  {% card_empty "No live scores on this day." %}
+  {% endif %}
+{% endcard %}
+
+{% if enlarged %}
+{% card title="Match "|add:enlarged.match.code|add:", enlarged" id="enlarged" %}
+  {% card_actions %}<a class="btn btn-sm" data-filter-swap href="{{ enlarged.close }}">Close</a>{% endcard_actions %}
+  <div class="live-scroll" tabindex="0" role="group" aria-label="The match, enlarged"><div class="live-line big">
+    <div class="live-lane"><b>{{ enlarged.match.field.name|default:"—" }}</b><div class="live-track">
+      {% for part in enlarged.parts %}<span class="play" style="left:{{ part.left }};width:{{ part.width }}"></span>{% endfor %}
+      {% include "soccer/live/_track.html" with marks=enlarged.marks %}
+    </div></div>
+    {% include "soccer/live/_ticks.html" with ticks=enlarged.ticks %}
+  </div></div>
+  <p class="live-legend"><span><i class="play"></i>match being played</span><span><i class="gap"></i>short gap</span><span><i class="outage"></i>outage</span><span><i class="todo"></i>outage with a to-do</span></p>
+  {% if enlarged.gaps %}
+    {% include "soccer/live/_table.html" with rows=enlarged.gaps label="Gaps of this match" one_match=True %}
+  {% else %}
+    <p class="text-muted">Updates came all the time.</p>
+  {% endif %}
+{% endcard %}
+{% endif %}
+
+{% include "_saved_filter_bar.html" with controls="soccer/live/_outage_filters.html" live=1 %}
+{% card title="Outages" count=rows|length flush=True %}
+  {% if rows %}
+    {% include "soccer/live/_table.html" with label="Outages" %}
+  {% elif state.values %}
+    {% card_empty "No outages match." %}
+  {% else %}
+    {% card_empty "No outages on this day." %}
+  {% endif %}
+{% endcard %}
+<p class="text-muted">An outage is a silence of at least 10 seconds from a phone, or 30 from a controller. What is shorter shows only when you enlarge a match. After an outage a phone tries again within 45 seconds, so a short one can look longer than it was.</p>
+{% endblock %}

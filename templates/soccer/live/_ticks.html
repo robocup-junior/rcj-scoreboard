@@ -1,0 +1,1 @@
+<div class="live-ticks" aria-hidden="true">{% for tick in ticks %}<span{% if tick.end %} class="end"{% endif %} style="left:{{ tick.left }}">{{ tick.text }}</span>{% endfor %}</div>

@@ -36,12 +36,18 @@ from soccer.models import (
 )
 from soccer.referees.conflict_alerts import open_conflicts
 from soccer.results.team_notes import pending_reviews
-from soccer.results.todo import double_goal_items, late_goal_items, live_mismatch_items
+from soccer.results.todo import (
+    double_goal_items,
+    dropout_items,
+    late_goal_items,
+    live_mismatch_items,
+)
 from soccer.schedule import warnings as registry
 from soccer.schedule.clash_notices import clash_notices
 from soccer.schedule.problems import outside_hours
 from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services.advance import advance_state
+from soccer.services.live_dropouts import dropped_out
 from soccer.services.live_events import late_goals, possible_double_goals, result_mismatches
 from soccer.stages import series
 from soccer.stages.withdrawals import open_matches_of
@@ -69,6 +75,8 @@ class SoccerData:
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
     final_ranking_state: dict = field(default_factory=dict)
     note_reviews: list = field(default_factory=list)
+    #: The live states of matches that are reported no more and are not over.
+    dropouts: list = field(default_factory=list)
     #: Completed matches whose late live events end on another score than the saved result.
     live_mismatches: list = field(default_factory=list)
     #: Matches with a goal that a phone sent after another one had replaced it.
@@ -234,6 +242,7 @@ def load(ctx: TodoContext) -> SoccerData:
             for league in leagues
         },
         note_reviews=pending_reviews(ctx.tournament) if reviews_results else [],
+        dropouts=dropped_out(ctx.tournament, ctx.now, ctx.rules) if reviews_results else [],
         live_mismatches=result_mismatches(ctx.tournament) if reviews_results else [],
         late_goals=late_goals(ctx.tournament) if reviews_results else [],
         double_goals=possible_double_goals(ctx.tournament) if reviews_results else [],
@@ -461,6 +470,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
 
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
+    out.extend(dropout_items(league, ctx, data.dropouts))
     out.extend(live_mismatch_items(league, ctx, data.live_mismatches))
     out.extend(late_goal_items(league, ctx, data.late_goals))
     out.extend(double_goal_items(league, ctx, data.double_goals))

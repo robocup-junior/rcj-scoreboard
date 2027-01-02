@@ -1,0 +1,14 @@
+{# The filters of the list of outages, inside templates/_saved_filter_bar.html. #}
+{% load picklist_tags form_extras %}
+<div>
+  <label>Field</label>
+  {% picklist "field" field_choices|with_none:"All fields" selected=state.raw.field single=True popover="Field" label="Field" id="f-live-field" %}
+</div>
+<div>
+  <label>From</label>
+  {% picklist "source" source_choices|with_none:"Phones and controllers" selected=state.raw.source single=True popover="From" label="From" id="f-live-source" %}
+</div>
+<div>
+  <label>At least</label>
+  {% picklist "least" least_choices|with_none:"Any length" selected=state.raw.least single=True popover="At least" label="At least" id="f-live-least" %}
+</div>

@@ -1,0 +1,50 @@
+/* The Live section: outages on a line per field, and bars for how reliable each was. */
+.live-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-together { background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 8px 12px; }
+.live-scroll { overflow-x: auto; }
+.live-line { position: relative; min-width: 640px; }
+.live-lane { display: grid; grid-template-columns: 90px 1fr; align-items: center; margin: 6px 0; }
+.live-lane b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; padding-right: 8px; }
+.live-track { position: relative; height: 28px; background: var(--surface-2); border-radius: 4px; }
+.live-line.big .live-track { height: 40px; }
+.live-track > * { position: absolute; top: 0; bottom: 0; }
+.live-track > a, .live-track .play { background: rgba(21, 128, 61, .18); border-radius: 2px; }
+.live-track > a:hover { background: rgba(21, 128, 61, .32); }
+.live-track > a:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
+/* The marks lie over the match that they enlarge, so a click goes through. */
+.live-track > i { min-width: 3px; top: 3px; bottom: 3px; border-radius: 1px; pointer-events: none; }
+.live-line.big .live-track > i { pointer-events: auto; }
+.live-track > .live-nowline { width: 2px; background: var(--accent); }
+.live-track .gap, .live-legend .gap { background: var(--mute); }
+.live-track .outage, .live-legend .outage { background: #d59a2a; }
+.live-track .todo, .live-legend .todo { background: #9f1d2f; }
+.live-legend .play { background: rgba(21, 128, 61, .18); }
+.live-ticks { position: relative; height: 18px; margin-left: 90px; }
+.live-ticks span { position: absolute; transform: translateX(-50%); font: 11px 'Geist Mono', monospace; color: var(--mute); }
+.live-ticks .end { transform: translateX(-100%); }
+.live-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; font-size: 12px; color: var(--ink-2); }
+.live-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 5px; vertical-align: -2px; }
+.live-shares { list-style: none; margin: 0; padding: 0; }
+.live-shares li { display: grid; grid-template-columns: minmax(110px, 190px) 1fr 70px; gap: 4px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line-2); }
+.live-shares li:last-child { border-bottom: 0; }
+.live-shares small { grid-column: 1 / -1; color: var(--mute); }
+.live-percent { text-align: right; font: 13px 'Geist Mono', monospace; }
+.live-meter { height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-2); }
+.live-meter i { display: block; height: 100%; background: var(--ok); }
+.live-meter .mid { background: #d59a2a; }
+.live-meter .low { background: #9f1d2f; }
+@media (max-width: 760px) {
+  .live-days .btn { min-height: 44px; display: inline-flex; align-items: center; }
+  .live-line.big { min-width: 0; }
+  .live-line.big .live-lane { grid-template-columns: 1fr; }
+  .live-line.big .live-ticks { margin-left: 0; }
+  .live-shares li { grid-template-columns: 1fr auto; }
+  .live-meter { grid-row: 2; grid-column: 1 / -1; }
+  /* Two or three short lines per outage instead of one line per value. */
+  .live-rows thead { display: none; }
+  .live-rows tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid var(--line-2); }
+  .live-rows tr:last-child { border-bottom: 0; }
+  .live-rows td { padding: 0; }
+  .live-rows td:empty { display: none; }
+  .live-rows .wide { order: 1; flex-basis: 100%; }
+}

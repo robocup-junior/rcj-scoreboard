@@ -1,0 +1,21 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load form_extras static tz ui %}
+
+{% block page_title %}Reliability · {% endblock %}
+{% block tournament_heading %}Live{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/live_section.css' %}">
+{% page_tabs tabs label="Live" %}
+{% include "soccer/live/_days.html" with all_days=True %}
+<p class="text-muted">How much of each match had updates. Breaks, and the time before the start and after full time, do not count.</p>
+{% card title="Fields" %}
+  {% if fields %}{% include "soccer/live/_shares.html" with rows=fields %}{% else %}{% card_empty "No match was reported live yet." %}{% endif %}
+{% endcard %}
+{% if senders %}
+{% card title="Phones and controllers" %}
+  <p class="text-muted">A phone keeps its code from match to match. If it is bad on every field, it is the phone. If a field is bad with every phone, it is the network there.</p>
+  {% include "soccer/live/_shares.html" with rows=senders where=True %}
+{% endcard %}
+{% endif %}
+{% endblock %}

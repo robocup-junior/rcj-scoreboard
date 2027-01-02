@@ -320,6 +320,20 @@ SPORTS: tuple[Sport, ...] = (
             ),
             _soccer_schedule(),
             Tool(
+                "Live",
+                "⇄",
+                "Matches being played now, and how well their live scores arrive.",
+                "soccer:live_now",
+                (
+                    "soccer:live_now",
+                    "soccer:live_outages",
+                    "soccer:live_reliability",
+                    "soccer:live_settings",
+                    "tournament:live_feed",
+                ),
+                Cap.RESULTS_CORRECT,
+            ),
+            Tool(
                 "Standings",
                 "▦",
                 "The league's standings, stage by stage.",

@@ -26,10 +26,12 @@ def needs_you(
         for row in rows
         if row.item.required and row.actionable and not row.item.key.startswith(skip)
     ]
-    # Within one urgency: soonest first; volunteer items without a date stay after dated ones.
+    # Within one urgency: running matches, then soonest first; volunteer items without a date stay
+    # after dated ones.
     rows.sort(
         key=lambda row: (
             row.item.urgency(now),
+            not row.item.match_running,
             row.item.due is None,
             row.item.due.timestamp() if row.item.due else 0,
             is_volunteer_item(row.item),

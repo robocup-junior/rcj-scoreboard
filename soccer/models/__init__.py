@@ -29,6 +29,7 @@ from soccer.models.config import (
 )
 from soccer.models.live import LiveEvent, LiveState
 from soccer.models.live_feed import ControllerTeam, ControllerUpdate, LiveFeedToken
+from soccer.models.live_outage import LiveOutage
 from soccer.models.match import Match
 from soccer.models.module import Module
 from soccer.models.referee import (
@@ -71,6 +72,7 @@ __all__ = [
     "LeagueScheduleOverrides",
     "LiveEvent",
     "LiveFeedToken",
+    "LiveOutage",
     "LiveState",
     "Match",
     "MatchCapabilityToken",

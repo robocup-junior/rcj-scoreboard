@@ -1,0 +1,7 @@
+{# The days with live scores, as links; needs days, and all_days for a link to all of them. #}
+<nav class="live-days mb-3" aria-label="Days">
+  {% if all_days %}<a class="btn btn-sm{% if not day %} active{% endif %}" data-filter-swap href="?"{% if not day %} aria-current="true"{% endif %}>All days</a>{% endif %}
+  {% for d in days %}
+  <a class="btn btn-sm{% if d.selected %} active{% endif %}" data-filter-swap href="?day={{ d.date|date:'Y-m-d' }}"{% if d.selected %} aria-current="true"{% endif %}>{{ d.date|date:"D j M" }}{% if d.today %} · today{% endif %}</a>
+  {% endfor %}
+</nav>

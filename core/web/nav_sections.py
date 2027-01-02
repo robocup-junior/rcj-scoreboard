@@ -77,6 +77,11 @@ _EXACT: dict[str, Section] = {
     "soccer:landing": _SOCCER,
     "soccer:schedule": _SOCCER,
     "soccer:people": _SOCCER,
+    "soccer:live_now": _SOCCER,
+    "soccer:live_outages": _SOCCER,
+    "soccer:live_reliability": _SOCCER,
+    "soccer:live_settings": _SOCCER,
+    "tournament:live_feed": _SOCCER,  # the Live section's Controllers tab
     "tournament:join_links": _PEOPLE,
     "tournament:join_link_settings": _PEOPLE,
     "tournament:join_warning_done": _PEOPLE,
